@@ -377,6 +377,11 @@
             <Setter Property="MinHeight" Value="26" />
             <Setter Property="Padding" Value="8,2,0,2" />
         </Style>
+        <!-- 자동 숨김 스크롤바는 내용 위에 겹쳐 그려져, 긴 이름으로 가로 바가 생기면 끝까지 내려도 마지막 줄이 그 아래에 가려진다.
+             숨김을 끄면 스크롤바 자리만큼 보이는 영역이 줄어 마지막 줄이 바 위에 온다. -->
+        <Style Selector="TreeView.compact">
+            <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
+        </Style>
         <Style Selector="TreeView.compact TreeViewItem">
             <Setter Property="MinHeight" Value="24" />
             <Setter Property="Padding" Value="0" />
