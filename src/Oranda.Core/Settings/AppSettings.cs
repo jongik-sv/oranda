@@ -671,7 +671,7 @@ public sealed record SchemaBrowserSettings
     public bool SingleClickPreview { get; init; } = true;
 
     /// <summary>
-    /// 트리의 표·뷰 줄 이름 옆 테이블 명(주석)을 숨긴다(패널의 「테이블 명」 체크를 끈 것). 숨기면 주석을 읽지도 않는다.
+    /// 트리의 표·뷰 줄 이름 옆 테이블 명(주석)을 숨긴다(패널의 「테이블 명」 체크를 끈 것). 숨기면 주석을 읽지도 않는다(필터가 테이블 명으로 찾을 때는 빼고, <see cref="FilterScope"/>).
     /// 「숨김」 으로 두는 까닭: 이 키가 없는 옛 settings.json 을 소스 생성 직렬화기가 false 로 읽어도 기본(보임)이 되게.
     /// </summary>
     public bool HideTableComments { get; init; }

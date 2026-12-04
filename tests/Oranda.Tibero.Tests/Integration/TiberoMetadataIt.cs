@@ -39,6 +39,38 @@ public class TiberoMetadataIt
         Assert.True(onlyOwnTables, "소유자·유형 거르기 밖의 객체가 왔다");
     }
 
+    /// <summary>스키마 브라우저 필터 「컬럼명」·「컬럼 comment」: 접속 계정 표 하나의 열이 소유자 컬럼 글(meta.column_texts)에 모두 있다.</summary>
+    [TiberoItFact]
+    public async Task Column_texts_of_the_login_schema_hold_every_column_of_its_tables()
+    {
+        await using var it = TiberoItSessions.Create();
+        if (it is null)
+        {
+            return;
+        }
+
+        var session = await it.OpenAsync();
+        var user = it.Env.User.ToUpperInvariant();
+        var provider = NewProvider();
+        var texts = await provider.ListColumnTextsAsync(session, user, CancellationToken.None);
+        var tables = await provider.ListObjectsAsync(session, new ObjectQuery { Owner = user, ObjectTypes = ["TABLE"], Limit = 5 }, CancellationToken.None);
+        if (tables.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var table in tables)
+        {
+            var info = await provider.GetTableAsync(session, table, CancellationToken.None);
+            var listed = texts.Where(t => t.Table == table.Name).Select(t => t.Column).ToHashSet(StringComparer.Ordinal);
+            var missing = info.Columns.Where(c => !c.IsInvisible && !listed.Contains(c.Name)).Select(c => c.Name).ToList();
+            Assert.True(missing.Count == 0, $"컬럼 글에 빠진 열이 있다: {missing.Count}개");
+            var comments = info.Columns.Where(c => !string.IsNullOrEmpty(c.Comment)).ToDictionary(c => c.Name, c => c.Comment, StringComparer.Ordinal);
+            var sameComments = texts.Where(t => t.Table == table.Name && comments.ContainsKey(t.Column)).All(t => t.Comment == comments[t.Column]);
+            Assert.True(sameComments, "컬럼 주석이 표 상세와 다르다");
+        }
+    }
+
     /// <summary>
     /// DUAL 은 모든 계정이 읽을 수 있는 사전 표다(PUBLIC 시노님 → SYS 의 표). 시노님 풀이·객체 목록·표 정보·상세를 한 번에 본다.
     /// 시노님 사슬은 3 단계까지 따라가고, 시노님이 없는 서버면 SYS.DUAL 을 쓴다. 목록에 없으면(이 계정에 안 보이면) 아무것도 하지 않는다.
