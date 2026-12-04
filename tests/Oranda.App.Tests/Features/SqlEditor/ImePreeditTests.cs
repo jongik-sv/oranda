@@ -10,7 +10,7 @@ using Oranda.App.Features.SqlEditor;
 namespace Oranda.App.Tests.Features.SqlEditor;
 
 /// <summary>
-/// macOS 한글 조합 글자 표시. 실제 입력기는 헤드리스로 재현할 수 없으므로 입력기가 부르는 길(입력기 클라이언트 요청, SetPreeditText, 확정 TextInput)을 직접 부른다.
+/// macOS·Windows 한글 조합 글자 표시. 실제 입력기는 헤드리스로 재현할 수 없으므로 입력기가 부르는 길(입력기 클라이언트 요청, SetPreeditText, 확정 TextInput)을 직접 부른다.
 /// </summary>
 public sealed class ImePreeditTests
 {
@@ -235,6 +235,45 @@ public sealed class ImePreeditTests
         Assert.Equal("abc한", vm.Text);
         Assert.Equal(["ㄱ"], ShownPreedit(view));
         Assert.Equal([4], view.Preedit.Offsets);
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData(true, false, true)]   // macOS
+    [InlineData(false, true, true)]   // Windows: Avalonia Win32 가 시스템 조합 창을 끄므로 직접 그려야 보인다
+    [InlineData(false, false, false)] // 그 밖(Linux 등)은 확인하지 않아 이전 그대로
+    public void Preedit_is_on_by_default_on_macOS_and_Windows(bool isMacOS, bool isWindows, bool expected)
+        => Assert.Equal(expected, SqlEditorView.PreeditOnByDefault(isMacOS, isWindows));
+
+    [Fact]
+    public Task Windows_IMM32_order_types_each_syllable_once_and_shows_the_one_being_composed() => Ui.Run(() =>
+    {
+        // Avalonia Win32(Imm32InputMethod) 순서: 조합 시작에 SetPreeditText(null, null), 조합마다 SetPreeditText(글자, 커서),
+        // 확정은 SetPreeditText(null, null) → TextInput(확정 글자) → (남은 조합이 있으면) SetPreeditText(새 글자, 커서), 조합 끝에 SetPreeditText(null, null).
+        var (window, view, vm) = Show("abc");
+        vm.Select(3, 0);
+        var client = RequestClient(view)!;
+
+        client.SetPreeditText(null, null); // WM_IME_STARTCOMPOSITION
+        client.SetPreeditText("ㄱ", 1);
+        Assert.Equal(["ㄱ"], ShownPreedit(view));
+        client.SetPreeditText("가", 1);
+        client.SetPreeditText("각", 1);
+        Assert.Equal(["각"], ShownPreedit(view));
+        Assert.Equal("abc", vm.Text);
+
+        client.SetPreeditText(null, null); // 'ㅏ': 종성이 넘어가 「가」 확정, 「가」 조합
+        Type(view, "가");
+        client.SetPreeditText("가", 1);
+        Assert.Equal("abc가", vm.Text);
+        Assert.Equal(["가"], ShownPreedit(view));
+        Assert.Equal([4], view.Preedit.Offsets);
+
+        client.SetPreeditText(null, null); // Space 등으로 확정
+        Type(view, "가");
+        client.SetPreeditText(null, null); // WM_IME_ENDCOMPOSITION
+        Assert.Equal("abc가가", vm.Text);
+        Assert.Empty(ShownPreedit(view));
         window.Close();
     });
 

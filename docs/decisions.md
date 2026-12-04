@@ -640,3 +640,12 @@
 - **Risk**: 끄면 전화·이메일·이름·생년월일 같은 개인정보가 AI 업체로 갈 수 있다(운영에서 「조회+행 값」 과 함께 끄면 특히). 이름 재입력 없이 끌 수 있다. 외부 에이전트 허가는 연결할 때의 값을 담으므로, 연결 뒤에 바꾸면 다음 연결부터 적용된다
 - **Reversible**: yes(필드를 null 로 두면 예전 동작)
 - **Source**: 사용자 요청 2026-11-24(맥 세션)
+
+## D-070 (2026-12-04T03:00:00Z)
+- **Phase**: 회차 밖(사용자 요청, D-042 뒤)
+- **Decision needed**: Windows 에서 한글을 조합하는 동안 글자가 편집기에 보이지 않는 증상(「ㄱ」「ㅏ」「ㄱ」 을 쳐도 다음 글자·영문·숫자·기호를 넣어야 보임)을 D-042 의 macOS 조합 표시로 함께 고칠지
+- **Decision made**: 고친다. `SqlEditorView.PreeditEnabled` 기본값을 `PreeditOnByDefault(IsMacOS, IsWindows)` 로 바꿔 Windows 에서도 입력기 클라이언트를 `PreeditInputMethodClient` 로 감싼다. 표시·지움 규칙은 D-042 그대로다. Linux 는 확인하지 않아 이전 그대로 둔다(D-042 Limits ⑥ 을 이 결정이 대신한다)
+- **Rationale**: Avalonia 12.1.4 Win32(`WindowImpl.AppWndProc`)는 `WM_IME_SETCONTEXT` 에서 `ISC_SHOWUICOMPOSITIONWINDOW` 를 끄고 `WM_IME_STARTCOMPOSITION` 을 DefWindowProc 에 넘기지 않으므로 시스템 조합 창이 뜨지 않는다. 조합 글자는 `Imm32InputMethod.CompositionChanged` 가 `SupportsPreedit` 인 클라이언트에만 `SetPreeditText` 로 보내는데 AvaloniaEdit 클라이언트는 false 라 아무 데도 그려지지 않았다. 확정 순서는 `SetPreeditText(null)` → 확정 `TextInput` → 남은 조합 `SetPreeditText` 로 D-042 Limits ② 의 가정(macOS 와 같은 순서)에 맞는다
+- **Limits**: 헤드리스 시험은 위 IMM32 호출 순서를 직접 불러 확인했다. 실제 MS IME 키보드 확인은 Windows 게시 빌드로 해야 한다. 조합 중 캐럿은 조합 글자 앞에 그려진다(D-042 Limits ④)
+- **Reversible**: yes(기본값을 `OperatingSystem.IsMacOS()` 로 되돌리면 이전 동작)
+- **Source**: 사용자 요청 2026-12-04(맥 세션)

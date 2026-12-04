@@ -5,14 +5,19 @@ using AvaloniaEdit.Editing;
 
 namespace Oranda.App.Features.SqlEditor;
 
-// SqlEditorView 의 일부: macOS 한글 조합 중인 글자를 캐럿 자리에 바로 보여 준다(조합 표시는 ImePreedit.cs).
+// SqlEditorView 의 일부: macOS·Windows 한글 조합 중인 글자를 캐럿 자리에 바로 보여 준다(조합 표시는 ImePreedit.cs).
 //
-// AvaloniaEdit 의 입력기 클라이언트는 SupportsPreedit=false 고정이라 macOS 에서는 조합 중인 글자가 확정 전까지 보이지 않는다.
+// AvaloniaEdit 의 입력기 클라이언트는 SupportsPreedit=false 고정이라 조합 중인 글자가 확정 전까지 보이지 않는다.
+// macOS 입력기는 조합 글자를 SetPreeditText 로만 알려 주고, Avalonia Win32 는 시스템 조합 창(ISC_SHOWUICOMPOSITIONWINDOW)을 꺼 두고
+// SupportsPreedit 인 클라이언트에만 SetPreeditText 를 부르므로 두 플랫폼 모두 앱이 그려야 보인다.
 // AvaloniaEdit 클래스 처리기 뒤에 인스턴스 처리기로 e.Client 를 감싼 클라이언트로 바꿔(포크 없음) 조합 글자를 받는다.
 public partial class SqlEditorView
 {
-    /// <summary>켜짐 여부. macOS 입력기만 확인했으므로 그 밖의 플랫폼(Windows MS IME 등)은 클라이언트를 바꾸지 않는다. 시험이 바꾼다.</summary>
-    internal static bool PreeditEnabled { get; set; } = OperatingSystem.IsMacOS();
+    /// <summary>켜짐 여부. 시험이 바꾼다.</summary>
+    internal static bool PreeditEnabled { get; set; } = PreeditOnByDefault(OperatingSystem.IsMacOS(), OperatingSystem.IsWindows());
+
+    /// <summary>플랫폼 기본값: macOS 와 Windows(IMM32) 는 켠다. 그 밖(Linux 입력기 등)은 확인하지 않았으므로 클라이언트를 바꾸지 않는다.</summary>
+    internal static bool PreeditOnByDefault(bool isMacOS, bool isWindows) => isMacOS || isWindows;
 
     private PreeditPresenter? _preedit;
     private PreeditInputMethodClient? _preeditClient;
