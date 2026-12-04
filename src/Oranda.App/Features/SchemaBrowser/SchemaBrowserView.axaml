@@ -33,6 +33,15 @@
       <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
     </Style>
     <!-- 꺼진 것(트리거·제약·작업 DISABLED, 숨은 열): 흐린 회색 이름(아이콘은 SchemaLookConverter 가 흐리게) -->
+    <!-- 찾을 곳 확인란: 촘촘하게(Fluent 기본 32 → 22, 작은 글꼴) 좁은 패널에서도 한 줄에 들어가게. -->
+    <Style Selector="CheckBox.scope">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+      <Setter Property="Padding" Value="4,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+    </Style>
+    <Style Selector="CheckBox.scope /template/ Grid#RootGrid > Grid"><Setter Property="Height" Value="22" /></Style>
     <Style Selector="TextBlock.dimmed">
       <Setter Property="Foreground" Value="{DynamicResource OrandaIconNeutralBrush}" />
       <Setter Property="Opacity" Value="0.75" />
@@ -56,14 +65,29 @@
     </Border>
     <!-- 읽는 동안 필터 칸 아래 여백에 가는 막대를 겹쳐 보인다(트리가 밀리지 않게 자리를 따로 차지하지 않는다). -->
     <Panel DockPanel.Dock="Top" Margin="4,4,4,0">
+      <StackPanel>
       <DockPanel Margin="0,0,0,3">
         <!-- 체크하면 표·뷰 이름 옆에 테이블 명(주석)을 흐리게 보인다(기본 켬, 설정에 남는다). -->
         <CheckBox x:Name="ShowCommentsCheck" DockPanel.Dock="Right" Margin="6,0,0,0" MinHeight="0" VerticalAlignment="Center"
                   Content="테이블 명" IsChecked="{Binding ShowTableComments, Mode=TwoWay}"
                   ToolTip.Tip="테이블·뷰 이름 옆에 테이블 명(주석) 보이기" AutomationProperties.Name="테이블 명 보이기" />
         <TextBox x:Name="FilterBox" Classes="compact search" VerticalAlignment="Center"
-                 PlaceholderText="이름 필터 (* 와일드카드)" Text="{Binding FilterText, Mode=TwoWay}" AutomationProperties.Name="이름 필터" />
+                 PlaceholderText="필터 (* 와일드카드)" Text="{Binding FilterText, Mode=TwoWay}" AutomationProperties.Name="이름 필터"
+                 ToolTip.Tip="아래 「찾을 곳」 에서 고른 곳(이름·테이블 명·컬럼명·컬럼 comment) 중 하나라도 맞으면 보인다" />
       </DockPanel>
+      <!-- 필터가 찾을 곳(설정에 남는다). 이름 밖을 고르면 표·뷰를 주석·컬럼으로도 찾는다. 켜진 마지막 하나는 끌 수 없게 막는다. -->
+      <WrapPanel x:Name="ScopeRow" Orientation="Horizontal" Margin="0,0,0,3">
+        <TextBlock Text="찾을 곳:" Opacity="0.7" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        <CheckBox x:Name="ScopeNameCheck" Classes="scope" Content="이름" IsChecked="{Binding SearchNames, Mode=TwoWay}" IsEnabled="{Binding CanToggleSearchNames}"
+                  ToolTip.Tip="객체 이름으로 찾기" AutomationProperties.Name="찾을 곳 이름" />
+        <CheckBox x:Name="ScopeTableCommentCheck" Classes="scope" Content="테이블 명" IsChecked="{Binding SearchTableComments, Mode=TwoWay}" IsEnabled="{Binding CanToggleSearchTableComments}"
+                  ToolTip.Tip="테이블·뷰 주석(테이블 명)으로 찾기" AutomationProperties.Name="찾을 곳 테이블 명" />
+        <CheckBox x:Name="ScopeColumnNameCheck" Classes="scope" Content="컬럼명" IsChecked="{Binding SearchColumnNames, Mode=TwoWay}" IsEnabled="{Binding CanToggleSearchColumnNames}"
+                  ToolTip.Tip="컬럼 이름으로 테이블·뷰 찾기(처음 한 번 스키마의 컬럼을 읽는다)" AutomationProperties.Name="찾을 곳 컬럼명" />
+        <CheckBox x:Name="ScopeColumnCommentCheck" Classes="scope" Content="컬럼 comment" IsChecked="{Binding SearchColumnComments, Mode=TwoWay}" IsEnabled="{Binding CanToggleSearchColumnComments}"
+                  ToolTip.Tip="컬럼 주석으로 테이블·뷰 찾기(처음 한 번 스키마의 컬럼을 읽는다)" AutomationProperties.Name="찾을 곳 컬럼 comment" />
+      </WrapPanel>
+      </StackPanel>
       <ProgressBar x:Name="LoadingBar" IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="2" MinHeight="2"
                    VerticalAlignment="Bottom" AutomationProperties.Name="객체 목록을 읽는 중" />
     </Panel>

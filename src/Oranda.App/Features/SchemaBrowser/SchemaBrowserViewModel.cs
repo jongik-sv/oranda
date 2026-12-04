@@ -123,6 +123,9 @@ public sealed partial class SchemaBrowserViewModel : ToolPanelViewModelBase, IDi
 
     /// <summary>소유자별 테이블·뷰 주석(이름 → 주석). INVALID 목록과 같은 때 다시 읽는다(이름·유형 거르기만 바뀌면 그대로 쓴다).</summary>
     private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _commentsByOwner = new(StringComparer.Ordinal);
+
+    /// <summary>소유자별 컬럼 이름·주석(필터 「컬럼명」·「컬럼 comment」). 무거우므로 새로 고침·접속 바뀜에서만 다시 읽는다.</summary>
+    private readonly Dictionary<string, IReadOnlyList<ColumnText>> _columnsByOwner = new(StringComparer.Ordinal);
     private int _generation;
     private int _buildGeneration;
     private int _loadsInFlight;
@@ -429,6 +432,96 @@ public sealed partial class SchemaBrowserViewModel : ToolPanelViewModelBase, IDi
             {
                 _ = ApplyFilterCoreAsync(_filter.InvalidOnly == InvalidOnly, default);
             }
+        }
+    }
+
+    private SchemaSearchScope? _filterScope;
+
+    /// <summary>이름 필터가 찾을 곳(설정 <c>schemaBrowser.filterScope</c>, 기본 이름 + 테이블 명).</summary>
+    public SchemaSearchScope FilterScope => _filterScope ?? SchemaSearchScopes.Parse(Settings?.Current.SchemaBrowser.FilterScope);
+
+    /// <summary>「찾을 곳: 이름」.</summary>
+    public bool SearchNames
+    {
+        get => FilterScope.HasFlag(SchemaSearchScope.Name);
+        set => SetFilterScope(SchemaSearchScope.Name, value);
+    }
+
+    /// <summary>「찾을 곳: 테이블 명」(테이블·뷰 주석).</summary>
+    public bool SearchTableComments
+    {
+        get => FilterScope.HasFlag(SchemaSearchScope.TableComment);
+        set => SetFilterScope(SchemaSearchScope.TableComment, value);
+    }
+
+    /// <summary>「찾을 곳: 컬럼명」.</summary>
+    public bool SearchColumnNames
+    {
+        get => FilterScope.HasFlag(SchemaSearchScope.ColumnName);
+        set => SetFilterScope(SchemaSearchScope.ColumnName, value);
+    }
+
+    /// <summary>「찾을 곳: 컬럼 comment」.</summary>
+    public bool SearchColumnComments
+    {
+        get => FilterScope.HasFlag(SchemaSearchScope.ColumnComment);
+        set => SetFilterScope(SchemaSearchScope.ColumnComment, value);
+    }
+
+    /// <summary>찾을 곳 확인란을 끌 수 있는가: 켜진 마지막 하나는 끌 수 없다(화면은 그 확인란을 흐리게 막는다).</summary>
+    public bool CanToggleSearchNames => FilterScope != SchemaSearchScope.Name;
+
+    public bool CanToggleSearchTableComments => FilterScope != SchemaSearchScope.TableComment;
+
+    public bool CanToggleSearchColumnNames => FilterScope != SchemaSearchScope.ColumnName;
+
+    public bool CanToggleSearchColumnComments => FilterScope != SchemaSearchScope.ColumnComment;
+
+    /// <summary>찾을 곳 하나를 켜고 끈다. 마지막 하나는 끄지 않는다. 필터 글이 있으면 다시 거른다.</summary>
+    private void SetFilterScope(SchemaSearchScope flag, bool on)
+    {
+        var next = on ? FilterScope | flag : FilterScope & ~flag;
+        if (next == FilterScope || next == SchemaSearchScope.None)
+        {
+            return;
+        }
+
+        _filterScope = next;
+        OnPropertyChanged(ScopePropertyName(flag));
+        OnPropertyChanged(nameof(FilterScope));
+        OnPropertyChanged(nameof(CanToggleSearchNames));
+        OnPropertyChanged(nameof(CanToggleSearchTableComments));
+        OnPropertyChanged(nameof(CanToggleSearchColumnNames));
+        OnPropertyChanged(nameof(CanToggleSearchColumnComments));
+        if (Settings is { } settings)
+        {
+            _ = SaveFilterScopeAsync(settings, next);
+        }
+
+        if (!string.IsNullOrWhiteSpace(FilterText) && CurrentSession is not null)
+        {
+            ScheduleFilter();
+        }
+    }
+
+    private static string ScopePropertyName(SchemaSearchScope flag) => flag switch
+    {
+        SchemaSearchScope.Name => nameof(SearchNames),
+        SchemaSearchScope.TableComment => nameof(SearchTableComments),
+        SchemaSearchScope.ColumnName => nameof(SearchColumnNames),
+        _ => nameof(SearchColumnComments),
+    };
+
+    private static async Task SaveFilterScopeAsync(SettingsService settings, SchemaSearchScope scope)
+    {
+        try
+        {
+            var text = SchemaSearchScopes.Format(scope);
+            await settings.UpdateAsync(s => s with { SchemaBrowser = s.SchemaBrowser with { FilterScope = text } }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("스키마 브라우저 「찾을 곳」 선택을 저장하지 못했다: {0}", ex.Message);
         }
     }
 

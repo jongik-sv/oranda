@@ -38,6 +38,15 @@ public class OrandaJsonContextTests
         Assert.Empty(value.SchemaBrowser.ActiveFilters);
         Assert.Equal(new SchemaBrowserSettings { SingleClickPreview = false }, value.SchemaBrowser);
         Assert.False(value.SchemaBrowser.HideTableComments); // 옛 설정 = 테이블 명 보임
+        Assert.Null(value.SchemaBrowser.FilterScope); // 옛 설정 = 찾을 곳 기본값
+    }
+
+    [Fact]
+    public void Filter_scope_round_trips()
+    {
+        var json = JsonSerializer.Serialize(new AppSettings { SchemaBrowser = new SchemaBrowserSettings { FilterScope = "name|columnName" } }, OrandaJsonContext.Default.AppSettings);
+        Assert.Contains("\"filterScope\"", json, StringComparison.Ordinal);
+        Assert.Equal("name|columnName", JsonSerializer.Deserialize(json, OrandaJsonContext.Default.AppSettings)!.SchemaBrowser.FilterScope);
     }
 
     [Fact]

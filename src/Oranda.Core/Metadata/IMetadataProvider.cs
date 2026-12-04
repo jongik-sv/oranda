@@ -42,6 +42,13 @@ public interface IMetadataProvider
         => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>(StringComparer.Ordinal));
 
     /// <summary>
+    /// 소유자 하나의 테이블·뷰 컬럼 이름과 주석(<see cref="ColumnText"/>). 스키마 브라우저 필터가 「컬럼명」·「컬럼 comment」 로 테이블을 찾을 때 한 번 읽어 둔다.
+    /// 기본 구현은 빈 목록(컬럼으로 찾지 않는다).
+    /// </summary>
+    Task<IReadOnlyList<ColumnText>> ListColumnTextsAsync(ISession s, string owner, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ColumnText>>([]);
+
+    /// <summary>
     /// 소유자 하나의 세부 종류·상태 표식(<see cref="ObjectMark"/>, 표식이 있는 객체만). 캐시에 있는 것으로 바로 답하고 서버를 기다리지 않는다:
     /// 캐시의 표식이 지금 목록보다 낡았으면 뒤에서 보조 질의(<c>meta.marks_*</c>)를 시작하고, 끝나면 <see cref="ObjectMarksRefreshed"/> 를 낸다.
     /// 보조 질의가 실패해도(권한·시간 초과) 목록·화면을 막지 않는다(그 표식만 빈다). 기본 구현은 빈 사전(표식 없음).
@@ -133,6 +140,9 @@ public sealed record JavaObjectInfo(DbObjectRef Ref, string LongName, string? St
 /// <see cref="SubName"/> 은 패키지 멤버·파티션 이름 등(없으면 null).
 /// </summary>
 public sealed record DbObjectRef(string Owner, string Name, string ObjectType, string? SubName = null);
+
+/// <summary>테이블·뷰 컬럼 하나의 이름과 주석(<see cref="IMetadataProvider.ListColumnTextsAsync"/>). 주석이 없으면 null.</summary>
+public sealed record ColumnText(string Table, string Column, string? Comment);
 
 /// <summary>객체 목록 조건. 이름 패턴은 SQL LIKE 형식이며 서버 쿼리에 넣는다(TRD 4.7).</summary>
 public sealed record ObjectQuery

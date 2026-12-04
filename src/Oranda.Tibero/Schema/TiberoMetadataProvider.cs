@@ -130,6 +130,16 @@ internal sealed partial class TiberoMetadataProvider : CachedMetadataProvider, I
         return result;
     }
 
+    public async Task<IReadOnlyList<ColumnText>> ListColumnTextsAsync(ISession s, string owner, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(owner);
+        var rows = await RunAsync(s, "meta.column_texts", new Dictionary<string, object?>(StringComparer.Ordinal) { ["owner"] = owner }, ct).ConfigureAwait(false);
+        return [.. rows.Select(r => (Table: Str(r[0]), Column: Str(r[1]), Comment: Str(r[2])))
+            .Where(x => x.Table is not null && x.Column is not null)
+            .Select(x => new ColumnText(x.Table!, x.Column!, string.IsNullOrEmpty(x.Comment) ? null : x.Comment))];
+    }
+
     public async Task<IReadOnlyList<ProcedureInfo>> GetProceduresAsync(ISession s, DbObjectRef obj, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(s);

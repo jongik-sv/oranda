@@ -308,9 +308,79 @@ public sealed partial class SchemaNode : ObservableObject
     }
 }
 
-/// <summary>필터 바 값. 이름 패턴 · 유형 · INVALID 만 · 즐겨찾기만.</summary>
-public sealed record SchemaFilter(string? Text = null, IReadOnlyList<string>? ObjectTypes = null, bool InvalidOnly = false, bool FavoritesOnly = false)
+/// <summary>이름 필터가 찾을 곳(패널의 「찾을 곳」 확인란). 하나라도 맞으면 보인다.</summary>
+[Flags]
+public enum SchemaSearchScope
 {
+    None = 0,
+
+    /// <summary>객체 이름(모든 유형).</summary>
+    Name = 1,
+
+    /// <summary>테이블·뷰 주석(테이블 명).</summary>
+    TableComment = 2,
+
+    /// <summary>테이블·뷰의 컬럼 이름.</summary>
+    ColumnName = 4,
+
+    /// <summary>테이블·뷰의 컬럼 주석.</summary>
+    ColumnComment = 8,
+}
+
+/// <summary>찾을 곳 ↔ 설정 글(<c>name|tableComment|columnName|columnComment</c>).</summary>
+public static class SchemaSearchScopes
+{
+    /// <summary>설정이 없을 때: 이름과 테이블 명.</summary>
+    public const SchemaSearchScope Default = SchemaSearchScope.Name | SchemaSearchScope.TableComment;
+
+    private static readonly (SchemaSearchScope Flag, string Key)[] Keys =
+    [
+        (SchemaSearchScope.Name, "name"),
+        (SchemaSearchScope.TableComment, "tableComment"),
+        (SchemaSearchScope.ColumnName, "columnName"),
+        (SchemaSearchScope.ColumnComment, "columnComment"),
+    ];
+
+    /// <summary>설정 글을 읽는다. null 이면 <see cref="Default"/>, 아무것도 남지 않으면 이름만(필터를 쳐도 트리가 비지 않게). 모르는 낱말은 건너뛴다.</summary>
+    public static SchemaSearchScope Parse(string? text)
+    {
+        if (text is null)
+        {
+            return Default;
+        }
+
+        var scope = SchemaSearchScope.None;
+        foreach (var part in text.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            foreach (var (flag, key) in Keys)
+            {
+                if (string.Equals(part, key, StringComparison.Ordinal))
+                {
+                    scope |= flag;
+                }
+            }
+        }
+
+        return scope == SchemaSearchScope.None ? SchemaSearchScope.Name : scope;
+    }
+
+    public static string Format(SchemaSearchScope scope)
+        => string.Join('|', Keys.Where(k => scope.HasFlag(k.Flag)).Select(k => k.Key));
+
+    /// <summary>이름 밖(주석·컬럼)도 찾는가.</summary>
+    public static bool BeyondNames(SchemaSearchScope scope) => (scope & ~SchemaSearchScope.Name) != SchemaSearchScope.None;
+
+    /// <summary>컬럼(이름·주석)을 찾는가.</summary>
+    public static bool Columns(SchemaSearchScope scope) => (scope & (SchemaSearchScope.ColumnName | SchemaSearchScope.ColumnComment)) != SchemaSearchScope.None;
+}
+
+/// <summary>필터 바 값. 이름 패턴 · 유형 · INVALID 만 · 즐겨찾기만 · 찾을 곳.</summary>
+public sealed record SchemaFilter(string? Text = null, IReadOnlyList<string>? ObjectTypes = null, bool InvalidOnly = false, bool FavoritesOnly = false,
+    SchemaSearchScope Scope = SchemaSearchScope.Name)
+{
+    /// <summary>필터 글이 있고 이름 밖(주석·컬럼)도 찾는다: 서버 이름 조건 없이 목록을 받아 앱에서 거른다.</summary>
+    public bool SearchesBeyondNames => ToLikePattern(Text) is not null && SchemaSearchScopes.BeyondNames(Scope);
+
     /// <summary>거를 유형(빈 목록 = 모든 유형).</summary>
     public IReadOnlyList<string> Types => ObjectTypes ?? [];
 

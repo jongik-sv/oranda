@@ -126,6 +126,20 @@ public partial class MetaCatalogTests
         Assert.Contains("t.comments IS NOT NULL", sql, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(11)]
+    [InlineData(19)]
+    public void Owner_column_texts_bind_only_the_owner_and_read_name_and_comment(int version)
+    {
+        // 스키마 브라우저 필터가 컬럼명·컬럼 comment 로 찾을 때 소유자마다 한 번 부른다: (테이블, 컬럼, 주석) 세 열.
+        var query = Catalog.Get("meta.column_texts", version);
+
+        Assert.Equal(CatalogLicense.None, query.Header.License);
+        Assert.Equal(["owner"], BindName().Matches(query.Sql).Select(m => m.Groups[1].Value).Distinct());
+        Assert.Contains("SELECT c.table_name, c.column_name, cm.comments", query.Sql, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN", query.Sql, StringComparison.Ordinal); // 주석 없는 열도 이름으로 찾는다
+    }
+
     [Fact]
     public void Meta_queries_never_read_password_columns()
     {

@@ -40,6 +40,58 @@ public sealed class SchemaBrowserFilterHeadlessTests
     });
 
     [Fact]
+    public Task Scope_checkboxes_follow_the_view_model_and_the_last_one_is_locked() => HeadlessHost.Run(async () =>
+    {
+        var h = new SchemaBrowserTests.Harness();
+        h.Vm.DebounceMilliseconds = 0;
+        h.Meta.Comments[("SCOTT", "DEPT")] = "부서";
+        await h.Vm.SetSessionAsync(h.Session);
+        var view = new SchemaBrowserView { DataContext = h.Vm };
+        var window = new Window { Width = 400, Height = 600, Content = view };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        CheckBox Check(string name) => view.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Name == name);
+
+        Assert.True(Check("ScopeNameCheck").IsChecked);
+        Assert.True(Check("ScopeTableCommentCheck").IsChecked);
+        Assert.False(Check("ScopeColumnNameCheck").IsChecked);
+        Assert.False(Check("ScopeColumnCommentCheck").IsChecked);
+
+        h.Vm.FilterText = "부서"; // 기본 찾을 곳(이름 + 테이블 명)이면 테이블 명으로 찾힌다
+        var scott = h.Vm.Roots.Single(r => r.Title == "SCOTT");
+        for (var i = 0; i < 50 && scott.Children.Any(c => c.CategoryType != "TABLE"); i++)
+        {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.Equal(["TABLE"], scott.Children.Select(c => c.CategoryType));
+        if (Environment.GetEnvironmentVariable("ORANDA_RENDER_DIR") is { Length: > 0 } dir) // 찾을 곳 줄 배치 확인용
+        {
+            Directory.CreateDirectory(dir);
+            window.UpdateLayout();
+            using var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)view.Bounds.Width, 200));
+            bmp.Render(view);
+#pragma warning disable CS0618 // 렌더 확인용: 새 오버로드가 없는 헤드리스 비트맵
+            bmp.Save(Path.Combine(dir, "schema-filter-scope.png"));
+#pragma warning restore CS0618
+        }
+
+        Check("ScopeColumnNameCheck").IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(h.Vm.SearchColumnNames);
+
+        Check("ScopeTableCommentCheck").IsChecked = false;
+        Check("ScopeColumnNameCheck").IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(Check("ScopeNameCheck").IsEnabled); // 켜진 마지막 하나는 끌 수 없다
+        Assert.True(Check("ScopeTableCommentCheck").IsEnabled);
+        h.Vm.SearchNames = false;
+        Assert.True(h.Vm.SearchNames);
+        window.Close();
+    });
+
+    [Fact]
     public Task Typing_slowly_with_an_open_category_and_a_selected_object_filters_the_tree() => HeadlessHost.Run(async () =>
     {
         var h = new SchemaBrowserTests.Harness();

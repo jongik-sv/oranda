@@ -577,8 +577,11 @@ public abstract partial class CachedMetadataProvider
         }
     }
 
-    /// <summary>SQL LIKE(<c>%</c>, <c>_</c>, 이스케이프 <c>\</c>) 를 정규식으로 옮긴다. 서버 쿼리와 같은 뜻(대소문자 구분)이다.</summary>
-    public static Regex LikeToRegex(string like)
+    /// <summary>
+    /// SQL LIKE(<c>%</c>, <c>_</c>, 이스케이프 <c>\</c>) 를 정규식으로 옮긴다. 기본은 서버 쿼리와 같은 뜻(대소문자 구분)이다.
+    /// <paramref name="ignoreCase"/> 는 주석처럼 대소문자가 섞인 글을 맞출 때 쓴다.
+    /// </summary>
+    public static Regex LikeToRegex(string like, bool ignoreCase = false)
     {
         ArgumentNullException.ThrowIfNull(like);
         var sb = new StringBuilder("^");
@@ -603,7 +606,7 @@ public abstract partial class CachedMetadataProvider
             }
         }
 
-        return new Regex(sb.Append('$').ToString(), RegexOptions.CultureInvariant);
+        return new Regex(sb.Append('$').ToString(), RegexOptions.CultureInvariant | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None));
     }
 
     /// <summary>캐시 행 → 객체 참조(소유자·이름·유형).</summary>

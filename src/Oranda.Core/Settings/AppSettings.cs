@@ -676,6 +676,12 @@ public sealed record SchemaBrowserSettings
     /// </summary>
     public bool HideTableComments { get; init; }
 
+    /// <summary>
+    /// 이름 필터가 찾을 곳(패널의 「찾을 곳」 확인란): <c>name</c>·<c>tableComment</c>·<c>columnName</c>·<c>columnComment</c> 를 <c>|</c> 로 잇는다.
+    /// null(이 키가 없는 옛 설정) = 기본(이름 + 테이블 명). 빈 글 = 모두 끔(앱은 이름만으로 본다).
+    /// </summary>
+    public string? FilterScope { get; init; }
+
     /// <summary>이름 붙여 저장한 트리 필터(오렌지 Schema Browser Filter, TSK-13-10). 모든 접속이 같이 쓴다.</summary>
     public IReadOnlyList<SchemaBrowserFilter> Filters { get => _filters; init => _filters = value ?? []; }
 
@@ -705,11 +711,12 @@ public sealed record SchemaBrowserSettings
         other is not null
         && SingleClickPreview == other.SingleClickPreview
         && HideTableComments == other.HideTableComments
+        && FilterScope == other.FilterScope
         && Filters.SequenceEqual(other.Filters)
         && ContentEquality.SameEntries(ActiveFilters, other.ActiveFilters)
         && ContentEquality.SameEntries(TypeChoices, other.TypeChoices);
 
-    public override int GetHashCode() => HashCode.Combine(SingleClickPreview, HideTableComments, Filters.Count, ActiveFilters.Count, TypeChoices.Count);
+    public override int GetHashCode() => HashCode.Combine(SingleClickPreview, HideTableComments, FilterScope, Filters.Count, ActiveFilters.Count, TypeChoices.Count);
 }
 
 /// <summary>저장 필터의 스키마 범위(오렌지 필터 Schema 탭).</summary>

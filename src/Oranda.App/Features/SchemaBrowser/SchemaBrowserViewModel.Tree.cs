@@ -66,6 +66,7 @@ public sealed partial class SchemaBrowserViewModel
         Interlocked.Increment(ref _generation); // 옛 트리 노드의 읽기는 버린다
         Roots.Clear();
         _commentsByOwner.Clear(); // 새로 고침: 주석도 서버에서 다시 읽는다
+        _columnsByOwner.Clear(); // 컬럼 글(필터 찾을 곳)도
         _marksByOwner.Clear(); // 표식은 스키마를 펼칠 때 다시 읽는다(접속이 바뀌었을 수 있다)
         _favoritesNode = null;
         SelectedNode = null;
@@ -295,7 +296,7 @@ public sealed partial class SchemaBrowserViewModel
     private string? NotImplementedReason(ISession session)
         => DbmsServiceKeys.Reason(_services, session.Profile.Dbms, DbmsServiceArea.Metadata, key => UiText.Current?.TryLookup(key));
 
-    private SchemaFilter BuildFilter() => new(FilterText, Types.SelectedTypes, InvalidOnly, FavoritesOnly);
+    private SchemaFilter BuildFilter() => new(FilterText, Types.SelectedTypes, InvalidOnly, FavoritesOnly, FilterScope);
 
     /// <summary>필터를 적용한다: 이미 불러온 스키마 노드를 비우고 펼쳐 있던 것만 다시 읽는다.</summary>
     public Task ApplyFilterAsync(CancellationToken ct = default) => ApplyFilterCoreAsync(reuseInvalid: false, ct);
@@ -444,11 +445,14 @@ public sealed partial class SchemaBrowserViewModel
     private async Task LoadSchemaAsync(SchemaNode node, ISession session, CancellationToken ct)
     {
         var f = _filter;
+        var namePattern = SchemaFilter.ToLikePattern(f.Text);
+        // 주석·컬럼으로도 찾으면 서버 이름 조건을 빼고 유형만으로 받아 앱에서 거른다(객체 목록은 캐시에서 답하므로 이름 조건이 없어도 무겁지 않다).
+        var beyondNames = f.SearchesBeyondNames;
         var query = new ObjectQuery
         {
             Owner = node.Owner,
             ObjectTypes = SchemaPairs.WithBodies(f.Types), // 패키지를 고르면 본문도(상태 표)
-            NamePattern = SchemaFilter.ToLikePattern(f.Text),
+            NamePattern = beyondNames ? null : namePattern,
             InvalidOnly = f.InvalidOnly,
         };
         var gen = _generation;
@@ -468,16 +472,32 @@ public sealed partial class SchemaBrowserViewModel
             _invalidByOwner[owner] = invalid;
         }
 
-        // 테이블 명: 「테이블 명」 체크가 켜져 있을 때만 읽는다(끄면 서버를 부르지 않는다). 켜면 그때 다시 거르며 읽는다.
-        if (ShowTableComments && node.Owner is { } commentOwner && !(_reuseInvalid && _commentsByOwner.ContainsKey(commentOwner)))
+        // 테이블 명: 「테이블 명」 체크가 켜져 있거나 필터가 테이블 명으로도 찾을 때만 읽는다(끄면 서버를 부르지 않는다). 켜면 그때 다시 거르며 읽는다.
+        var searchComments = beyondNames && f.Scope.HasFlag(SchemaSearchScope.TableComment);
+        if ((ShowTableComments || searchComments) && node.Owner is { } commentOwner && !(_reuseInvalid && _commentsByOwner.ContainsKey(commentOwner)))
         {
             _commentsByOwner[commentOwner] = await ListCommentsAsync(session, commentOwner, ct);
         }
 
+        // 컬럼 글: 필터가 컬럼으로도 찾을 때만, 소유자마다 한 번 읽는다(새로 고침·접속 바뀜에서 다시).
+        if (beyondNames && SchemaSearchScopes.Columns(f.Scope) && node.Owner is { } columnOwner && !_columnsByOwner.ContainsKey(columnOwner))
+        {
+            _columnsByOwner[columnOwner] = await ListColumnTextsAsync(session, columnOwner, ct);
+        }
+
         var objects = await _meta!.ListObjectsAsync(session, query, ct);
+        if (beyondNames && node.Owner is { } textOwner)
+        {
+            var comments = searchComments ? _commentsByOwner.GetValueOrDefault(textOwner) : null;
+            var columns = SchemaSearchScopes.Columns(f.Scope) ? _columnsByOwner.GetValueOrDefault(textOwner) : null;
+            objects = await Task.Run(() => MatchBeyondNames(objects, namePattern!, f.Scope, comments, columns), ct);
+        }
 
         // Java 저장 객체는 객체 목록 캐시와 따로 이 소유자만 묻는다(행 수 제한, JVM 이 없으면 빈 목록). 실패해도 다른 객체는 보인다.
-        var (java, javaCut) = await ListJavaAsync(session, query, ct);
+        // Java 는 표가 아니므로 이름으로만 찾는다(서버 이름 조건을 그대로 둔다). 이름을 찾지 않으면 묻지 않는다.
+        var (java, javaCut) = beyondNames && !f.Scope.HasFlag(SchemaSearchScope.Name)
+            ? ([], false)
+            : await ListJavaAsync(session, query with { NamePattern = namePattern }, ct);
         if (java.Count > 0)
         {
             foreach (var j in java)
@@ -676,6 +696,51 @@ public sealed partial class SchemaBrowserViewModel
         {
             return new Dictionary<string, string>(StringComparer.Ordinal);
         }
+    }
+
+    /// <summary>소유자의 컬럼 이름·주석. 읽지 못하면(권한·끊김) 빈 목록: 이름·테이블 명으로는 그대로 찾는다.</summary>
+    private async Task<IReadOnlyList<ColumnText>> ListColumnTextsAsync(ISession session, string owner, CancellationToken ct)
+    {
+        try
+        {
+            return await _meta!.ListColumnTextsAsync(session, owner, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not ServerStallException) // 서버 응답 없음은 삼키지 않는다: 세션이 끊겨 뒤 읽기도 못 한다
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// 찾을 곳에 따라 거른다: 이름(모든 유형) 또는 표·뷰의 테이블 명·컬럼명·컬럼 comment 중 하나라도 맞으면 남긴다.
+    /// 이름·컬럼명은 서버 이름 조건과 같은 뜻(대소문자 구분, 입력은 대문자로)이고 주석은 대소문자를 가리지 않는다.
+    /// </summary>
+    internal static IReadOnlyList<DbObjectRef> MatchBeyondNames(IReadOnlyList<DbObjectRef> objects, string namePattern, SchemaSearchScope scope,
+        IReadOnlyDictionary<string, string>? tableComments, IReadOnlyList<ColumnText>? columns)
+    {
+        var name = CachedMetadataProvider.LikeToRegex(namePattern);
+        var text = CachedMetadataProvider.LikeToRegex(namePattern, ignoreCase: true);
+        var tables = new HashSet<string>(StringComparer.Ordinal);
+        if (scope.HasFlag(SchemaSearchScope.TableComment) && tableComments is not null)
+        {
+            tables.UnionWith(tableComments.Where(c => text.IsMatch(c.Value)).Select(c => c.Key));
+        }
+
+        if (columns is not null)
+        {
+            var byName = scope.HasFlag(SchemaSearchScope.ColumnName);
+            var byComment = scope.HasFlag(SchemaSearchScope.ColumnComment);
+            tables.UnionWith(columns
+                .Where(c => (byName && name.IsMatch(c.Column)) || (byComment && c.Comment is { } cm && text.IsMatch(cm)))
+                .Select(c => c.Table));
+        }
+
+        var byObjectName = scope.HasFlag(SchemaSearchScope.Name);
+        return [.. objects.Where(o => (byObjectName && name.IsMatch(o.Name)) || (SchemaNode.IsTableLike(o.ObjectType) && tables.Contains(o.Name)))];
     }
 
     /// <summary>트리 줄에 붙일 주석 글: 줄바꿈·연속 공백은 공백 하나로, 길면 <see cref="CommentMaxLength"/> 자에서 자르고 「…」.</summary>

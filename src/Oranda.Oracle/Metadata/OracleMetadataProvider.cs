@@ -105,6 +105,20 @@ internal sealed partial class OracleMetadataProvider : CachedMetadataProvider, I
         return result;
     }
 
+    public async Task<IReadOnlyList<ColumnText>> ListColumnTextsAsync(ISession s, string owner, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(owner);
+        var rows = await QueryAsync(s, "meta.column_texts", c => c.Parameters.Add("owner", owner), ct);
+        return ToColumnTexts(rows);
+    }
+
+    /// <summary><c>meta.column_texts</c> 행(테이블, 컬럼, 주석) → <see cref="ColumnText"/>. 빈 주석은 null.</summary>
+    internal static List<ColumnText> ToColumnTexts(IEnumerable<object?[]> rows) =>
+        [.. rows.Select(r => (Table: Str(r[0]), Column: Str(r[1]), Comment: Str(r[2])))
+            .Where(x => x.Table is not null && x.Column is not null)
+            .Select(x => new ColumnText(x.Table!, x.Column!, string.IsNullOrEmpty(x.Comment) ? null : x.Comment))];
+
     public async Task<IReadOnlyList<ProcedureInfo>> GetProceduresAsync(ISession s, DbObjectRef obj, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(s);

@@ -35,6 +35,15 @@ public sealed class CachedMetadataProviderTests : IAsyncDisposable
     public void Like_pattern_translates_like_the_server(string pattern, string name, bool expected)
         => Assert.Equal(expected, CachedMetadataProvider.LikeToRegex(pattern).IsMatch(name));
 
+    [Theory]
+    [InlineData("%LIST%", "Department list", true)]
+    [InlineData("DEPART%", "department", true)]
+    [InlineData("%사원%", "사원 마스터", true)]
+    [InlineData("A\\_B%", "a_bc", true)]
+    [InlineData("A\\_B%", "axbc", false)]
+    public void Like_pattern_can_ignore_case_for_comments(string pattern, string text, bool expected)
+        => Assert.Equal(expected, CachedMetadataProvider.LikeToRegex(pattern, ignoreCase: true).IsMatch(text));
+
     [Fact]
     public async Task Filled_cache_answers_without_reading_the_server()
     {

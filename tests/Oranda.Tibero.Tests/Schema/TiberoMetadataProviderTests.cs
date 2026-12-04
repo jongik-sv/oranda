@@ -280,6 +280,20 @@ public class TiberoMetadataProviderTests
     }
 
     [Fact]
+    public async Task Column_texts_keep_columns_without_comments_and_bind_the_owner()
+    {
+        var calls = new List<(string Id, IReadOnlyDictionary<string, object?>? Binds)>();
+        var provider = new TiberoMetadataProvider(Recording(calls, _ => Table(["TABLE_NAME", "COLUMN_NAME", "COMMENTS"],
+            ["EMP", "ENAME", "사원명"], ["EMP", "EMPNO", ""], ["DEPT", "LOC", null])));
+        await using var session = Session();
+
+        var texts = await provider.ListColumnTextsAsync(session, "SCOTT", CancellationToken.None);
+
+        Assert.Equal([new ColumnText("EMP", "ENAME", "사원명"), new ColumnText("EMP", "EMPNO", null), new ColumnText("DEPT", "LOC", null)], texts);
+        Assert.Equal(("meta.column_texts", "SCOTT"), (calls[0].Id, calls[0].Binds!["owner"]));
+    }
+
+    [Fact]
     public async Task Package_members_take_their_arguments_and_a_body_reference_reads_the_specification()
     {
         var calls = new List<(string Id, IReadOnlyDictionary<string, object?>? Binds)>();

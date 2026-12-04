@@ -265,6 +265,7 @@ public class SchemaBrowserTests
     {
         var h = new Harness();
         await h.Vm.SetSessionAsync(h.Session);
+        h.Vm.SearchTableComments = false; // 찾을 곳 = 이름만: 서버 이름 조건으로 거른다(주석·컬럼까지 찾으면 앱에서 거른다)
         h.Vm.FilterText = "emp";
         h.Vm.Types.SelectOnly(["TABLE"]);
         h.Vm.InvalidOnly = true;
@@ -306,6 +307,7 @@ public class SchemaBrowserTests
     {
         var h = new Harness();
         await h.Vm.SetSessionAsync(h.Session);
+        h.Vm.SearchTableComments = false; // 찾을 곳 = 이름만: 이름 조건이 서버 질의에 실린다
         var calls = h.Meta.ListObjectsCalls;
         h.Vm.DebounceMilliseconds = 80;
 
@@ -757,6 +759,25 @@ public class SchemaBrowserTests
 
             return Task.FromResult<IReadOnlyDictionary<string, string>>(
                 Comments.Where(c => c.Key.Owner == owner).ToDictionary(c => c.Key.Name, c => c.Value, StringComparer.Ordinal));
+        }
+
+        /// <summary>컬럼 이름·주석(소유자별). 필터 「컬럼명」·「컬럼 comment」 범위가 읽는다.</summary>
+        public List<(string Owner, ColumnText Text)> ColumnTextRows { get; } = [];
+
+        public int ColumnTextCalls { get; private set; }
+
+        /// <summary>참이면 컬럼 글 조회가 실패한다.</summary>
+        public bool FailColumnTexts { get; set; }
+
+        public Task<IReadOnlyList<ColumnText>> ListColumnTextsAsync(ISession s, string owner, CancellationToken ct)
+        {
+            ColumnTextCalls++;
+            if (FailColumnTexts)
+            {
+                throw new InvalidOperationException("ORA-00942");
+            }
+
+            return Task.FromResult<IReadOnlyList<ColumnText>>([.. ColumnTextRows.Where(c => c.Owner == owner).Select(c => c.Text)]);
         }
 
         public int TableCalls { get; private set; }

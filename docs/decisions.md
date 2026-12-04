@@ -649,3 +649,12 @@
 - **Limits**: 헤드리스 시험은 위 IMM32 호출 순서를 직접 불러 확인했다. 실제 MS IME 키보드 확인은 Windows 게시 빌드로 해야 한다. 조합 중 캐럿은 조합 글자 앞에 그려진다(D-042 Limits ④)
 - **Reversible**: yes(기본값을 `OperatingSystem.IsMacOS()` 로 되돌리면 이전 동작)
 - **Source**: 사용자 요청 2026-12-04(맥 세션)
+
+## D-071 (2026-12-04T05:00:00Z)
+- **Phase**: 회차 밖(사용자 요청)
+- **Decision needed**: 스키마 브라우저 이름 필터로 테이블 comment·컬럼명·컬럼 comment 도 찾게 할지, 「테이블 명」(주석 보이기) 체크와 묶을지
+- **Decision made**: 보이기 체크와 따로 「찾을 곳」 확인란 줄(이름·테이블 명·컬럼명·컬럼 comment)을 필터 칸 아래에 둔다. 하나라도 맞으면 보인다(OR). 기본은 이름 + 테이블 명, 설정 `schemaBrowser.filterScope`(`name|tableComment|columnName|columnComment`, null = 기본, 아무것도 없으면 이름만)에 남는다. 켜진 마지막 확인란은 비활성으로 막는다. 이름 밖을 찾으면 객체 목록 질의에서 이름 조건(`NamePattern`)을 빼고 유형으로만 받아 앱에서 거른다(목록은 캐시에서 답한다). 테이블 명은 기존 소유자별 주석(`meta.table_comments`)을, 컬럼은 새 `meta.column_texts`(Oracle 11+ · Tibero, `*_tab_columns` LEFT JOIN `*_col_comments`)를 소유자마다 한 번 읽어 새로 고침·접속 바뀜까지 쓴다. 이름·컬럼명은 서버와 같은 LIKE 뜻(입력 대문자), 주석은 대소문자 무시(`CachedMetadataProvider.LikeToRegex(ignoreCase)`). Java 객체는 이름으로만 찾는다(서버 이름 조건 유지). 필터 칸 안내 글은 「필터 (* 와일드카드)」
+- **Rationale**: 사용자 요청 「테이블 comment, 컬럼 명, 컬럼 comment 를 넣더라도 찾을 수 있으면 좋겠어」. 보이기와 찾기를 한 체크로 묶으면 한글 테이블 명을 보려고 켠 사람이 그 이름으로 찾지 못하므로 나눴다(사용자 동의). 컬럼은 무거워 기본 꺼짐
+- **Risk**: 기본 범위에 테이블 명이 들어가 이름만 찾던 때보다 결과가 늘 수 있다(이름 글자가 주석에 있는 표). 컬럼 범위를 처음 켜면 소유자의 컬럼 전체를 읽는다(테이블 수천 개면 몇 초). 매뉴얼 그림(`schema-browser-tree.png`)에는 아직 찾을 곳 줄이 없다(Windows 재촬영 후속)
+- **Reversible**: yes(설정 키를 지우면 기본, 기능을 빼도 저장 형식은 달라지지 않는다)
+- **Source**: 사용자 요청 2026-12-04(맥 세션)
