@@ -65,6 +65,32 @@ public sealed class SettingsWindowSizeTests
         window.Close();
     });
 
+    [Fact]
+    public Task Opening_resizes_the_window_once_instead_of_once_per_category() => HeadlessHost.Run(async () =>
+    {
+        // 열 때 범주를 하나씩 골라 크기를 재는 동안 창이 범주마다 그 크기로 바뀌면 느린 PC 에서 창이 범주 수만큼 출렁여 보인다.
+        // 재는 동안 창이 따라가지 않으면 열 때 거치는 크기는 처음 크기 잡기 몇 번 + 마지막 한 번뿐이라 범주 수보다 적다
+        // (headless 실측: 고치기 전 16가지, 고친 뒤 5가지, 범주 12개). 크기 바뀜 알림이 늦게 와서 "재는 동안" 을 직접 가릴 수는 없다.
+        var vm = await OpenVm();
+        var window = new SettingsWindow { DataContext = vm };
+        var tabs = window.FindControl<TabControl>("Categories")!;
+        var sizes = new List<Size>();
+        window.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TopLevel.ClientSizeProperty && e.NewValue is Size s && (sizes.Count == 0 || sizes[^1] != s))
+            {
+                sizes.Add(s);
+            }
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Assert.True(sizes.Count < tabs.ItemCount, $"window went through {sizes.Count} sizes for {tabs.ItemCount} categories: {string.Join(" → ", sizes)}");
+        Assert.Equal(0, tabs.SelectedIndex);
+        window.Close();
+    });
+
     [Theory]
     [InlineData(2560)]
     [InlineData(600)]

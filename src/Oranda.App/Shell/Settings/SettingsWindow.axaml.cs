@@ -133,6 +133,10 @@ public partial class SettingsWindow : Window
             limitHeight = Math.Min(limitHeight, owner.Bounds.Height);
         }
 
+        // 재는 동안은 창이 내용을 따라가지 않게 한다: SizeToContent 그대로면 범주를 고를 때마다 실제 창이 그 범주 크기로 바뀌어
+        // 느린 PC 에서 창이 범주 수만큼 출렁여 보인다. 다 잰 뒤 되돌려 한 번만 커지게 한다.
+        var sizeToContent = SizeToContent;
+        SizeToContent = SizeToContent.Manual;
         var start = Categories.SelectedIndex;
         double width = 0, height = 0;
         for (var i = 0; i < Categories.ItemCount; i++)
@@ -152,6 +156,7 @@ public partial class SettingsWindow : Window
 
         root.Width = width;
         root.Height = height;
+        SizeToContent = sizeToContent;
         var centered = false;
         Resized += (_, e) =>
         {
