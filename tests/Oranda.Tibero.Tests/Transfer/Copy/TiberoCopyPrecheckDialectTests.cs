@@ -301,6 +301,17 @@ public sealed partial class TiberoCopyPrecheckDialectTests
     }
 
     [Fact]
+    public void Table_privs_adds_privileges_granted_to_roles_with_the_role_as_grantee()
+    {
+        // Tibero all_tab_privs 는 롤에 준 권한 행을 돌려주지 않는다(2026-12-09 버그 보고 실측 0건): role_tab_privs 의 행을 롤 이름으로 더한다.
+        var sql = Catalog.Get("copy.table_privs", 6, Dbms.Tibero).Sql;
+
+        Assert.Contains("FROM ALL_TAB_PRIVS WHERE OWNER = :OWN AND TABLE_NAME = :TBL", sql, StringComparison.Ordinal);
+        Assert.Contains("UNION ALL", sql, StringComparison.Ordinal);
+        Assert.Contains("SELECT ROLE, PRIVILEGE FROM ROLE_TAB_PRIVS WHERE OWNER = :OWN AND TABLE_NAME = :TBL", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Identity_cols_answers_none_with_the_oracle_columns_without_reading_a_dictionary_view()
     {
         var sql = Catalog.Get("copy.identity_cols", 6, Dbms.Tibero).Sql;

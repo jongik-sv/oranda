@@ -3,6 +3,7 @@ using Oranda.Core.Connection;
 using Oranda.Core.Execution;
 using Oranda.Core.History;
 using Oranda.Core.Sessions;
+using Oranda.Core.Text;
 
 namespace Oranda.Core.Transfer.Copy;
 
@@ -63,6 +64,7 @@ public static class CopyCatalogQueries
     /// 이 세션이 <paramref name="owner"/>.<paramref name="name"/> 에 가진 객체 권한(SELECT·INSERT·UPDATE·DELETE).
     /// 소유자면 모두, 아니면 <c>ALL_TAB_PRIVS</c> 에서 본인·PUBLIC·켜진 롤에 준 권한과 <c>… ANY TABLE</c>(시퀀스는 <c>… ANY SEQUENCE</c>) 시스템 권한을 모은다.
     /// <paramref name="readPrivilege"/> 면 조회만 주는 READ 권한도 SELECT 로 본다(<see cref="ICopyPrecheckDialect.SupportsReadPrivilege"/>).
+    /// 표인데 그래도 SELECT 가 없으면 <see cref="CanSelectAsync"/> 로 한 번 더 확인한다.
     /// </summary>
     public static async Task<HashSet<string>> ReadObjectPrivilegesAsync(IBulkExecutionService bulk, ISqlCatalog catalog, IBulkValueCodec codec,
                                                                         ISession s, SessionAccess access, string owner, string name, string anyKind,
@@ -100,7 +102,37 @@ public static class CopyCatalogQueries
             held.Add("SELECT");
         }
 
+        // 딕셔너리가 놓치는 경로(Tibero all_tab_privs 의 롤 권한, 중첩 롤 등)가 있다: 표를 읽을 수 없다고 판정하기 전에 데이터를 읽지 않는
+        // 문장을 실제로 보내 본다. 서버는 구문 분석 때 SELECT 권한을 따지므로 통과하면 읽을 수 있다.
+        if (anyKind == "TABLE" && !held.Contains("SELECT") && await CanSelectAsync(bulk, s, owner, name, ct).ConfigureAwait(false))
+        {
+            held.Add("SELECT");
+        }
+
         return held;
+    }
+
+    /// <summary>
+    /// <c>SELECT 1 FROM "OWN"."TBL" WHERE 1 = 0</c> 이 오류 없이 끝나는가. 행을 읽지 않는다. 취소는 그대로 던지고, 다른 실패(권한 없음·없는 표)는 false.
+    /// </summary>
+    public static async Task<bool> CanSelectAsync(IBulkExecutionService bulk, ISession s, string owner, string name, CancellationToken ct)
+    {
+        var sql = $"SELECT 1 FROM {SqlIdentifier.QuoteAlways(owner)}.{SqlIdentifier.QuoteAlways(name)} WHERE 1 = 0";
+        try
+        {
+            await QueryAsync(bulk, s, sql, new Dictionary<string, BindValue>(StringComparer.Ordinal), ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // 어떤 실패든 「읽을 수 없음」으로 본다: 판정은 딕셔너리 결과(권한 없음)로 남는다
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return false;
+        }
     }
 }
 

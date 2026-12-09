@@ -658,3 +658,12 @@
 - **Risk**: 기본 범위에 테이블 명이 들어가 이름만 찾던 때보다 결과가 늘 수 있다(이름 글자가 주석에 있는 표). 컬럼 범위를 처음 켜면 소유자의 컬럼 전체를 읽는다(테이블 수천 개면 몇 초). 매뉴얼 그림(`schema-browser-tree.png`)에는 아직 찾을 곳 줄이 없다(Windows 재촬영 후속)
 - **Reversible**: yes(설정 키를 지우면 기본, 기능을 빼도 저장 형식은 달라지지 않는다)
 - **Source**: 사용자 요청 2026-12-04(맥 세션)
+
+## D-072 (2026-12-09T03:00:00Z)
+- **Phase**: 회차 밖(사용자 버그 보고, 0.1.37 Windows · Tibero 6)
+- **Decision needed**: Tibero 원본 계정이 업무 테이블 SELECT 를 롤로만 받았을 때 데이터 복사 사전 점검이 「원본 읽기 권한 없음」(`SourceNoSelect`)으로 막는 문제를 어떻게 고칠지
+- **Decision made**: ① Tibero `copy.table_privs` 에 `ROLE_TAB_PRIVS`(ROLE·PRIVILEGE, OWNER·TABLE_NAME 조건)를 `UNION ALL` 로 더한다. 호출부(`SessionAccess.IsGrantee`)는 그대로 롤 이름을 켜진 롤과 맞춘다. ② `CopyCatalogQueries.ReadObjectPrivilegesAsync` 가 표(`TABLE`)인데 SELECT 가 없으면 `SELECT 1 FROM "OWN"."TBL" WHERE 1 = 0` 을 그 세션에 보내 보고, 오류 없이 끝나면 SELECT 로 본다(취소는 그대로 던짐, 다른 실패는 없음). Oracle·Tibero 공통이며 원본·대상 모두 SELECT 판정에만 쓴다
+- **Rationale**: 보고 실측에서 Tibero `ALL_TAB_PRIVS` 는 롤에 준 행을 0건 주었고 `ROLE_TAB_PRIVS` 는 켜진 롤의 4건을 주었다(Oracle 의 `ALL_TAB_PRIVS` 는 켜진 롤의 행도 준다). ②는 딕셔너리가 놓치는 다른 경로(중첩 롤 등)에서 읽을 수 있는 표를 막지 않기 위해서다. 서버는 구문 분석 때 SELECT 권한을 따지므로 행을 읽지 않아도 판정된다
+- **Limits**: Tibero `ROLE_TAB_PRIVS` 의 `COLUMN_NAME` 열은 확인하지 못해 쓰지 않았다. 롤에 열 단위 INSERT·UPDATE 만 준 경우 표 단위로 셀 수 있다(점검은 통과하고 실행에서 권한 오류). 쓰기 권한(INSERT·UPDATE·DELETE)은 행을 바꾸지 않고 확인할 문장이 없어 ①만 고친다. Tibero 서버 시험은 회사망 밖이라 돌리지 못했다
+- **Reversible**: yes
+- **Source**: 사용자 버그 보고 「Tibero 데이터 복사 사전 점검: 롤로 받은 SELECT 권한을 '원본 읽기 권한 없음'으로 오판정」(2026-12-09)
