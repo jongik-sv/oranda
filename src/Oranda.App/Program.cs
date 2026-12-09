@@ -33,9 +33,23 @@ sealed class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+        if (MacRenderingOverride(Environment.GetEnvironmentVariable("ORANDA_MAC_RENDERING")) is { } mode)
+        {
+            builder = builder.With(new AvaloniaNativePlatformOptions { RenderingMode = mode });
+        }
 #if DEBUG
         builder = builder.WithDeveloperTools();
 #endif
         return builder;
     }
+
+    /// <summary>진단용: macOS 그리기 방식을 환경 변수 ORANDA_MAC_RENDERING(metal·opengl·software)으로 바꾼다. 기본(비었거나 모르는 값)은 Avalonia 기본(Metal → OpenGL → Software).
+    /// 캐럿이 깜박일 때 창 전체가 연해졌다 진해지는 증상이 그리기 방식 탓인지 가르는 데 쓴다.</summary>
+    internal static AvaloniaNativeRenderingMode[]? MacRenderingOverride(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "metal" => [AvaloniaNativeRenderingMode.Metal, AvaloniaNativeRenderingMode.Software],
+        "opengl" => [AvaloniaNativeRenderingMode.OpenGl, AvaloniaNativeRenderingMode.Software],
+        "software" => [AvaloniaNativeRenderingMode.Software],
+        _ => null,
+    };
 }
