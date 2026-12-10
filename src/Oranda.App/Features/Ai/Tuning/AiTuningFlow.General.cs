@@ -29,7 +29,9 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// 보이는 접속은 없지만(<paramref name="Context"/> 가 null) 활성 SQL 탭이 접속이 닫힌 접속에 묶여 있다. 그 접속이 운영이거나 저장소에서 찾을 수 없으면 참이다. 「연결 없음」(탭 자체가 없거나 접속이 묶이지 않음)과 달리 값을 가려 보낼 수 없는 기타 CLI 는 이때 보내지 않는다.
 /// 다른 종류의 대화는 이 값을 보지 않는다(글을 가리지 않는 동작은 그대로).
 /// </param>
-public sealed record AiGeneralScope(AiContext? Context, bool Masking, Guid? ConnectionId = null, bool? SqlDocumentActive = null, bool UnsafeBinding = false);
+/// <param name="Dbms">접속 대상 DBMS 종류(위키 실행 프롬프트의 「DB」). 모르면 null.</param>
+/// <param name="Schema">접속 스키마(위키 실행 프롬프트의 「접속 스키마」, 접속 사용자를 대문자로). 모르면 null.</param>
+public sealed record AiGeneralScope(AiContext? Context, bool Masking, Guid? ConnectionId = null, bool? SqlDocumentActive = null, bool UnsafeBinding = false, Dbms? Dbms = null, string? Schema = null);
 
 /// <summary>
 /// 일반 대화: 튜닝을 시작하지 않고 대화 창에 쓴 글(과 이미지)을 그대로 AI 에게 보낸다. 튜닝과 같은 드라이버 경로·프로필 선택·이미지 확인·감사를 쓰되,
@@ -76,6 +78,14 @@ public sealed partial class AiTuningFlow
 
     private async Task GeneralFollowUpAsync(ChatFollowUp followUp, CancellationToken ct)
     {
+        // 이 접속에 위키가 켜져 있고 보낼 곳이 Claude Code 면 이 글은 위키로 간다(설계 결정 3). 그 밖에는 아래 일반 대화 그대로.
+        if (settings?.Invoke()?.Wiki.Entries.Count > 0 && await WikiFollowUpAsync(followUp, ct).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        _wikiResume = null; // 위키 없이 보낸다: 위키의 되묻기를 이어 가지 않는다
+
         if (_preparing)
         {
             chat.AddAssistantText("앞서 보낸 글을 준비하는 중입니다. 끝난 뒤 다시 보내세요.");

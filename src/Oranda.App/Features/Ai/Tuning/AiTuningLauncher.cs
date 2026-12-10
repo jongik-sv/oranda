@@ -487,7 +487,9 @@ public sealed class AiTuningLauncher(IServiceProvider services)
             AiAccessPolicy.MaskLiterals(latest, globalMask, localAi: false), // 「로컬 AI」 판단은 보낼 곳을 읽는 흐름이 한다
             latest.Id,
             sqlDocumentActive,
-            UnsafeBinding: await UnsafeBindingAsync(ct).ConfigureAwait(true)); // 보이는 접속이 있어도 접속을 기다리는 PL/SQL 문서는 닫는다
+            UnsafeBinding: await UnsafeBindingAsync(ct).ConfigureAwait(true), // 보이는 접속이 있어도 접속을 기다리는 PL/SQL 문서는 닫는다
+            Dbms: latest.Dbms,
+            Schema: string.IsNullOrWhiteSpace(latest.User) ? null : latest.User.Trim().ToUpperInvariant()); // 위키 프롬프트의 DB·접속 스키마
     }
 
     /// <summary>
@@ -717,7 +719,10 @@ public sealed class AiTuningLauncher(IServiceProvider services)
             GeneralContextAsync,
             (context, vault) => NewSessionFor(general: true, context, vault), // 일반 대화는 바인드 값이 없다(앞 튜닝의 값이 섞이지 않게)
             ConfirmTextAsync,
-            services.GetService(typeof(IAgentGate)) as IAgentGate); // 기타 CLI 명령의 문맥 미리 읽기(도구와 같은 관문)
+            services.GetService(typeof(IAgentGate)) as IAgentGate, // 기타 CLI 명령의 문맥 미리 읽기(도구와 같은 관문)
+            services.GetService(typeof(Oranda.Core.Ai.Wiki.IWikiAgentRunner)) as Oranda.Core.Ai.Wiki.IWikiAgentRunner, // 위키 칩이 켜졌을 때의 실행기(등록이 없으면 위키로 보내지 않는다)
+            services.GetService(typeof(IWikiConsentGate)) as IWikiConsentGate, // 위키로 보내기 전의 확인
+            (message, token) => SqlEditorHost.Current.Dialogs.ConfirmAsync(message, token)); // 위키 답이 쓰기 문장일 때 넣을지 묻는다
         _flow.Attach(followUps: false); // 이어 말하기는 EnsureChat 이 먼저 받아 넘긴다(사용할 수 없는 원인을 확인하려고)
         return _flow;
     }

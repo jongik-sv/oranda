@@ -64,6 +64,9 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// 도구 호출 관문. 기타 CLI 에는 도구가 없어 AI 명령의 문맥을 프롬프트 전에 앱이 이 관문으로 미리 읽는다(감사·허용 수준·취소·제한 시간은 관문 그대로).
 /// null 이면 미리 읽을 길이 없으므로 미리 읽어야 하는 기타 CLI 명령은 보내지 않는다.
 /// </param>
+/// <param name="wikiRunner">위키 폴더에서 에이전트를 띄우는 실행기(설계 2026-12-10-llm-wiki-connection §6). null 이면 위키 칩이 켜져 있어도 위키로 보내지 않는다.</param>
+/// <param name="wikiConsent">위키로 보내기 전의 확인(<see cref="IWikiConsentGate"/>). null 이면 확인할 길이 없으므로 위키로 보내지 않는다.</param>
+/// <param name="confirmWrite">예·아니오 확인 창(위키 답이 쓰기 문장일 때 편집기에 넣을지 묻는다). null 이면 쓰기 문장은 넣지 않는다.</param>
 public sealed partial class AiTuningFlow(
     IEditorContext editor,
     IAiDriver driver,
@@ -83,7 +86,10 @@ public sealed partial class AiTuningFlow(
     Func<CancellationToken, Task<AiGeneralScope>>? generalContext = null,
     Func<AiContext, LiteralVault?, AgentSession?>? generalSessionFactory = null,
     Func<AiImageSendNotice, CancellationToken, Task<bool>>? confirmText = null,
-    IAgentGate? gate = null)
+    IAgentGate? gate = null,
+    Oranda.Core.Ai.Wiki.IWikiAgentRunner? wikiRunner = null,
+    IWikiConsentGate? wikiConsent = null,
+    Func<string, CancellationToken, Task<bool>>? confirmWrite = null)
 {
     /// <summary>도구를 부르는 횟수 예산(프롬프트로 알린다).</summary>
     public const int ToolBudget = 12;

@@ -2277,5 +2277,19 @@
   "찾을 곳 컬럼 comment": "Search in column comments",
   "오른쪽 ▾ 의 「찾을 곳」 에서 고른 곳(이름·테이블 명·컬럼명·컬럼 comment) 중 하나라도 맞으면 보인다": "Shows objects that match in any place chosen in \"Search in\" from the ▾ on the right (name, table name, column name, column comment)",
   "찾을 곳 고르기 (이름·테이블 명·컬럼명·컬럼 comment)": "Choose where to search (name, table name, column name, column comment)",
-  "찾을 곳": "Search in"
+  "찾을 곳": "Search in",
+  "위키는 Claude Code 로만 실행할 수 있어 위키 없이 답합니다. 위키를 쓰려면 AI 모델을 Claude Code 로 바꾸세요.": "Wikis run only with Claude Code, so this answer is given without the wiki. Switch the AI model to Claude Code to use the wiki.",
+  "위키를 실행할 수 없어 보내지 않았습니다. 위키 칩을 끄면 위키 없이 답합니다.": "The wiki cannot be run, so nothing was sent. Turn the wiki chip off to get an answer without the wiki.",
+  "위키로는 이미지를 보낼 수 없습니다. 이미지를 빼고 다시 보내세요.": "Images cannot be sent to a wiki. Remove the images and send again.",
+  "이 위키는 스킬 방식인데 고른 스킬이 없습니다. 위키 칩에서 방식을 다시 고르세요.": "This wiki uses a skill, but no skill is chosen. Choose the method again from the wiki chip.",
+  "위키로 보내도 된다는 확인을 받지 못해 보내지 않았습니다.": "Sending to the wiki was not confirmed, so nothing was sent.",
+  "쓰기 문장입니다. 편집기에 넣을까요? (실행하지 않습니다)": "This is a write statement. Insert it into the editor? (It will not be run.)",
+  "위키 SQL 넣기": "Insert wiki SQL",
+  "SQL 을 편집기에 넣었습니다. 실행하지 않았습니다.": "The SQL was inserted into the editor. It was not run.",
+  "SQL 을 편집기에 넣지 않았습니다(미리보기에서 거절했거나 이 탭에는 넣을 수 없습니다).": "The SQL was not inserted into the editor (rejected in the preview, or this tab cannot take it).",
+  "쓰기 문장이라 편집기에 넣지 않았습니다.": "It is a write statement, so it was not inserted into the editor.",
+  "SQL 블록에 문장이 여럿이라 편집기에 넣지 않았습니다. 필요한 문장을 골라 넣으세요.": "The SQL block has several statements, so nothing was inserted into the editor. Pick the statement you need and insert it.",
+  "답에 SQL 블록이 없어 편집기에 넣지 않았습니다.": "The answer has no SQL block, so nothing was inserted into the editor.",
+  "SQL 을 넣을 편집기 탭이 없어 답에만 보입니다. SQL 탭을 연 뒤 답의 SQL 을 복사해 쓰세요.": "There is no editor tab to insert the SQL into, so it is shown only in the answer. Open an SQL tab and copy the SQL from the answer.",
+  "위키가 되물었습니다. 답을 보내면 같은 위키 세션에서 이어 갑니다.": "The wiki asked a question back. Send your reply to continue in the same wiki session."
 }
