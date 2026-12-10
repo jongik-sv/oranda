@@ -362,6 +362,7 @@ public sealed record AiSettings
     private readonly AiSetupSettings _setup = new();
 
     /// <summary>위키 연결(<c>ai.wiki</c>, 설계 2026-12-10-llm-wiki-connection). 키가 없는 옛 파일·null = 기본값(등록 없음).</summary>
+    [JsonConverter(typeof(Oranda.Core.Ai.Wiki.TolerantAiWikiSettingsConverter))]
     public Oranda.Core.Ai.Wiki.AiWikiSettings Wiki { get => _wiki; init => _wiki = value ?? new(); }
 
     private readonly Oranda.Core.Ai.Wiki.AiWikiSettings _wiki = new();
