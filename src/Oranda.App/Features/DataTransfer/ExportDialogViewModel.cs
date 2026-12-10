@@ -28,11 +28,26 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     private readonly IDataTransferService _service;
     private readonly ExportSource? _source;
     private readonly ResultGridModel? _grid;
+    private readonly IReadOnlyList<ExportResultItem> _results;
+    private readonly bool _canAllRowsSingle;
+    private readonly string _singleLoadedLabel;
+    private readonly string _baseName;
+    private readonly DateTime _now;
     private CancellationTokenSource? _cts;
 
+    /// <summary>폴더 모드(모든 결과·결과마다 파일)로 바꾸기 전의 파일 경로. 파일 모드로 돌아갈 때 이름을 되살린다.</summary>
+    private string? _fileBeforeFolder;
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsInsert), nameof(IsXlsx), nameof(HasHeaderOption), nameof(SuggestedExtension), nameof(SelectedFormatOption))]
+    [NotifyPropertyChangedFor(nameof(IsInsert), nameof(IsXlsx), nameof(HasHeaderOption), nameof(SuggestedExtension), nameof(SelectedFormatOption),
+        nameof(IsFolderTarget), nameof(ShowInsertTableBox), nameof(ShowInsertTables), nameof(ShowSheetName), nameof(ShowFolderHint))]
     private TransferFormat _format = TransferFormat.Csv;
+
+    /// <summary>「모든 결과」(이번 실행의 결과 탭 전부)를 내보낸다. 결과가 둘 이상일 때만 고를 수 있다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsThisResult), nameof(IsAllResults), nameof(CanAllRows), nameof(SelectionEnabled), nameof(ShowFetchedAll), nameof(LoadedLabel),
+        nameof(IsFolderTarget), nameof(ShowInsertTableBox), nameof(ShowInsertTables), nameof(ShowSheetName), nameof(ShowFolderHint))]
+    private bool _exportAll;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAllRows), nameof(IsLoadedRows), nameof(IsFetchedAll), nameof(IsSelection), nameof(ScopeHint))]
@@ -83,8 +98,9 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     /// <param name="format">처음 고를 형식(<see cref="ExcelExportPlan.StartFormat"/>).</param>
     /// <param name="openAfter">「내보낸 뒤 열기」 처음 값. null 이면 <see cref="ExcelExportPlan.StartOpenAfter"/>.</param>
     /// <param name="now">기본 파일 이름의 시각(시험용). null 이면 지금.</param>
+    /// <param name="results">이번 실행의 결과 탭들(탭 순서). 둘 이상이면 「모든 결과」 를 고를 수 있다.</param>
     public ExportDialogViewModel(IDataTransferService service, ExportSource? source, ResultGridModel? grid, TransferFormat format,
-        bool? openAfter = null, DateTime? now = null)
+        bool? openAfter = null, DateTime? now = null, IReadOnlyList<ExportResultItem>? results = null)
     {
         ArgumentNullException.ThrowIfNull(service);
         if (source is null && grid is not { HasResult: true })
@@ -95,6 +111,8 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
         _service = service;
         _source = source;
         _grid = grid is { HasResult: true } ? grid : null;
+        _results = results ?? [];
+        _now = now ?? DateTime.Now;
 
         FormatOptions =
         [
@@ -106,17 +124,17 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
         ];
 
         // 범위: 질의를 알면 전체 행, 앱 안 거르기가 걸려 있으면 보이는 행(눈에 보이는 것이 기본), 질의를 모르면 불러온 행.
-        CanAllRows = source is not null;
+        _canAllRowsSingle = source is not null;
         HasGrid = _grid is not null;
         var loaded = _grid is null ? 0 : ExcelExportPlan.LoadedRows(_grid);
         var (selRows, selCols) = _grid is null ? (0L, 0) : ExcelExportPlan.SelectionSize(_grid);
         HasFetchedAll = _grid is { IsLocalFiltered: true };
         CanSelection = selRows > 0 && selCols > 0;
-        LoadedLabel = HasFetchedAll ? ExportText.ScopeVisible(loaded) : ExportText.ScopeLoaded(loaded);
+        _singleLoadedLabel = HasFetchedAll ? ExportText.ScopeVisible(loaded) : ExportText.ScopeLoaded(loaded);
         FetchedLabel = HasFetchedAll ? ExportText.ScopeFetched(ExcelExportPlan.FetchedRows(_grid!)) : string.Empty;
         SelectionLabel = CanSelection ? ExportText.ScopeSelection(selRows, selCols) : ExportText.ScopeNoSelection;
-        AllRowsTip = CanAllRows ? ExportText.HintServer : ExportText.AllRowsUnavailable;
-        _scope = !CanAllRows || HasFetchedAll ? ExcelExportScope.LoadedRows : ExcelExportScope.AllRows;
+        AllRowsTip = _canAllRowsSingle ? ExportText.HintServer : ExportText.AllRowsUnavailable;
+        _scope = !_canAllRowsSingle || HasFetchedAll ? ExcelExportScope.LoadedRows : ExcelExportScope.AllRows;
 
         // 이름: 그리드 열의 기준 표 → 질의가 알려 준 표 → 「조회결과」. 시트 이름도 같다(「Excel 로 내보내기」 와 같은 규칙).
         Title = (_grid is null ? null : ExcelExportPlan.TableNameOf(_grid.Columns)) ?? source?.SuggestedTableName ?? ExportText.DefaultBaseName;
@@ -124,8 +142,9 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
         _insertTableName = source?.SuggestedTableName ?? (_grid is null ? null : ExcelExportPlan.TableNameOf(_grid.Columns)) ?? "TABLE_NAME";
         _format = format;
         _openAfter = openAfter ?? ExcelExportPlan.StartOpenAfter(format);
-        var baseName = source?.SuggestedFileName ?? Title;
-        _filePath = Path.Combine(ExcelExportPlan.DefaultFolder(), ExcelExportPlan.DefaultFileName(baseName, now ?? DateTime.Now, Extension(format)));
+        _baseName = source?.SuggestedFileName ?? Title;
+        _filePath = Path.Combine(ExcelExportPlan.DefaultFolder(), ExcelExportPlan.DefaultFileName(_baseName, _now, Extension(format)));
+        AllResultsLabel = ExportText.TargetAll(_results.Count);
     }
 
     public IReadOnlyList<ExportFormatOption> FormatOptions { get; }
@@ -159,14 +178,71 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     /// <summary>결과 그리드가 있어 그리드 범위(불러온 행·선택)를 고를 수 있으면 true.</summary>
     public bool HasGrid { get; }
 
-    public bool CanAllRows { get; }
+    /// <summary>「전체 행」 을 고를 수 있다: 이 결과는 질의를 알 때, 모든 결과는 다시 실행할 수 있는 결과가 하나라도 있을 때.</summary>
+    public bool CanAllRows => ExportAll ? _results.Any(r => r.Source is not null) : _canAllRowsSingle;
 
     public bool CanSelection { get; }
+
+    /// <summary>「선택한 셀」 단추를 켠다(모든 결과에는 뜻이 없어 끈다).</summary>
+    public bool SelectionEnabled => CanSelection && !ExportAll;
+
+    /// <summary>「가져온 전체」 단추를 보인다(거르기가 걸린 이 결과만).</summary>
+    public bool ShowFetchedAll => HasFetchedAll && !ExportAll;
+
+    // ---- 내보낼 대상(이 결과 / 모든 결과) ----
+
+    /// <summary>이번 실행의 결과가 둘 이상이라 「모든 결과」 를 고를 수 있다(그때만 「대상」 줄이 보인다).</summary>
+    public bool HasMultipleResults => _results.Count > 1;
+
+    /// <summary>「모든 결과 (N개)」.</summary>
+    public string AllResultsLabel { get; }
+
+    public bool IsThisResult
+    {
+        get => !ExportAll;
+        set
+        {
+            if (value)
+            {
+                ExportAll = false;
+            }
+        }
+    }
+
+    public bool IsAllResults
+    {
+        get => ExportAll;
+        set
+        {
+            if (value && HasMultipleResults)
+            {
+                ExportAll = true;
+            }
+        }
+    }
+
+    /// <summary>저장 위치가 폴더다: 모든 결과를 결과마다 파일 하나로 쓰는 형식(CSV·TSV·JSON).</summary>
+    public bool IsFolderTarget => ExportAll && ExportAllPlan.IsPerFile(Format);
+
+    /// <summary>INSERT 「테이블 이름」 입력 칸(이 결과만). 모든 결과는 결과마다 정한 이름을 <see cref="InsertTables"/> 로 보인다.</summary>
+    public bool ShowInsertTableBox => IsInsert && !ExportAll;
+
+    public bool ShowInsertTables => IsInsert && ExportAll;
+
+    /// <summary>모든 결과 INSERT 의 결과별 표 이름(「결과 1 → EMP, 결과 2 → DEPT」).</summary>
+    public string InsertTables => ExportText.InsertTables(string.Join(", ", _results.Select(r => r.Title + " → " + ExportAllPlan.TableName(r))));
+
+    /// <summary>시트 이름 칸(이 결과만). 모든 결과는 결과 탭 제목이 시트 이름이다.</summary>
+    public bool ShowSheetName => IsXlsx && !ExportAll;
+
+    public string FolderHint { get; } = ExportText.FolderHint;
+
+    public bool ShowFolderHint => IsFolderTarget;
 
     /// <summary>앱 안 거르기가 걸려 「가져온 전체」를 고를 수 있으면 true(그때만 화면에 보인다).</summary>
     public bool HasFetchedAll { get; }
 
-    public string LoadedLabel { get; }
+    public string LoadedLabel => ExportAll ? ExportText.ScopeLoadedAll : _singleLoadedLabel;
 
     public string FetchedLabel { get; }
 
@@ -205,12 +281,36 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     // ---- 저장 위치 ----
 
     /// <summary>저장할 수 없는 경로면 그 이유, 괜찮으면 null.</summary>
-    public string? PathError => ValidatePath(FilePath, Directory.Exists).Error;
+    public string? PathError => IsFolderTarget ? ValidateFolder(FilePath, Directory.Exists) : ValidatePath(FilePath, Directory.Exists).Error;
 
     public bool HasPathError => PathError is not null;
 
     /// <summary>저장은 되지만 알려야 할 것(같은 이름의 파일을 덮어씀).</summary>
-    public string? PathWarning => PathError is null && File.Exists(FilePath.Trim()) ? ExportText.PathExists : null;
+    public string? PathWarning => PathError is not null ? null
+        : IsFolderTarget ? (PlannedFiles().Any(File.Exists) ? ExportText.FolderFilesExist : null)
+        : File.Exists(FilePath.Trim()) ? ExportText.PathExists : null;
+
+    /// <summary>폴더 모드에서 만들 파일들(결과마다 하나).</summary>
+    private IEnumerable<string> PlannedFiles() =>
+        ExportAllPlan.FileNames(_results.Select(r => (string?)r.Title).ToList(), SuggestedExtension).Select(n => Path.Combine(FilePath.Trim(), n));
+
+    /// <summary>폴더 경로 검사: 비었는지, 전체 경로인지, 있는지. 괜찮으면 null.</summary>
+    public static string? ValidateFolder(string? path, Func<string, bool> folderExists)
+    {
+        ArgumentNullException.ThrowIfNull(folderExists);
+        var p = path?.Trim() ?? string.Empty;
+        if (p.Length == 0)
+        {
+            return ExportText.FolderEmpty;
+        }
+
+        if (!Path.IsPathFullyQualified(p))
+        {
+            return ExportText.PathNotRooted;
+        }
+
+        return folderExists(p) ? null : ExportText.PathNoFolder(p);
+    }
 
     public bool HasPathWarning => PathWarning is not null;
 
@@ -276,12 +376,78 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     /// <summary>형식을 바꾸면 경로 끝의 확장자도 그 형식으로 바꾼다(사용자가 다른 확장자를 적었으면 그대로).</summary>
     partial void OnFormatChanged(TransferFormat oldValue, TransferFormat newValue)
     {
+        var wasFolder = ExportAll && ExportAllPlan.IsPerFile(oldValue);
+        if (wasFolder != IsFolderTarget)
+        {
+            Reshape(wasFolder, ExportAll, ExportAll);
+            return;
+        }
+
+        if (IsFolderTarget)
+        {
+            PathChanged(); // 만들 파일 이름의 확장자가 바뀌었다
+            return;
+        }
+
         var path = FilePath;
         var old = Extension(oldValue);
         if (path.EndsWith(old, StringComparison.OrdinalIgnoreCase))
         {
             FilePath = path[..^old.Length] + Extension(newValue);
         }
+    }
+
+    /// <summary>「이 결과」·「모든 결과」 를 바꾼다: 모든 결과에 뜻이 없는 범위(선택·가져온 전체)는 풀고, 저장 위치를 파일·폴더에 맞춘다.</summary>
+    partial void OnExportAllChanged(bool value)
+    {
+        if ((value && Scope is ExcelExportScope.Selection or ExcelExportScope.FetchedAll) || (!CanAllRows && Scope == ExcelExportScope.AllRows))
+        {
+            Scope = CanAllRows ? ExcelExportScope.AllRows : ExcelExportScope.LoadedRows;
+        }
+
+        var wasFolder = !value && ExportAllPlan.IsPerFile(Format);
+        Reshape(wasFolder, !value, value);
+    }
+
+    /// <summary>
+    /// 저장 위치를 지금 모드에 맞춘다. 폴더 모드로 들어가면 파일 경로를 기억하고 그 폴더만 남기며, 나오면 그 폴더에 기억한 이름(확장자는 지금 형식)을 붙인다.
+    /// 파일 이름이 처음 채운 기본 이름이면 이 결과는 표 이름, 모든 결과는 「조회결과」 로 바꾼다.
+    /// </summary>
+    private void Reshape(bool wasFolder, bool oldAll, bool newAll)
+    {
+        var path = FilePath.Trim();
+        if (IsFolderTarget && !wasFolder)
+        {
+            _fileBeforeFolder = path;
+            FilePath = Path.IsPathFullyQualified(path) ? Path.GetDirectoryName(path) ?? path : ExcelExportPlan.DefaultFolder();
+        }
+        else if (!IsFolderTarget && wasFolder)
+        {
+            var folder = Path.IsPathFullyQualified(path) ? path : ExcelExportPlan.DefaultFolder();
+            var name = Path.GetFileName(_fileBeforeFolder ?? string.Empty);
+            name = name.Length == 0 || IsDefaultName(name, false) || IsDefaultName(name, true) ? DefaultName(newAll) : Path.ChangeExtension(name, SuggestedExtension);
+            FilePath = Path.Combine(folder, name);
+        }
+        else if (!IsFolderTarget && oldAll != newAll && IsDefaultName(Path.GetFileName(path), oldAll))
+        {
+            FilePath = Path.Combine(Path.GetDirectoryName(path) ?? ExcelExportPlan.DefaultFolder(), DefaultName(newAll));
+        }
+
+        PathChanged();
+    }
+
+    private string DefaultName(bool all) => ExcelExportPlan.DefaultFileName(all ? ExportText.DefaultBaseName : _baseName, _now, SuggestedExtension);
+
+    private bool IsDefaultName(string name, bool all) =>
+        string.Equals(Path.GetFileNameWithoutExtension(name), Path.GetFileNameWithoutExtension(DefaultName(all)), StringComparison.Ordinal);
+
+    private void PathChanged()
+    {
+        OnPropertyChanged(nameof(PathError));
+        OnPropertyChanged(nameof(HasPathError));
+        OnPropertyChanged(nameof(PathWarning));
+        OnPropertyChanged(nameof(HasPathWarning));
+        StartCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanStart() => !IsRunning && PathError is null;
@@ -304,7 +470,6 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
                 MaxRowsPerSheet = Math.Max(1, MaxRowsPerSheet),
                 SheetName = IsXlsx && !string.IsNullOrWhiteSpace(SheetName) ? SheetName.Trim() : null,
             };
-            var job = new ExportJob(Scope, _source, _grid, options);
             var progress = new Progress<long>(n =>
             {
                 RowCount = n;
@@ -313,13 +478,29 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
                     Status = ExportText.Running(n);
                 }
             });
-            var outcome = await ExportRunner.ExportToFileAsync(_service, job, FilePath.Trim(), OpenAfter, progress, _cts.Token).ConfigureAwait(true);
+            ExportOutcome outcome;
+            if (ExportAll)
+            {
+                // 모든 결과: 결과마다 시트·표 이름은 실행기가 정한다(선택 범위는 여기 오지 않는다).
+                var scope = Scope is ExcelExportScope.Selection or ExcelExportScope.FetchedAll ? ExcelExportScope.LoadedRows : Scope;
+                outcome = await ExportAllRunner.ExportAsync(_service, _results, scope, options with { InsertTableName = null, SheetName = null },
+                    FilePath.Trim(), OpenAfter, progress, _cts.Token).ConfigureAwait(true);
+            }
+            else
+            {
+                var job = new ExportJob(Scope, _source, _grid, options);
+                outcome = await ExportRunner.ExportToFileAsync(_service, job, FilePath.Trim(), OpenAfter, progress, _cts.Token).ConfigureAwait(true);
+            }
+
             StatusIsError = outcome.IsError;
             Status = outcome.Message;
             if (outcome.Summary is { } summary)
             {
                 RowCount = summary.Rows;
-                Finished?.Invoke(this, EventArgs.Empty);
+                if (!outcome.IsError)
+                {
+                    Finished?.Invoke(this, EventArgs.Empty); // 실패한 결과가 있으면 창을 남겨 무엇이 빠졌는지 보인다
+                }
             }
         }
         finally

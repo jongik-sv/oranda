@@ -39,6 +39,25 @@ public partial class ExportDialogWindow : Window
             return;
         }
 
+        if (vm.IsFolderTarget)
+        {
+            // 모든 결과를 결과마다 파일로: 폴더를 고른다.
+            var start = Directory.Exists(vm.FilePath.Trim()) ? vm.FilePath.Trim() : ExcelExportPlan.DefaultFolder();
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = ExportText.FolderPickerTitle,
+                AllowMultiple = false,
+                SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(start).ConfigureAwait(true),
+            }).ConfigureAwait(true);
+            if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } dir)
+            {
+                vm.FilePath = dir;
+                ShowPathEnd();
+            }
+
+            return;
+        }
+
         var ext = vm.SuggestedExtension;
         var current = vm.FilePath.Trim();
         var folder = ExportDialogViewModel.ValidatePath(current, Directory.Exists).Folder is { } f && Directory.Exists(f) ? f : ExcelExportPlan.DefaultFolder();

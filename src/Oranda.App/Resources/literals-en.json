@@ -2323,5 +2323,11 @@
   "스킬 /{0} 을 찾지 못해 index.md 방식으로 붙입니다.": "Skill /{0} was not found, so the wiki is attached with index.md.",
   "이 위키는 아직 확인하지 않았습니다.": "This wiki has not been confirmed yet.",
   "위키 설정을 저장하지 못했습니다: {0}": "Could not save the wiki settings: {0}",
-  "위키 「{0}」 를 붙였습니다({1}). 이제 질문은 이 위키로 갑니다.": "Attached wiki \"{0}\" ({1}). Questions now go to this wiki."
+  "위키 「{0}」 를 붙였습니다({1}). 이제 질문은 이 위키로 갑니다.": "Attached wiki \"{0}\" ({1}). Questions now go to this wiki.",
+  "이 결과": "This result",
+  "모든 결과": "All results",
+  "내보낼 대상": "What to export",
+  "지금 보고 있는 결과 하나만 내보냅니다.": "Exports only the result you are looking at.",
+  "이번 실행의 결과 탭을 모두 내보냅니다. Excel 은 결과마다 시트 하나, INSERT 는 파일 하나, 그 밖의 형식은 결과마다 파일 하나입니다.": "Exports every result tab of this run. Excel gets one sheet per result, INSERT one file, other formats one file per result.",
+  "저장할 폴더": "Folder to save to"
 }

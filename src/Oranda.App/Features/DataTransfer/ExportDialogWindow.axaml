@@ -33,6 +33,22 @@
                     AutomationProperties.Name="내보내기 형식" />
         </Grid>
 
+        <!-- F5 로 결과가 여럿 나왔을 때만: 이 결과 하나 또는 이번 실행의 결과 전부. -->
+        <Grid x:Name="TargetRow" IsVisible="{Binding HasMultipleResults}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="대상" VerticalAlignment="Center" Margin="0,0,12,0" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16">
+            <RadioButton x:Name="ThisResultRadio" GroupName="ExportTarget" IsChecked="{Binding IsThisResult}" Content="이 결과"
+                         ToolTip.Tip="지금 보고 있는 결과 하나만 내보냅니다." AutomationProperties.Name="이 결과" />
+            <RadioButton x:Name="AllResultsRadio" GroupName="ExportTarget" IsChecked="{Binding IsAllResults}" Content="{Binding AllResultsLabel}"
+                         ToolTip.Tip="이번 실행의 결과 탭을 모두 내보냅니다. Excel 은 결과마다 시트 하나, INSERT 는 파일 하나, 그 밖의 형식은 결과마다 파일 하나입니다."
+                         AutomationProperties.Name="모든 결과" />
+          </StackPanel>
+        </Grid>
+
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
@@ -48,12 +64,12 @@
                          AutomationProperties.Name="그리드에 불러온 행">
               <TextBlock Text="{Binding LoadedLabel}" TextWrapping="Wrap" />
             </RadioButton>
-            <RadioButton x:Name="FetchedRadio" GroupName="ExportScope" IsChecked="{Binding IsFetchedAll}" IsVisible="{Binding HasFetchedAll}"
+            <RadioButton x:Name="FetchedRadio" GroupName="ExportScope" IsChecked="{Binding IsFetchedAll}" IsVisible="{Binding ShowFetchedAll}"
                          AutomationProperties.Name="가져온 전체">
               <TextBlock Text="{Binding FetchedLabel}" TextWrapping="Wrap" />
             </RadioButton>
             <RadioButton x:Name="SelectionRadio" GroupName="ExportScope" IsChecked="{Binding IsSelection}" IsVisible="{Binding HasGrid}"
-                         IsEnabled="{Binding CanSelection}" AutomationProperties.Name="선택한 셀">
+                         IsEnabled="{Binding SelectionEnabled}" AutomationProperties.Name="선택한 셀">
               <TextBlock Text="{Binding SelectionLabel}" TextWrapping="Wrap" />
             </RadioButton>
             <TextBlock x:Name="ScopeHintText" Classes="dim" Text="{Binding ScopeHint}" TextWrapping="Wrap" Margin="0,2,0,0" />
@@ -71,6 +87,7 @@
               <TextBox x:Name="PathBox" Text="{Binding FilePath}" ToolTip.Tip="{Binding FilePath}" AutomationProperties.Name="저장 파일 경로" />
               <Button x:Name="BrowseButton" Grid.Column="1" Content="찾아보기…" ToolTip.Tip="저장할 폴더와 파일 이름을 고릅니다." />
             </Grid>
+            <TextBlock x:Name="FolderHintText" Classes="dim" Text="{Binding FolderHint}" IsVisible="{Binding ShowFolderHint}" TextWrapping="Wrap" />
             <TextBlock x:Name="PathErrorText" Classes="danger-text" Text="{Binding PathError}" IsVisible="{Binding HasPathError}" TextWrapping="Wrap" />
             <TextBlock x:Name="PathWarningText" Classes="warning-text" Text="{Binding PathWarning}" IsVisible="{Binding HasPathWarning}" TextWrapping="Wrap" />
           </StackPanel>
@@ -82,7 +99,10 @@
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <TextBlock Text="테이블 이름" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <TextBox x:Name="InsertTableBox" Grid.Column="1" Text="{Binding InsertTableName}" AutomationProperties.Name="INSERT 대상 테이블 이름" />
+          <TextBox x:Name="InsertTableBox" Grid.Column="1" Text="{Binding InsertTableName}" IsVisible="{Binding ShowInsertTableBox}"
+                   AutomationProperties.Name="INSERT 대상 테이블 이름" />
+          <TextBlock x:Name="InsertTablesText" Grid.Column="1" Classes="dim" Text="{Binding InsertTables}" IsVisible="{Binding ShowInsertTables}"
+                     TextWrapping="Wrap" VerticalAlignment="Center" />
         </Grid>
 
         <Grid>
@@ -97,8 +117,8 @@
               <StackPanel Spacing="8" Margin="0,4,0,0">
                 <CheckBox x:Name="HeaderBox" Content="첫 줄에 열 이름 넣기" IsChecked="{Binding IncludeHeader}" />
                 <Grid ColumnDefinitions="2*,3*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8" IsVisible="{Binding IsXlsx}">
-                  <TextBlock Text="시트 이름" VerticalAlignment="Center" TextWrapping="Wrap" />
-                  <TextBox x:Name="SheetNameBox" Grid.Column="1" Text="{Binding SheetName}" AutomationProperties.Name="시트 이름" />
+                  <TextBlock Text="시트 이름" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding ShowSheetName}" />
+                  <TextBox x:Name="SheetNameBox" Grid.Column="1" Text="{Binding SheetName}" IsVisible="{Binding ShowSheetName}" AutomationProperties.Name="시트 이름" />
                   <TextBlock Grid.Row="1" Text="시트당 최대 행" VerticalAlignment="Center" TextWrapping="Wrap" />
                   <NumericUpDown x:Name="MaxRowsBox" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch"
                                  Minimum="1" Maximum="1048575" Increment="10000" FormatString="0"

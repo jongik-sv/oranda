@@ -85,10 +85,53 @@ public static class DataTransferCommands
             return Task.CompletedTask;
         }
 
-        return ShowExportAsync(services, source, grid, ExcelExportPlan.StartFormat(excel), ct);
+        var results = grid is null ? null : ResultsOf(SqlEditorHost.Current.Active, ResolveSession(services), grid);
+        return ShowExportAsync(services, source, grid, ExcelExportPlan.StartFormat(excel), ct, results);
     }
 
-    private static async Task ShowExportAsync(IServiceProvider services, ExportSource? source, ResultGrid.ResultGridModel? grid, Oranda.Core.Transfer.TransferFormat format, CancellationToken ct)
+    /// <summary>
+    /// 「모든 결과」 내보내기에 넘길 결과들: <paramref name="tab"/> 결과 영역의 질의 결과 탭(탭 순서). 외래키 따라가기·플래시백으로 연 닫을 수 있는 탭은 빼고,
+    /// 고정한 탭은 넣는다(결과 줄에 보이는 결과 그대로). <paramref name="grid"/>(내보내기를 연 그리드)가 그중에 없으면 null.
+    /// 서버에서 다시 읽는 질의는 조회 문장(<see cref="ResultGrid.SqlResultPaneViewModel.IsPlainQuery"/>)일 때만 만든다 — REF CURSOR 결과의 문장은 PL/SQL 블록이라 다시 실행하지 않는다.
+    /// </summary>
+    internal static IReadOnlyList<ExportResultItem>? ResultsOf(SqlEditorViewModel? tab, ISession? session, ResultGrid.ResultGridModel grid) =>
+        tab?.ResultPane is Oranda.App.Features.Execution.ResultTabsViewModel results ? ResultsOf(results, tab.Binds, session, grid) : null;
+
+    /// <summary><see cref="ResultsOf(SqlEditorViewModel?, ISession?, ResultGrid.ResultGridModel)"/> 의 본문: 결과 영역과 탭의 바인드 목록으로 만든다.</summary>
+    internal static IReadOnlyList<ExportResultItem>? ResultsOf(Oranda.App.Features.Execution.ResultTabsViewModel results, Oranda.App.Features.Binds.BindVariableStore? binds, ISession? session,
+        ResultGrid.ResultGridModel grid)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        ArgumentNullException.ThrowIfNull(grid);
+        var items = new List<ExportResultItem>();
+        foreach (var item in results.Tabs)
+        {
+            if (item is not { IsClosable: false, Pane: { Model: { HasResult: true } model } pane })
+            {
+                continue;
+            }
+
+            ExportSource? source = null;
+            if (session is not null && item.Statement is { } statement && pane.IsPlainQuery)
+            {
+                var bound = ExportBinds.Resolve(statement, pane.RerunBinds(), binds);
+                source = new ExportSource(session, statement, bound.Binds)
+                {
+                    BindProblem = bound.Problem,
+                    Columns = model.Columns,
+                    ColumnOrder = model.ColumnsInDisplayOrder(),
+                    SuggestedFileName = item.Title,
+                };
+            }
+
+            items.Add(new ExportResultItem(item.Title, source, model) { StatementText = item.Statement?.Text });
+        }
+
+        return items.Any(i => ReferenceEquals(i.Grid, grid)) ? items : null;
+    }
+
+    private static async Task ShowExportAsync(IServiceProvider services, ExportSource? source, ResultGrid.ResultGridModel? grid, Oranda.Core.Transfer.TransferFormat format, CancellationToken ct,
+        IReadOnlyList<ExportResultItem>? results = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (TransferServices.Resolve(services) is not { } transfer)
@@ -97,7 +140,7 @@ public static class DataTransferCommands
         }
 
         ct.ThrowIfCancellationRequested();
-        var vm = new ExportDialogViewModel(transfer, source, grid, format);
+        var vm = new ExportDialogViewModel(transfer, source, grid, format, results: results);
         var window = new ExportDialogWindow { DataContext = vm };
         await TransferServices.ShowAsync(services, window).ConfigureAwait(true);
     }

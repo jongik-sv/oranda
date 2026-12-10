@@ -65,6 +65,38 @@ internal static class ExportText
 
     public static string PickerTitle => T("pickerTitle", "내보낼 파일");
 
+    // ---- 모든 결과 내보내기(F5 로 낸 결과 탭 여럿) ----
+
+    public static string TargetAll(int count) => F("all.target", "모든 결과 ({0}개)", N(count));
+
+    public static string ScopeLoadedAll => T("all.scopeLoaded", "그리드에 불러온 행(결과마다, 다시 실행하지 않음)");
+
+    public static string FolderEmpty => T("all.folderEmpty", "저장할 폴더를 넣으세요.");
+
+    public static string FolderHint => T("all.folderHint", "결과마다 파일 하나를 이 폴더에 씁니다(파일 이름은 결과 탭 이름).");
+
+    public static string FolderFilesExist => T("all.folderFilesExist", "이 폴더에 같은 이름의 파일이 있습니다. 내보내면 덮어씁니다.");
+
+    public static string FolderPickerTitle => T("all.folderPickerTitle", "내보낼 폴더");
+
+    /// <summary>제목이 빈 결과의 시트 이름.</summary>
+    public static string ResultFallback(int ordinal) => F("all.resultName", "결과 {0}", ordinal.ToString(CultureInfo.InvariantCulture));
+
+    /// <summary>제목이 빈 결과의 파일 이름(확장자 제외).</summary>
+    public static string ResultFileFallback(int ordinal) => F("all.resultFile", "결과_{0}", ordinal.ToString(CultureInfo.InvariantCulture));
+
+    public static string InsertTables(string list) => F("all.insertTables", "결과마다 그 결과의 테이블 이름을 씁니다: {0}", list);
+
+    public static string DoneAll(int results, long rows, double seconds, string target) =>
+        F("all.done", "결과 {0}개, {1}행을 내보냈습니다({2}초): {3}", N(results), N(rows), seconds.ToString("0.0", CultureInfo.CurrentCulture), target);
+
+    public static string SomeFailed(string list) => F("all.someFailed", "내보내지 못한 결과: {0}", list);
+
+    public static string RerunFallback(string list) => F("all.rerunFallback", "다시 실행할 수 없어 그리드에 불러온 행을 저장한 결과: {0}", list);
+
+    /// <summary>INSERT 파일에 실패한 결과 대신 남기는 주석 글.</summary>
+    public static string InsertFailedComment(string reason) => F("all.insertFailed", "내보내지 못함: {0}", reason);
+
     private static string N(long value) => value.ToString("N0", CultureInfo.CurrentCulture);
 
     private static string T(string key, string ko) => UiText.Get("Export." + key, ko);
