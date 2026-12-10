@@ -1,0 +1,349 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Setup;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Composition;
+using Oranda.Core.Settings;
+using Oranda.Core.Storage;
+using Oranda.Platform.Ai.Bridge;
+using Oranda.Platform.Ai.Cli;
+
+namespace Oranda.Platform.Ai.Wiki;
+
+/// <summary>
+/// 위키 폴더에서 Claude Code(<c>claude -p</c>)를 띄워 위키 쪽 방식(스킬 또는 index.md)으로 SQL 을 만들게 한다(설계 2026-12-10-llm-wiki-connection §6).
+/// 일반 대화의 <see cref="CliDriver"/> 와 달리 orandactl MCP·실행 토큰·파이프를 쓰지 않는다: 위키 실행에는 Oranda DB 도구가 없다.
+/// 작업 폴더는 위키 폴더이고, 환경은 시스템 CLI 구독 경로(부모 환경 그대로)이며, 모델·노력은 설정의 시스템 CLI 값을 쓴다.
+/// 시작 직후 <c>system/init</c> 의 도구가 방식이 켜는 도구 안에 있는지 확인하고, 어긋나면 곧바로 끝낸다(닫는 쪽으로 실패).
+/// </summary>
+[OrandaService(typeof(IWikiAgentRunner))]
+internal sealed class WikiClaudeRunner : IWikiAgentRunner
+{
+    private const int MaxArgumentSummaryChars = 4000;
+
+    private readonly ISettingsStore _settings;
+    private readonly IClaudeProcessLauncher _launcher;
+    private readonly string _runsDirectory;
+    private readonly Func<string?> _pathVariable;
+    private readonly Func<string, bool> _fileExists;
+
+    public WikiClaudeRunner(ISettingsStore settings, IAppDataPaths paths)
+        : this(settings, paths, new SystemClaudeProcessLauncher(), () => Environment.GetEnvironmentVariable("PATH"), File.Exists)
+    {
+    }
+
+    /// <summary>시험용: 프로세스 실행·경로 찾기를 바꿔 넣는다.</summary>
+    internal WikiClaudeRunner(
+        ISettingsStore settings,
+        IAppDataPaths paths,
+        IClaudeProcessLauncher launcher,
+        Func<string?> pathVariable,
+        Func<string, bool> fileExists)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        ArgumentNullException.ThrowIfNull(paths);
+        _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
+        _pathVariable = pathVariable ?? throw new ArgumentNullException(nameof(pathVariable));
+        _fileExists = fileExists ?? throw new ArgumentNullException(nameof(fileExists));
+        _runsDirectory = Path.Combine(paths.DataDirectory, "ai", "wiki-runs");
+    }
+
+    public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Timeout != Timeout.InfiniteTimeSpan && request.Timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "시간 제한은 0 보다 커야 합니다.");
+        }
+
+        ct.ThrowIfCancellationRequested();
+        if (request.Agent != WikiAgentKind.ClaudeCode)
+        {
+            yield return new AiError($"{request.Agent} 로는 아직 위키를 실행할 수 없습니다. Claude Code 만 지원합니다.", "wiki_agent_unsupported");
+            yield break;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Folder) || !Directory.Exists(request.Folder))
+        {
+            yield return new AiError($"위키 폴더를 찾지 못했습니다: {request.Folder}", "wiki_folder_missing");
+            yield break;
+        }
+
+        if (ClaudeStreamInput.Validate(request.Prompt, null) is { } promptError)
+        {
+            yield return promptError;
+            yield break;
+        }
+
+        var (settingsError, executable, settings) = await CheckExecutableAsync(ct).ConfigureAwait(false);
+        if (settingsError is not null)
+        {
+            yield return settingsError;
+            yield break;
+        }
+
+        var runDirectory = Path.Combine(_runsDirectory, Guid.NewGuid().ToString("N"));
+        IClaudeProcess? process = null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        CancellationTokenRegistration killOnCancel = default;
+        try
+        {
+            var (configPath, prepareError) = SystemCliRun.Prepare(() => WriteEmptyMcpConfig(runDirectory));
+            if (prepareError is not null)
+            {
+                yield return prepareError;
+                yield break;
+            }
+
+            var invocation = new WikiCliInvocation(configPath, request.Mode, settings!.Model, settings.Effort, request.ResumeId);
+            var launch = new ClaudeLaunch(
+                executable!,
+                WikiCliArguments.Build(invocation),
+                request.Folder,
+                ClaudeStreamInput.Build(request.Prompt, null),
+
+                // 구독 경로: 부모 환경을 그대로 쓴다. 실행 토큰만은 물려받았더라도 지운다(위키 실행에는 Oranda 도구 통로가 없다).
+                new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null },
+                Secret: null,
+                IsolateEnvironment: false);
+
+            AiError? startError = null;
+            try
+            {
+                process = _launcher.Start(launch);
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                startError = new AiError($"claude 를 시작하지 못했습니다: {ex.Message}", "cli_start_failed");
+            }
+
+            if (process is null)
+            {
+                yield return startError ?? new AiError("claude 를 시작하지 못했습니다.", "cli_start_failed");
+                yield break;
+            }
+
+            // 읽기 취소가 늦게 반영되는 경우에도 취소·시간 제한이 오면 곧바로 프로세스 트리를 끝낸다.
+            var started = process;
+            killOnCancel = timeout.Token.Register(started.Kill);
+            if (request.Timeout != Timeout.InfiniteTimeSpan)
+            {
+                timeout.CancelAfter(request.Timeout);
+            }
+
+            var allowed = WikiCliArguments.ToolsFor(request.Mode);
+            var parser = new ClaudeStreamParser();
+            var finished = false;
+            var validated = false;
+            var lines = started.ReadLinesAsync(timeout.Token).GetAsyncEnumerator(timeout.Token);
+            try
+            {
+                while (true)
+                {
+                    string line;
+                    try
+                    {
+                        if (!await lines.MoveNextAsync().ConfigureAwait(false))
+                        {
+                            break;
+                        }
+
+                        line = lines.Current;
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
+                    {
+                        break; // 시간 제한: 아래에서 wiki_timeout 으로 닫는다.
+                    }
+
+                    foreach (var streamEvent in parser.Parse(line))
+                    {
+                        if (streamEvent is ClaudeSessionStarted init)
+                        {
+                            if (ValidateInit(init, allowed) is { } problem)
+                            {
+                                started.Kill();
+                                yield return problem;
+                                yield break;
+                            }
+
+                            validated = true;
+                        }
+                        else if (!validated && streamEvent is ClaudeToolUse or ClaudeResult { IsError: false })
+                        {
+                            // 시작 정보 없이 도구 호출이나 결과가 먼저 오면 무엇이 붙었는지 확인하지 못한 것이다. 닫는 쪽으로 실패한다.
+                            started.Kill();
+                            yield return new AiError("claude 가 시작 정보를 보내기 전에 도구를 부르거나 결과를 냈습니다.", "init_missing");
+                            yield break;
+                        }
+                        else if (streamEvent is ClaudeToolUse use && !allowed.Contains(use.ToolName, StringComparer.Ordinal))
+                        {
+                            // 시작 검증을 지났어도 켜지 않은 도구가 불리면 곧바로 끝낸다.
+                            started.Kill();
+                            yield return ToolsMismatch(request.Mode, use.ToolName);
+                            yield break;
+                        }
+
+                        if (Translate(streamEvent) is { } aiEvent)
+                        {
+                            finished |= aiEvent is AiFinal or AiError;
+                            if (aiEvent is AiFinal && Usage(streamEvent) is { } usage)
+                            {
+                                yield return usage;
+                            }
+
+                            yield return aiEvent;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                await lines.DisposeAsync().ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            if (timeout.IsCancellationRequested)
+            {
+                // 프로세스를 끝내면 표준 출력이 닫혀 읽기가 예외 없이 끝날 수도 있다. 어느 쪽이든 시간 제한으로 닫는다.
+                started.Kill();
+                if (!finished)
+                {
+                    yield return new AiError($"위키 실행이 제한 시간({request.Timeout.TotalSeconds:0}초) 안에 끝나지 않아 중단했습니다.", "wiki_timeout");
+                }
+
+                yield break;
+            }
+
+            if (finished)
+            {
+                yield break;
+            }
+
+            int exitCode;
+            var waitTimedOut = false;
+            try
+            {
+                exitCode = await started.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
+            {
+                exitCode = -1;
+                waitTimedOut = true;
+            }
+
+            if (waitTimedOut)
+            {
+                started.Kill();
+                yield return new AiError($"위키 실행이 제한 시간({request.Timeout.TotalSeconds:0}초) 안에 끝나지 않아 중단했습니다.", "wiki_timeout");
+                yield break;
+            }
+
+            var detail = started.StandardErrorTail.Trim();
+            yield return new AiError(
+                detail.Length == 0 ? $"claude 가 결과 없이 끝났습니다(종료 코드 {exitCode})." : $"claude 가 결과 없이 끝났습니다(종료 코드 {exitCode}): {detail}",
+                "cli_failed");
+        }
+        finally
+        {
+            await killOnCancel.DisposeAsync().ConfigureAwait(false);
+            if (process is not null)
+            {
+                try
+                {
+                    process.Kill();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or IOException or UnauthorizedAccessException or AggregateException)
+                {
+                    // 종료가 실패해도 정리는 이어 간다.
+                }
+                finally
+                {
+                    await process.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+
+            SystemCliRun.DeleteQuietly(runDirectory);
+        }
+    }
+
+    /// <summary>
+    /// claude 가 실제로 붙인 것을 확인한다. MCP 서버는 하나도 없어야 하고(빈 mcp-config + strict), 도구는 방식이 켜는 도구 안에 있어야 한다.
+    /// 어긋나면(CLI 업데이트로 도구가 늘었거나 설정이 무시됐다) 위키 쪽 코드가 의도보다 넓은 권한으로 돌게 되므로 닫는다.
+    /// </summary>
+    internal static AiError? ValidateInit(ClaudeSessionStarted init, IReadOnlyList<string> allowed)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        if (init.McpServers.Count > 0 && init.McpServers[0] is { } server)
+        {
+            return new AiError($"위키 실행에 예상하지 못한 MCP 서버가 붙었습니다: {server.Name}", "wiki_tools_mismatch");
+        }
+
+        var unexpected = init.Tools.Where(t => !allowed.Contains(t, StringComparer.Ordinal)).ToList();
+        return unexpected.Count == 0
+            ? null
+            : new AiError($"위키 실행에 켜지 않은 도구가 열렸습니다: {string.Join(", ", unexpected)}", "wiki_tools_mismatch");
+    }
+
+    private static AiError ToolsMismatch(WikiMode mode, string toolName)
+        => new($"위키 실행({mode})에서 켜지 않은 도구를 불렀습니다: {toolName}", "wiki_tools_mismatch");
+
+    private static AiEvent? Translate(ClaudeStreamEvent streamEvent) => streamEvent switch
+    {
+        ClaudeSessionStarted started => new AiStarted(started.SessionId),
+        ClaudeText text => new AiTextDelta(text.Text),
+        ClaudeToolUse use => new AiToolCall(use.CallId, use.ToolName, Summarize(use.InputJson)),
+
+        // 로그인 안 됨은 따로 알린다: 화면이 「로그인」 안내와 AI 연결 도우미를 보일 수 있게.
+        ClaudeResult { IsError: true } result => new AiError(
+            string.IsNullOrWhiteSpace(result.Text) ? "claude 실행 오류" : result.Text,
+            result.NotLoggedIn ? AiSetupErrorCodes.CliNotLoggedIn : "cli_error"),
+        ClaudeResult result => new AiFinal(result.Text ?? string.Empty, null, result.SessionId),
+        _ => null,
+    };
+
+    /// <summary>성공 결과의 사용량. 시스템 CLI 구독 경로라 CLI 가 낸 비용을 그대로 싣는다(일반 대화의 구독 경로와 같다).</summary>
+    private static AiUsage? Usage(ClaudeStreamEvent streamEvent)
+        => streamEvent is ClaudeResult { IsError: false } result ? new AiUsage(result.InputTokens, result.OutputTokens, result.CostUsd) : null;
+
+    private static string Summarize(string inputJson)
+        => inputJson.Length <= MaxArgumentSummaryChars ? inputJson : inputJson[..MaxArgumentSummaryChars] + "…";
+
+    /// <summary>이 실행 전용 폴더(소유자 전용)에 빈 mcp-config 를 쓴다. 위키 폴더에는 아무것도 쓰지 않는다.</summary>
+    private string WriteEmptyMcpConfig(string runDirectory)
+    {
+        PrivateDirectory.Ensure(_runsDirectory);
+        SystemCliRun.DeleteStaleRuns(_runsDirectory, SystemCliRunner.StaleRunAge);
+        PrivateDirectory.Ensure(runDirectory);
+        var path = Path.Combine(runDirectory, "mcp.json");
+        File.WriteAllText(path, EmptyMcpConfig, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return path;
+    }
+
+    internal const string EmptyMcpConfig = """{"mcpServers":{}}""";
+
+    private async Task<(AiError? Error, string? Executable, AiSettings? Settings)> CheckExecutableAsync(CancellationToken ct)
+    {
+        AiSettings settings;
+        try
+        {
+            settings = (await _settings.LoadAsync(ct).ConfigureAwait(false)).Value.Ai;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (new AiError($"설정을 읽지 못했습니다: {ex.Message}", "settings_unreadable"), null, null);
+        }
+
+        var executable = ClaudeExecutable.Find(settings.ExecutablePath, _pathVariable(), _fileExists);
+        if (executable is null)
+        {
+            return (new AiError("claude 실행 파일을 찾지 못했습니다. 설정에서 경로를 지정하거나 Claude Code 를 설치하세요.", "cli_not_found"), null, null);
+        }
+
+        return ClaudeExecutable.IsBatchFile(executable)
+            ? (new AiError("claude.cmd 같은 배치 파일은 인자가 깨져 지원하지 않습니다. 설정에서 claude.exe 경로를 지정하세요.", "cli_unsupported"), null, null)
+            : (null, executable, settings);
+    }
+}

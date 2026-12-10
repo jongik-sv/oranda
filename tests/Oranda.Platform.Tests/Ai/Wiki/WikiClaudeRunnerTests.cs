@@ -1,0 +1,278 @@
+using System.Text.Json;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Settings;
+using Oranda.Platform.Ai.Wiki;
+using Oranda.Platform.Storage;
+using Oranda.Platform.Tests.Ai.Cli;
+using Oranda.Testing;
+
+namespace Oranda.Platform.Tests.Ai.Wiki;
+
+public sealed class WikiClaudeRunnerTests : IDisposable
+{
+    private const string SessionId = "11111111-2222-3333-4444-555555555555";
+
+    private readonly TempDirectory _dir = new("oranda-wikirunner-");
+    private readonly FakeLauncher _launcher = new();
+    private readonly string _data;
+    private readonly string _wiki;
+
+    public WikiClaudeRunnerTests()
+    {
+        _data = Path.Combine(_dir, "data");
+        _wiki = Path.Combine(_dir, "sample-wiki");
+        Directory.CreateDirectory(_data);
+        Directory.CreateDirectory(_wiki);
+    }
+
+    public void Dispose() => _dir.Dispose();
+
+    [Fact]
+    public async Task Skill_run_starts_in_the_wiki_folder_with_an_empty_mcp_config_and_maps_the_stream()
+    {
+        string? configPath = null;
+        _launcher.Lines =
+        [
+            Init("Read", "Grep", "Glob", "Bash", "Write"),
+            Assistant("""{"type":"text","text":"위키를 찾아봅니다."}"""),
+            Assistant("""{"type":"tool_use","id":"call-1","name":"Grep","input":{"pattern":"ORDERS"}}"""),
+            """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"pages/orders.md"}]}}""",
+            Result("답\n```sql oranda\nSELECT 1 FROM DUAL\n```"),
+        ];
+        _launcher.OnStart = launch =>
+        {
+            // 실행 중에는 앱 데이터 폴더 아래에 빈 mcp-config 가 있다(위키 폴더에는 쓰지 않는다).
+            configPath = launch.Arguments[launch.Arguments.ToList().IndexOf("--mcp-config") + 1];
+            Assert.StartsWith(_data, configPath, StringComparison.Ordinal);
+            Assert.Equal("""{"mcpServers":{}}""", File.ReadAllText(configPath));
+        };
+
+        var events = await RunAsync(NewRunner(model: "sonnet", effort: "high"), Request(WikiMode.Skill, resumeId: "sid-prev"));
+
+        var started = Assert.IsType<AiStarted>(events[0]);
+        Assert.Equal(SessionId, started.ResumeId);
+        Assert.Equal("위키를 찾아봅니다.", Assert.IsType<AiTextDelta>(events[1]).Text);
+        var call = Assert.IsType<AiToolCall>(events[2]);
+        Assert.Equal(("call-1", "Grep"), (call.CallId, call.ToolName));
+        Assert.Contains("ORDERS", call.ArgumentsSummary, StringComparison.Ordinal);
+        var usage = Assert.IsType<AiUsage>(events[3]);
+        Assert.Equal((12, 34), (usage.InputTokens, usage.OutputTokens));
+        var final = Assert.IsType<AiFinal>(events[4]);
+        Assert.Equal("답\n```sql oranda\nSELECT 1 FROM DUAL\n```", final.Text);
+        Assert.Null(final.Result);
+        Assert.Equal(SessionId, final.ResumeId);
+        Assert.Equal(5, events.Count);
+
+        var launch = _launcher.Launches.Single();
+        Assert.Equal(_wiki, launch.WorkingDirectory);
+        Assert.False(launch.IsolateEnvironment);
+        Assert.Null(launch.Secret);
+        Assert.Equal(new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null }, launch.Environment);
+        Assert.Equal(Path.Combine(_dir, "claude"), launch.ExecutablePath);
+        AssertPair(launch.Arguments, "--resume", "sid-prev");
+        AssertPair(launch.Arguments, "--model", "sonnet");
+        AssertPair(launch.Arguments, "--effort", "high");
+        AssertPair(launch.Arguments, "--tools", "Read,Grep,Glob,Bash,Write");
+        Assert.DoesNotContain(launch.Arguments, a => a.Contains("orandactl", StringComparison.Ordinal));
+
+        var line = launch.StandardInput;
+        Assert.EndsWith("\n", line, StringComparison.Ordinal);
+        var content = JsonDocument.Parse(line).RootElement.GetProperty("message").GetProperty("content");
+        Assert.Equal("/sample-sql 반품 건수", content[0].GetProperty("text").GetString());
+
+        // 끝나면 프로세스를 끝내고 실행 폴더를 지운다.
+        Assert.True(_launcher.Process!.Killed);
+        Assert.False(File.Exists(configPath));
+    }
+
+    [Fact]
+    public async Task Index_mode_passes_read_only_tools_and_no_resume()
+    {
+        _launcher.Lines = [Init("Read", "Grep", "Glob"), Result("ok")];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Index));
+
+        Assert.IsType<AiFinal>(events[^1]);
+        var arguments = _launcher.Launches.Single().Arguments;
+        AssertPair(arguments, "--tools", "Read,Grep,Glob");
+        Assert.DoesNotContain("--resume", arguments);
+        Assert.DoesNotContain("--model", arguments);
+        Assert.Equal(["--disallowedTools", "Bash", "Write", "Edit", "WebFetch", "WebSearch"], arguments.SkipWhile(a => a != "--disallowedTools"));
+    }
+
+    [Fact]
+    public async Task Init_with_a_tool_outside_the_mode_closes_the_run()
+    {
+        _launcher.Lines = [Init("Read", "Grep", "Glob", "Bash"), Result("should not arrive")];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Index));
+
+        var error = Assert.IsType<AiError>(Assert.Single(events));
+        Assert.Equal("wiki_tools_mismatch", error.Code);
+        Assert.Contains("Bash", error.Message, StringComparison.Ordinal);
+        Assert.True(_launcher.Process!.Killed);
+    }
+
+    [Fact]
+    public async Task Init_with_an_mcp_server_closes_the_run()
+    {
+        _launcher.Lines =
+        [
+            $$"""{"type":"system","subtype":"init","session_id":"{{SessionId}}","mcp_servers":[{"name":"wiki-search","status":"connected"}],"tools":["Read"]}""",
+            Result("should not arrive"),
+        ];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Skill));
+
+        Assert.Equal("wiki_tools_mismatch", Assert.IsType<AiError>(Assert.Single(events)).Code);
+    }
+
+    [Fact]
+    public async Task A_tool_call_outside_the_mode_mid_stream_closes_the_run()
+    {
+        _launcher.Lines =
+        [
+            Init("Read", "Grep", "Glob"),
+            Assistant("""{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"ls"}}"""),
+            Result("should not arrive"),
+        ];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Index));
+
+        Assert.IsType<AiStarted>(events[0]);
+        Assert.Equal("wiki_tools_mismatch", Assert.IsType<AiError>(events[^1]).Code);
+        Assert.DoesNotContain(events, e => e is AiToolCall or AiFinal);
+        Assert.True(_launcher.Process!.Killed);
+    }
+
+    [Fact]
+    public async Task Result_without_init_closes_the_run()
+    {
+        _launcher.Lines = [Result("no init")];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Skill));
+
+        Assert.Equal("init_missing", Assert.IsType<AiError>(Assert.Single(events)).Code);
+    }
+
+    [Fact]
+    public async Task Error_result_and_silent_exit_become_errors()
+    {
+        _launcher.Lines =
+        [
+            Init("Read"),
+            $$"""{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"{{SessionId}}","result":"boom"}""",
+        ];
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Skill));
+        Assert.Equal(("boom", "cli_error"), (Assert.IsType<AiError>(events[^1]).Message, Assert.IsType<AiError>(events[^1]).Code));
+        Assert.DoesNotContain(events, e => e is AiFinal or AiUsage);
+
+        var silent = new FakeLauncher { Lines = [Init("Read")], ExitCode = 3, StandardError = "stderr tail" };
+        var silentEvents = await RunAsync(NewRunner(launcher: silent), Request(WikiMode.Skill));
+        var error = Assert.IsType<AiError>(silentEvents[^1]);
+        Assert.Equal("cli_failed", error.Code);
+        Assert.Contains("stderr tail", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Timeout_kills_the_process_and_reports_wiki_timeout()
+    {
+        _launcher.Blocking = true;
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Skill, timeout: TimeSpan.FromMilliseconds(100)));
+
+        Assert.Equal("wiki_timeout", Assert.IsType<AiError>(Assert.Single(events)).Code);
+        Assert.True(_launcher.Process!.Killed);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_data, "ai", "wiki-runs")));
+    }
+
+    [Fact]
+    public async Task Cancel_kills_the_process_and_ends_with_operation_canceled()
+    {
+        _launcher.Blocking = true;
+        using var cts = new CancellationTokenSource();
+        var runner = NewRunner();
+
+        var run = Task.Run(async () =>
+        {
+            await foreach (var _ in runner.RunAsync(Request(WikiMode.Skill), cts.Token))
+            {
+            }
+        });
+        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(_launcher.Process!.Killed);
+    }
+
+    [Fact]
+    public async Task Missing_folder_unsupported_agent_and_missing_cli_fail_before_launch()
+    {
+        var missing = Request(WikiMode.Skill) with { Folder = Path.Combine(_dir, "no-such-wiki") };
+        Assert.Equal("wiki_folder_missing", await ErrorCodeAsync(NewRunner(), missing));
+
+        var codex = Request(WikiMode.Skill) with { Agent = WikiAgentKind.Codex };
+        Assert.Equal("wiki_agent_unsupported", await ErrorCodeAsync(NewRunner(), codex));
+
+        Assert.Equal("cli_not_found", await ErrorCodeAsync(NewRunner(cliExists: false), Request(WikiMode.Skill)));
+        Assert.Equal("prompt_empty", await ErrorCodeAsync(NewRunner(), Request(WikiMode.Skill) with { Prompt = " " }));
+
+        Assert.Empty(_launcher.Launches);
+    }
+
+    [Fact]
+    public void Registered_as_the_wiki_agent_runner()
+    {
+        var attribute = typeof(WikiClaudeRunner).GetCustomAttributes(typeof(Oranda.Core.Composition.OrandaServiceAttribute), false)
+            .Cast<Oranda.Core.Composition.OrandaServiceAttribute>().Single();
+        Assert.Equal(typeof(IWikiAgentRunner), attribute.ServiceType);
+        Assert.Single(typeof(WikiClaudeRunner).GetConstructors());
+    }
+
+    private WikiRunRequest Request(WikiMode mode, string? resumeId = null, TimeSpan? timeout = null)
+        => new(_wiki, mode, "/sample-sql 반품 건수", resumeId, timeout ?? TimeSpan.FromSeconds(30));
+
+    private WikiClaudeRunner NewRunner(string? model = null, string? effort = null, bool cliExists = true, FakeLauncher? launcher = null)
+    {
+        var cli = Path.Combine(_dir, "claude");
+        return new WikiClaudeRunner(
+            new FixedSettings(new AppSettings { Ai = new AiSettings { ExecutablePath = cli, Model = model, Effort = effort } }),
+            new AppDataPaths(_data),
+            launcher ?? _launcher,
+            () => null,
+            path => path == cli && cliExists);
+    }
+
+    private static async Task<List<AiEvent>> RunAsync(WikiClaudeRunner runner, WikiRunRequest request)
+    {
+        var events = new List<AiEvent>();
+        await foreach (var aiEvent in runner.RunAsync(request, CancellationToken.None))
+        {
+            events.Add(aiEvent);
+        }
+
+        return events;
+    }
+
+    private static async Task<string?> ErrorCodeAsync(WikiClaudeRunner runner, WikiRunRequest request)
+        => Assert.IsType<AiError>(Assert.Single(await RunAsync(runner, request))).Code;
+
+    private static string Init(params string[] tools)
+        => $$$"""{"type":"system","subtype":"init","session_id":"{{{SessionId}}}","model":"claude-test","mcp_servers":[],"tools":{{{JsonSerializer.Serialize(tools)}}}}""";
+
+    private static string Assistant(string block)
+        => $$"""{"type":"assistant","message":{"role":"assistant","content":[{{block}}]},"session_id":"{{SessionId}}"}""";
+
+    private static string Result(string text)
+        => $$$"""{"type":"result","subtype":"success","is_error":false,"session_id":"{{{SessionId}}}","result":{{{JsonSerializer.Serialize(text)}}},"total_cost_usd":0.01,"usage":{"input_tokens":12,"output_tokens":34}}""";
+
+    private static void AssertPair(IReadOnlyList<string> arguments, string name, string value)
+    {
+        var index = arguments.ToList().IndexOf(name);
+        Assert.True(index >= 0, $"{name} 가 없다");
+        Assert.Equal(value, arguments[index + 1]);
+    }
+}
