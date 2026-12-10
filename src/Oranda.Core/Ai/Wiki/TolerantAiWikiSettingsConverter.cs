@@ -29,6 +29,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
 
         var entries = new List<AiWikiEntry>();
         Guid? activeId = null;
+        var byConnection = new Dictionary<Guid, Guid>();
         var timeout = AiWikiSettings.DefaultTimeoutSeconds;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
@@ -37,6 +38,12 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             if (string.Equals(property, "entries", StringComparison.OrdinalIgnoreCase))
             {
                 ReadEntries(ref reader, entries); // 배열을 다 읽고 끝 토큰에 선다(아래 Skip 을 타지 않는다)
+                continue;
+            }
+
+            if (string.Equals(property, "byConnection", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadByConnection(ref reader, byConnection); // 객체를 다 읽고 끝 토큰에 선다
                 continue;
             }
 
@@ -57,7 +64,32 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             }
         }
 
-        return new AiWikiSettings { Entries = entries, ActiveId = activeId, TimeoutSeconds = timeout };
+        return new AiWikiSettings { Entries = entries, ActiveId = activeId, ByConnection = byConnection, TimeoutSeconds = timeout };
+    }
+
+    // {"<접속 id>": "<위키 id>"}. 객체가 아니면 건너뛰고, id 로 읽을 수 없는 칸은 버린다. 끝나면 읽개는 그 값의 마지막 토큰에 있다.
+    private static void ReadByConnection(ref Utf8JsonReader reader, Dictionary<Guid, Guid> map)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return;
+        }
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var key = reader.GetString();
+            reader.Read();
+            if (Guid.TryParse(key, out var connection) && connection != Guid.Empty
+                && reader.TokenType == JsonTokenType.String && Guid.TryParse(reader.GetString(), out var wiki) && wiki != Guid.Empty)
+            {
+                map[connection] = wiki;
+            }
+            else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                reader.Skip();
+            }
+        }
     }
 
     // 배열이 아니면 건너뛴다. 끝나면 읽개는 그 값의 마지막 토큰에 있다.
@@ -186,6 +218,17 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         if (value.ActiveId is { } active)
         {
             writer.WriteString("activeId", active);
+        }
+
+        if (value.ByConnection.Count > 0)
+        {
+            writer.WriteStartObject("byConnection");
+            foreach (var (connection, wiki) in value.ByConnection.OrderBy(p => p.Key))
+            {
+                writer.WriteString(connection.ToString("D"), wiki);
+            }
+
+            writer.WriteEndObject();
         }
 
         writer.WriteNumber("timeoutSeconds", value.TimeoutSeconds);

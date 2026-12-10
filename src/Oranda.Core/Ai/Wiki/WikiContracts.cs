@@ -92,20 +92,68 @@ public sealed record AiWikiSettings
 
     private readonly IReadOnlyList<AiWikiEntry> _entries = [];
 
-    /// <summary>입력칸 위키 칩이 가리키는 위키. null = 위키 없이(일반 대화).</summary>
+    /// <summary>
+    /// 접속 없이 대화할 때 켜진 위키. null = 위키 없이(일반 대화). 접속이 있으면 <see cref="ByConnection"/> 을 본다(접속마다 위키를 고른다).
+    /// </summary>
     public Guid? ActiveId { get; init; }
+
+    /// <summary>
+    /// 접속마다 고른 위키(접속 id → 위키 id). 표에 없는 접속은 위키 없이(일반 대화). 칩에서 고르면 지금 접속의 칸만 바뀐다.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, Guid> ByConnection { get => _byConnection; init => _byConnection = value is null ? new Dictionary<Guid, Guid>() : new Dictionary<Guid, Guid>(value); }
+
+    private readonly IReadOnlyDictionary<Guid, Guid> _byConnection = new Dictionary<Guid, Guid>();
 
     /// <summary>한 번 실행의 시간 제한(초).</summary>
     public int TimeoutSeconds { get; init; } = DefaultTimeoutSeconds;
 
-    /// <summary>지금 켜진 위키. <see cref="ActiveId"/> 가 목록에 없으면 null.</summary>
-    public AiWikiEntry? Active => ActiveId is { } id ? Entries.FirstOrDefault(e => e.Id == id) : null;
+    /// <summary>접속 없이 대화할 때 켜진 위키. <see cref="ActiveId"/> 가 목록에 없으면 null. 접속이 있으면 <see cref="ActiveFor"/> 를 쓴다.</summary>
+    public AiWikiEntry? Active => Find(ActiveId);
+
+    /// <summary>이 접속에서 켜진 위키. <paramref name="connectionId"/> 가 null·빈 값이면 접속 없음(<see cref="Active"/>). 고른 위키가 목록에 없으면 null.</summary>
+    public AiWikiEntry? ActiveFor(Guid? connectionId) =>
+        connectionId is { } id && id != Guid.Empty
+            ? ByConnection.TryGetValue(id, out var wikiId) ? Find(wikiId) : null
+            : Active;
+
+    /// <summary>이 접속(null = 접속 없음)의 위키를 바꾼 사본. <paramref name="wikiId"/> 가 null 이면 위키 없이.</summary>
+    public AiWikiSettings WithActive(Guid? connectionId, Guid? wikiId)
+    {
+        if (connectionId is not { } id || id == Guid.Empty)
+        {
+            return this with { ActiveId = wikiId };
+        }
+
+        var map = new Dictionary<Guid, Guid>(ByConnection);
+        if (wikiId is { } wiki)
+        {
+            map[id] = wiki;
+        }
+        else
+        {
+            map.Remove(id);
+        }
+
+        return this with { ByConnection = map };
+    }
+
+    /// <summary>위키 하나를 지운 사본. 그 위키를 고른 접속·접속 없음 칸도 비운다.</summary>
+    public AiWikiSettings WithoutEntry(Guid wikiId) => this with
+    {
+        Entries = [.. Entries.Where(e => e.Id != wikiId)],
+        ActiveId = ActiveId == wikiId ? null : ActiveId,
+        ByConnection = ByConnection.Where(p => p.Value != wikiId).ToDictionary(p => p.Key, p => p.Value),
+    };
+
+    private AiWikiEntry? Find(Guid? wikiId) => wikiId is { } id ? Entries.FirstOrDefault(e => e.Id == id) : null;
 
     public bool Equals(AiWikiSettings? other) =>
         other is not null
         && ActiveId == other.ActiveId
         && TimeoutSeconds == other.TimeoutSeconds
-        && Entries.SequenceEqual(other.Entries);
+        && Entries.SequenceEqual(other.Entries)
+        && ByConnection.Count == other.ByConnection.Count
+        && ByConnection.All(p => other.ByConnection.TryGetValue(p.Key, out var v) && v == p.Value);
 
     public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count);
 }
