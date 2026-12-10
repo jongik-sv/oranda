@@ -2274,5 +2274,8 @@
   "찾을 곳 컬럼명": "Search in column names",
   "컬럼 comment": "Column comment",
   "컬럼 주석으로 테이블·뷰 찾기(처음 한 번 스키마의 컬럼을 읽는다)": "Find tables and views by column comment (reads the schema's columns once)",
-  "찾을 곳 컬럼 comment": "Search in column comments"
+  "찾을 곳 컬럼 comment": "Search in column comments",
+  "오른쪽 ▾ 의 「찾을 곳」 에서 고른 곳(이름·테이블 명·컬럼명·컬럼 comment) 중 하나라도 맞으면 보인다": "Shows objects that match in any place chosen in \"Search in\" from the ▾ on the right (name, table name, column name, column comment)",
+  "찾을 곳 고르기 (이름·테이블 명·컬럼명·컬럼 comment)": "Choose where to search (name, table name, column name, column comment)",
+  "찾을 곳": "Search in"
 }

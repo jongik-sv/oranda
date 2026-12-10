@@ -1,4 +1,3 @@
-using Oranda.App.Features.Localization;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -6,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Oranda.App.Features.Localization;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Composition;
 using Oranda.App.Shell.Settings;
@@ -468,6 +468,45 @@ public sealed partial class SchemaBrowserViewModel : ToolPanelViewModelBase, IDi
         set => SetFilterScope(SchemaSearchScope.ColumnComment, value);
     }
 
+    /// <summary>필터 칸 안내 글: 지금 찾을 곳을 보인다(찾을 곳은 칸 오른쪽 ▾ 메뉴에서 고르므로 빈 칸에서 바로 보이게 한다).</summary>
+    public string FilterPlaceholder => FormatFilterPlaceholder(FilterScope, LiteralTranslator.IsEnglish ? LiteralTranslator.Table : null);
+
+    /// <summary>「이름·테이블 명에서 찾기 (* 와일드카드)」. <paramref name="english"/> 가 있으면 영어 화면 글(「Search Name, Table name (* wildcard)」).</summary>
+    internal static string FormatFilterPlaceholder(SchemaSearchScope scope, IReadOnlyDictionary<string, string>? english)
+    {
+        string T(string korean) => english is not null && english.TryGetValue(korean, out var en) ? en : korean;
+        var parts = new List<string>();
+        foreach (var (flag, label) in ScopeLabels)
+        {
+            if (scope.HasFlag(flag))
+            {
+                parts.Add(T(label));
+            }
+        }
+
+        return english is null
+            ? $"{string.Join("·", parts)}에서 찾기 (* 와일드카드)"
+            : $"Search {string.Join(", ", parts)} (* wildcard)";
+    }
+
+    /// <summary>찾을 곳과 화면 이름(▾ 메뉴 항목·안내 글이 이 순서로 쓴다).</summary>
+    internal static readonly (SchemaSearchScope Flag, string Label)[] ScopeLabels =
+    [
+        (SchemaSearchScope.Name, "이름"),
+        (SchemaSearchScope.TableComment, "테이블 명"),
+        (SchemaSearchScope.ColumnName, "컬럼명"),
+        (SchemaSearchScope.ColumnComment, "컬럼 comment"),
+    ];
+
+    /// <summary>찾을 곳 하나가 켜졌는가(▾ 메뉴가 쓴다).</summary>
+    internal bool IsSearching(SchemaSearchScope flag) => FilterScope.HasFlag(flag);
+
+    /// <summary>찾을 곳 하나를 켜고 끈다(▾ 메뉴가 쓴다). 켜진 마지막 하나는 끄지 않는다.</summary>
+    internal void SetSearching(SchemaSearchScope flag, bool on) => SetFilterScope(flag, on);
+
+    /// <summary>찾을 곳 하나를 끌 수 있는가: 켜진 마지막 하나는 끌 수 없다(▾ 메뉴는 그 항목을 흐리게 막는다).</summary>
+    internal bool CanToggleSearching(SchemaSearchScope flag) => FilterScope != flag;
+
     /// <summary>찾을 곳 확인란을 끌 수 있는가: 켜진 마지막 하나는 끌 수 없다(화면은 그 확인란을 흐리게 막는다).</summary>
     public bool CanToggleSearchNames => FilterScope != SchemaSearchScope.Name;
 
@@ -493,6 +532,7 @@ public sealed partial class SchemaBrowserViewModel : ToolPanelViewModelBase, IDi
         OnPropertyChanged(nameof(CanToggleSearchTableComments));
         OnPropertyChanged(nameof(CanToggleSearchColumnNames));
         OnPropertyChanged(nameof(CanToggleSearchColumnComments));
+        OnPropertyChanged(nameof(FilterPlaceholder));
         if (Settings is { } settings)
         {
             _ = SaveFilterScopeAsync(settings, next);

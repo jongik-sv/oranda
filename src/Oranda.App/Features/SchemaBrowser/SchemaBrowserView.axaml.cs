@@ -42,6 +42,16 @@ public partial class SchemaBrowserView : UserControl
             }
         };
         FilterBox.InnerLeftContent = ShellIcons.Create("find", 14);
+        ScopeButton = new Button
+        {
+            Name = "ScopeButton",
+            Classes = { "scope-drop" },
+            Content = new TextBlock { Text = "▾", FontSize = 10, Opacity = 0.75, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+        };
+        ToolTip.SetTip(ScopeButton, "찾을 곳 고르기 (이름·테이블 명·컬럼명·컬럼 comment)");
+        Avalonia.Automation.AutomationProperties.SetName(ScopeButton, "찾을 곳");
+        ScopeButton.Click += (_, _) => ShowScopeMenu();
+        FilterBox.InnerRightContent = ScopeButton;
         SavedFilterButton.Content = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -110,6 +120,59 @@ public partial class SchemaBrowserView : UserControl
 
     /// <summary>가장 최근에 연 ▾ 메뉴(시험이 그려진 항목을 확인하는 데 쓴다).</summary>
     internal MenuFlyout? SavedFilterFlyout { get; private set; }
+
+    /// <summary>필터 칸 오른쪽 안의 찾을 곳 ▾ 단추.</summary>
+    internal Button ScopeButton { get; }
+
+    /// <summary>가장 최근에 연 찾을 곳 메뉴(시험이 쓴다).</summary>
+    internal MenuFlyout? ScopeFlyout { get; private set; }
+
+    /// <summary>찾을 곳 메뉴를 연다: 확인 표시 항목 넷. 눌러도 닫히지 않아 여럿을 이어 고를 수 있고, 켜진 마지막 하나는 흐리게 막는다.</summary>
+    private void ShowScopeMenu()
+    {
+        var menu = new MenuFlyout();
+        foreach (var item in BuildScopeMenu())
+        {
+            menu.Items.Add(item);
+        }
+
+        ScopeFlyout = menu;
+        menu.ShowAt(ScopeButton);
+    }
+
+    /// <summary>찾을 곳 메뉴 항목(열 때마다 새로 만든다). 하나를 바꾸면 모든 항목의 체크·막힘을 다시 맞춘다.</summary>
+    internal System.Collections.Generic.List<MenuItem> BuildScopeMenu()
+    {
+        var items = new System.Collections.Generic.List<MenuItem>();
+        if (DataContext is not SchemaBrowserViewModel vm)
+        {
+            return items;
+        }
+
+        void Sync()
+        {
+            foreach (var item in items)
+            {
+                var flag = (SchemaSearchScope)item.Tag!;
+                item.IsChecked = vm.IsSearching(flag);
+                item.IsEnabled = vm.CanToggleSearching(flag);
+            }
+        }
+
+        foreach (var (flag, label) in SchemaBrowserViewModel.ScopeLabels)
+        {
+            var item = new MenuItem { Header = label, Tag = flag, ToggleType = MenuItemToggleType.CheckBox, StaysOpenOnClick = true };
+            item.Click += (_, _) =>
+            {
+                vm.SetSearching(flag, !vm.IsSearching(flag));
+                Sync();
+            };
+            items.Add(item);
+        }
+
+        Sync();
+        return items;
+    }
 
     /// <summary>
     /// ▾ 메뉴를 연다. 항목을 채운 새 <see cref="MenuFlyout"/> 을 열 때마다 만든다.
