@@ -109,3 +109,15 @@ public sealed record AiWikiSettings
 
     public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count);
 }
+
+/// <summary>위키 확인의 지문(설계 §4 3단계). 폴더·방식·스킬 이름·SKILL.md 해시 중 하나라도 바뀌면 값이 달라져 다시 묻는다.</summary>
+public static class WikiConsent
+{
+    public static string Fingerprint(string folder, WikiMode mode, WikiSkill? skill)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        var text = string.Join('\n', folder, mode.ToString(), skill?.Name ?? string.Empty, skill?.ContentHash ?? string.Empty, skill?.Agent.ToString() ?? string.Empty);
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));
+        return Convert.ToHexStringLower(hash);
+    }
+}
