@@ -1,0 +1,34 @@
+namespace Oranda.App.Features.Ai.Wiki;
+
+/// <summary>위키 칩 메뉴의 한 줄이 하는 일.</summary>
+public enum WikiMenuAction
+{
+    /// <summary>등록한 위키 하나를 켠다(<see cref="WikiMenuChoice.Id"/>).</summary>
+    Select,
+
+    /// <summary>위키 없이(일반 대화).</summary>
+    None,
+
+    /// <summary>구분선.</summary>
+    Separator,
+
+    /// <summary>위키 붙이기…(폴더 고르기).</summary>
+    Attach,
+
+    /// <summary>켜진 위키의 방식 바꾸기(① ⇄ ②).</summary>
+    SwitchMode,
+
+    /// <summary>켜진 위키 지우기.</summary>
+    Remove,
+}
+
+/// <summary>위키 칩 메뉴의 한 줄. 화면은 이 목록을 메뉴 항목으로 옮기기만 한다.</summary>
+/// <param name="Action">하는 일.</param>
+/// <param name="Header">보일 글(구분선이면 빈 글).</param>
+/// <param name="Id">대상 위키 id(켜기·방식 바꾸기·지우기).</param>
+/// <param name="IsChecked">지금 켜진 줄(체크 표시).</param>
+/// <param name="Tip">툴팁(위키 폴더 경로). 없으면 null.</param>
+public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null)
+{
+    public bool IsCheckable => Action is WikiMenuAction.Select or WikiMenuAction.None;
+}

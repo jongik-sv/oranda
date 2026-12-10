@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki"
+        x:Class="Oranda.App.Features.Ai.Wiki.WikiConsentDialog"
+        x:DataType="vm:WikiConsentViewModel"
+        Title="위키 붙이기 확인"
+        Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 위키를 붙일 때 한 번(설계 §4 3단계): 폴더 · 방식 · 켤 도구를 보이고 외부 AI 로 보내도 되는지 묻는다. SKILL.md 가 바뀌면 까닭 줄과 함께 다시 뜬다. -->
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Text="이 위키를 붙일까요?" FontSize="15" FontWeight="SemiBold" />
+    <TextBlock x:Name="ReasonText" Text="{Binding Reason}" IsVisible="{Binding HasReason}" TextWrapping="Wrap"
+               Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
+      <Grid ColumnDefinitions="64,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="6">
+        <Grid.Styles>
+          <Style Selector="TextBlock.key">
+            <Setter Property="Opacity" Value="0.7" />
+            <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+          </Style>
+        </Grid.Styles>
+        <TextBlock Classes="key" Text="폴더" />
+        <TextBlock x:Name="FolderText" Grid.Column="1" Text="{Binding Folder}" TextWrapping="Wrap" FontSize="{DynamicResource OrandaFontSizeSmall}"
+                   FontFamily="{DynamicResource OrandaCodeFontFamily}" />
+        <TextBlock Grid.Row="1" Classes="key" Text="방식" />
+        <TextBlock x:Name="ModeText" Grid.Row="1" Grid.Column="1" Text="{Binding ModeText}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        <TextBlock Grid.Row="2" Classes="key" Text="켤 도구" />
+        <TextBlock x:Name="ToolsText" Grid.Row="2" Grid.Column="1" Text="{Binding ToolsText}" TextWrapping="Wrap" FontSize="{DynamicResource OrandaFontSizeSmall}"
+                   FontFamily="{DynamicResource OrandaCodeFontFamily}" />
+      </Grid>
+    </Border>
+    <TextBlock x:Name="ExternalText" Text="이 위키 내용이 Claude Code(외부 AI)로 전송됩니다." TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" Command="{Binding CancelCommand}" />
+      <Button x:Name="ConfirmButton" Classes="accent" Content="붙이기" IsDefault="True" Command="{Binding ConfirmCommand}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

@@ -5,11 +5,14 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Oranda.App.Features.Ai.Wiki;
+using Oranda.Core.Ai.Wiki;
 
 namespace Oranda.App.Features.Ai.Chat;
 
@@ -29,6 +32,7 @@ public partial class AiChatView : UserControl
         AddHandler(DragDrop.DragOverEvent, OnDragOver, RoutingStrategies.Tunnel);
         AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Tunnel);
         AttachButton.Click += async (_, _) => await PickFilesAsync();
+        WikiChip.Click += (_, _) => OpenWikiMenu();
         AttachedToVisualTree += (_, _) =>
         {
             ConnectAi();
@@ -127,7 +131,102 @@ public partial class AiChatView : UserControl
         if (Vm is { } vm && ServicesProvider() is { } services)
         {
             Oranda.App.Features.Ai.Tuning.AiTuningLauncher.For(services).EnsureChat(vm);
+            vm.Wiki ??= ResolveWiki(services);
+            ConnectWikiConnection(vm, services);
         }
+    }
+
+    private Oranda.App.Features.Execution.ExecutionState? _wikiState;
+
+    /// <summary>
+    /// 위키 칩이 보이는 세션의 접속을 따르게 한다(위키는 접속마다 고른다). 일반 대화가 쓰는 접속(<c>ExecutionState.ShownProfile</c>)과 같은 값을 쓰고,
+    /// 보이는 세션이 바뀌면(<c>Shown*</c> 알림) 칩을 다시 그린다.
+    /// </summary>
+    private void ConnectWikiConnection(AiChatViewModel vm, IServiceProvider services)
+    {
+        if (services.GetService(typeof(Oranda.Core.Events.IEventBus)) is not Oranda.Core.Events.IEventBus bus)
+        {
+            return;
+        }
+
+        var state = Oranda.App.Features.Execution.ExecutionState.For(bus);
+        vm.ConnectionIdProvider = () => state.ShownProfile?.Id;
+        if (!ReferenceEquals(_wikiState, state))
+        {
+            if (_wikiState is not null)
+            {
+                _wikiState.PropertyChanged -= OnExecutionStateChanged;
+            }
+
+            _wikiState = state;
+            state.PropertyChanged += OnExecutionStateChanged;
+        }
+
+        vm.OnConnectionMaybeChanged();
+    }
+
+    private void OnExecutionStateChanged(object? sender, PropertyChangedEventArgs e) =>
+        Dispatcher.UIThread.Post(() => Vm?.OnConnectionMaybeChanged());
+
+    /// <summary>위키 붙이기 흐름을 앱 서비스에서 꺼낸다. 위키 폴더 살피기(<see cref="IWikiFolderScanner"/>)가 없는 빌드면 null(칩이 꺼진다).</summary>
+    private static WikiAttachFlow? ResolveWiki(IServiceProvider services)
+    {
+        try
+        {
+            return services.GetService(typeof(WikiAttachFlow)) as WikiAttachFlow;
+        }
+        catch (InvalidOperationException ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("위키 연결을 만들지 못했습니다: {0}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>위키 칩 메뉴를 연다: 모델이 만든 줄을 메뉴 항목으로 옮긴다.</summary>
+    private void OpenWikiMenu()
+    {
+        if (Vm is not { WikiChipEnabled: true } vm)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
+        foreach (var choice in vm.BuildWikiMenu())
+        {
+            if (choice.Action == WikiMenuAction.Separator)
+            {
+                flyout.Items.Add(new Separator());
+                continue;
+            }
+
+            var item = new MenuItem
+            {
+                Header = choice.Header,
+                ToggleType = choice.IsCheckable ? MenuItemToggleType.CheckBox : MenuItemToggleType.None,
+                IsChecked = choice.IsChecked,
+            };
+            if (choice.Tip is { } tip)
+            {
+                ToolTip.SetTip(item, tip);
+            }
+
+            item.Click += async (_, _) => await vm.RunWikiMenuAsync(choice);
+            flyout.Items.Add(item);
+        }
+
+        flyout.ShowAt(WikiChip);
+    }
+
+    /// <summary>끌어 놓은 것이 폴더면 그 로컬 경로(첫 폴더). 폴더가 없으면 null.</summary>
+    internal static string? DroppedFolder(IDataTransfer data)
+    {
+        if (!data.Contains(DataFormat.File) || data.TryGetFiles() is not { Length: > 0 } items)
+        {
+            return null;
+        }
+
+        return items.OfType<IStorageFolder>().Select(f => f.TryGetLocalPath()).FirstOrDefault(p => p is not null)
+            ?? items.Select(i => i.TryGetLocalPath()).FirstOrDefault(p => p is not null && System.IO.Directory.Exists(p));
     }
 
     /// <summary>대화 창을 AI 에 이을 때 쓰는 앱 서비스 모음을 찾는 쪽. 기본은 앱의 서비스이고 시험에서 바꾼다.</summary>
@@ -176,6 +275,12 @@ public partial class AiChatView : UserControl
                 e.DragEffects = Vm is { CanType: true } ? DragDropEffects.Copy : DragDropEffects.None;
                 e.Handled = true;
             }
+            else if (DroppedFolder(e.DataTransfer) is not null)
+            {
+                // 폴더 = 위키 붙이기(설계 §4 1단계). 칩을 누를 수 없으면(Claude Code 아님·실행 중) 받지 않는다.
+                e.DragEffects = Vm is { WikiChipEnabled: true } ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Handled = true;
+            }
         }
 #pragma warning disable CA1031 // 플랫폼이 끌어 놓기 데이터를 못 읽어도 입력칸의 기본 처리로 넘긴다(동기 처리기라 예외를 내면 미처리 예외가 된다).
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -187,14 +292,23 @@ public partial class AiChatView : UserControl
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         bool hasImage;
+        string? folder;
         try
         {
             hasImage = AiImageSources.HasImage(e.DataTransfer);
+            folder = hasImage ? null : DroppedFolder(e.DataTransfer);
         }
 #pragma warning disable CA1031 // 위 DragOver 와 같다.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
+            return;
+        }
+
+        if (folder is not null && Vm is { WikiChipEnabled: true } wikiVm)
+        {
+            e.Handled = true;
+            await wikiVm.AttachWikiFolderAsync(folder);
             return;
         }
 

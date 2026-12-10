@@ -45,7 +45,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(StopCommand), nameof(ReviewProposalCommand), nameof(ViewProposalCommand), nameof(SaveReportCommand), nameof(NewConversationCommand))]
-    [NotifyPropertyChangedFor(nameof(CanType), nameof(CanSaveReport), nameof(CanAttach), nameof(ShowProgressNormal))]
+    [NotifyPropertyChangedFor(nameof(CanType), nameof(CanSaveReport), nameof(CanAttach), nameof(ShowProgressNormal), nameof(WikiChipEnabled))]
     private bool _isRunning;
 
     /// <summary>제안 비교 창을 다시 연 채다(그동안 다른 제안을 겹쳐 열지 않는다).</summary>
@@ -233,6 +233,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         OnPropertyChanged(nameof(HasUnavailableReason));
         OnPropertyChanged(nameof(ShowsSetupForUnavailable));
         OnPropertyChanged(nameof(ShowStartHint));
+        RefreshWiki();
         SendCommand.NotifyCanExecuteChanged();
     }
 
@@ -916,6 +917,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         OnPropertyChanged(nameof(CanSaveReport));
         OnPropertyChanged(nameof(CanType));
         OnPropertyChanged(nameof(CanAttach));
+        OnPropertyChanged(nameof(WikiChipEnabled));
         SaveReportCommand.NotifyCanExecuteChanged();
         SendCommand.NotifyCanExecuteChanged();
         NewConversationCommand.NotifyCanExecuteChanged();

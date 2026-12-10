@@ -1,0 +1,46 @@
+using System.Globalization;
+using Oranda.App.Features.Localization;
+using Oranda.Core.Ai.Wiki;
+
+namespace Oranda.App.Features.Ai.Wiki;
+
+/// <summary>
+/// 위키 연결 화면(칩·메뉴·확인 창·대화 안내)이 코드에서 만드는 글. 바인딩으로 보이므로 <see cref="LiteralTranslator"/> 가 바꾸지 않는다:
+/// 영어 화면이면 문구 표(literals-en.json)의 영어를 쓴다. 이름이 들어가는 글은 <c>{0}</c> 자리가 있는 틀을 표에 둔다.
+/// </summary>
+public static class WikiText
+{
+    public const string ChipNone = "위키 ▾";
+    public const string ChipActive = "위키: {0} ▾";
+    public const string ChipTip = "질문을 붙인 위키로 보냅니다(위키 고르기·붙이기)";
+    public const string OnlyClaudeCode = "위키는 Claude Code 에서만 쓸 수 있습니다";
+    public const string OnlyClaudeCodeWithTarget = "위키는 Claude Code 에서만 쓸 수 있습니다 (지금 대상: {0})";
+    public const string NotInstalled = "이 빌드에는 위키 연결이 없습니다.";
+    public const string MenuNone = "위키 없이";
+    public const string MenuAttach = "위키 붙이기…";
+    public const string MenuSwitchToIndex = "방식 바꾸기: ② index.md";
+    public const string MenuSwitchToSkill = "방식 바꾸기: ① 스킬";
+    public const string MenuRemove = "이 위키 지우기";
+    public const string ModeSkill = "① 스킬 /{0}";
+    public const string ModeIndex = "② index.md";
+    public const string NothingToAttach = "이 폴더에는 SQL 스킬(.claude/skills · .agents/skills)도 index.md 도 없어 붙이지 않았습니다.";
+    public const string SkillHint = "SQL 스킬 예: 위키 폴더에 `.claude/skills/sql/SKILL.md` 를 두고, 맨 위에 `name: sql` · `description: 질문을 SQL 로 바꾼다` 를 적은 뒤 「질문을 위키로 풀어 맨 끝에 sql 코드 블록 하나로 적는다」 는 절차를 씁니다. 또는 위키 맨 위에 모든 페이지를 잇는 `index.md` 를 둡니다.";
+    public const string CodexOnly = "이 폴더의 스킬은 Codex 용(.agents/skills)뿐이고 index.md 가 없어 붙이지 않았습니다. Codex 는 다음 단계에서 지원합니다.";
+    public const string CodexLater = "Codex 는 다음 단계";
+    public const string ReasonChanged = "스킬 파일(SKILL.md)이 바뀌어 다시 확인합니다.";
+    public const string ReasonSkillGone = "스킬 /{0} 을 찾지 못해 index.md 방식으로 붙입니다.";
+    public const string ReasonUnconfirmed = "이 위키는 아직 확인하지 않았습니다.";
+    public const string SaveFailed = "위키 설정을 저장하지 못했습니다: {0}";
+    public const string Attached = "위키 「{0}」 를 붙였습니다({1}). 이제 질문은 이 위키로 갑니다.";
+
+    /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
+    public static string L(string korean) =>
+        LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
+
+    /// <summary>틀(<c>{0}</c>…)을 언어에 맞게 고른 뒤 값을 채운다.</summary>
+    public static string F(string template, params object?[] args) => string.Format(CultureInfo.CurrentCulture, L(template), args);
+
+    /// <summary>방식 한 줄: 「① 스킬 /sql」 또는 「② index.md」.</summary>
+    public static string Mode(WikiMode mode, string? skillName) =>
+        mode == WikiMode.Skill ? F(ModeSkill, skillName ?? string.Empty) : L(ModeIndex);
+}
