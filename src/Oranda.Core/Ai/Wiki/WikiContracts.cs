@@ -1,0 +1,111 @@
+using Oranda.Core.Ai.Contracts;
+
+namespace Oranda.Core.Ai.Wiki;
+
+/// <summary>위키에서 SQL 을 만드는 방식(설계 2026-12-10-llm-wiki-connection §3).</summary>
+public enum WikiMode
+{
+    /// <summary>① 위키 주인이 만든 SQL 스킬을 <c>/&lt;스킬&gt; 질문</c> 으로 부른다.</summary>
+    Skill,
+
+    /// <summary>② 스킬 없이 Karpathy 식 <c>index.md</c> 를 따라 Oranda 기본 지시문으로 푼다.</summary>
+    Index,
+}
+
+/// <summary>위키를 실행할 에이전트. 스킬 폴더 위치로도 정해진다(<c>.claude/skills</c> = Claude Code, <c>.agents/skills</c> = Codex).</summary>
+public enum WikiAgentKind
+{
+    ClaudeCode,
+    Codex,
+}
+
+/// <summary>위키 폴더에서 찾은 스킬 하나.</summary>
+/// <param name="Name">스킬 이름(frontmatter <c>name</c>, 없으면 폴더 이름). <c>/&lt;Name&gt;</c> 으로 부른다.</param>
+/// <param name="Description">frontmatter <c>description</c>. 없으면 빈 글.</param>
+/// <param name="SkillFilePath">SKILL.md 의 절대 경로.</param>
+/// <param name="Agent">스킬이 놓인 폴더가 정하는 에이전트.</param>
+/// <param name="AllowedTools">frontmatter <c>allowed-tools</c> 를 나눈 목록. 없으면 빈 목록.</param>
+/// <param name="ContentHash">SKILL.md 내용의 SHA-256(소문자 16진). 확인을 이 값에 묶어, 파일이 바뀌면 다시 묻는다.</param>
+public sealed record WikiSkill(string Name, string Description, string SkillFilePath, WikiAgentKind Agent, IReadOnlyList<string> AllowedTools, string ContentHash);
+
+/// <summary>위키 폴더를 살핀 결과.</summary>
+/// <param name="Folder">살핀 폴더(정규화한 절대 경로).</param>
+/// <param name="Skills">찾은 스킬. SQL 쪽 스킬(이름·설명에 sql·쿼리·query 가 든 것)이 앞에 온다.</param>
+/// <param name="HasIndex">폴더 맨 위에 <c>index.md</c> 가 있다(대소문자 무시).</param>
+public sealed record WikiFolderScan(string Folder, IReadOnlyList<WikiSkill> Skills, bool HasIndex)
+{
+    /// <summary>스킬이나 index.md 중 하나라도 있어 붙일 수 있다.</summary>
+    public bool CanAttach => Skills.Count > 0 || HasIndex;
+
+    /// <summary>기본 방식: 스킬이 있으면 ①, 없고 index.md 가 있으면 ②. 둘 다 없으면 null.</summary>
+    public WikiMode? DefaultMode => Skills.Count > 0 ? WikiMode.Skill : HasIndex ? WikiMode.Index : null;
+}
+
+/// <summary>위키 폴더를 살핀다. 시험은 가짜로 바꾼다.</summary>
+public interface IWikiFolderScanner
+{
+    /// <summary>폴더를 살핀다. 폴더가 없거나 읽을 수 없으면 스킬 없음·index 없음으로 돌려준다(예외를 내지 않는다).</summary>
+    WikiFolderScan Scan(string folder);
+}
+
+/// <summary>위키 에이전트 한 번의 실행.</summary>
+/// <param name="Folder">작업 폴더 = 위키 폴더.</param>
+/// <param name="Mode">방식. ① 은 Read·Grep·Glob·Bash·Write, ② 는 Read·Grep·Glob 만 켠다.</param>
+/// <param name="Prompt"><c>WikiPrompt.Build</c> 가 만든 글(① 이면 첫 줄이 <c>/&lt;스킬&gt;</c>). 되묻기에 답할 때는 사용자가 쓴 답 글.</param>
+/// <param name="ResumeId">되묻기에 답해 이어 실행할 세션 id. 새 실행이면 null.</param>
+/// <param name="Timeout">시간 제한. 넘으면 프로세스 트리를 끝내고 <c>wiki_timeout</c> 오류를 낸다.</param>
+/// <param name="Agent">실행할 에이전트. 1단계는 <see cref="WikiAgentKind.ClaudeCode"/> 만.</param>
+public sealed record WikiRunRequest(string Folder, WikiMode Mode, string Prompt, string? ResumeId, TimeSpan Timeout, WikiAgentKind Agent = WikiAgentKind.ClaudeCode);
+
+/// <summary>
+/// 위키 폴더에서 에이전트를 띄워 실행한다. 일반 대화의 드라이버(<c>IAiDriver</c>)와 다른 길이다: Oranda MCP(orandactl)를 붙이지 않고,
+/// 작업 폴더가 위키 폴더이며, 위키의 프로젝트 설정을 읽는다. 일반 대화의 실행 인자는 바꾸지 않는다.
+/// 사건: <see cref="AiStarted"/>(세션 id) · <see cref="AiTextDelta"/> · <see cref="AiToolCall"/> · <see cref="AiUsage"/> · 끝에 <see cref="AiFinal"/>(답 전체 글, 세션 id) 또는 <see cref="AiError"/>.
+/// 취소하면 프로세스 트리를 끝내고 <see cref="OperationCanceledException"/> 으로 끝난다.
+/// </summary>
+public interface IWikiAgentRunner
+{
+    IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, CancellationToken ct);
+}
+
+/// <summary>등록한 위키 하나(설정 <c>ai.wiki.entries</c>).</summary>
+/// <param name="Id">id.</param>
+/// <param name="Name">칩·목록에 보일 이름(기본은 폴더 이름).</param>
+/// <param name="Folder">위키 폴더 절대 경로.</param>
+/// <param name="Mode">고른 방식.</param>
+/// <param name="SkillName">① 일 때 고른 스킬 이름. ② 면 null.</param>
+/// <param name="Agent">실행할 에이전트.</param>
+/// <param name="ConsentHash">
+/// 사용자가 확인한 내용의 지문(폴더 + 방식 + 스킬 이름 + SKILL.md 해시). 지금 살핀 값과 다르면 다시 확인한다.
+/// null 이면 아직 확인하지 않았다.
+/// </param>
+public sealed record AiWikiEntry(Guid Id, string Name, string Folder, WikiMode Mode, string? SkillName, WikiAgentKind Agent, string? ConsentHash);
+
+/// <summary>위키 연결 설정(<c>ai.wiki</c>). 키가 없는 옛 파일 = 기본값.</summary>
+public sealed record AiWikiSettings
+{
+    /// <summary>시간 제한 기본값(초, 설계 결정 4).</summary>
+    public const int DefaultTimeoutSeconds = 180;
+
+    /// <summary>등록한 위키.</summary>
+    public IReadOnlyList<AiWikiEntry> Entries { get => _entries; init => _entries = value is null ? [] : [.. value.Where(e => e is not null)]; }
+
+    private readonly IReadOnlyList<AiWikiEntry> _entries = [];
+
+    /// <summary>입력칸 위키 칩이 가리키는 위키. null = 위키 없이(일반 대화).</summary>
+    public Guid? ActiveId { get; init; }
+
+    /// <summary>한 번 실행의 시간 제한(초).</summary>
+    public int TimeoutSeconds { get; init; } = DefaultTimeoutSeconds;
+
+    /// <summary>지금 켜진 위키. <see cref="ActiveId"/> 가 목록에 없으면 null.</summary>
+    public AiWikiEntry? Active => ActiveId is { } id ? Entries.FirstOrDefault(e => e.Id == id) : null;
+
+    public bool Equals(AiWikiSettings? other) =>
+        other is not null
+        && ActiveId == other.ActiveId
+        && TimeoutSeconds == other.TimeoutSeconds
+        && Entries.SequenceEqual(other.Entries);
+
+    public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count);
+}

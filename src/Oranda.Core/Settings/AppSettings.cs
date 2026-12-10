@@ -361,6 +361,11 @@ public sealed record AiSettings
 
     private readonly AiSetupSettings _setup = new();
 
+    /// <summary>위키 연결(<c>ai.wiki</c>, 설계 2026-12-10-llm-wiki-connection). 키가 없는 옛 파일·null = 기본값(등록 없음).</summary>
+    public Oranda.Core.Ai.Wiki.AiWikiSettings Wiki { get => _wiki; init => _wiki = value ?? new(); }
+
+    private readonly Oranda.Core.Ai.Wiki.AiWikiSettings _wiki = new();
+
     /// <summary>
     /// 등급에 맞는 실행 대상 설정. <see cref="AiTier.Light"/> 이고 <see cref="Light"/> 가 대상을 골랐을 때만 주 모델 칸(프로필 id·시스템 CLI id·모델·노력)을 가벼운 일 모델 값으로 바꾼 사본을 돌려준다.
     /// 그 밖에는 이 객체 그대로다. 사본의 <see cref="Light"/> 는 null 이고, 나머지 칸(가림·프로필 목록·실행 파일 경로 등)은 그대로 둔다.
@@ -391,7 +396,8 @@ public sealed record AiSettings
         && Profiles.SequenceEqual(other.Profiles)
         && CustomClis.SequenceEqual(other.CustomClis)
         && Equals(Light, other.Light)
-        && Setup == other.Setup;
+        && Setup == other.Setup
+        && Wiki == other.Wiki;
 
     public override int GetHashCode() => HashCode.Combine(Driver, Model, Effort, ExecutablePath, MaskLiterals, ActiveProfileId, Profiles.Count, HashCode.Combine(SystemCliId, BenchmarkTimeoutSeconds, JoinSyntax, CustomClis.Count, Light, Setup));
 }
