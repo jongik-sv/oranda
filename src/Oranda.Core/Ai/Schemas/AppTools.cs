@@ -120,6 +120,9 @@ public static class AppFields
     /// <summary><c>export_result</c> 의 xlsx 시트 이름(선택).</summary>
     public const string Sheet = "sheet";
 
+    /// <summary><c>export_result</c>: 탭의 질의 결과 전부를 내보낸다(xlsx 한 통합 문서·sql 한 파일·csv 결과마다 파일).</summary>
+    public const string All = "all";
+
     /// <summary><c>run_command</c> 의 명령 id(예 <c>oranda.view.toggleResults</c>).</summary>
     public const string Id = "id";
 
@@ -205,13 +208,24 @@ public static class AppToolValues
         public static IReadOnlyList<string> All { get; } = [Written, Canceled];
     }
 
-    /// <summary><c>export_result</c> 의 <c>format</c>. 파일 확장자도 이 글이어야 한다(아니면 <c>path_invalid</c>).</summary>
+    /// <summary><c>export_result</c>(all) 의 <c>results[].status</c>: 썼음·쓰다 실패·쓰기 전에 거름(다시 실행할 수 없음·바인드 없음·문장 가드).</summary>
+    public static class ExportPartStatus
+    {
+        public const string Written = "written";
+        public const string Failed = "failed";
+        public const string Skipped = "skipped";
+
+        public static IReadOnlyList<string> All { get; } = [Written, Failed, Skipped];
+    }
+
+    /// <summary><c>export_result</c> 의 <c>format</c>. 파일 확장자도 이 글이어야 한다(아니면 <c>path_invalid</c>). <c>sql</c> 은 INSERT 문.</summary>
     public static class ExportFormats
     {
         public const string Xlsx = "xlsx";
         public const string Csv = "csv";
+        public const string Sql = "sql";
 
-        public static IReadOnlyList<string> All { get; } = [Xlsx, Csv];
+        public static IReadOnlyList<string> All { get; } = [Xlsx, Csv, Sql];
     }
 
     /// <summary>명령 안전 등급: 바로 함·띠에서 한 번 확인·거부. 등급표에 없는 id 는 <see cref="Deny"/>.</summary>
@@ -567,15 +581,20 @@ public static class AppTools
             Host: AgentToolHost.App,
             Safety: AgentToolSafety.Execute),
         new(AppToolNames.ExportResult,
-            "Writes all rows of a tab's SELECT result to a new xlsx or csv file; Oranda reads the rows again from the database and writes the file itself, so no row values come back. Returns path, rows (a count), bytes, elapsed_ms and status (written or canceled). out must be an absolute path to a file that does not exist yet, with the extension of format.",
+            "Writes all rows of a tab's SELECT result to a new xlsx, csv or sql (INSERT statements) file; Oranda reads the rows again from the database and writes the file itself, so no row values come back. "
+            + "Returns path, rows (a count), bytes, elapsed_ms and status (written or canceled). out must be an absolute path to a file that does not exist yet, with the extension of format. "
+            + "all=true saves every query result of the tab (for example after the user ran several statements with F5): xlsx = one workbook with one sheet per result, sql = one file with a block per result, "
+            + "csv = one file per result in the folder out (a new folder, or an existing one without files of those names). It then also returns results [{title, sheet|table|file, rows, status written|failed|skipped, code, error}] and written/failed/skipped counts; "
+            + "results that failed are reported, the others are still written.",
             AiAccessLevel.Off,
             $$"""
             { "type": "object", "additionalProperties": false, "required": ["tab", "format", "out"], "properties": {
               {{TabArg}},
-              "format": { "type": "string", "enum": ["xlsx", "csv"] },
-              "out": { "type": "string", "description": "Absolute path of the new file. An existing file is never overwritten." },
-              "index": { "type": "integer", "minimum": 0, "description": "Result index. Omit for the last result." },
-              "sheet": { "type": "string", "description": "Sheet name for xlsx." }
+              "format": { "type": "string", "enum": ["xlsx", "csv", "sql"], "description": "sql = INSERT statements." },
+              "out": { "type": "string", "description": "Absolute path of the new file (all=true with csv: of the folder). An existing file is never overwritten." },
+              "index": { "type": "integer", "minimum": 0, "description": "Result index. Omit for the last result. Ignored with all." },
+              "sheet": { "type": "string", "description": "Sheet name for xlsx. Ignored with all (sheets take the result tab titles)." },
+              "all": { "type": "boolean", "default": false, "description": "Save every query result of the tab, not one. Use when the user asks to save all results." }
             } }
             """,
             Host: AgentToolHost.App,

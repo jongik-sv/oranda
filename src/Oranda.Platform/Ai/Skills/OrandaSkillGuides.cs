@@ -62,7 +62,10 @@ public static class OrandaSkillGuides
         "- No rows come back from `tab run`, only `fetched` (rows in the grid) and `more`. Read a few with `orandactl result get --tab <id> --index <result_index> --limit 5`.",
         "- `orandactl result export --tab <id> --format xlsx --out <absolute path>` makes Oranda read all rows again and write the file itself (no row limit; rows do not come to you). "
             + "It only creates a new file: `file_exists` (exit 4) means pick another name; never delete the user's files. "
-            + "`path_invalid` (exit 2) means a relative path, a missing folder or an extension that does not match `--format`.",
+            + "`path_invalid` (exit 2) means a relative path, a missing folder or an extension that does not match `--format`. "
+            + "`--format sql` writes INSERT statements (`.sql`). When the user asks to save all results (several statements run with F5, one result tab each), add `--all`: "
+            + "xlsx = one workbook with a sheet per result, sql = one file, csv = one file per result in the folder `--out` (a new folder, or one without files of those names). "
+            + "The answer lists each result (`results`: title, sheet/table/file, rows, status); report failed or skipped ones to the user.",
         "- Typical flow for a new query: `orandactl tab new` → `orandactl tab run` → `orandactl result get` (check a few rows) → `orandactl result export`, then report the file path and row count.",
     ];
 

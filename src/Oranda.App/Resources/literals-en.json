@@ -2329,5 +2329,16 @@
   "내보낼 대상": "What to export",
   "지금 보고 있는 결과 하나만 내보냅니다.": "Exports only the result you are looking at.",
   "이번 실행의 결과 탭을 모두 내보냅니다. Excel 은 결과마다 시트 하나, INSERT 는 파일 하나, 그 밖의 형식은 결과마다 파일 하나입니다.": "Exports every result tab of this run. Excel gets one sheet per result, INSERT one file, other formats one file per result.",
-  "저장할 폴더": "Folder to save to"
+  "저장할 폴더": "Folder to save to",
+  "Excel 로 저장": "Save as Excel",
+  "INSERT 문(.sql)으로 저장": "Save as INSERT statements (.sql)",
+  "CSV 로 저장": "Save as CSV",
+  "TSV 로 저장": "Save as TSV",
+  "JSON 으로 저장": "Save as JSON",
+  "모든 결과 {0}개": "All {0} results",
+  "이 결과 (결과가 하나뿐입니다)": "This result (there is only one)",
+  "저장 위치를 고르고 「내보내기」 를 누르면 저장됩니다. 결과 행은 AI 에게 보내지 않습니다.": "Pick where to save and press Export. Result rows are not sent to the AI.",
+  "내보낼 결과가 없습니다. SQL 탭에서 문장을 실행(F5)한 뒤 다시 요청하세요.": "There is no result to export. Run the statements in a SQL tab (F5), then ask again.",
+  "내보내기 창 열기": "Open export window",
+  "형식과 대상을 골라 둔 내보내기 창을 엽니다": "Opens the export window with the format and target already chosen"
 }

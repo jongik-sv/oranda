@@ -31,6 +31,11 @@ internal static class ExternalRunText
 
     public static string Saved(string path, long rows) => L($"저장함 · {path} · {Count(rows)}행", $"Saved · {path} · {Count(rows)} rows");
 
+    /// <summary>모든 결과 저장 뒤 띠 글: 경로(파일 또는 폴더) · 결과 수 · 행 수(못 쓴 결과가 있으면 그 수).</summary>
+    public static string SavedAll(string path, int results, long rows, int missed) =>
+        L($"저장함 · {path} · 결과 {results}개 · {Count(rows)}행{(missed > 0 ? $" · 못 쓴 결과 {missed}개" : string.Empty)}",
+          $"Saved · {path} · {results} result{(results == 1 ? string.Empty : "s")} · {Count(rows)} rows{(missed > 0 ? $" · {missed} not saved" : string.Empty)}");
+
     public static string SaveFailed(string client) => L($"{client} 의 파일 저장이 실패했습니다", $"Saving the file for {client} failed");
 
     public static string SaveCanceled(string client) => L($"{client} 의 파일 저장을 취소했습니다", $"Saving the file for {client} was canceled");
@@ -49,6 +54,10 @@ internal static class ExternalRunText
 
     public static string LogSaved(string client, string path, long rows, string status) =>
         LogPrefix + L($"{client} 가 결과를 파일로 저장했습니다 · {status} · {path} · {Count(rows)}행", $"{client} saved a result to a file · {status} · {path} · {Count(rows)} rows");
+
+    public static string LogSavedAll(string client, string path, int results, long rows, string status) =>
+        LogPrefix + L($"{client} 가 결과 {results}개를 파일로 저장했습니다 · {status} · {path} · {Count(rows)}행",
+                      $"{client} saved {results} result{(results == 1 ? string.Empty : "s")} to files · {status} · {path} · {Count(rows)} rows");
 
     /// <summary><c>set_binds</c> 뒤 띠 글.</summary>
     public static string BindsSet(string client, int count) =>
@@ -114,6 +123,15 @@ internal static class ExternalRunText
     public const string Exists = "A file already exists at out; it is never overwritten. Choose a new file name.";
 
     public const string NoTransfer = "Exporting is not available in this window.";
+
+    public const string NoResults = "This tab has no query results. Run the statements first (run_tab, or ask the user to run them with F5).";
+
+    public const string OutIsFile = "out is an existing file. With all and csv, out is a folder: a new one, or an existing one without files of the result names.";
+
+    public static string ExistsInFolder(string name) =>
+        $"The folder out already holds {name}; files are never overwritten. Choose a new folder.";
+
+    public static string ExportAllFailed(string list) => $"None of the results could be exported: {list}.";
 
     public static string ExportFailed(string? code) => code is null ? "The export failed." : $"The export failed ({code}).";
 }

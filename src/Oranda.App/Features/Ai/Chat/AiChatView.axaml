@@ -192,6 +192,20 @@
         </StackPanel>
       </Border>
     </DataTemplate>
+    <DataTemplate x:DataType="vm:ChatExportCard">
+      <!-- 결과 저장 카드(「엑셀로 저장해줘」): 형식 · 대상(모든 결과 N개 / 이 결과) · 안내 · 「내보내기 창 열기」. 파일은 사람이 내보내기 창에서 저장한다. -->
+      <Border Padding="12,10" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="ExportCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock x:Name="ExportCardTarget" Text="{Binding Target}" TextWrapping="Wrap" />
+          <TextBlock x:Name="ExportCardNote" Text="{Binding Note}" Opacity="0.75" TextWrapping="Wrap" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBlock x:Name="ExportCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource OrandaWarningForegroundBrush}" />
+          <Button x:Name="ExportCardOpen" Classes="accent" Content="내보내기 창 열기" HorizontalAlignment="Right" Margin="0,4,0,0" Command="{Binding OpenCommand}"
+                  ToolTip.Tip="형식과 대상을 골라 둔 내보내기 창을 엽니다" AutomationProperties.Name="내보내기 창 열기" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </UserControl.DataTemplates>
   <DockPanel>
     <!-- 제목 줄: 제목 · 오른쪽 아이콘 단추 「튜닝 결과 레포트 저장」(튜닝 결과가 있고 실행 중이 아닐 때만 켜진다. 툴팁이 단추 이름). -->

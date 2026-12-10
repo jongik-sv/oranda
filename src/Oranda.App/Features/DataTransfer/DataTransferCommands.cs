@@ -101,8 +101,18 @@ public static class DataTransferCommands
     internal static IReadOnlyList<ExportResultItem>? ResultsOf(Oranda.App.Features.Execution.ResultTabsViewModel results, Oranda.App.Features.Binds.BindVariableStore? binds, ISession? session,
         ResultGrid.ResultGridModel grid)
     {
-        ArgumentNullException.ThrowIfNull(results);
         ArgumentNullException.ThrowIfNull(grid);
+        var items = ResultsOf(results, binds, session);
+        return items.Any(i => ReferenceEquals(i.Grid, grid)) ? items : null;
+    }
+
+    /// <summary>
+    /// 결과 영역의 질의 결과 탭 전부(탭 순서, 규칙은 위와 같다). 기준 그리드 없이 쓴다 — 밖의 에이전트 <c>export_result</c>(all)·AI 대화의 내보내기 창 열기.
+    /// 결과가 없으면 빈 목록.
+    /// </summary>
+    internal static IReadOnlyList<ExportResultItem> ResultsOf(Oranda.App.Features.Execution.ResultTabsViewModel results, Oranda.App.Features.Binds.BindVariableStore? binds, ISession? session)
+    {
+        ArgumentNullException.ThrowIfNull(results);
         var items = new List<ExportResultItem>();
         foreach (var item in results.Tabs)
         {
@@ -127,11 +137,39 @@ public static class DataTransferCommands
             items.Add(new ExportResultItem(item.Title, source, model) { StatementText = item.Statement?.Text });
         }
 
-        return items.Any(i => ReferenceEquals(i.Grid, grid)) ? items : null;
+        return items;
+    }
+
+    /// <summary>활성 SQL 탭 결과 영역의 질의 결과들(탭 순서). 탭·결과 영역이 없으면 빈 목록. UI 스레드에서 부른다.</summary>
+    internal static IReadOnlyList<ExportResultItem> ActiveTabResults(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var tab = SqlEditorHost.Current.Active;
+        return tab?.ResultPane is Oranda.App.Features.Execution.ResultTabsViewModel pane ? ResultsOf(pane, tab.Binds, SessionRouter.ForTab(services, tab)) : [];
+    }
+
+    /// <summary>
+    /// AI 대화의 「내보내기 창 열기」: 활성 SQL 탭의 결과로 내보내기 대화상자를 형식과 대상(이 결과 / 모든 결과)을 골라 둔 채 연다.
+    /// 「이 결과」 는 그 탭에서 보고 있는 결과(없으면 첫 결과)다. 저장 위치를 고르고 「내보내기」 를 누르는 것은 사람이다 — AI 는 파일을 쓰지 않는다.
+    /// <paramref name="format"/> 이 null 이면 마지막에 쓴 형식. 결과가 없으면 창을 열지 않고 false. UI 스레드에서 부른다.
+    /// </summary>
+    internal static async Task<bool> ShowChatExportAsync(IServiceProvider services, Oranda.Core.Transfer.TransferFormat? format, bool all, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var items = ActiveTabResults(services);
+        if (items.Count == 0)
+        {
+            return false;
+        }
+
+        var selected = SqlEditorHost.Current.Active?.ResultPane is Oranda.App.Features.Execution.ResultTabsViewModel { Selected.Pane.Model: { } model } ? model : null;
+        var shown = items.FirstOrDefault(i => ReferenceEquals(i.Grid, selected)) ?? items[0];
+        await ShowExportAsync(services, shown.Source, shown.Grid, format ?? ExcelExportPlan.StartFormat(excel: false), ct, items, all).ConfigureAwait(true);
+        return true;
     }
 
     private static async Task ShowExportAsync(IServiceProvider services, ExportSource? source, ResultGrid.ResultGridModel? grid, Oranda.Core.Transfer.TransferFormat format, CancellationToken ct,
-        IReadOnlyList<ExportResultItem>? results = null)
+        IReadOnlyList<ExportResultItem>? results = null, bool all = false)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (TransferServices.Resolve(services) is not { } transfer)
@@ -141,6 +179,11 @@ public static class DataTransferCommands
 
         ct.ThrowIfCancellationRequested();
         var vm = new ExportDialogViewModel(transfer, source, grid, format, results: results);
+        if (all)
+        {
+            vm.IsAllResults = true; // 결과가 하나뿐이면 대화상자가 받지 않는다(이 결과 그대로)
+        }
+
         var window = new ExportDialogWindow { DataContext = vm };
         await TransferServices.ShowAsync(services, window).ConfigureAwait(true);
     }
@@ -198,6 +241,7 @@ public static class DataTransferCommands
             Columns = model.Columns,
             ColumnOrder = model.ColumnsInDisplayOrder(),
             SuggestedFileName = item.Title,
+            SuggestedTableName = ExcelExportPlan.TableNameOf(model.Columns), // INSERT(sql) 의 표 이름: 그리드 열의 기준 표
         };
     }
 

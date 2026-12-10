@@ -23,7 +23,7 @@ public static class OrandaSkillDocument
     private const string Description =
         "Read and edit SQL in the running Oranda app (Oracle/Tibero client) with the orandactl command. "
         + "Use when the user asks to look at, write, fix, format, check or run a query in Oranda, "
-        + "to save query results to an xlsx or csv file, to tune a slow query, to use an Oranda menu command, "
+        + "to save query results (one or all) to an xlsx, csv or INSERT .sql file, to tune a slow query, to use an Oranda menu command, "
         + "or to look up tables, columns, DDL or plans of an Oranda connection. Also use it when asked how an Oranda feature works (answer with manual links).";
 
     /// <summary>SKILL.md 전체 글. 줄바꿈은 LF 만 쓴다. <paramref name="orandactlPath"/> 는 절대 경로다(PATH 를 건드리지 않는다).</summary>

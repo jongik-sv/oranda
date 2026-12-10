@@ -78,6 +78,13 @@ public sealed partial class AiTuningFlow
 
     private async Task GeneralFollowUpAsync(ChatFollowUp followUp, CancellationToken ct)
     {
+        // 결과 저장 요청(「엑셀로 저장해줘」)은 AI 에게 보내지 않는다: 앱 안 AI 는 파일을 쓰지 않으므로, 형식·대상을 골라 둔 내보내기 창을 여는 카드를 남긴다.
+        // 위키로 보내는 판단보다 먼저 본다(위키가 이 글을 질문으로 가져가지 않게).
+        if (TryOfferExport(followUp))
+        {
+            return;
+        }
+
         // 이 접속에 위키가 켜져 있고 보낼 곳이 Claude Code 면 이 글은 위키로 간다(설계 결정 3). 그 밖에는 아래 일반 대화 그대로.
         if (settings?.Invoke()?.Wiki.Entries.Count > 0 && await WikiFollowUpAsync(followUp, ct).ConfigureAwait(true))
         {
@@ -125,6 +132,29 @@ public sealed partial class AiTuningFlow
         {
             chat.IsBusy = false;
         }
+    }
+
+    /// <summary>
+    /// 결과 저장 요청(<see cref="ChatExportRequest"/>)이면 사용자 줄과 카드(결과가 있으면 「내보내기 창 열기」, 없으면 안내 글)를 남기고 true.
+    /// 아니면 false(그대로 AI 에게 보낸다). 이미지를 붙인 글은 AI 에게 보낸다. 앞 대화(이어받기 id)·위키 되묻기는 건드리지 않는다.
+    /// </summary>
+    private bool TryOfferExport(ChatFollowUp followUp)
+    {
+        if (resultExport is not { } export || followUp.Images.Count > 0 || ChatExportRequest.Parse(followUp.Text) is not { } request)
+        {
+            return false;
+        }
+
+        chat.Entries.Add(new ChatUserEntry(followUp.Text));
+        var count = export.CountResults();
+        if (count <= 0)
+        {
+            chat.AddAssistantText(ChatExportText.L(ChatExportText.NoResult));
+            return true;
+        }
+
+        chat.AddCard(new ChatExportCard(request, count, token => export.OpenAsync(request.Format, request.All, token)));
+        return true;
     }
 
     /// <summary>접속을 가르는 글: 접속 id(없으면 이름)와 가림 상태. 보낼 곳(프로필 id·주소)은 <see cref="AiConversationTarget"/> 이 따로 가른다.</summary>

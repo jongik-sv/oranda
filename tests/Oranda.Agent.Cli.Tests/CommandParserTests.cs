@@ -54,6 +54,8 @@ public sealed class CommandParserTests
             Parse("tab", "run", "--tab", "6f1c", "--base-version", "41", "--range", "statement", "--timeout", "60").Arguments);
         AssertJson("""{"tab":"6f1c","format":"xlsx","out":"C:\\out\\orders.xlsx","index":1}""",
             Parse("result", "export", "--tab", "6f1c", "--format", "xlsx", "--out", "C:\\out\\orders.xlsx", "--index", "1").Arguments);
+        AssertJson("""{"tab":"6f1c","format":"sql","out":"C:\\out\\all.sql","all":true}""", // 모든 결과를 INSERT 한 파일로
+            Parse("result", "export", "--tab", "6f1c", "--format", "sql", "--out", "C:\\out\\all.sql", "--all").Arguments);
         Assert.Equal(AppToolNames.TuneStart, Parse("tune", "start", "--tab", "6f1c").Tool);
         AssertJson("""{"category":"view","grade":"now"}""", Parse("ui", "commands", "--category", "view", "--grade", "now").Arguments);
         Assert.Equal(AppToolNames.RunCommand, Parse("ui", "run", "oranda.view.toggleResults").Tool);

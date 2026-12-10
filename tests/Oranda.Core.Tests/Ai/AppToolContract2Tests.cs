@@ -67,7 +67,7 @@ public class AppToolContract2Tests
     [Theory]
     [InlineData(AppToolNames.SetBinds, new[] { "tab", "binds" }, new[] { "tab", "binds", "base_version" })]
     [InlineData(AppToolNames.RunTab, new[] { "tab" }, new[] { "tab", "base_version", "range", "timeout_s", "binds" })]
-    [InlineData(AppToolNames.ExportResult, new[] { "tab", "format", "out" }, new[] { "tab", "format", "out", "index", "sheet" })]
+    [InlineData(AppToolNames.ExportResult, new[] { "tab", "format", "out" }, new[] { "tab", "format", "out", "index", "sheet", "all" })]
     [InlineData(AppToolNames.TuneStart, new[] { "tab" }, new[] { "tab", "range" })]
     [InlineData(AppToolNames.ListCommands, new string[0], new[] { "category", "grade" })]
     [InlineData(AppToolNames.RunCommand, new[] { "id" }, new[] { "id", "tab" })]
@@ -76,6 +76,20 @@ public class AppToolContract2Tests
         var schema = JsonNode.Parse(AppTools.Find(name)!.InputSchemaJson)!;
         Assert.Equal(properties, schema["properties"]!.AsObject().Select(p => p.Key));
         Assert.Equal(required, schema["required"]?.AsArray().Select(r => (string)r!) ?? []);
+    }
+
+    [Fact]
+    public void Export_result_tells_the_agent_about_all_results_and_insert_files()
+    {
+        // 「결과 전부 저장」 → all=true, 「insert 문으로」 → format sql: 밖의 에이전트는 설명과 스키마로만 안다.
+        var tool = AppTools.Find(AppToolNames.ExportResult)!;
+        Assert.Contains("all=true", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("one sheet per result", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("INSERT", tool.Description, StringComparison.Ordinal);
+        var all = JsonNode.Parse(tool.InputSchemaJson)!["properties"]![AppFields.All]!;
+        Assert.Equal("boolean", (string?)all["type"]);
+        Assert.False((bool)all["default"]!);
+        Assert.Contains("all results", (string?)all["description"], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -100,7 +114,9 @@ public class AppToolContract2Tests
         Assert.Equal(["format", "out", "sheet", "id", "grade", "category"], [AppFields.Format, AppFields.Out, AppFields.Sheet, AppFields.Id, AppFields.Grade, AppFields.Category]);
         Assert.Equal(["succeeded", "canceled", "failed", "stale"], AppToolValues.RunStatus.All);
         Assert.Equal(["written", "canceled"], AppToolValues.ExportStatus.All);
-        Assert.Equal(["xlsx", "csv"], AppToolValues.ExportFormats.All);
+        Assert.Equal(["xlsx", "csv", "sql"], AppToolValues.ExportFormats.All);
+        Assert.Equal(["written", "failed", "skipped"], AppToolValues.ExportPartStatus.All);
+        Assert.Equal("all", AppFields.All);
         Assert.Equal(["now", "confirm", "deny"], AppToolValues.CommandGrades.All);
         Assert.Equal(["done", "confirmed", "rejected", "timeout", "disabled"], AppToolValues.CommandStatus.All);
         Assert.Contains("row_values", AgentFields.RowValueFields); // export_result 는 행을 돌려주지 않는다 — rows 는 숫자 칸
