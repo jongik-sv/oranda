@@ -13,6 +13,7 @@ namespace Oranda.App.Tests.Features.Ai;
 /// AI 대화의 결과 저장 요청(「엑셀로 저장해줘」·「결과 전부 저장」·「insert 문으로 받아줘」): AI 에게 보내지 않고 「내보내기 창 열기」 카드를 남긴다.
 /// 카드는 형식·대상(이 결과 / 모든 결과)을 골라 둔 내보내기 창을 연다(파일은 사람이 그 창에서 저장한다). 결과가 없으면 그렇게 말한다.
 /// </summary>
+[Oranda.App.Tests.TestSupport.ResetUiLanguage]
 public class AiChatExportTests
 {
     private sealed class FakeExport : IChatResultExport

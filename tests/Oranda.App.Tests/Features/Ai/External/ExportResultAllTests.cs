@@ -70,9 +70,17 @@ public sealed class ExportResultAllTests : IDisposable
 
         public List<(string Sql, ExportOptions Options)> Exports { get; } = [];
 
+        /// <summary>쓰기 전에 기다릴 것(취소 시험): 질의 글, 취소 신호.</summary>
+        public Func<string, CancellationToken, Task>? During { get; set; }
+
         public async Task<TransferSummary> ExportAsync(ISession s, SqlStatement query, IReadOnlyDictionary<string, BindValue> binds, ExportOptions options, Stream destination, IProgress<long>? progress, CancellationToken ct)
         {
             Exports.Add((query.Text, options));
+            if (During is { } during)
+            {
+                await during(query.Text, ct);
+            }
+
             if (query.Text.Contains("bad_table", StringComparison.OrdinalIgnoreCase))
             {
                 await destination.WriteAsync("PARTIAL"u8.ToArray(), ct);
@@ -326,6 +334,34 @@ public sealed class ExportResultAllTests : IDisposable
 
         using var none = await SetupAsync();
         Assert.Equal("no_result", (await none.Export.ExecuteAsync(none.Env.Call(Args(none, "xlsx", Path.Combine(_dir, "none.xlsx"))), CancellationToken.None)).ErrorCode);
+    });
+
+    [Fact]
+    public Task Cancel_from_the_bar_removes_every_file_and_the_folder_it_made() => Ui.Run(async () =>
+    {
+        using var s = await SetupAsync(("EMP", "SELECT * FROM emp", EmpCols), ("DEPT", "SELECT * FROM dept", DeptCols));
+        var second = new TaskCompletionSource();
+        s.Transfer.During = async (sql, ct) =>
+        {
+            if (sql.Contains("dept", StringComparison.Ordinal))
+            {
+                second.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+        };
+        var folder = Path.Combine(_dir, "canceled");
+
+        var run = s.Export.ExecuteAsync(s.Env.Call(Args(s, "csv", folder)), CancellationToken.None).AsTask();
+        await second.Task; // 첫 결과는 다 썼고 둘째를 쓰는 중
+        Assert.True(s.Env.Rig.State.IsBusy(s.Env.Rig.Session.Id));
+        s.Env.Tab.AgentBar!.DiscardCommand.Execute(null);
+        var output = await run;
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Equal("canceled", output.Result!["status"]!.GetValue<string>());
+        Assert.False(Directory.Exists(folder)); // 쓴 결과의 임시 파일과 이번에 만든 폴더까지 지운다
+        Assert.Empty(Leftovers());
+        Assert.False(s.Env.Rig.State.IsBusy(s.Env.Rig.Session.Id));
     });
 
     private static async Task<List<string>> OpenFolderAsync(Setup s)
