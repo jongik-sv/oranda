@@ -135,6 +135,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
             }
 
             var allowed = WikiCliArguments.ToolsFor(request.Mode);
+            var toolNames = new Dictionary<string, string>(StringComparer.Ordinal); // 도구 결과에 이름을 붙이려고 부른 도구를 기억한다
             var parser = new ClaudeStreamParser();
             var finished = false;
             var validated = false;
@@ -186,7 +187,12 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
                             yield break;
                         }
 
-                        if (Translate(streamEvent) is { } aiEvent)
+                        if (streamEvent is ClaudeToolUse named)
+                        {
+                            toolNames[named.CallId] = named.ToolName;
+                        }
+
+                        if (Translate(streamEvent, toolNames) is { } aiEvent)
                         {
                             finished |= aiEvent is AiFinal or AiError;
                             if (aiEvent is AiFinal && Usage(streamEvent) is { } usage)
@@ -290,8 +296,14 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
     private static AiError ToolsMismatch(WikiMode mode, string toolName)
         => new($"위키 실행({mode})에서 켜지 않은 도구를 불렀습니다: {toolName}", "wiki_tools_mismatch");
 
-    private static AiEvent? Translate(ClaudeStreamEvent streamEvent) => streamEvent switch
+    // 도구 결과도 넘긴다: 넘기지 않으면 대화 창의 도구 카드가 끝나지 않은 채 남아 「!」(중단됨)로 보인다.
+    private static AiEvent? Translate(ClaudeStreamEvent streamEvent, IReadOnlyDictionary<string, string> toolNames) => streamEvent switch
     {
+        ClaudeToolResult result => new AiToolResult(
+            result.CallId,
+            toolNames.GetValueOrDefault(result.CallId, string.Empty),
+            result.Size,
+            result.IsError ? AiToolJudgement.Failed : AiToolJudgement.Allowed),
         ClaudeSessionStarted started => new AiStarted(started.SessionId),
         ClaudeText text => new AiTextDelta(text.Text),
         ClaudeToolUse use => new AiToolCall(use.CallId, use.ToolName, Summarize(use.InputJson)),

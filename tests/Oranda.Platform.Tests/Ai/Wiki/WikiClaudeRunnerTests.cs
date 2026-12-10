@@ -57,13 +57,15 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         var call = Assert.IsType<AiToolCall>(events[2]);
         Assert.Equal(("call-1", "Grep"), (call.CallId, call.ToolName));
         Assert.Contains("ORDERS", call.ArgumentsSummary, StringComparison.Ordinal);
-        var usage = Assert.IsType<AiUsage>(events[3]);
+        var result = Assert.IsType<AiToolResult>(events[3]); // 도구 카드가 끝난다(안 넘기면 「!」 중단으로 보인다)
+        Assert.Equal(("call-1", "Grep", AiToolJudgement.Allowed), (result.CallId, result.ToolName, result.Judgement));
+        var usage = Assert.IsType<AiUsage>(events[4]);
         Assert.Equal((12, 34), (usage.InputTokens, usage.OutputTokens));
-        var final = Assert.IsType<AiFinal>(events[4]);
+        var final = Assert.IsType<AiFinal>(events[5]);
         Assert.Equal("답\n```sql oranda\nSELECT 1 FROM DUAL\n```", final.Text);
         Assert.Null(final.Result);
         Assert.Equal(SessionId, final.ResumeId);
-        Assert.Equal(5, events.Count);
+        Assert.Equal(6, events.Count);
 
         var launch = _launcher.Launches.Single();
         Assert.Equal(_wiki, launch.WorkingDirectory);
