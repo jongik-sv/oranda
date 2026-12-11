@@ -394,7 +394,8 @@ public sealed partial class AiTuningFlow
         _running = cts;
         try
         {
-            await chat.RunAsync(Relay(wikiRunner!.RunAsync(turn.Request, cts.Token), capture, cts.Token), cts.Token).ConfigureAwait(true);
+            var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(turn.Request, cts.Token), question, turn.Wiki, turn.Request, turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록
+            await chat.RunAsync(Relay(events, capture, cts.Token), cts.Token).ConfigureAwait(true);
         }
         finally
         {
@@ -412,6 +413,7 @@ public sealed partial class AiTuningFlow
             ? new WikiSession(turn.Wiki, session, turn.Generation, turn.Signature, result.Kind == WikiAnswerKind.Question ? question : null)
             : null;
         await ApplyWikiAnswerAsync(result, turn, question, ct).ConfigureAwait(true);
+        chat.ProblemLog.FinishWiki(result.Kind.ToString()); // 문제 보고서 기록: 답 종류와 Oranda 가 한 일
     }
 
     /// <summary>차례 머리 한 줄: 「위키 「이름」 · ① /스킬 로 찾는 중…」.</summary>

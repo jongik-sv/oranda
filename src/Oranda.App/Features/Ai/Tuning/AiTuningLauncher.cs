@@ -307,6 +307,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
         _wiredChat = chat;
         chat.SettingsProvider = CurrentAiSettings; // 이미지 입구·모델 이름이 지금 설정의 활성 프로필을 따른다
         chat.UnavailableProvider = UnavailableReason;
+        chat.ProblemReportConnectionProvider = new Oranda.App.Features.Ai.ProblemReport.ProblemReportContextSource(services).ReadAsync; // 문제 보고서: 접속 라벨과 가릴 값
         chat.RefreshActiveModel();
         if (services.GetService(typeof(IEventBus)) is IEventBus bus)
         {

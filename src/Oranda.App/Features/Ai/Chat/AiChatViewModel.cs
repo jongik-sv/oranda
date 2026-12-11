@@ -107,6 +107,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     public AiChatViewModel()
     {
         Current = this;
+        ProblemLog = new Oranda.App.Features.Ai.ProblemReport.ChatProblemLog(Entries, () => UtcNow());
         Attachments.CollectionChanged += (_, _) => OnAttachmentsChanged();
         Entries.CollectionChanged += (_, _) =>
         {
@@ -479,6 +480,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         ConversationGeneration++;
         Owner = null; // 앞 대화를 가진 흐름은 새 대화의 이어 말하기를 받지 않는다
         Entries.Clear();
+        ProblemLog.Clear(); // 앞 대화의 위키 차례 기록을 새 대화의 문제 보고서에 넣지 않게
         SetReportSource(null); // 앞 대화의 결과로 새 대화의 레포트를 저장하지 않게
         ResumeId = null; // 앞 대화의 claude 세션을 새 대화가 이어 받지 않게
         Title = title;

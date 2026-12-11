@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.ProblemReport"
+        x:Class="Oranda.App.Features.Ai.ProblemReport.ProblemReportDialog"
+        x:DataType="vm:ProblemReportViewModel"
+        Title="문제 보고서 저장"
+        Width="760" Height="640" MinWidth="520" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- AI 대화 창의 「문제 보고서 저장…」: 넣을 부분(기본 전부) · 메모 · report.md 미리보기(읽기 전용) · [저장…](zip) · [닫기]. 저장하면 경로와 [폴더 열기]. -->
+  <DockPanel Margin="20">
+    <TextBlock x:Name="IntroText" DockPanel.Dock="Top" TextWrapping="Wrap" Opacity="0.8" Margin="0,0,0,12"
+               Text="Oranda 개발자에게 보낼 보고서(zip)를 만듭니다. 접속 주소·포트·서비스 이름·사용자·비밀번호·연결 문자열·API 키는 넣지 않고, 글 안에서 찾은 것은 [가림] 으로 바꿉니다." />
+    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <WrapPanel.Styles>
+        <Style Selector="CheckBox">
+          <Setter Property="Margin" Value="0,0,16,4" />
+        </Style>
+      </WrapPanel.Styles>
+      <CheckBox x:Name="ConversationCheck" Content="대화 내용" IsChecked="{Binding IncludeConversation}" />
+      <CheckBox x:Name="WikiPromptsCheck" Content="위키에 보낸 프롬프트·원답" IsChecked="{Binding IncludeWikiPrompts}" />
+      <CheckBox x:Name="WikiToolsCheck" Content="위키 도구 기록" IsChecked="{Binding IncludeWikiTools}" />
+      <CheckBox x:Name="AppLogCheck" Content="앱 로그(오늘, [wiki] 줄과 오류 줄)" IsChecked="{Binding IncludeAppLog}" />
+      <CheckBox x:Name="EnvironmentCheck" Content="환경 요약" IsChecked="{Binding IncludeEnvironment}" />
+    </WrapPanel>
+    <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+      <StackPanel x:Name="SavedPanel" Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasSaved}">
+        <TextBlock x:Name="SavedText" Text="{Binding SavedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="560" ToolTip.Tip="{Binding SavedPath}" />
+        <Button x:Name="OpenFolderButton" Classes="tool" Content="폴더 열기" Command="{Binding OpenFolderCommand}" />
+      </StackPanel>
+      <TextBlock x:Name="ErrorText" Text="{Binding ErrorText}" IsVisible="{Binding HasError}" TextWrapping="Wrap"
+                 Foreground="{DynamicResource OrandaWarningForegroundBrush}" />
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="SaveButton" Classes="accent" Content="저장…" Command="{Binding SaveCommand}" />
+        <Button x:Name="CloseButton" Content="닫기" IsCancel="True" Command="{Binding CloseCommand}" />
+      </StackPanel>
+    </StackPanel>
+    <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="6">
+      <TextBlock Text="메모 (무엇이 잘못됐는지, 선택)" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      <TextBox x:Name="MemoBox" Grid.Row="1" Text="{Binding Memo, UpdateSourceTrigger=LostFocus}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="120"
+               PlaceholderText="예: 「지난달 반품 조회해줘」 에 새 SQL 탭이 열리지 않았습니다" />
+      <TextBlock Grid.Row="2" Text="미리보기 (report.md)" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" Margin="0,6,0,0" />
+      <TextBox x:Name="PreviewBox" Grid.Row="3" Text="{Binding Preview, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+               FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}"
+               ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+    </Grid>
+  </DockPanel>
+</Window>

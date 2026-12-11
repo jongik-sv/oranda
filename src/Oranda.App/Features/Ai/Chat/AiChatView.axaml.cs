@@ -33,6 +33,7 @@ public partial class AiChatView : UserControl
         AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Tunnel);
         AttachButton.Click += async (_, _) => await PickFilesAsync();
         WikiChip.Click += (_, _) => OpenWikiMenu();
+        ProblemReportButton.Click += async (_, _) => await OpenProblemReportAsync();
         AttachedToVisualTree += (_, _) =>
         {
             ConnectAi();
@@ -233,6 +234,18 @@ public partial class AiChatView : UserControl
     internal static Func<IServiceProvider?> ServicesProvider { get; set; } = () => (Avalonia.Application.Current as App)?.Services;
 
     private AiChatViewModel? Vm => DataContext as AiChatViewModel;
+
+    /// <summary>「문제 보고서 저장…」: 지금 대화의 재료로 보고서 창을 모달로 띄운다(주 창이 없으면 아무것도 하지 않는다).</summary>
+    private async Task OpenProblemReportAsync()
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var model = await vm.CreateProblemReportAsync().ConfigureAwait(true);
+        await Oranda.App.Features.Ai.ProblemReport.ProblemReportDialog.ShowAsync(owner, model).ConfigureAwait(true);
+    }
 
     /// <summary>
     /// 붙여 넣기: 클립보드를 읽어 이미지만 있으면 첨부하고, 글이 있거나 이미지가 없으면 원래 붙여 넣기(<see cref="TextBox.Paste"/>)를 한다.

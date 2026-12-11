@@ -223,7 +223,7 @@
   </UserControl.DataTemplates>
   <DockPanel>
     <!-- 제목 줄: 제목 · 오른쪽 아이콘 단추 「튜닝 결과 레포트 저장」(튜닝 결과가 있고 실행 중이 아닐 때만 켜진다. 툴팁이 단추 이름). -->
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8" Margin="10,4,4,4">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="10,4,4,4">
       <TextBlock x:Name="TitleText" Text="{Binding Title}" VerticalAlignment="Center" Opacity="0.8"
                  FontSize="{DynamicResource OrandaFontSizeSmall}" TextTrimming="CharacterEllipsis" />
       <!-- 지금 대화가 쓰는 모델(프로필 이름 또는 Claude Code). 설정을 모르면 비어 있다. -->
@@ -234,6 +234,9 @@
               Command="{Binding NewConversationCommand}" icons:ButtonIcon.Key="add" icons:ButtonIcon.IconOnly="True" />
       <Button x:Name="SaveReportButton" Grid.Column="3" Classes="toolbar" Focusable="False" Content="튜닝 결과 레포트 저장"
               Command="{Binding SaveReportCommand}" icons:ButtonIcon.Key="save" icons:ButtonIcon.IconOnly="True" />
+      <!-- 문제 보고서 저장: 대화·위키 프롬프트·원답·도구 기록·앱 로그·환경을 가린 zip 으로 저장한다(Oranda 개발자에게 보낼 것). 언제나 켜져 있다. -->
+      <Button x:Name="ProblemReportButton" Grid.Column="4" Classes="toolbar" Focusable="False" Content="문제 보고서 저장…"
+              icons:ButtonIcon.Key="bug" icons:ButtonIcon.IconOnly="True" />
     </Grid>
     <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource OrandaSeparatorBrush}" BorderThickness="0,1,0,0" Padding="8">
       <StackPanel x:Name="InputPanel" Spacing="6">
