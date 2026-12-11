@@ -254,7 +254,7 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     /// <summary>저장 위치가 폴더다: 모든 결과를 결과마다 파일 하나로 쓰는 형식(CSV·TSV·JSON).</summary>
     public bool IsFolderTarget => ExportAll && ExportAllPlan.IsPerFile(Format);
 
-    /// <summary>INSERT 「테이블 이름」 입력 칸(이 결과만). 모든 결과는 결과마다 정한 이름을 <see cref="InsertTables"/> 로 보인다.</summary>
+    /// <summary>INSERT 「테이블 이름」 입력 칸(이 결과만). 모든 결과는 결과마다 이름 칸(<see cref="InsertTargets"/>)을 보인다.</summary>
     public bool ShowInsertTableBox => IsInsert && !ExportAll;
 
     public bool ShowInsertTables => IsInsert && ExportAll;

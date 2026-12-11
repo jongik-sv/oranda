@@ -228,7 +228,16 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             return AppToolOutputs.Deny(AgentErrorCodes.InvalidArguments, ExternalRunText.MissingBinds);
         }
 
+        // 서버에 보낼 글 그대로(그리드 열 순서로 감싼 글이면 그것) 다시 본다: 사람이 실행한 결과일 수도 있다.
+        var query = source.QueryInColumnOrder();
+        var check = await parts.Guard.CheckAsync(session, query.Text, ExternalRunSupport.GuardOptions, ct).ConfigureAwait(true);
+        if (!check.Allowed)
+        {
+            return ExternalRunSupport.Refusal(check);
+        }
+
         // sql: 집계·여러 테이블 결과는 대상 표를 짐작하지 않는다(원래 문장 글로 판정 — 열 순서로 감싼 글은 늘 인라인 뷰다). 쓰기 전에 실패.
+        // 가드 뒤에 본다: 어차피 거부될 문장 때문에 사용자에게 표 이름을 묻지 않게.
         string? insertComment = null;
         if (FormatOf(request.Format) == TransferFormat.Insert)
         {
@@ -239,14 +248,6 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             }
 
             insertComment = ExportOrigin.Comment(origin);
-        }
-
-        // 서버에 보낼 글 그대로(그리드 열 순서로 감싼 글이면 그것) 다시 본다: 사람이 실행한 결과일 수도 있다.
-        var query = source.QueryInColumnOrder();
-        var check = await parts.Guard.CheckAsync(session, query.Text, ExternalRunSupport.GuardOptions, ct).ConfigureAwait(true);
-        if (!check.Allowed)
-        {
-            return ExternalRunSupport.Refusal(check);
         }
 
         return await WriteAsync(parts, request, tab, session, query, source, insertComment, ct).ConfigureAwait(true);
@@ -374,14 +375,16 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             {
                 refusal = AppToolOutputs.Deny(AgentErrorCodes.InvalidArguments, ExternalRunText.MissingBinds);
             }
-            else if (insert && TableRequired(ExportOrigin.Of(item), named, all: true) is { } required)
-            {
-                refusal = required; // 그 결과만 건너뛴다(다른 결과는 쓴다)
-            }
             else
             {
                 var check = await parts.Guard.CheckAsync(session, source.QueryInColumnOrder().Text, ExternalRunSupport.GuardOptions, ct).ConfigureAwait(true);
                 refusal = check.Allowed ? null : ExternalRunSupport.Refusal(check);
+
+                // 가드를 지난 결과만: 집계·여러 테이블 결과에 이름이 없으면 그 결과만 건너뛴다(다른 결과는 쓴다).
+                if (refusal is null && insert)
+                {
+                    refusal = TableRequired(ExportOrigin.Of(item), named, all: true);
+                }
             }
 
             if (refusal is null)
