@@ -124,6 +124,16 @@ public interface IWikiAgentRunner
     IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, CancellationToken ct);
 }
 
+/// <summary>
+/// 위키 실행기가 마지막으로 띄운 자식 프로세스(claude)에 넘긴 PATH(문제 보고서의 「실행 환경」 용, 읽기 전용).
+/// 실행기가 이 인터페이스도 구현하면 화면이 <c>as</c> 로 꺼내 쓴다.
+/// </summary>
+public interface IWikiRunEnvironment
+{
+    /// <summary>마지막 실행의 자식 PATH. 아직 실행하지 않았으면 null.</summary>
+    string? LastChildPath { get; }
+}
+
 /// <summary>등록한 위키 하나(설정 <c>ai.wiki.entries</c>).</summary>
 /// <param name="Id">id.</param>
 /// <param name="Name">칩·목록에 보일 이름(기본은 폴더 이름).</param>

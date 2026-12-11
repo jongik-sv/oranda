@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Oranda.Core.Ai.Contracts;
 
 namespace Oranda.Platform.Ai.Cli;
 
@@ -16,8 +17,8 @@ internal sealed record ClaudeText(string Text) : ClaudeStreamEvent;
 /// <summary>모델이 도구를 불렀다. <paramref name="ToolName"/> 은 <c>mcp__orandactl__</c> 접두사를 뗀 이름이다.</summary>
 internal sealed record ClaudeToolUse(string CallId, string ToolName, string InputJson) : ClaudeStreamEvent;
 
-/// <summary><paramref name="Size"/> 는 모델에게 돌려준 글자 수.</summary>
-internal sealed record ClaudeToolResult(string CallId, int Size, bool IsError) : ClaudeStreamEvent;
+/// <summary><paramref name="Size"/> 는 모델에게 돌려준 글자 수, <paramref name="Output"/> 은 그 글의 끝부분 발췌(<see cref="AiToolOutput.Tail"/>, 글이 없으면 null).</summary>
+internal sealed record ClaudeToolResult(string CallId, int Size, bool IsError, string? Output = null) : ClaudeStreamEvent;
 
 internal sealed record ClaudePermissionDenied(string ToolName, string Message) : ClaudeStreamEvent;
 
@@ -143,8 +144,26 @@ internal sealed class ClaudeStreamParser
             }
 
             var isError = block.TryGetProperty("is_error", out var flag) && flag.ValueKind == JsonValueKind.True;
-            events.Add(new ClaudeToolResult(callId, ContentLength(block), isError));
+            events.Add(new ClaudeToolResult(callId, ContentLength(block), isError, AiToolOutput.Tail(ContentText(block))));
         }
+    }
+
+    /// <summary>도구 결과의 글(문자열이거나 text 조각 배열). 글이 없으면 null.</summary>
+    private static string? ContentText(JsonElement toolResult)
+    {
+        if (!toolResult.TryGetProperty("content", out var content))
+        {
+            return null;
+        }
+
+        if (content.ValueKind == JsonValueKind.String)
+        {
+            return content.GetString();
+        }
+
+        return content.ValueKind == JsonValueKind.Array
+            ? string.Join('\n', content.EnumerateArray().Select(part => GetString(part, "text")).Where(t => t is not null))
+            : null;
     }
 
     private ClaudeResult ParseResult(JsonElement root)

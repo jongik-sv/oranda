@@ -183,12 +183,23 @@ public sealed record ChatToolEntry(string Name, string ResponseSize, string Verd
         }
     }
 
-    /// <summary>거부·실패 사유 문장(없으면 null).</summary>
-    public string? Reason => ToolCardText.ReasonText(Note);
+    /// <summary>
+    /// 도구 결과 글의 끝부분 발췌(<see cref="AiToolResult.Output"/>: 실패했거나 오류처럼 보이는 결과만, 위키 실행). 받은 그대로라 가리는 대화면 자리표시가 남아 있다.
+    /// 화면에만 보이고 어디로도 보내지 않는다. 없으면 null.
+    /// </summary>
+    public string? Output { get; init; }
+
+    /// <summary>화면에 보일 발췌: <see cref="Vault"/> 가 발급한 자리표시만 되돌린 글.</summary>
+    public string? DisplayOutput => Output is null ? null : Vault is { } vault ? vault.RestoreForDisplay(Output) : Output;
+
+    /// <summary>
+    /// 거부·실패 사유 문장(없으면 null). 게이트 사유가 없는 실패(위키 실행의 Bash 등)는 발췌에서 고른 오류 한 줄(<see cref="WikiRunDiagnosis.ErrorLine"/>)을 보인다.
+    /// </summary>
+    public string? Reason => ToolCardText.ReasonText(Note) ?? (Verdict == "실패" ? WikiRunDiagnosis.ErrorLine(DisplayOutput) : null);
 
     public bool HasReason => Reason is not null;
 
-    /// <summary>펼침 칸: 도구 이름, 인자(가린 글 그대로 한 줄에 하나), 사유 코드 원문.</summary>
+    /// <summary>펼침 칸: 도구 이름, 인자(가린 글 그대로 한 줄에 하나), 사유 코드 원문, 결과 발췌(<c>output:</c> 아래).</summary>
     public string Details
     {
         get
@@ -202,6 +213,11 @@ public sealed record ChatToolEntry(string Name, string ResponseSize, string Verd
             if (!string.IsNullOrWhiteSpace(Note))
             {
                 parts.Add("reason: " + Note);
+            }
+
+            if (DisplayOutput is { Length: > 0 } output)
+            {
+                parts.Add("output:" + Environment.NewLine + output);
             }
 
             return string.Join(Environment.NewLine, parts);

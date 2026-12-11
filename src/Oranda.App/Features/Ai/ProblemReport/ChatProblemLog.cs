@@ -48,6 +48,27 @@ public sealed class ChatProblemLog
     /// <summary>남아 있는 위키 차례(오래된 것부터).</summary>
     public IReadOnlyList<WikiTurnRecord> WikiTurns => _turns;
 
+    /// <summary>
+    /// 마지막 위키 실행이 자식 프로세스(claude)에 넘긴 PATH(<see cref="IWikiRunEnvironment.LastChildPath"/>). 문제 보고서의 「실행 환경」 에 쓴다.
+    /// 아직 위키를 실행하지 않았으면 null(보고서는 Oranda 프로세스의 PATH 를 쓴다). 새 대화에도 남는다(이 PC 의 값이다).
+    /// </summary>
+    public string? LastChildPath { get; set; }
+
+    /// <summary>
+    /// 마지막 위키 차례에 진단 줄(<see cref="Oranda.App.Features.Ai.Chat.WikiDiagnosisCard.ReportLines"/>)을 남긴다. 새 대화로 바뀌었거나 진행한 차례가 없으면 아무것도 하지 않는다.
+    /// </summary>
+    public void AddDiagnosis(IEnumerable<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        if (_turns.Count == 0 || _turns[^1] is not { } record || record.Epoch != _epoch)
+        {
+            return;
+        }
+
+        record.Diagnosis.Clear();
+        record.Diagnosis.AddRange(lines.Select(Cap));
+    }
+
     /// <summary>대화 줄과 그 줄이 처음 보인 때(UTC), 대화 창 순서대로.</summary>
     public IReadOnlyList<(DateTime AtUtc, ChatEntry Entry)> Conversation() =>
         [.. _entries.Select((e, i) => (i < _stamps.Count ? _stamps[i] : _utcNow(), e))];
@@ -122,6 +143,7 @@ public sealed class ChatProblemLog
             {
                 ChatAssistantEntry assistant => assistant.Text,
                 ChatCardEntry { Card: WikiSqlRunCard card } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + card.Title,
+                ChatCardEntry { Card: WikiDiagnosisCard diagnosis } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + diagnosis.Title + " · " + string.Join(" / ", diagnosis.ReportLines),
                 ChatCardEntry card => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + card.Card.GetType().Name,
                 _ => null,
             };
@@ -183,6 +205,7 @@ public sealed class ChatProblemLog
                     tool.Result = result.Judgement;
                     tool.Size = result.Size;
                     tool.Note = result.Note is null ? null : Cap(result.Note);
+                    tool.Output = result.Output is null ? null : Cap(result.Output);
                     tool.Duration = _utcNow() - tool.StartedUtc;
                 }
 
@@ -321,6 +344,9 @@ public sealed class WikiTurnRecord
     /// <summary>답을 반영한 뒤 대화 창에 남은 줄(새 탭·바인드·실행 안내).</summary>
     public List<string> Actions { get; } = [];
 
+    /// <summary>진단 카드가 찾은 문제(문제마다 한 줄, 받은 그대로). 없으면 빈 목록.</summary>
+    public List<string> Diagnosis { get; } = [];
+
     /// <summary>사건 흐름이 끝났을 때의 대화 줄 수(그 뒤 줄이 「Oranda 가 한 일」). 아직 끝나지 않았으면 -1.</summary>
     internal int ActionsFrom { get; set; } = -1;
 }
@@ -345,4 +371,7 @@ public sealed class WikiToolRecord
     public int Size { get; set; }
 
     public string? Note { get; set; }
+
+    /// <summary>결과 글의 끝부분 발췌(<see cref="AiToolResult.Output"/>, 실패했거나 오류처럼 보이는 결과만). 받은 그대로. 없으면 null.</summary>
+    public string? Output { get; set; }
 }

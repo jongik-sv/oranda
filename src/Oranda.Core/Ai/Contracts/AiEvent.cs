@@ -15,7 +15,14 @@ public sealed record AiTextDelta(string Text) : AiEvent;
 public sealed record AiToolCall(string CallId, string ToolName, string ArgumentsSummary) : AiEvent;
 
 /// <summary>도구 결과. <paramref name="Size"/> 는 LLM 에 돌려준 글자 수, <paramref name="Judgement"/> 는 게이트 판단.</summary>
-public sealed record AiToolResult(string CallId, string ToolName, int Size, AiToolJudgement Judgement, string? Note = null) : AiEvent;
+public sealed record AiToolResult(string CallId, string ToolName, int Size, AiToolJudgement Judgement, string? Note = null) : AiEvent
+{
+    /// <summary>
+    /// 도구가 돌려준 글의 끝부분 발췌(<see cref="AiToolOutput.Tail"/>: 끝 20줄·2KB). 실패했거나 오류처럼 보이는 결과에만 싣고, 그 밖에는 null.
+    /// 화면의 도구 카드(펼침 칸)와 문제 보고서에만 쓰고 어디로도 보내지 않는다. 가리는 대화면 받은 그대로(자리표시가 남은 글)다.
+    /// </summary>
+    public string? Output { get; init; }
+}
 
 /// <summary>도구 호출에 대한 게이트 판단(화면 도구 카드 표시용). 감사 기록(<c>agent_audit.verdict</c>)에 이름 문자열로 저장되므로 이름을 바꾸지 않고 값은 맨 끝에 추가한다.</summary>
 public enum AiToolJudgement

@@ -97,6 +97,27 @@ public static class ProblemReportText
     public const string AppLogMissing = "(오늘 로그 파일을 찾지 못했습니다)";
     public const string LeftOut = "빠진 부분: {0}";
 
+    // ---- 위키 도구 출력·진단·실행 환경(사용자 요청 2026-12-11) ----
+    public const string TurnDiagnosis = "진단";
+    public const string TurnToolOutput = "출력(끝부분)";
+    public const string RuntimeHeading = "실행 환경";
+    public const string RuntimePathSource = "PATH 출처";
+    public const string RuntimeFromWiki = "위키 실행이 claude 에 넘긴 PATH";
+    public const string RuntimeFromProcess = "Oranda 프로세스의 PATH(이 대화에서 아직 위키를 실행하지 않음)";
+    public const string RuntimeLaunch = "시작 방식";
+    public const string RuntimeAppFolder = "앱 폴더";
+    public const string RuntimePathEntries = "PATH 항목({0}개, 앞에서부터)";
+    public const string RuntimeNoPath = "(PATH 없음)";
+    public const string RuntimeMissingFolder = "(없는 폴더)";
+    public const string RuntimeCommands = "명령 위치(위 PATH 로 찾음, 실행하지 않음)";
+    public const string RuntimeNotFound = "(찾지 못함)";
+    public const string LaunchApplications = "/Applications 의 앱으로 시작";
+    public const string LaunchAppBundle = "앱 묶음(.app)으로 시작";
+    public const string LaunchBuildFolder = "빌드 폴더에서 시작(개발)";
+    public const string LaunchInstalled = "설치 폴더에서 시작";
+    public const string LaunchTerminal = "터미널에서 시작(TERM 있음)";
+    public const string LaunchNoTerminal = "터미널 밖에서 시작(TERM 없음: 셸 설정의 PATH 를 받지 못했을 수 있음)";
+
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;

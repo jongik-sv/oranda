@@ -659,7 +659,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
                 Entries[i] = card with
                 {
                     ResponseSize = SizeText(result.Size), Verdict = VerdictText(result.Judgement), Done = true, Note = result.Note,
-                    Elapsed = ElapsedText(seconds), Seconds = seconds,
+                    Elapsed = ElapsedText(seconds), Seconds = seconds, Output = result.Output,
                 };
                 if (card.Group is { } group)
                 {
@@ -670,7 +670,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
             }
         }
 
-        AddToolCard(new ChatToolEntry(result.ToolName, SizeText(result.Size), VerdictText(result.Judgement), true, result.CallId) { Note = result.Note });
+        AddToolCard(new ChatToolEntry(result.ToolName, SizeText(result.Size), VerdictText(result.Judgement), true, result.CallId) { Note = result.Note, Output = result.Output, Vault = DisplayVault });
     }
 
     private static string SizeText(int size) => string.Create(CultureInfo.CurrentCulture, $"{size:N0} 자");

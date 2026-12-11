@@ -20,7 +20,7 @@ namespace Oranda.Platform.Ai.Wiki;
 /// 시작 직후 <c>system/init</c> 의 도구가 방식이 켜는 도구 안에 있는지 확인하고, 어긋나면 곧바로 끝낸다(닫는 쪽으로 실패).
 /// </summary>
 [OrandaService(typeof(IWikiAgentRunner))]
-internal sealed class WikiClaudeRunner : IWikiAgentRunner
+internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
 {
     private const int MaxArgumentSummaryChars = 4000;
 
@@ -126,6 +126,9 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
                 yield return startError ?? new AiError("claude 를 시작하지 못했습니다.", "cli_start_failed");
                 yield break;
             }
+
+            // 문제 보고서의 「실행 환경」 용: 자식에게 실제로 넘긴 PATH(실행 환경에 PATH 를 따로 넣었으면 그 값, 아니면 물려받은 이 프로세스의 PATH).
+            LastChildPath = ChildPath(launch);
 
             // 읽기 취소가 늦게 반영되는 경우에도 취소·시간 제한이 오면 곧바로 프로세스 트리를 끝낸다.
             var started = process;
@@ -294,6 +297,27 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
             : new AiError($"위키 실행에 켜지 않은 도구가 열렸습니다: {string.Join(", ", unexpected)}", "wiki_tools_mismatch");
     }
 
+    /// <inheritdoc />
+    public string? LastChildPath { get; private set; }
+
+    /// <summary>자식에게 넘기는 PATH: 실행 환경에 PATH 가 있으면 그 값(지우는 값이면 null), 격리하지 않으면 물려받는 이 프로세스의 PATH.</summary>
+    internal static string? ChildPath(ClaudeLaunch launch)
+    {
+        ArgumentNullException.ThrowIfNull(launch);
+        if (launch.Environment is { } environment)
+        {
+            foreach (var (name, value) in environment)
+            {
+                if (string.Equals(name, "PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                {
+                    return value;
+                }
+            }
+        }
+
+        return launch.IsolateEnvironment ? null : Environment.GetEnvironmentVariable("PATH");
+    }
+
     private static AiError ToolsMismatch(WikiMode mode, string toolName)
         => new($"위키 실행({mode})에서 켜지 않은 도구를 불렀습니다: {toolName}", "wiki_tools_mismatch");
 
@@ -304,7 +328,11 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
             result.CallId,
             toolNames.GetValueOrDefault(result.CallId, string.Empty),
             result.Size,
-            result.IsError ? AiToolJudgement.Failed : AiToolJudgement.Allowed),
+            result.IsError ? AiToolJudgement.Failed : AiToolJudgement.Allowed)
+        {
+            // 실패했거나 오류처럼 보이는 결과만 끝부분 발췌를 싣는다(화면 도구 카드·문제 보고서용, 사용자 문제 제보 2026-12-11).
+            Output = result.IsError || AiToolOutput.LooksLikeError(result.Output) ? result.Output : null,
+        },
         ClaudeSessionStarted started => new AiStarted(started.SessionId),
         ClaudeText text => new AiTextDelta(text.Text),
         ClaudeToolUse use => new AiToolCall(use.CallId, use.ToolName, Summarize(use.InputJson)),

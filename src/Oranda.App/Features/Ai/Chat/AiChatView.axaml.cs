@@ -66,6 +66,7 @@ public partial class AiChatView : UserControl
         {
             _observed.PropertyChanged -= OnViewModelPropertyChanged;
             _observed.Entries.CollectionChanged -= OnEntriesChanged;
+            _observed.ProblemReportRequested -= OnProblemReportRequested;
         }
 
         _observed = Vm;
@@ -74,6 +75,7 @@ public partial class AiChatView : UserControl
         {
             _observed.PropertyChanged += OnViewModelPropertyChanged;
             _observed.Entries.CollectionChanged += OnEntriesChanged;
+            _observed.ProblemReportRequested += OnProblemReportRequested;
         }
 
         SyncProgressTimer();
@@ -272,6 +274,9 @@ public partial class AiChatView : UserControl
     internal static Func<IServiceProvider?> ServicesProvider { get; set; } = () => (Avalonia.Application.Current as App)?.Services;
 
     private AiChatViewModel? Vm => DataContext as AiChatViewModel;
+
+    /// <summary>대화 창 안의 카드(위키 진단 카드)가 보고서 창을 열어 달라고 했다.</summary>
+    private async void OnProblemReportRequested(object? sender, EventArgs e) => await OpenProblemReportAsync();
 
     /// <summary>「문제 보고서 저장…」: 지금 대화의 재료로 보고서 창을 모달로 띄운다(주 창이 없으면 아무것도 하지 않는다).</summary>
     private async Task OpenProblemReportAsync()

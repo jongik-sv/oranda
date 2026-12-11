@@ -220,6 +220,30 @@
         </StackPanel>
       </Border>
     </DataTemplate>
+    <DataTemplate x:DataType="vm:WikiDiagnosisCard">
+      <!-- 위키 실행 진단(사용자 요청 2026-12-11): 문제마다 요약 · 무엇(오류 줄) · 어디서(도구 단계·명령) · 누가 고칠 수 있나, 아래에 「문제 보고서 저장…」. -->
+      <Border Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaWarningForegroundBrush}">
+        <StackPanel Spacing="6">
+          <TextBlock x:Name="WikiDiagnosisTitle" Text="{Binding Title}" FontWeight="Bold" Foreground="{DynamicResource OrandaWarningForegroundBrush}" />
+          <ItemsControl x:Name="WikiDiagnosisItems" ItemsSource="{Binding Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:WikiDiagnosisItem">
+                <StackPanel Spacing="2" Margin="0,0,0,6">
+                  <SelectableTextBlock Text="{Binding Headline}" TextWrapping="Wrap" ContextFlyout="{x:Static vm:ChatTextSelection.CopyFlyout}" />
+                  <SelectableTextBlock Text="{Binding What}" TextWrapping="Wrap" FontFamily="{DynamicResource OrandaCodeFontFamily}"
+                                       FontSize="{DynamicResource OrandaFontSizeSmall}" ContextFlyout="{x:Static vm:ChatTextSelection.CopyFlyout}" />
+                  <SelectableTextBlock Text="{Binding Where}" TextWrapping="Wrap" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}"
+                                       ContextFlyout="{x:Static vm:ChatTextSelection.CopyFlyout}" />
+                  <TextBlock Text="{Binding Who}" TextWrapping="Wrap" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button x:Name="WikiDiagnosisReport" Content="문제 보고서 저장…" HorizontalAlignment="Right" Command="{Binding OpenReportCommand}"
+                  ToolTip.Tip="이 대화의 위키 기록·도구 출력·실행 환경을 담은 문제 보고서를 저장합니다" AutomationProperties.Name="문제 보고서 저장…" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </UserControl.DataTemplates>
   <DockPanel>
     <!-- 제목 줄: 제목 · 오른쪽 아이콘 단추 「튜닝 결과 레포트 저장」(튜닝 결과가 있고 실행 중이 아닐 때만 켜진다. 툴팁이 단추 이름). -->

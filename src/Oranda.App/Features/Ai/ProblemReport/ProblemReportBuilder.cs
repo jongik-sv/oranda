@@ -79,6 +79,12 @@ public sealed record ProblemReportInput
 
     /// <summary>글자 그대로 가릴 값(접속 프로필의 사용자·호스트 등).</summary>
     public IReadOnlyList<string> Secrets { get; init; } = [];
+
+    /// <summary>실행 환경(PATH·명령 위치·시작 방식). 「환경 요약」 을 넣을 때 함께 넣는다. 없으면 그 절을 쓰지 않는다.</summary>
+    public ProblemReportRuntime? Runtime { get; init; }
+
+    /// <summary>이 PC 사용자의 홈 폴더: 도구 출력·진단·실행 환경에서 <c>~</c> 로 바꾼다. null 이면 바꾸지 않는다.</summary>
+    public string? HomeFolder { get; init; }
 }
 
 /// <summary>zip 에 넣을 파일들. 넣지 않는 부분은 null.</summary>
@@ -161,15 +167,20 @@ public static partial class ProblemReportBuilder
             AppendEnvironment(body, environment, scrubber);
         }
 
+        if (sections.HasFlag(ProblemReportSections.Environment) && input.Runtime is { } runtime)
+        {
+            AppendRuntime(body, runtime, scrubber, input.HomeFolder);
+        }
+
         var maskedActions = MaskedActions(input.WikiTurns);
         if (sections.HasFlag(ProblemReportSections.Conversation))
         {
-            AppendConversation(body, input.Conversation, maskedActions, scrubber, zone);
+            AppendConversation(body, input.Conversation, maskedActions, scrubber, zone, input.HomeFolder);
         }
 
         if (sections.HasFlag(ProblemReportSections.WikiPrompts) || sections.HasFlag(ProblemReportSections.WikiTools))
         {
-            AppendWikiTurns(body, input.WikiTurns, sections, scrubber, zone);
+            AppendWikiTurns(body, input.WikiTurns, sections, scrubber, zone, input.HomeFolder);
         }
 
         string? appLog = null;
@@ -180,8 +191,8 @@ public static partial class ProblemReportBuilder
             body.AppendLine(input.AppLog is { } shown ? F(AppLogLines, shown.Count) : L(AppLogMissing)).AppendLine();
         }
 
-        var wikiTurnsJson = sections.HasFlag(ProblemReportSections.WikiPrompts) ? WikiTurnsJson(input.WikiTurns, sections, scrubber) : null;
-        var toolsJson = sections.HasFlag(ProblemReportSections.WikiTools) ? ToolsJson(input.WikiTurns, scrubber) : null;
+        var wikiTurnsJson = sections.HasFlag(ProblemReportSections.WikiPrompts) ? WikiTurnsJson(input.WikiTurns, sections, scrubber, input.HomeFolder) : null;
+        var toolsJson = sections.HasFlag(ProblemReportSections.WikiTools) ? ToolsJson(input.WikiTurns, scrubber, input.HomeFolder) : null;
 
         var head = new StringBuilder();
         head.Append("# ").AppendLine(L(ReportHeading)).AppendLine();
@@ -258,8 +269,47 @@ public static partial class ProblemReportBuilder
         sb.AppendLine();
     }
 
+    /// <summary>
+    /// 「실행 환경」: PATH 출처·시작 방식·앱 폴더·PATH 항목(없는 폴더 표시)·명령 위치. 경로는 홈을 <c>~</c> 로 바꾸고 글자 그대로의 값만 가린다
+    /// (모양 검사는 <c>python3.15.0.1</c> 같은 버전 폴더를 IP 로 볼 수 있다).
+    /// </summary>
+    private static void AppendRuntime(StringBuilder sb, ProblemReportRuntime runtime, ProblemReportScrubber scrubber, string? home)
+    {
+        sb.Append("## ").AppendLine(L(RuntimeHeading)).AppendLine();
+        sb.Append("- ").Append(L(RuntimePathSource)).Append(": ").AppendLine(L(runtime.FromWikiRun ? RuntimeFromWiki : RuntimeFromProcess));
+        if (runtime.LaunchHint is { } hint)
+        {
+            sb.Append("- ").Append(L(RuntimeLaunch)).Append(": ").AppendLine(hint);
+        }
+
+        if (runtime.AppFolder is { } folder)
+        {
+            sb.Append("- ").Append(L(RuntimeAppFolder)).Append(": ").AppendLine(Path(folder));
+        }
+
+        sb.Append("- ").Append(F(RuntimePathEntries, runtime.Entries.Count)).Append(':').AppendLine(runtime.Entries.Count == 0 ? " " + L(RuntimeNoPath) : string.Empty);
+        foreach (var (entry, exists) in runtime.Entries)
+        {
+            sb.Append("  - ").Append(Path(entry)).AppendLine(exists ? string.Empty : " " + L(RuntimeMissingFolder));
+        }
+
+        sb.Append("- ").Append(L(RuntimeCommands)).AppendLine(":");
+        foreach (var (command, resolved) in runtime.Commands)
+        {
+            sb.Append("  - ").Append(command).Append(": ").AppendLine(resolved is null ? L(RuntimeNotFound) : Path(resolved));
+        }
+
+        sb.AppendLine();
+
+        string Path(string value) => scrubber.ScrubSecrets(ProblemReportRuntime.Tilde(value, home));
+    }
+
+    /// <summary>도구 출력·진단 줄: 모양과 글자 그대로의 값을 가리고 홈을 <c>~</c> 로.</summary>
+    private static string ScrubPath(ProblemReportScrubber scrubber, string text, string? home) => scrubber.Scrub(ProblemReportRuntime.Tilde(text, home));
+
     private static void AppendConversation(
-        StringBuilder sb, IReadOnlyList<(DateTime AtUtc, ChatEntry Entry)> conversation, Dictionary<string, string> maskedActions, ProblemReportScrubber scrubber, TimeZoneInfo zone)
+        StringBuilder sb, IReadOnlyList<(DateTime AtUtc, ChatEntry Entry)> conversation, Dictionary<string, string> maskedActions, ProblemReportScrubber scrubber, TimeZoneInfo zone,
+        string? home)
     {
         sb.Append("## ").AppendLine(L(ConversationHeading)).AppendLine();
         var any = false;
@@ -277,7 +327,7 @@ public static partial class ProblemReportBuilder
                 text = masked;
             }
 
-            text = scrubber.Scrub(Cut(text));
+            text = entry is ChatCardEntry { Card: WikiDiagnosisCard } ? ScrubPath(scrubber, Cut(text), home) : scrubber.Scrub(Cut(text));
             sb.Append("- [").Append(Time(at, zone)).Append("] **").Append(L(line.Who)).Append("**: ");
             if (text.Contains('\n', StringComparison.Ordinal))
             {
@@ -309,11 +359,13 @@ public static partial class ProblemReportBuilder
         ChatProposalEntry proposal => (Proposal, proposal.Label + " · " + proposal.Summary + (proposal.Change is { } change ? " · " + change : string.Empty)),
         ChatSetupEntry setup => (Setup, setup.Hint),
         ChatCardEntry { Card: WikiSqlRunCard card } => (Card, card.Title + (card.HasStatus ? " · " + card.Status : string.Empty)),
+        ChatCardEntry { Card: WikiDiagnosisCard diagnosis } => (Card, diagnosis.Title + "\n" + string.Join("\n", diagnosis.ReportLines)),
         ChatCardEntry card => (Card, card.Card.GetType().Name),
         _ => null,
     };
 
-    private static void AppendWikiTurns(StringBuilder sb, IReadOnlyList<WikiTurnRecord> turns, ProblemReportSections sections, ProblemReportScrubber scrubber, TimeZoneInfo zone)
+    private static void AppendWikiTurns(
+        StringBuilder sb, IReadOnlyList<WikiTurnRecord> turns, ProblemReportSections sections, ProblemReportScrubber scrubber, TimeZoneInfo zone, string? home)
     {
         sb.Append("## ").AppendLine(L(WikiTurnsHeading)).AppendLine();
         if (turns.Count == 0)
@@ -343,6 +395,11 @@ public static partial class ProblemReportBuilder
             }
 
             Item(TurnAnswerKind, turn.AnswerKind ?? "-");
+            foreach (var line in turn.Diagnosis)
+            {
+                sb.Append("- ").Append(L(TurnDiagnosis)).Append(": ").AppendLine(ScrubPath(scrubber, OneLine(line), home));
+            }
+
             Item(TurnMasking, L(turn.Masking ? Yes : No));
             if (turn.InputTokens is not null || turn.OutputTokens is not null)
             {
@@ -399,6 +456,11 @@ public static partial class ProblemReportBuilder
                     }
 
                     sb.AppendLine(details.Count == 0 ? string.Empty : " (" + string.Join(", ", details) + ")");
+                    if (tool.Output is { Length: > 0 } output)
+                    {
+                        sb.Append("  ").Append(L(TurnToolOutput)).AppendLine(":").AppendLine();
+                        AppendBlock(sb, ScrubPath(scrubber, output, home), "  ");
+                    }
                 }
 
                 sb.AppendLine();
@@ -422,7 +484,7 @@ public static partial class ProblemReportBuilder
         void Item(string key, string value) => sb.Append("- ").Append(L(key)).Append(": ").AppendLine(scrubber.Scrub(value));
     }
 
-    private static string WikiTurnsJson(IReadOnlyList<WikiTurnRecord> turns, ProblemReportSections sections, ProblemReportScrubber scrubber)
+    private static string WikiTurnsJson(IReadOnlyList<WikiTurnRecord> turns, ProblemReportSections sections, ProblemReportScrubber scrubber, string? home)
     {
         var array = new JsonArray();
         foreach (var turn in turns)
@@ -453,10 +515,11 @@ public static partial class ProblemReportBuilder
                 ["outputTokens"] = turn.OutputTokens,
                 ["rawAnswer"] = turn.RawAnswer is null ? null : scrubber.Scrub(turn.RawAnswer),
                 ["actions"] = new JsonArray([.. ActionsOf(turn).Select(a => (JsonNode?)JsonValue.Create(scrubber.Scrub(a)))]),
+                ["diagnosis"] = new JsonArray([.. turn.Diagnosis.Select(d => (JsonNode?)JsonValue.Create(ScrubPath(scrubber, d, home)))]),
             };
             if (sections.HasFlag(ProblemReportSections.WikiTools))
             {
-                node["tools"] = new JsonArray([.. turn.Tools.Select(t => (JsonNode?)ToolNode(turn, t, scrubber))]);
+                node["tools"] = new JsonArray([.. turn.Tools.Select(t => (JsonNode?)ToolNode(turn, t, scrubber, home))]);
             }
 
             array.Add(node);
@@ -465,10 +528,10 @@ public static partial class ProblemReportBuilder
         return array.ToJsonString(JsonOptions);
     }
 
-    private static string ToolsJson(IReadOnlyList<WikiTurnRecord> turns, ProblemReportScrubber scrubber) =>
-        new JsonArray([.. turns.SelectMany(turn => turn.Tools.Select(t => (JsonNode?)ToolNode(turn, t, scrubber)))]).ToJsonString(JsonOptions);
+    private static string ToolsJson(IReadOnlyList<WikiTurnRecord> turns, ProblemReportScrubber scrubber, string? home) =>
+        new JsonArray([.. turns.SelectMany(turn => turn.Tools.Select(t => (JsonNode?)ToolNode(turn, t, scrubber, home)))]).ToJsonString(JsonOptions);
 
-    private static JsonObject ToolNode(WikiTurnRecord turn, WikiToolRecord tool, ProblemReportScrubber scrubber) => new()
+    private static JsonObject ToolNode(WikiTurnRecord turn, WikiToolRecord tool, ProblemReportScrubber scrubber, string? home) => new()
     {
         ["turn"] = turn.Number,
         ["callId"] = tool.CallId,
@@ -478,6 +541,7 @@ public static partial class ProblemReportBuilder
         ["judgement"] = tool.Result?.ToString(),
         ["size"] = tool.Result is null ? null : tool.Size,
         ["note"] = tool.Note is null ? null : scrubber.Scrub(tool.Note),
+        ["output"] = tool.Output is null ? null : ScrubPath(scrubber, tool.Output, home),
         ["startedAt"] = Iso(tool.StartedUtc),
         ["durationMs"] = tool.Duration is { } d ? (long)d.TotalMilliseconds : null,
     };

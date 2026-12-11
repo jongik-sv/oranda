@@ -150,6 +150,12 @@ public sealed partial class AiTuningFlow
         public StringBuilder Streamed { get; } = new();
 
         public string? Final { get; set; }
+
+        /// <summary>이 차례의 도구 부름과 결과(진단 재료, <see cref="WikiRunDiagnosis"/>).</summary>
+        public List<WikiToolTrace> Tools { get; } = [];
+
+        /// <summary>실행이 오류로 끝났으면 그 오류.</summary>
+        public AiError? Error { get; set; }
     }
 
     /// <summary>
@@ -540,11 +546,18 @@ public sealed partial class AiTuningFlow
         {
             _running = null;
             chat.DisplayVault = null;
+            chat.ProblemLog.LastChildPath = (wikiRunner as IWikiRunEnvironment)?.LastChildPath ?? chat.ProblemLog.LastChildPath; // 문제 보고서 「실행 환경」 용
         }
 
         if (capture.Final is not { } answer || turn.Generation != chat.ConversationGeneration)
         {
             _wikiSession = null; // 오류·시간 초과·멈춤·대화 바뀜: 세션을 잇지 않는다(다음 보내기는 새 세션)
+            if (capture.Error is { } error && turn.Generation == chat.ConversationGeneration)
+            {
+                // 오류·시간 초과: 무엇이 왜 실패했는지 진단 카드로 알린다(사용자 요청 2026-12-11). 멈춤(취소)은 오류가 없어 카드를 남기지 않는다.
+                AddWikiDiagnosis(WikiDiagnosisFor(capture, null, error, turn));
+            }
+
             return;
         }
 
@@ -554,7 +567,8 @@ public sealed partial class AiTuningFlow
         _wikiSession = capture.SessionId is { Length: > 0 } session
             ? new WikiSession(turn.Wiki, session, turn.Generation, turn.Signature, result.Kind == WikiAnswerKind.Question ? question : null, turn.Vault)
             : null;
-        await ApplyWikiAnswerAsync(result, turn, question, ct).ConfigureAwait(true);
+        var diagnosis = result.Kind is WikiAnswerKind.NoSql or WikiAnswerKind.Question ? WikiDiagnosisFor(capture, answer, null, turn) : null;
+        await ApplyWikiAnswerAsync(result, turn, question, ct, diagnosis).ConfigureAwait(true);
         chat.ProblemLog.FinishWiki(result.Kind.ToString()); // 문제 보고서 기록: 답 종류와 Oranda 가 한 일
         if (restore.Unknown.Count > 0)
         {
@@ -664,6 +678,27 @@ public sealed partial class AiTuningFlow
                     capture.Final = string.IsNullOrEmpty(final.Text) ? capture.Streamed.ToString() : final.Text;
                     yield return final with { ResumeId = null };
                     break;
+                case AiToolCall call:
+                    capture.Tools.Add(new WikiToolTrace(capture.Tools.Count + 1, call.ToolName, call.ArgumentsSummary ?? string.Empty, null, null, call.CallId));
+                    yield return e;
+                    break;
+                case AiToolResult result:
+                    var index = capture.Tools.FindLastIndex(t => t.Result is null && string.Equals(t.CallId, result.CallId, StringComparison.Ordinal));
+                    if (index >= 0)
+                    {
+                        capture.Tools[index] = capture.Tools[index] with { Result = result.Judgement, Output = result.Output };
+                    }
+                    else
+                    {
+                        capture.Tools.Add(new WikiToolTrace(capture.Tools.Count + 1, result.ToolName, string.Empty, result.Judgement, result.Output, result.CallId));
+                    }
+
+                    yield return e;
+                    break;
+                case AiError error:
+                    capture.Error = error;
+                    yield return e;
+                    break;
                 default:
                     yield return e;
                     break;
@@ -675,7 +710,8 @@ public sealed partial class AiTuningFlow
     /// 답을 반영한다(사용자 결정 2026-12-11): SQL 이 있으면 대화가 쓴 접속으로 새 SQL 탭을 열어 바로 넣는다(차이 미리보기·확인 없음).
     /// 조회 한 문장이고 질문이 실행을 바랐으면 그 탭에서 실행하고, 그 밖의 조회는 「실행」 카드를 남긴다. 쓰기·여러 문장은 열기만 한다(실행하지 않는다).
     /// </summary>
-    private async Task ApplyWikiAnswerAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct)
+    /// <param name="diagnosis">SQL 없이 끝난 차례(NoSql·Question)에서 찾은 실행 문제 카드. 있으면 NoSql 의 「SQL 블록이 없어」 안내 대신, Question 이면 되물음 안내 뒤에 남긴다.</param>
+    private async Task ApplyWikiAnswerAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct, WikiDiagnosisCard? diagnosis = null)
     {
         switch (result.Kind)
         {
@@ -701,11 +737,42 @@ public sealed partial class AiTuningFlow
                 break;
             case WikiAnswerKind.Question:
                 chat.AddAssistantText(WikiQuestionText);
+                AddWikiDiagnosis(diagnosis);
                 break;
             default:
-                chat.AddAssistantText(WikiNoSqlText);
+                if (diagnosis is null)
+                {
+                    chat.AddAssistantText(WikiNoSqlText);
+                }
+                else
+                {
+                    AddWikiDiagnosis(diagnosis);
+                }
+
                 break;
         }
+    }
+
+    /// <summary>
+    /// 이 차례의 도구 발췌·답·오류에서 실행 문제를 찾아 진단 카드를 만든다(<see cref="WikiRunDiagnosis"/>). 찾은 문제가 없으면 null.
+    /// 카드의 화면 글은 이 차례의 사전으로 자리표시를 되돌려 보인다(가리는 대화, 화면 전용).
+    /// </summary>
+    private WikiDiagnosisCard? WikiDiagnosisFor(WikiCapture capture, string? answer, AiError? error, WikiTurn turn)
+    {
+        var problems = WikiRunDiagnosis.Diagnose(capture.Tools, answer, error);
+        return problems.Count == 0 ? null : new WikiDiagnosisCard(problems, turn.Vault, chat.RequestProblemReport);
+    }
+
+    /// <summary>진단 카드를 대화 창에 남기고 문제 보고서 기록(이 차례의 진단 줄)에도 적는다.</summary>
+    private void AddWikiDiagnosis(WikiDiagnosisCard? card)
+    {
+        if (card is null)
+        {
+            return;
+        }
+
+        chat.AddCard(card);
+        chat.ProblemLog.AddDiagnosis(card.ReportLines);
     }
 
     /// <summary>
