@@ -2,6 +2,7 @@ using Oranda.Core.Ai.Setup;
 using Oranda.Core.Composition;
 using Oranda.Core.Settings;
 using Oranda.Core.Storage;
+using Oranda.Platform.Ai.Cli;
 
 namespace Oranda.Platform.Ai.Setup;
 
@@ -24,7 +25,7 @@ internal sealed class ClaudeSetupService : IClaudeSetupService
                 new SystemSetupProcessRunner(),
                 new ClaudeSetupHost(
                     ct => ConfiguredPathAsync(settings, ct),
-                    () => Environment.GetEnvironmentVariable("PATH"),
+                    LoginShellPath.Current,
                     File.Exists,
                     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                     Path.Combine(paths.DataDirectory, "ai", "setup-work"))),

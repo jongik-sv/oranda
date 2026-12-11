@@ -43,7 +43,7 @@ internal sealed class CliDriver : IAiDriver
             settings,
             new SystemClaudeProcessLauncher(),
             OrandactlPath(AppContext.BaseDirectory, File.Exists),
-            () => Environment.GetEnvironmentVariable("PATH"),
+            LoginShellPath.Current,
             File.Exists)
     {
     }
@@ -176,7 +176,8 @@ internal sealed class CliDriver : IAiDriver
                 ClaudeStreamInput.Build(request.Prompt, request.Images),
                 variables,
                 route.ApiKey,
-                IsolateEnvironment: route.Profile is not null);
+                IsolateEnvironment: route.Profile is not null,
+                PathVariable: _pathVariable());
 
             var (started, startError) = run.Start(_launcher, launch, "claude");
             if (startError is not null)

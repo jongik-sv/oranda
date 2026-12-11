@@ -16,7 +16,7 @@ internal sealed class CustomCliLocator : IAiCustomCliLocator
     private readonly string _home;
 
     public CustomCliLocator()
-        : this(() => Environment.GetEnvironmentVariable("PATH"), File.Exists, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+        : this(LoginShellPath.Current, File.Exists, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
     {
     }
 

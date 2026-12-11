@@ -15,6 +15,8 @@ namespace Oranda.Platform.Ai.Cli;
 /// <param name="Secret">표준 오류에 나와도 가려야 하는 값(프로필 API 키). 줄 단위로 가린 뒤 끝부분을 쌓으므로, 자르는 경계에 걸쳐 일부가 남지 않는다.</param>
 /// <param name="MaxLineChars">null 이 아니면 표준 출력·표준 오류의 한 줄을 이 글자 수로 제한한다(넘으면 앞부분을 버리고 뒤를 남긴다, 기타 CLI 전용).
 /// null 이면 줄바꿈이 올 때까지 한 줄을 그대로 읽는다(기존 Claude·Codex·agy 경로).</param>
+/// <param name="PathVariable">null 이 아니면 자식 PATH 의 기준값(보통 <see cref="LoginShellPath.Current"/>, 로그인 셸 PATH 와 현재 PATH 를 합친 값).
+/// null 이면 부모에게서 물려받은 PATH 를 쓴다. <see cref="Environment"/> 의 PATH 가 있으면 그것이 이긴다.</param>
 internal sealed record ClaudeLaunch(
     string ExecutablePath,
     IReadOnlyList<string> Arguments,
@@ -23,7 +25,8 @@ internal sealed record ClaudeLaunch(
     IReadOnlyDictionary<string, string?>? Environment = null,
     string? Secret = null,
     bool IsolateEnvironment = false,
-    int? MaxLineChars = null)
+    int? MaxLineChars = null,
+    string? PathVariable = null)
 {
     // 기본 출력(ToString·로그·디버거)에 키(환경 변수 값)와 사용자 글(표준 입력)이 나오지 않게 한다.
     private bool PrintMembers(StringBuilder builder)
@@ -86,27 +89,24 @@ internal sealed class SystemClaudeProcessLauncher : IClaudeProcessLauncher
     }
 
     /// <summary>
-    /// 자식 환경을 정한다: 실행 파일 폴더를 PATH 앞에 두고, <see cref="ClaudeLaunch.Environment"/> 를 적용한다(null 값은 지운다).
-    /// PATH 밖(흔한 설치 위치)에서 찾은 claude 면 그 폴더를 자식 PATH 앞에 둔다: npm 설치의 claude 는 같은 폴더의 node 를 찾고,
-    /// macOS 에서 Finder 로 띄운 앱의 PATH 에는 Homebrew 폴더가 없다.
+    /// 자식 환경을 정한다: 격리면 물려받은 프로필 변수를 지우고, PATH 기준값(<see cref="ClaudeLaunch.PathVariable"/>)을 놓고,
+    /// <see cref="ClaudeLaunch.Environment"/> 를 적용한 뒤(null 값은 지운다) 실행 파일 폴더가 PATH 에 없으면 맨 뒤에 붙인다.
+    /// 폴더를 붙이는 까닭: npm 설치의 claude 는 같은 폴더의 node 를 찾는다. 뒤에 붙이는 까닭: 앞에 두면 그 폴더(예: Homebrew)의
+    /// python3 등이 사용자 PATH 순서를 앞지른다. claude 자체는 절대 경로로 띄우므로 PATH 순서와 상관없이 찾는다.
     /// </summary>
     internal static void ApplyEnvironment(IDictionary<string, string?> environment, ClaudeLaunch launch)
     {
-        if (Path.GetDirectoryName(launch.ExecutablePath) is { Length: > 0 } directory)
-        {
-            var path = environment.TryGetValue("PATH", out var current) ? current ?? string.Empty : string.Empty;
-            if (!path.Split(Path.PathSeparator).Contains(directory, StringComparer.Ordinal))
-            {
-                environment["PATH"] = path.Length == 0 ? directory : directory + Path.PathSeparator + path;
-            }
-        }
-
         if (launch.IsolateEnvironment)
         {
             foreach (var name in environment.Keys.Where(ClaudeProfileEnvironment.IsScrubbed).ToList())
             {
                 environment.Remove(name);
             }
+        }
+
+        if (launch.PathVariable is { Length: > 0 } basePath)
+        {
+            environment["PATH"] = basePath;
         }
 
         foreach (var (name, value) in launch.Environment ?? new Dictionary<string, string?>())
@@ -119,6 +119,12 @@ internal sealed class SystemClaudeProcessLauncher : IClaudeProcessLauncher
             {
                 environment[name] = value;
             }
+        }
+
+        if (Path.GetDirectoryName(launch.ExecutablePath) is { Length: > 0 } directory)
+        {
+            var path = environment.TryGetValue("PATH", out var current) ? current : null;
+            environment["PATH"] = LoginShellPath.AppendDirectory(path, directory);
         }
     }
 

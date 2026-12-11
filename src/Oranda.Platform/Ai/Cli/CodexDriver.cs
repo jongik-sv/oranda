@@ -56,7 +56,7 @@ internal sealed class CodexDriver : ISystemCliAiDriver
             paths,
             new SystemClaudeProcessLauncher(),
             CliDriver.OrandactlPath(AppContext.BaseDirectory, File.Exists),
-            () => Environment.GetEnvironmentVariable("PATH"),
+            LoginShellPath.Current,
             File.Exists,
             CodexModelCatalog.RunDebugModelsAsync,
             Environment.GetEnvironmentVariable,
@@ -186,7 +186,8 @@ internal sealed class CodexDriver : ISystemCliAiDriver
                 run.RunDirectory,
                 request.Prompt + "\n",
                 new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = run.Token },
-                Secret: run.Token); // 표준 오류 끝부분에 토큰이 나와도 가린다
+                Secret: run.Token, // 표준 오류 끝부분에 토큰이 나와도 가린다
+                PathVariable: _pathVariable());
 
             var (started, startError) = run.Start(_launcher, launch, "codex");
             if (startError is not null)

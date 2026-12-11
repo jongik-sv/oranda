@@ -63,7 +63,7 @@ internal sealed class AgyDriver : ISystemCliAiDriver
             paths,
             new SystemClaudeProcessLauncher(),
             CliDriver.OrandactlPath(AppContext.BaseDirectory, File.Exists),
-            () => Environment.GetEnvironmentVariable("PATH"),
+            LoginShellPath.Current,
             File.Exists,
             home: null,
             RunTimeLimit,
@@ -199,7 +199,8 @@ internal sealed class AgyDriver : ISystemCliAiDriver
                 AgyCliArguments.BuildStandardInput(request.Prompt),
                 // 토큰은 명령줄 인자·에이전트 파일에 넣지 않고 프로세스 환경 변수로만 넘긴다(MCP 서버가 상속). 자동 업데이트는 끈다.
                 LaunchEnvironment(run.Token),
-                Secret: run.Token); // 표준 오류 끝부분에 토큰이 나와도 가린다(Codex 와 같다)
+                Secret: run.Token, // 표준 오류 끝부분에 토큰이 나와도 가린다(Codex 와 같다)
+                PathVariable: _pathVariable());
 
             var (process, startError) = run.Start(_launcher, launch, CliName);
             if (startError is not null)

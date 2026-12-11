@@ -62,7 +62,7 @@ internal sealed class OpencodeDriver : ISystemCliAiDriver
             bridge,
             paths,
             new SystemClaudeProcessLauncher(),
-            () => Environment.GetEnvironmentVariable("PATH"),
+            LoginShellPath.Current,
             File.Exists,
             ReadTextIfExists,
             Environment.GetEnvironmentVariable,
@@ -265,7 +265,8 @@ internal sealed class OpencodeDriver : ISystemCliAiDriver
                 workDirectory,
                 request.Prompt,
                 environment,
-                Secret: run.Token); // 표준 오류 끝부분에 토큰이 나와도 가린다
+                Secret: run.Token, // 표준 오류 끝부분에 토큰이 나와도 가린다
+                PathVariable: _pathVariable());
 
             var (process, startError) = run.Start(_launcher, launch, CliName);
             if (startError is not null)

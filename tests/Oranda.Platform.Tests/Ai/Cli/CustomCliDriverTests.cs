@@ -93,11 +93,13 @@ public sealed class CustomCliDriverTests : IDisposable
         Assert.False(launch.Environment.ContainsKey("HOME"));
         Assert.Equal("1", launch.Environment["MYVAR"]);
 
-        // 실제 시작 경로가 이 값을 자식 환경에 적용하는 방식: 지운 변수는 남지 않고 실행 파일 폴더가 PATH 앞에 온다.
+        // 실제 시작 경로가 이 값을 자식 환경에 적용하는 방식: 지운 변수는 남지 않고, PATH 는 드라이버의 PATH 값(부모 값 대신)이며
+        // 실행 파일 폴더는 없을 때만 뒤에 붙는다(유닉스에서는 이미 들어 있다).
+        Assert.Equal("/fake/bin", launch.PathVariable);
         var child = new Dictionary<string, string?> { ["ORANDA_RUN_TOKEN"] = "secret", ["ORANDA_PIPE"] = "pipe", ["PATH"] = "/usr/bin" };
         SystemClaudeProcessLauncher.ApplyEnvironment(child, launch);
         Assert.False(child.ContainsKey("ORANDA_RUN_TOKEN"));
-        Assert.Equal(FakeDir + Path.PathSeparator + "/usr/bin", child["PATH"]);
+        Assert.Equal(FakeDir == "/fake/bin" ? FakeDir : "/fake/bin" + Path.PathSeparator + FakeDir, child["PATH"]);
         Assert.Equal("1", child["MYVAR"]);
     }
 
@@ -565,7 +567,7 @@ public sealed class CustomCliDriverTests : IDisposable
     }
 
     [Fact]
-    public async Task A_path_variable_in_the_command_is_used_to_find_the_executable_and_keeps_the_executable_folder_in_front()
+    public async Task A_path_variable_in_the_command_is_used_to_find_the_executable_and_the_executable_folder_is_appended()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -580,12 +582,12 @@ public sealed class CustomCliDriverTests : IDisposable
 
         Assert.Equal("/opt/t/bin/mytool", _launcher.Launches[0].ExecutablePath);
         Assert.Equal("/opt/t/bin", _launcher.Launches[0].Environment!["PATH"]);
-        Assert.Equal(FakeDir + Path.PathSeparator + "/usr/bin", _launcher.Launches[1].Environment!["PATH"]);
+        Assert.Equal("/usr/bin" + Path.PathSeparator + FakeDir, _launcher.Launches[1].Environment!["PATH"]);
 
-        // 시작 경로가 명령 변수를 마지막에 적용해도 실행 파일 폴더가 남는다.
+        // 명령의 PATH 가 드라이버의 PATH 값(/elsewhere)과 부모 값을 이기고, 실행 파일 폴더는 뒤에 남는다.
         var child = new Dictionary<string, string?> { ["PATH"] = "/parent" };
         SystemClaudeProcessLauncher.ApplyEnvironment(child, _launcher.Launches[1]);
-        Assert.Equal(FakeDir + Path.PathSeparator + "/usr/bin", child["PATH"]);
+        Assert.Equal("/usr/bin" + Path.PathSeparator + FakeDir, child["PATH"]);
     }
 
     [Fact]

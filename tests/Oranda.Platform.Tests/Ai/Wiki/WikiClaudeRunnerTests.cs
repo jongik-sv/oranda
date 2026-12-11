@@ -3,6 +3,7 @@ using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Settings;
+using Oranda.Platform.Ai.Cli;
 using Oranda.Platform.Ai.Wiki;
 using Oranda.Platform.Storage;
 using Oranda.Platform.Tests.Ai.Cli;
@@ -87,6 +88,24 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         // 끝나면 프로세스를 끝내고 실행 폴더를 지운다.
         Assert.True(_launcher.Process!.Killed);
         Assert.False(File.Exists(configPath));
+    }
+
+    [Fact]
+    public async Task The_child_gets_the_resolved_path_with_the_claude_folder_appended_not_prepended()
+    {
+        var separator = Path.PathSeparator;
+        var login = string.Join(separator, "/home/u/.local/bin", "/usr/bin", "/opt/homebrew/bin");
+        _launcher.Lines = [Init(), Result("ok")];
+
+        await RunAsync(NewRunner(pathVariable: login), Request(WikiMode.Skill));
+
+        var launch = _launcher.Launches.Single();
+        Assert.Equal(login, launch.PathVariable);
+
+        // 실제 시작 경로: 부모(launchd 기본값) PATH 대신 이 값을 쓰고, claude 폴더는 없을 때만 맨 뒤에 붙는다.
+        var child = new Dictionary<string, string?> { ["PATH"] = "/usr/bin" + separator + "/bin" };
+        SystemClaudeProcessLauncher.ApplyEnvironment(child, launch);
+        Assert.Equal(login + separator + _dir, child["PATH"]);
     }
 
     [Fact]
@@ -237,14 +256,14 @@ public sealed class WikiClaudeRunnerTests : IDisposable
     private WikiRunRequest Request(WikiMode mode, string? resumeId = null, TimeSpan? timeout = null)
         => new(_wiki, mode, "/sample-sql 반품 건수", resumeId, timeout ?? TimeSpan.FromSeconds(30));
 
-    private WikiClaudeRunner NewRunner(string? model = null, string? effort = null, bool cliExists = true, FakeLauncher? launcher = null)
+    private WikiClaudeRunner NewRunner(string? model = null, string? effort = null, bool cliExists = true, FakeLauncher? launcher = null, string? pathVariable = null)
     {
         var cli = Path.Combine(_dir, "claude");
         return new WikiClaudeRunner(
             new FixedSettings(new AppSettings { Ai = new AiSettings { ExecutablePath = cli, Model = model, Effort = effort } }),
             new AppDataPaths(_data),
             launcher ?? _launcher,
-            () => null,
+            () => pathVariable,
             path => path == cli && cliExists);
     }
 

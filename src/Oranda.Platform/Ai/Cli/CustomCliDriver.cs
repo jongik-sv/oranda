@@ -50,6 +50,7 @@ internal sealed class CustomCliDriver : ICustomCliAiDriver
 
     private readonly IClaudeProcessLauncher _launcher;
     private readonly CustomCliLocator _locator;
+    private readonly Func<string?> _pathVariable;
     private readonly Func<IEnumerable<string>> _environmentNames;
     private readonly string _tempRoot;
     private readonly TimeSpan _timeout;
@@ -60,7 +61,7 @@ internal sealed class CustomCliDriver : ICustomCliAiDriver
     public CustomCliDriver()
         : this(
             new SystemClaudeProcessLauncher(),
-            () => Environment.GetEnvironmentVariable("PATH"),
+            LoginShellPath.Current,
             File.Exists,
             () => Environment.GetEnvironmentVariables().Keys.Cast<string>(),
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -81,6 +82,7 @@ internal sealed class CustomCliDriver : ICustomCliAiDriver
         TimeSpan? exitGrace = null)
     {
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
+        _pathVariable = pathVariable ?? throw new ArgumentNullException(nameof(pathVariable));
         _locator = new CustomCliLocator(pathVariable, fileExists, home);
         _environmentNames = environmentNames ?? throw new ArgumentNullException(nameof(environmentNames));
         _tempRoot = tempRoot ?? throw new ArgumentNullException(nameof(tempRoot));
@@ -134,7 +136,8 @@ internal sealed class CustomCliDriver : ICustomCliAiDriver
                     workspace.Directory,
                     command.SendsPromptOnStandardInput ? prompt : string.Empty,
                     BuildEnvironment(command, executable!),
-                    MaxLineChars: MaxOutputChars);
+                    MaxLineChars: MaxOutputChars,
+                    PathVariable: _pathVariable()); // 명령에 PATH= 가 있으면 그것이 이긴다
                 var redact = SecretRedaction(command);
 
                 var run = await RunProcessAsync(launch, ct).ConfigureAwait(false);
@@ -237,7 +240,7 @@ internal sealed class CustomCliDriver : ICustomCliAiDriver
     }
 
     // 부모 환경의 ORANDA_ 변수(실행 토큰·파이프 이름 등)는 자식에게 넘기지 않는다. 명령에 적은 변수는 그 위에 얹는다(ORANDA_ 변수는 분해 단계에서 거부).
-    // 명령이 PATH 를 정했으면 실행 파일 폴더를 그 앞에 둔다(시작 경로가 명령 변수를 마지막에 적용하므로 여기서 미리 합쳐야 폴더가 사라지지 않는다).
+    // 명령이 PATH 를 정했으면 실행 파일 폴더가 없을 때 그 뒤에 붙인다(명령의 PATH 순서를 앞지르지 않게. 시작 경로도 같은 규칙으로 한 번 더 확인한다).
     private Dictionary<string, string?> BuildEnvironment(AiCustomCliCommand command, string executable)
     {
         var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -253,10 +256,9 @@ internal sealed class CustomCliDriver : ICustomCliAiDriver
 
         var directory = Path.GetDirectoryName(executable);
         var pathKey = environment.Keys.FirstOrDefault(k => string.Equals(k, "PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-        if (pathKey is not null && environment[pathKey] is { } path && !string.IsNullOrEmpty(directory)
-            && !path.Split(Path.PathSeparator).Contains(directory, StringComparer.Ordinal))
+        if (pathKey is not null && environment[pathKey] is { } path && !string.IsNullOrEmpty(directory))
         {
-            environment[pathKey] = path.Length == 0 ? directory : directory + Path.PathSeparator + path;
+            environment[pathKey] = LoginShellPath.AppendDirectory(path, directory);
         }
 
         return environment;

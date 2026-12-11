@@ -306,7 +306,7 @@ internal sealed class AiProfileProbe : IAiProfileProbe, IDisposable
             return ClaudeStatus.SettingsUnreadable;
         }
 
-        var found = ClaudeExecutable.Find(configured, Environment.GetEnvironmentVariable("PATH"), File.Exists);
+        var found = ClaudeExecutable.Find(configured, LoginShellPath.Current(), File.Exists);
         return found is null ? ClaudeStatus.Missing : ClaudeExecutable.IsBatchFile(found) ? ClaudeStatus.BatchFile : ClaudeStatus.Found;
     }
 

@@ -412,7 +412,8 @@ internal sealed partial class ClaudeSetupEngine
 
     /// <summary>
     /// 자식 환경: claude 안에서 띄운 Oranda 라도 「중첩 실행」 으로 보지 않게 표시 변수를 지우고,
-    /// 실행 파일 폴더를 PATH 앞에 둔다(npm 설치의 claude 는 옆의 node 를 찾는다).
+    /// PATH 는 호스트 값(로그인 셸 PATH)으로 두고, 실행 파일 폴더가 없으면 맨 뒤에 붙인다(npm 설치의 claude 는 옆의 node 를 찾는다.
+    /// 앞에 두면 그 폴더의 다른 도구가 사용자 PATH 순서를 앞지른다).
     /// </summary>
     private Dictionary<string, string?> ChildEnvironment(string? executable)
     {
@@ -421,13 +422,15 @@ internal sealed partial class ClaudeSetupEngine
             ["CLAUDECODE"] = null,
             ["CLAUDE_CODE_ENTRYPOINT"] = null,
         };
+        var path = _host.PathVariable();
         if (executable is not null && Path.GetDirectoryName(executable) is { Length: > 0 } directory)
         {
-            var path = _host.PathVariable() ?? string.Empty;
-            if (!path.Split(Path.PathSeparator).Contains(directory, StringComparer.Ordinal))
-            {
-                environment["PATH"] = path.Length == 0 ? directory : directory + Path.PathSeparator + path;
-            }
+            path = LoginShellPath.AppendDirectory(path, directory);
+        }
+
+        if (!string.IsNullOrEmpty(path))
+        {
+            environment["PATH"] = path;
         }
 
         return environment;

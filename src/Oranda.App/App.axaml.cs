@@ -135,6 +135,9 @@ public partial class App : Application
     {
         var run = new StartupRun();
         Dispatcher.UIThread.Post(() => _ = RunStartupTasksAsync(services, run, StartupPhase.AfterFirstFrame), DispatcherPriority.Background);
+
+        // CLI 자식 프로세스용 로그인 셸 PATH 를 스레드 풀에서 미리 읽어 둔다(macOS·Linux, 실행마다 한 번). 첫 AI 실행이 셸을 기다리지 않게.
+        Dispatcher.UIThread.Post(Oranda.Platform.Ai.Cli.LoginShellPath.Prefetch, DispatcherPriority.Background);
         DispatcherTimer.RunOnce(
             () =>
             {

@@ -31,7 +31,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
     private readonly Func<string, bool> _fileExists;
 
     public WikiClaudeRunner(ISettingsStore settings, IAppDataPaths paths)
-        : this(settings, paths, new SystemClaudeProcessLauncher(), () => Environment.GetEnvironmentVariable("PATH"), File.Exists)
+        : this(settings, paths, new SystemClaudeProcessLauncher(), LoginShellPath.Current, File.Exists)
     {
     }
 
@@ -108,7 +108,8 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner
                 // 구독 경로: 부모 환경을 그대로 쓴다. 실행 토큰만은 물려받았더라도 지운다(위키 실행에는 Oranda 도구 통로가 없다).
                 new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null },
                 Secret: null,
-                IsolateEnvironment: false);
+                IsolateEnvironment: false,
+                PathVariable: _pathVariable()); // 로그인 셸 PATH: 위키 스킬이 부르는 python3·graphify 를 터미널과 같은 순서로 찾는다
 
             AiError? startError = null;
             try

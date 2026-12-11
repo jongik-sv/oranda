@@ -34,6 +34,19 @@ public sealed class ClaudeSetupEngineTests
     }
 
     [Fact]
+    public async Task Child_path_is_the_host_path_with_the_claude_folder_appended()
+    {
+        _files.Add(Installed);
+        var runner = new FakeSetupRunner(_ => FakeScript.Out(0, "2.1.330 (Claude Code)"));
+
+        await Engine(runner).FindAsync(CancellationToken.None);
+
+        // 호스트 PATH(로그인 셸 PATH)를 그대로 두고, 앞이 아니라 뒤에 claude 폴더를 붙인다(사용자 PATH 순서를 앞지르지 않게).
+        var host = OperatingSystem.IsWindows() ? @"C:\Windows" : "/usr/bin:/bin";
+        Assert.Equal(host + Path.PathSeparator + Path.GetDirectoryName(Installed), runner.Launches.Single().Environment!["PATH"]);
+    }
+
+    [Fact]
     public async Task Find_uses_the_configured_path_and_keeps_it_found_when_the_version_cannot_be_read()
     {
         var configured = Path.Combine(Home, "own", "claude");

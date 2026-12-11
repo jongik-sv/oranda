@@ -190,7 +190,7 @@ public class ClaudeProfileEnvironmentTests
         Assert.False(parent.ContainsKey("ANTHROPIC_AUTH_TOKEN")); // 제거 목록(null)만으로도 지워진다
         Assert.Equal("m", parent["ANTHROPIC_DEFAULT_HAIKU_MODEL"]);
         Assert.Equal("keep", parent["UNRELATED"]);
-        Assert.StartsWith(Path.GetDirectoryName(Launch(variables).ExecutablePath)!, parent["PATH"], StringComparison.Ordinal);
+        Assert.Equal("/usr/bin" + Path.PathSeparator + Path.GetDirectoryName(Launch(variables).ExecutablePath)!, parent["PATH"]); // 실행 파일 폴더는 뒤에 붙는다
     }
 
     [Fact]
