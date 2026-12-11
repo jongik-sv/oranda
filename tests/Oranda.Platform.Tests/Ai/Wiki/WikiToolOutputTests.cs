@@ -99,8 +99,10 @@ public sealed class WikiToolOutputTests : IDisposable
 
         await RunAsync(runner, new WikiRunRequest(_wiki, WikiMode.Skill, "/sample-sql 질문", null, TimeSpan.FromSeconds(30)));
 
-        // 실행 환경에 PATH 를 따로 넣지 않으면 물려받은 이 프로세스의 PATH 다.
-        Assert.Equal(Environment.GetEnvironmentVariable("PATH"), runner.LastChildPath);
+        // 실행 환경에 PATH 를 따로 넣지 않으면 물려받은 이 프로세스의 PATH 에 claude 폴더가 (없을 때만) 맨 뒤에 붙는다.
+        var inherited = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        var expected = inherited.Split(Path.PathSeparator).Contains(_dir) ? inherited : inherited + Path.PathSeparator + _dir;
+        Assert.Equal(expected, runner.LastChildPath);
         Assert.IsAssignableFrom<IWikiRunEnvironment>(runner);
     }
 
@@ -108,8 +110,9 @@ public sealed class WikiToolOutputTests : IDisposable
     public void The_child_path_prefers_an_explicit_path_in_the_launch_environment()
     {
         var launch = new ClaudeLaunch("/example/bin/claude", [], _wiki, string.Empty, new Dictionary<string, string?> { ["PATH"] = "/example/bin:/usr/bin" });
-        Assert.Equal("/example/bin:/usr/bin", WikiClaudeRunner.ChildPath(launch));
-        Assert.Null(WikiClaudeRunner.ChildPath(new ClaudeLaunch("/example/bin/claude", [], _wiki, string.Empty, IsolateEnvironment: true)));
+        Assert.Equal("/example/bin:/usr/bin", WikiClaudeRunner.ChildPath(launch)); // claude 폴더가 이미 있어 붙이지 않는다
+        var based = new ClaudeLaunch("/example/tools/claude", [], _wiki, string.Empty, PathVariable: "/example/login:/usr/bin");
+        Assert.Equal("/example/login:/usr/bin:/example/tools", WikiClaudeRunner.ChildPath(based)); // 로그인 셸 PATH 기준값 + 폴더는 뒤에
     }
 
     private WikiClaudeRunner NewRunner()

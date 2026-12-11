@@ -300,22 +300,18 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
     /// <inheritdoc />
     public string? LastChildPath { get; private set; }
 
-    /// <summary>자식에게 넘기는 PATH: 실행 환경에 PATH 가 있으면 그 값(지우는 값이면 null), 격리하지 않으면 물려받는 이 프로세스의 PATH.</summary>
+    /// <summary>자식에게 넘기는 PATH: 자식 환경을 정하는 규칙(<see cref="SystemClaudeProcessLauncher.ApplyEnvironment"/>: 로그인 셸 PATH 기준값·실행 환경·실행 파일 폴더)을 이 프로세스 환경 사본에 그대로 적용한 값.</summary>
     internal static string? ChildPath(ClaudeLaunch launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
-        if (launch.Environment is { } environment)
+        var environment = new Dictionary<string, string?>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {
-            foreach (var (name, value) in environment)
-            {
-                if (string.Equals(name, "PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                {
-                    return value;
-                }
-            }
+            environment[(string)entry.Key] = entry.Value as string;
         }
 
-        return launch.IsolateEnvironment ? null : Environment.GetEnvironmentVariable("PATH");
+        SystemClaudeProcessLauncher.ApplyEnvironment(environment, launch);
+        return environment.TryGetValue("PATH", out var path) ? path : null;
     }
 
     private static AiError ToolsMismatch(WikiMode mode, string toolName)
