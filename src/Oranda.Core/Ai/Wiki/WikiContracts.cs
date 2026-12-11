@@ -114,8 +114,19 @@ public interface IWikiFolderScanner
 /// <param name="Images">
 /// 함께 보낼 이미지(사용자 요청 2026-12-11: 위키에도 이미지). 일반 대화와 같이 표준 입력 한 줄(stream-json)의 이미지 블록으로 싣는다(파일로 쓰지 않는다). 없으면 null.
 /// </param>
+/// <param name="Files">
+/// 함께 보낼 파일(사용자 요청 2026-12-11: 파일 첨부). 실행기가 이 실행 전용 임시 폴더(앱 데이터 폴더 아래, 위키 폴더 밖)에 원래 이름으로 쓰고 <c>--add-dir</c> 로 열어,
+/// 프롬프트 끝에 「[첨부 파일]」 줄(이름·크기·임시 경로, Read 로 읽는다)을 붙인다. 실행이 끝나면 폴더째 지운다. 없으면 null.
+/// </param>
 public sealed record WikiRunRequest(
-    string Folder, WikiMode Mode, string Prompt, string? ResumeId, TimeSpan Timeout, WikiAgentKind Agent = WikiAgentKind.ClaudeCode, IReadOnlyList<AiImageAttachment>? Images = null);
+    string Folder,
+    WikiMode Mode,
+    string Prompt,
+    string? ResumeId,
+    TimeSpan Timeout,
+    WikiAgentKind Agent = WikiAgentKind.ClaudeCode,
+    IReadOnlyList<AiImageAttachment>? Images = null,
+    IReadOnlyList<AiFileAttachment>? Files = null);
 
 /// <summary>
 /// 위키 폴더에서 에이전트를 띄워 실행한다. 일반 대화의 드라이버(<c>IAiDriver</c>)와 다른 길이다: Oranda MCP(orandactl)를 붙이지 않고,

@@ -156,7 +156,7 @@ public sealed partial class AiTuningFlow
     /// </summary>
     private bool TryOfferExport(ChatFollowUp followUp)
     {
-        if (resultExport is not { } export || followUp.Images.Count > 0 || ChatExportRequest.Parse(followUp.Text) is not { } request)
+        if (resultExport is not { } export || followUp.Images.Count > 0 || followUp.Files.Count > 0 || ChatExportRequest.Parse(followUp.Text) is not { } request)
         {
             return false;
         }
@@ -218,6 +218,12 @@ public sealed partial class AiTuningFlow
             return null;
         }
 
+        // 파일(사용자 요청 2026-12-11): 글 파일은 어느 AI 든 프롬프트에 넣는다. PDF 는 읽을 수 있는 시스템 Claude Code 로만 보낸다(문서 블록).
+        if (!FilesAllowed(followUp, now))
+        {
+            return null;
+        }
+
         var connected = scope.Context;
         var tools = !custom && connected is { AccessLevel: not AiAccessLevel.Off };
 
@@ -247,7 +253,10 @@ public sealed partial class AiTuningFlow
 
         // 다음 문장에 진짜 바인드가 있어 이 대화의 자리표시(예 :v1)와 겹치면 앞 사전을 쓸 수 없다: 새 대화로 간다.
         // 새 문장 자체가 어떤 접두를 고를지가 아니라, 새 문장의 바인드가 기존 사전의 접두와 겹치는지만 본다.
-        if (tools && scope.Masking && chat.ResumeId is not null && _generalVault is { } existingVault && CollidesWithPrefix(scopeText!, existingVault))
+        // 붙인 글 파일도 사용자가 준 글이다: 그 안의 :v1 꼴이 자리표시로 되돌려지지 않게 겹침을 함께 본다(도구를 닫은 차례도 화면은 대화의 사전으로 되돌린다).
+        var fileTexts = string.Join("\n", followUp.FileAttachments.Where(f => f.Text is not null).Select(f => f.Text));
+        if (scope.Masking && chat.ResumeId is not null && _generalVault is { } existingVault
+            && ((tools && CollidesWithPrefix(scopeText!, existingVault)) || (fileTexts.Length > 0 && CollidesWithPrefix(fileTexts, existingVault))))
         {
             chat.AddAssistantText(GeneralPrefixChangedText);
             chat.ForgetResume();
@@ -299,7 +308,7 @@ public sealed partial class AiTuningFlow
                 {
                     // 접두는 문장의 바인드와, 대화를 연 글에 사용자가 쓴 :v1 꼴과도 겹치지 않게 고른다(화면 되돌림이 사용자가 쓴 글을 값으로 바꾸지 않게).
                     // 접두를 못 고르는 등 사전을 못 만들어도 고정 글로 끝낸다.
-                    vault = _generalVault ??= masker.CreateVault(scopeText! + "\n" + followUp.Text, maskComments);
+                    vault = _generalVault ??= masker.CreateVault(scopeText! + "\n" + followUp.Text + (fileTexts.Length > 0 ? "\n" + fileTexts : string.Empty), maskComments);
                     var masked = masker.Mask(scopeText!, vault);
                     if (masked.Succeeded)
                     {
@@ -335,7 +344,8 @@ public sealed partial class AiTuningFlow
 
         // 가리는 대화: 입력한 글은 가려지지 않고 나간다는 확인을 대화당 한 번 받는다(접속이나 대화가 바뀌면 다시). 이미지는 장마다 따로 확인한다.
         // 글 없이 이미지만 보낼 때는 입력한 글이 없으므로 글 확인은 묻지 않는다(이미지는 아래에서 따로 확인한다).
-        if (scope.Masking && followUp.Text.Length > 0 && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
+        // 붙인 파일의 내용도 가려지지 않는다: 같은 확인(대화당 한 번)을 받는다.
+        if (scope.Masking && (followUp.Text.Length > 0 || followUp.Files.Count > 0) && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
         {
             return null;
         }
@@ -358,8 +368,12 @@ public sealed partial class AiTuningFlow
             return null;
         }
 
-        var text = followUp.Text.Length == 0 ? "Look at the attached image(s) and answer." : followUp.Text;
-        var prompt = text + Environment.NewLine + Environment.NewLine + GeneralStyle(styleReason, vault is not null)
+        var text = followUp.Text.Length > 0 ? followUp.Text
+            : followUp.Images.Count > 0 ? "Look at the attached image(s) and answer."
+            : "Look at the attached file(s) and answer.";
+        var files = AiFileReader.InlineSection(followUp.FileAttachments); // 글 파일은 내용을 넣고 PDF 는 이름만(문서 블록으로 간다)
+        var prompt = text + (files.Length == 0 ? string.Empty : Environment.NewLine + Environment.NewLine + files.TrimEnd())
+            + Environment.NewLine + Environment.NewLine + GeneralStyle(styleReason, vault is not null)
             + (promptStatement is null ? string.Empty : Environment.NewLine + Environment.NewLine + "<statement>" + Environment.NewLine + promptStatement + Environment.NewLine + "</statement>")
             + (vault is null ? string.Empty : Environment.NewLine + PlaceholderReminder(vault, statementOnly: true));
         return new GeneralTurn(prompt, context, tools, vault, route, generation, scope.Masking || scope.UnsafeBinding || generalContext is null);
@@ -384,9 +398,36 @@ public sealed partial class AiTuningFlow
             return false;
         }
 
+        if (followUp.Files.Count > 0)
+        {
+            chat.AddAssistantText(AiFileText.L(AiFileText.CustomCliRefused)); // 값을 가려 보낼 수 없고 프롬프트 길이도 명령마다 다르다: 이미지와 같이 보내지 않는다
+            return false;
+        }
+
         if (scope.Masking || scope.UnsafeBinding || generalContext is null)
         {
             chat.AddAssistantText(AiTuningCustomCli.MaskingBlockedText);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 붙인 파일을 보내도 되는지(사용자 요청 2026-12-11): 개수 한도, PDF 는 시스템 Claude Code(프로필·다른 CLI 아님)일 때만. 안 되면 까닭을 남기고 false.
+    /// 일반 대화의 Claude Code 는 파일 도구가 없으므로(설계: 파일·셸 통로 없음) 글 파일은 프롬프트에 넣고 PDF 는 문서 블록으로 싣는다.
+    /// </summary>
+    private bool FilesAllowed(ChatFollowUp followUp, AiConversationTarget? target)
+    {
+        if (followUp.Files.Count > AiFileReader.MaxCount)
+        {
+            chat.AddAssistantText(AiFileText.F(AiFileText.TooMany, AiFileReader.MaxCount));
+            return false;
+        }
+
+        if (followUp.HasPdf && target is not { ProfileId: null, SystemCliId: null })
+        {
+            chat.AddAssistantText(AiFileText.L(AiFileText.PdfNeedsClaudeCode));
             return false;
         }
 
@@ -490,7 +531,7 @@ public sealed partial class AiTuningFlow
             return;
         }
 
-        chat.BeginTurn(followUp.Text.Length == 0 ? "(이미지)" : followUp.Text, followUp.Images);
+        chat.BeginTurn(followUp.Text.Length > 0 ? followUp.Text : followUp.Images.Count > 0 ? "(이미지)" : "(파일)", followUp.Images, followUp.Files);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _running = cts;
@@ -503,7 +544,8 @@ public sealed partial class AiTuningFlow
                 Images: followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)],
                 Expected: turn.Route?.ToExpectation(), // 확인 창에 적은 곳과 실제 전송처가 같게: 라우터가 설정의 활성 프로필과 대조한다
                 MaskingRequired: turn.Masking, // 값을 가려 보낼 수 없는 기타 CLI 의 라우터만 읽는다(접속을 알 수 없는 대화는 이미 가리는 대화로 본다)
-                Tier: turn.Route?.Tier ?? AiCommandTiers.General);
+                Tier: turn.Route?.Tier ?? AiCommandTiers.General,
+                Files: followUp.HasPdf ? [.. followUp.FileAttachments.Where(f => f.Kind == AiFileKind.Pdf)] : null); // 글 파일은 프롬프트에 이미 들어 있다
             // 이 차례의 AI 글은 이 대화의 사전으로 되돌려 보이고(가리는 대화만, 화면 전용), SQL 코드 블록에 「편집기에 적용」·「새 탭에 열기」 를 붙인다.
             // 도구를 닫은 차례라도 앞 차례의 자리표시를 되풀이할 수 있으므로 차례의 사전이 아니라 대화의 사전을 쓴다.
             chat.DisplayVault = turn.Vault ?? _generalVault; // 가리는 대화에만 사전이 있다

@@ -290,6 +290,16 @@ public class AiWikiChatTests
             await Task.Delay(20);
         }
 
+        /// <summary>파일을 붙여 보낸다(읽기 판정을 거친 것처럼 붙인 그대로).</summary>
+        public async Task SendWithFilesAsync(string text, params AiFileAttachment[] files)
+        {
+            await Flow.FollowUpAsync(new ChatFollowUp(text, []) { Files = [.. files.Select(f => new ChatFile(f, "/example/" + f.Name))] }, CancellationToken.None);
+            while (Chat.IsRunning || Flow.IsRunning || Chat.IsBusy)
+            {
+                await Task.Delay(5);
+            }
+        }
+
         /// <summary>이미지를 붙여 보낸다(정규화를 거치지 않고 붙인 그대로).</summary>
         public async Task SendWithImagesAsync(string text, int count = 1)
         {
@@ -1622,5 +1632,78 @@ public class AiWikiChatTests
         Assert.Empty(h.ImagesConfirmed);
         Assert.Empty(h.ImagesAudited);
         Assert.Empty(h.Runner.Requests);
+    }
+
+    // ---- 위키에도 파일(사용자 요청 2026-12-11) ----
+
+    private static AiFileAttachment SqlFile(string name = "query.sql") => new(name, AiFileKind.Text, 8, Text: "SELECT 1");
+
+    private static AiFileAttachment Pdf(string name = "spec.pdf") => new(name, AiFileKind.Pdf, 9, Data: "%PDF-1.4\n"u8.ToArray());
+
+    [Theory]
+    [InlineData(WikiMode.Skill)]
+    [InlineData(WikiMode.Index)]
+    public async Task Files_including_pdf_go_to_the_wiki_runner_in_both_modes(WikiMode mode)
+    {
+        var h = new Harness { Settings = ClaudeCode(mode == WikiMode.Skill ? SkillWiki : IndexWiki) };
+
+        await h.SendWithFilesAsync("이 쿼리와 문서를 참고해", SqlFile(), Pdf());
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Equal(["query.sql", "spec.pdf"], request.Files!.Select(f => f.Name));
+        Assert.DoesNotContain("/example/", request.Prompt, StringComparison.Ordinal); // 원래 경로는 보내지 않는다(실행기가 임시 폴더 경로를 붙인다)
+        Assert.Equal(2, h.Chat.Entries.OfType<ChatUserEntry>().Single().Files.Count);
+        var record = h.Chat.ProblemLog.WikiTurns.Single();
+        Assert.Equal([("query.sql", 8L, "Text"), ("spec.pdf", 9L, "Pdf")], record.Files.Select(f => (f.Name, f.SizeBytes, f.Kind)));
+    }
+
+    [Fact]
+    public async Task A_follow_up_with_files_resumes_the_wiki_session()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => EmpAnswer("wiki-files");
+
+        await h.SendAsync("사원 조회");
+        await h.SendWithFilesAsync(string.Empty, SqlFile("expected.sql"));
+
+        var second = h.Runner.Requests[1];
+        Assert.Equal("wiki-files", second.ResumeId);
+        Assert.Equal("expected.sql", Assert.Single(second.Files!).Name);
+        Assert.StartsWith(AiFileText.FileOnlyQuestion, second.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_masking_wiki_conversation_confirms_files_with_the_text_confirmation()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true };
+
+        await h.SendWithFilesAsync(string.Empty, SqlFile());
+
+        Assert.Single(h.TextConfirmed);
+        Assert.Empty(h.ImagesConfirmed);
+        Assert.Single(h.Runner.Requests);
+    }
+
+    [Fact]
+    public async Task More_than_five_files_are_refused()
+    {
+        var h = new Harness();
+
+        await h.SendWithFilesAsync("질문", [.. Enumerable.Range(1, 6).Select(i => SqlFile($"f{i}.sql"))]);
+
+        Assert.Empty(h.Runner.Requests);
+        Assert.Contains(AiFileText.F(AiFileText.TooMany, 5), h.Texts);
+    }
+
+    [Fact]
+    public async Task An_attached_file_with_v1_binds_moves_the_wiki_placeholder_prefix()
+    {
+        var h = MaskingHarness();
+
+        await h.SendWithFilesAsync("이 파일과 비교해", new AiFileAttachment("mine.sql", AiFileKind.Text, 30, Text: "SELECT * FROM EMP WHERE ename = :v1"));
+
+        var prompt = h.Runner.Requests.Single().Prompt;
+        Assert.Contains("값은 가림", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("ename = :v1 AND", prompt, StringComparison.Ordinal); // 편집기 SQL 은 :v 가 아닌 접두로 가렸다
     }
 }

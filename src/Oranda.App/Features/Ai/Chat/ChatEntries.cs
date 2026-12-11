@@ -27,6 +27,11 @@ public sealed record ChatUserEntry(string Text) : ChatEntry
 
     public bool HasImages => Images.Count > 0;
 
+    /// <summary>함께 보낸 파일(이름·크기 칩으로 보인다, 내용은 보이지 않는다).</summary>
+    public IReadOnlyList<ChatFile> Files { get; init; } = [];
+
+    public bool HasFiles => Files.Count > 0;
+
     public bool HasText => !string.IsNullOrEmpty(Text);
 }
 
@@ -84,8 +89,52 @@ public sealed class ChatImage(AiNormalizedImage image)
     public static long TotalBytes(IEnumerable<ChatImage> images) => images.Sum(i => (long)i.Attachment.Data.Length);
 }
 
-/// <summary>보내기를 눌러 확정한 이어 말하기: 글과 붙인 이미지. 호출 쪽이 취소하면 <see cref="AiChatViewModel.RestoreFollowUp"/> 으로 되돌린다.</summary>
-public sealed record ChatFollowUp(string Text, IReadOnlyList<ChatImage> Images);
+/// <summary>
+/// 대화에 붙인 파일 하나(사용자 요청 2026-12-11: 파일 첨부). 보낼 첨부(<see cref="Attachment"/>: 이름·종류·크기·글 또는 PDF 바이트)와 화면 툴팁용 원래 경로를 들고 있다.
+/// 원래 경로는 보내지 않는다.
+/// </summary>
+public sealed class ChatFile(AiFileAttachment attachment, string? fullPath = null)
+{
+    public AiFileAttachment Attachment { get; } = attachment ?? throw new ArgumentNullException(nameof(attachment));
+
+    public string Name => Attachment.Name;
+
+    /// <summary>원래 경로(툴팁). 모르면 이름.</summary>
+    public string FullPath { get; } = string.IsNullOrEmpty(fullPath) ? attachment.Name : fullPath;
+
+    public bool IsPdf => Attachment.Kind == AiFileKind.Pdf;
+
+    /// <summary>「340 KB」.</summary>
+    public string SizeText => AiImageNormalizer.SizeText(Attachment.SizeBytes);
+
+    /// <summary>칩 글: 「query.sql · 2 KB」.</summary>
+    public string Label => Name + " · " + SizeText;
+
+    /// <summary>칩 왼쪽의 짧은 종류 표시(「PDF」·「글」).</summary>
+    public string KindText => AiFileText.L(IsPdf ? AiFileText.PdfKind : AiFileText.TextKind);
+
+    /// <summary>글 파일의 바이트 크기(합계 한도용). PDF 면 0.</summary>
+    public long TextBytes => IsPdf ? 0 : Attachment.SizeBytes;
+
+    /// <summary>여러 파일의 원래 크기 합.</summary>
+    public static long TotalBytes(IEnumerable<ChatFile> files) => files.Sum(f => f.Attachment.SizeBytes);
+}
+
+/// <summary>보내기를 눌러 확정한 이어 말하기: 글과 붙인 이미지·파일. 호출 쪽이 취소하면 <see cref="AiChatViewModel.RestoreFollowUp"/> 으로 되돌린다.</summary>
+public sealed record ChatFollowUp(string Text, IReadOnlyList<ChatImage> Images)
+{
+    /// <summary>붙인 파일(사용자 요청 2026-12-11). 없으면 비어 있다.</summary>
+    public IReadOnlyList<ChatFile> Files { get; init; } = [];
+
+    /// <summary>보낼 파일 첨부(요청에 싣는 형태).</summary>
+    public IReadOnlyList<AiFileAttachment> FileAttachments => [.. Files.Select(f => f.Attachment)];
+
+    /// <summary>PDF 가 있다.</summary>
+    public bool HasPdf => Files.Any(f => f.IsPdf);
+
+    /// <summary>글·이미지·파일 중 보낼 것이 없다.</summary>
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Text) && Images.Count == 0 && Files.Count == 0;
+}
 
 /// <summary>
 /// 기능 카드: 튜닝 밖의 흐름(<see cref="IAiChatConversation"/>, 예 AI 파티션 추천 후보)이 대화에 넣는 카드. 모양은 <see cref="Card"/> 형식의

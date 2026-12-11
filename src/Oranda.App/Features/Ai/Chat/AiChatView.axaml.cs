@@ -21,6 +21,19 @@ public partial class AiChatView : UserControl
 {
     private static readonly FilePickerFileType ImageFiles = new("이미지") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp"] };
 
+    /// <summary>파일 선택 창의 기본 거르개: 이미지와 붙일 수 있는 파일(사용자 요청 2026-12-11).</summary>
+    private static readonly FilePickerFileType AttachableFiles = new("이미지·SQL·텍스트·PDF")
+    {
+        Patterns =
+        [
+            "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.sql", "*.pls", "*.pks", "*.pkb", "*.pck", "*.prc", "*.fnc", "*.trg", "*.vw", "*.txt", "*.md", "*.csv",
+            "*.tsv", "*.json", "*.xml", "*.yaml", "*.yml", "*.log", "*.ini", "*.properties", "*.java", "*.cs", "*.py", "*.js", "*.ts", "*.html", "*.css", "*.sh", "*.ps1",
+            "*.bat", "*.pdf",
+        ],
+    };
+
+    private static readonly FilePickerFileType AnyFiles = new("모든 파일") { Patterns = ["*"] };
+
     public AiChatView()
     {
         InitializeComponent();
@@ -306,6 +319,14 @@ public partial class AiChatView : UserControl
         e.Handled = true;
         try
         {
+            // 탐색기·Finder 에서 복사한 파일 목록이 먼저다: 이미지 파일은 이미지로, 그 밖의 파일은 파일 첨부로 나눈다(파일 아이콘 그림을 이미지로 붙이지 않게).
+            var copied = await AiFileSources.ClipboardFilesAsync(clipboard);
+            if (copied.Any(i => i is IStorageFile))
+            {
+                await AttachItemsAsync(vm, copied);
+                return;
+            }
+
             var read = await AiImageSources.ReadClipboardAsync(clipboard, vm.RemainingSlots);
             if (read.PreferImages)
             {
@@ -326,7 +347,7 @@ public partial class AiChatView : UserControl
     {
         try
         {
-            if (AiImageSources.HasImage(e.DataTransfer))
+            if (AiImageSources.HasImage(e.DataTransfer) || AiFileSources.HasFile(e.DataTransfer))
             {
                 e.DragEffects = Vm is { CanType: true } ? DragDropEffects.Copy : DragDropEffects.None;
                 e.Handled = true;
@@ -348,11 +369,13 @@ public partial class AiChatView : UserControl
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         bool hasImage;
+        bool hasFile;
         string? folder;
         try
         {
             hasImage = AiImageSources.HasImage(e.DataTransfer);
-            folder = hasImage ? null : DroppedFolder(e.DataTransfer);
+            hasFile = AiFileSources.HasFile(e.DataTransfer);
+            folder = hasImage || hasFile ? null : DroppedFolder(e.DataTransfer);
         }
 #pragma warning disable CA1031 // 위 DragOver 와 같다.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -368,12 +391,19 @@ public partial class AiChatView : UserControl
             return;
         }
 
-        if (!hasImage || Vm is not { } vm)
+        if (!hasImage && !hasFile || Vm is not { } vm)
         {
             return;
         }
 
         e.Handled = true;
+        if (hasFile || e.DataTransfer.TryGetFiles() is { Length: > 0 })
+        {
+            // 파일 목록: 이미지 파일은 이미지로, 그 밖의 파일은 파일 첨부로(사용자 요청 2026-12-11).
+            await AttachItemsAsync(vm, e.DataTransfer.TryGetFiles() ?? []);
+            return;
+        }
+
         var images = await AiImageSources.ReadDroppedAsync(e.DataTransfer, vm.RemainingSlots);
         if (images.Count > 0)
         {
@@ -390,10 +420,15 @@ public partial class AiChatView : UserControl
 
         try
         {
-            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "이미지 첨부", AllowMultiple = true, FileTypeFilter = [ImageFiles] });
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "이미지·파일 첨부",
+                AllowMultiple = true,
+                FileTypeFilter = vm.CanAttach ? [AttachableFiles, ImageFiles, AnyFiles] : [AttachableFiles, AnyFiles],
+            });
             if (files.Count > 0)
             {
-                await vm.AddImagesAsync(await AiImageSources.ReadFilesAsync(files, vm.RemainingSlots));
+                await AttachItemsAsync(vm, files);
             }
         }
 #pragma warning disable CA1031 // 단추 처리기(async void)라 예외를 밖으로 내면 앱 전역 미처리 예외가 된다: 알려 주고 끝낸다.
@@ -401,6 +436,26 @@ public partial class AiChatView : UserControl
 #pragma warning restore CA1031
         {
             vm.AttachNotice = "이미지 파일을 읽지 못했습니다: " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// 파일 목록을 붙인다: 이미지 파일은 이미지 입구로(<see cref="AiChatViewModel.AddImagesAsync"/>), 그 밖의 파일은 파일 첨부로(<see cref="AiChatViewModel.AddFiles"/>).
+    /// 두 쪽의 안내(장수 초과·형식 거절 등)는 합쳐서 보인다.
+    /// </summary>
+    internal static async Task AttachItemsAsync(AiChatViewModel vm, IReadOnlyList<IStorageItem> items)
+    {
+        string? imageNotice = null;
+        if (items.OfType<IStorageFile>().Any(f => AiImageSources.IsImageFileName(f.Name)))
+        {
+            await vm.AddImagesAsync(await AiImageSources.ReadFilesAsync(items, vm.RemainingSlots));
+            imageNotice = vm.AttachNotice;
+        }
+
+        if (items.Any(AiFileSources.IsAttachableFile))
+        {
+            vm.AddFiles(await AiFileSources.ReadAsync(items, vm.RemainingFileSlots));
+            vm.AttachNotice = string.Join(' ', new[] { imageNotice, vm.AttachNotice }.Where(t => !string.IsNullOrEmpty(t))) is { Length: > 0 } both ? both : null;
         }
     }
 }

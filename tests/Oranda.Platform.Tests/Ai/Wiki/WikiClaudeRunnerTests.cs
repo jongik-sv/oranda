@@ -276,6 +276,49 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.Equal("/sample-sql 반품 건수", content[2].GetProperty("text").GetString());
     }
 
+    [Theory]
+    [InlineData(WikiMode.Skill, null)]
+    [InlineData(WikiMode.Index, "sid-prev")]
+    public async Task Files_are_written_to_a_run_folder_outside_the_wiki_opened_with_add_dir_listed_in_the_prompt_and_removed(WikiMode mode, string? resumeId)
+    {
+        _launcher.Lines = [mode == WikiMode.Skill ? Init("Read", "Grep", "Glob", "Bash", "Write") : Init("Read", "Grep", "Glob"), Result("ok")];
+        AiFileAttachment[] files =
+        [
+            new("query.sql", AiFileKind.Text, 12, Text: "-- 사원\nSELECT 1"),
+            new("query.sql", AiFileKind.Text, 3, Text: "two"), // 같은 이름도 덮어쓰지 않는다
+            new("spec.pdf", AiFileKind.Pdf, 4, Data: [0x25, 0x50, 0x44, 0x46]),
+        ];
+        string? addDir = null;
+        List<string> paths = [];
+        _launcher.OnStart = launch =>
+        {
+            addDir = launch.Arguments[launch.Arguments.ToList().IndexOf("--add-dir") + 1];
+            Assert.StartsWith(_data, addDir, StringComparison.Ordinal); // 앱 데이터 폴더 아래(위키 폴더 밖)
+            Assert.False(addDir.StartsWith(_wiki, StringComparison.Ordinal));
+            var text = JsonDocument.Parse(launch.StandardInput).RootElement.GetProperty("message").GetProperty("content")[0].GetProperty("text").GetString()!;
+            Assert.StartsWith("/sample-sql 반품 건수", text, StringComparison.Ordinal); // 스킬 호출은 그대로 첫머리
+            Assert.Contains(WikiClaudeRunner.FilesHeading, text, StringComparison.Ordinal);
+            Assert.Contains("Read 로 읽는다", text, StringComparison.Ordinal);
+            paths = [.. Directory.EnumerateFiles(addDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+            Assert.Equal(3, paths.Count);
+            Assert.All(paths, p => Assert.Contains(p, text, StringComparison.Ordinal));
+            Assert.Equal("-- 사원\nSELECT 1", File.ReadAllText(paths[0]));
+            Assert.Equal("two", File.ReadAllText(paths[1]));
+            Assert.Equal(new byte[] { 0x25, 0x50, 0x44, 0x46 }, File.ReadAllBytes(paths[2]));
+        };
+
+        var events = await RunAsync(NewRunner(), Request(mode, resumeId) with { Files = files });
+
+        Assert.IsType<AiFinal>(events[^1]);
+        Assert.NotNull(addDir);
+        Assert.False(Directory.Exists(addDir)); // 실행이 끝나면 지운다
+        Assert.All(paths, p => Assert.False(File.Exists(p)));
+        if (resumeId is not null)
+        {
+            AssertPair(_launcher.Launches.Single().Arguments, "--resume", resumeId);
+        }
+    }
+
     [Fact]
     public async Task Unsupported_or_empty_images_are_refused_before_starting()
     {

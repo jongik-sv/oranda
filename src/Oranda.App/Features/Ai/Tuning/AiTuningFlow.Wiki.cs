@@ -185,6 +185,13 @@ public sealed partial class AiTuningFlow
         return null;
     }
 
+    /// <summary>위키에 물을 글: 글이 없으면 이미지·파일만 보낸 차례의 대신 쓰는 질문.</summary>
+    private static string WikiQuestionOf(ChatFollowUp followUp) =>
+        !string.IsNullOrWhiteSpace(followUp.Text) ? followUp.Text
+        : followUp.Images.Count > 0 ? WikiImageOnlyQuestion
+        : followUp.Files.Count > 0 ? AiFileText.FileOnlyQuestion
+        : followUp.Text;
+
     /// <summary>같은 위키인가(확인 지문은 확인 창이 새로 적을 수 있어 보지 않는다).</summary>
     private static bool SameWiki(AiWikiEntry a, AiWikiEntry b) => a with { ConsentHash = null } == b with { ConsentHash = null };
 
@@ -285,7 +292,14 @@ public sealed partial class AiTuningFlow
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(followUp.Text) && followUp.Images.Count == 0)
+        // 파일도 받는다(사용자 요청 2026-12-11): 실행기가 이 실행 전용 임시 폴더에 쓰고 Read 로 읽게 한다(PDF 포함, 위키는 늘 Claude Code 다).
+        if (followUp.Files.Count > AiFileReader.MaxCount)
+        {
+            chat.AddAssistantText(AiFileText.F(AiFileText.TooMany, AiFileReader.MaxCount));
+            return null;
+        }
+
+        if (followUp.IsEmpty)
         {
             return null;
         }
@@ -305,10 +319,10 @@ public sealed partial class AiTuningFlow
         var signature = SignatureOf(scope);
         var closed = scope.UnsafeBinding || generalContext is null; // 알 수 없으면 아무 SQL 도 싣지 않는다(닫힌 쪽)
 
-        // 입력한 글은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다(글 없이 이미지만 보내면 묻지 않는다).
+        // 입력한 글·붙인 파일은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다(글·파일 없이 이미지만 보내면 묻지 않는다).
         var context = scope.Context ?? new AiContext(null, null, AiAccessLevel.Off);
         var route = CurrentTarget(AiCommandTiers.General);
-        if (scope.Masking && !string.IsNullOrWhiteSpace(followUp.Text) && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
+        if (scope.Masking && (!string.IsNullOrWhiteSpace(followUp.Text) || followUp.Files.Count > 0) && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
         {
             return null;
         }
@@ -353,7 +367,9 @@ public sealed partial class AiTuningFlow
         WikiPromptMask? mask = null;
         if (!closed && scope.Masking)
         {
-            (sent, vault, mask, var fresh) = MaskWikiSql(sent, session?.Vault);
+            // 붙인 글 파일의 :v1 꼴도 접두 고르기·겹침에 넣는다(답에 되풀이돼도 자리표시로 되돌려지지 않게).
+            var fileTexts = string.Join("\n", followUp.FileAttachments.Where(f => f.Text is not null).Select(f => f.Text));
+            (sent, vault, mask, var fresh) = MaskWikiSql(sent, session?.Vault, fileTexts);
             if (fresh && session is not null)
             {
                 session = null; // 사전을 새로 만들었다(새 SQL 의 진짜 바인드가 앞 사전의 자리표시와 겹침 등): 앞 자리표시와 헷갈리지 않게 새 세션으로
@@ -361,7 +377,7 @@ public sealed partial class AiTuningFlow
             }
         }
 
-        var question = string.IsNullOrWhiteSpace(followUp.Text) ? WikiImageOnlyQuestion : followUp.Text;
+        var question = WikiQuestionOf(followUp);
         var input = new WikiPromptInput(
             wiki.Mode, wiki.SkillName, question, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
             Masked: mask, ImageCount: followUp.Images.Count);
@@ -370,7 +386,8 @@ public sealed partial class AiTuningFlow
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
         var request = new WikiRunRequest(
             wiki.Folder, wiki.Mode, prompt, session?.SessionId, TimeSpan.FromSeconds(seconds), wiki.Agent,
-            followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)]);
+            followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)],
+            followUp.Files.Count == 0 ? null : followUp.FileAttachments);
         return new WikiTurn(wiki, request, generation, signature, scope.SqlDocumentActive)
         {
             ConnectionId = scope.ConnectionId,
@@ -387,7 +404,7 @@ public sealed partial class AiTuningFlow
     /// 사전은 이어 가는 세션의 것을 다시 쓰고(앞 차례 답의 자리표시도 되돌리게), 없거나 새 SQL 의 진짜 바인드가 그 접두와 겹치면 새로 만든다(<c>Fresh</c> 참).
     /// 가림 기능이 없으면 아무 SQL 도 싣지 않고, 가리지 못한 블록은 빼고 알린다(원래 글을 싣지 않는다). 실은 SQL 이 있으면 프롬프트의 자리표시 안내도 돌려준다.
     /// </summary>
-    private (WikiEditorSql Sent, LiteralVault? Vault, WikiPromptMask? Mask, bool Fresh) MaskWikiSql(WikiEditorSql sent, LiteralVault? kept)
+    private (WikiEditorSql Sent, LiteralVault? Vault, WikiPromptMask? Mask, bool Fresh) MaskWikiSql(WikiEditorSql sent, LiteralVault? kept, string? attachedText = null)
     {
         if (masker is null)
         {
@@ -395,7 +412,7 @@ public sealed partial class AiTuningFlow
             return (default, kept, null, false);
         }
 
-        var texts = string.Join("\n", new[] { sent.EditorSql, sent.LastTab?.Sql }.Where(t => !string.IsNullOrEmpty(t)));
+        var texts = string.Join("\n", new[] { sent.EditorSql, sent.LastTab?.Sql, attachedText }.Where(t => !string.IsNullOrEmpty(t)));
         var fresh = kept is null || CollidesWithPrefix(texts, kept);
         LiteralVault vault;
         try
@@ -542,9 +559,9 @@ public sealed partial class AiTuningFlow
         }
 
         // 되물음에 답한 차례면 처음 질문까지 함께 본다(「반품 조회해줘」 → 「기간은?」 → 「지난달」 도 실행을 바란 것이다).
-        var said = string.IsNullOrWhiteSpace(followUp.Text) && followUp.Images.Count > 0 ? WikiImageOnlyQuestion : followUp.Text; // 이미지만 보낸 차례
+        var said = WikiQuestionOf(followUp); // 이미지·파일만 보낸 차례는 대신 쓰는 질문
         var question = turn.AskedQuestion is { } asked ? asked + "\n" + said : said;
-        chat.BeginTurn(followUp.Text, followUp.Images);
+        chat.BeginTurn(followUp.Text, followUp.Images, followUp.Files);
         chat.Apply(new AiModelChosen(WikiHeader(turn.Wiki), AiTier.Main)); // 차례 머리에 작게: 어느 위키·방식으로 찾는지(글 조각이 이 줄에 붙지 않게 답 줄과 따로)
 
         var capture = new WikiCapture();

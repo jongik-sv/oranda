@@ -45,7 +45,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(StopCommand), nameof(ReviewProposalCommand), nameof(ViewProposalCommand), nameof(SaveReportCommand), nameof(NewConversationCommand))]
-    [NotifyPropertyChangedFor(nameof(CanType), nameof(CanSaveReport), nameof(CanAttach), nameof(ShowProgressNormal), nameof(WikiChipEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanType), nameof(CanSaveReport), nameof(CanAttach), nameof(CanPick), nameof(ShowProgressNormal), nameof(WikiChipEnabled))]
     private bool _isRunning;
 
     /// <summary>제안 비교 창을 다시 연 채다(그동안 다른 제안을 겹쳐 열지 않는다).</summary>
@@ -109,6 +109,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         Current = this;
         ProblemLog = new Oranda.App.Features.Ai.ProblemReport.ChatProblemLog(Entries, () => UtcNow());
         Attachments.CollectionChanged += (_, _) => OnAttachmentsChanged();
+        FileAttachments.CollectionChanged += (_, _) => OnAttachmentsChanged();
         Entries.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(ShowStartHint));
@@ -120,6 +121,9 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
 
     /// <summary>다음 이어 말하기에 실을 이미지(입력칸 위에 보인다). 최대 <see cref="AiImageNormalizer.MaxCount"/> 장.</summary>
     public ObservableCollection<ChatImage> Attachments { get; } = [];
+
+    /// <summary>다음 이어 말하기에 실을 파일(입력칸 위에 칩으로 보인다, 사용자 요청 2026-12-11). 최대 <see cref="AiFileReader.MaxCount"/> 개(이미지와 따로).</summary>
+    public ObservableCollection<ChatFile> FileAttachments { get; } = [];
 
     /// <summary>
     /// 지금 설정(<c>ai</c> 섹션). 활성 프로필의 이미지 지원 판단과 제목 줄의 모델 이름에 쓴다. 셸이 대화 창을 만든 뒤 튜닝 시작 쪽이 연결하며,
@@ -206,15 +210,27 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
 
     public bool HasAttachments => Attachments.Count > 0;
 
+    public bool HasFileAttachments => FileAttachments.Count > 0;
+
+    /// <summary>파일을 더 붙일 수 있는 개수.</summary>
+    public int RemainingFileSlots => Math.Max(0, AiFileReader.MaxCount - FileAttachments.Count);
+
+    /// <summary>첨부 단추(파일 선택)를 쓸 수 있다: 입력이 열려 있고 이미지나 파일 중 하나라도 더 붙일 수 있다(파일은 모델의 이미지 지원과 무관하다).</summary>
+    public bool CanPick => CanType && (CanAttach || FileAttachments.Count < AiFileReader.MaxCount);
+
     public bool HasAttachNotice => !string.IsNullOrEmpty(AttachNotice);
 
     /// <summary>이미지를 더 붙일 수 있다: 입력이 열려 있고 입구가 열려 있으며 장수가 남았다.</summary>
     public bool CanAttach => CanType && ImagesAllowed && Attachments.Count < AiImageNormalizer.MaxCount;
 
     /// <summary>입력칸 아래 상태 줄: 이미지를 붙였으면 「이미지 N장 · 최대 5장」. 실행 상태는 대화 끝의 진행 줄·결과 줄이 보인다.</summary>
-    public string FooterText => Attachments.Count > 0
-        ? string.Create(CultureInfo.CurrentCulture, $"이미지 {Attachments.Count}장 · 최대 {AiImageNormalizer.MaxCount}장")
-        : string.Empty;
+    public string FooterText => string.Join(
+        " · ",
+        new[]
+        {
+            Attachments.Count > 0 ? AiFileText.F(AiFileText.FooterImages, Attachments.Count, AiImageNormalizer.MaxCount) : null,
+            FileAttachments.Count > 0 ? AiFileText.F(AiFileText.Footer, FileAttachments.Count, AiFileReader.MaxCount) : null,
+        }.Where(t => t is not null));
 
     public bool ShowProgressNormal => IsRunning && !IsProgressSlow;
 
@@ -230,6 +246,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         OnPropertyChanged(nameof(ImagesAllowed));
         OnPropertyChanged(nameof(ModelLabel));
         OnPropertyChanged(nameof(CanAttach));
+        OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(UnavailableReason));
         OnPropertyChanged(nameof(HasUnavailableReason));
         OnPropertyChanged(nameof(ShowsSetupForUnavailable));
@@ -241,7 +258,10 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     private void OnAttachmentsChanged()
     {
         OnPropertyChanged(nameof(HasAttachments));
+        OnPropertyChanged(nameof(HasFileAttachments));
+        OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(CanAttach));
+        OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(FooterText));
         SendCommand.NotifyCanExecuteChanged();
     }
@@ -306,6 +326,65 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         return added;
     }
 
+    /// <summary>
+    /// 파일을 붙인다(사용자 요청 2026-12-11). 읽은 결과(<see cref="AiFileReader.Read"/>)를 받아, 입력이 닫혔거나 5개를 넘기거나 글 파일 합이 2 MB 를 넘거나
+    /// 같은 경로를 이미 붙였거나 읽지 못한 것은 붙이지 않고 <see cref="AttachNotice"/> 에 이유를 남긴다. 붙인 개수를 돌려준다.
+    /// </summary>
+    public int AddFiles(IEnumerable<AiFileReadResult> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        AttachNotice = null;
+        if (!CanType)
+        {
+            AttachNotice = AiFileText.L(AiFileText.Busy);
+            return 0;
+        }
+
+        var added = 0;
+        var notices = new List<string>();
+        foreach (var result in results)
+        {
+            if (result.File is not { } file)
+            {
+                notices.Add(result.Error ?? AiFileText.F(AiFileText.Unreadable, string.Empty));
+                continue;
+            }
+
+            if (FileAttachments.Count >= AiFileReader.MaxCount)
+            {
+                notices.Add(AiFileText.F(AiFileText.TooMany, AiFileReader.MaxCount));
+                break;
+            }
+
+            if (FileAttachments.Any(f => f.FullPath == file.FullPath && f.Attachment.SizeBytes == file.Attachment.SizeBytes && file.FullPath != file.Name))
+            {
+                continue; // 같은 파일을 두 번 붙이지 않는다
+            }
+
+            if (FileAttachments.Sum(f => f.TextBytes) + file.TextBytes > AiFileReader.MaxTotalTextBytes)
+            {
+                notices.Add(AiFileText.F(AiFileText.TotalTooLarge, file.Name));
+                continue;
+            }
+
+            FileAttachments.Add(file);
+            added++;
+        }
+
+        OnAttachmentsChanged();
+        AttachNotice = notices.Count == 0 ? null : string.Join(' ', notices.Distinct());
+        return added;
+    }
+
+    [RelayCommand]
+    private void RemoveFile(ChatFile? file)
+    {
+        if (file is not null && FileAttachments.Remove(file))
+        {
+            AttachNotice = null;
+        }
+    }
+
     [RelayCommand]
     private void RemoveAttachment(ChatImage? image)
     {
@@ -337,6 +416,18 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         if (pending.Count > room)
         {
             AttachNotice = string.Create(CultureInfo.CurrentCulture, $"이미지는 한 번에 {AiImageNormalizer.MaxCount}장까지 붙일 수 있어 일부를 되돌리지 못했습니다.");
+        }
+
+        var files = followUp.Files.Where(f => !FileAttachments.Contains(f)).ToList();
+        var fileRoom = RemainingFileSlots;
+        foreach (var (file, index) in files.Take(fileRoom).Select((f, n) => (f, n)))
+        {
+            FileAttachments.Insert(index, file);
+        }
+
+        if (files.Count > fileRoom)
+        {
+            AttachNotice = AiFileText.F(AiFileText.RestoreOverflow, AiFileReader.MaxCount);
         }
 
         OnAttachmentsChanged();
@@ -488,6 +579,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         Title = title;
         Draft = string.Empty;
         Attachments.Clear();
+        FileAttachments.Clear();
         AttachNotice = null;
         _openGroup = null;
         IsRunning = false;
@@ -498,9 +590,9 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     }
 
     /// <summary>한 번의 실행을 시작한다. <paramref name="userText"/> 를 사용자 줄로 보이고, <paramref name="images"/> 가 있으면 그 줄에 축소 이미지를 함께 보인다.</summary>
-    public void BeginTurn(string userText, IReadOnlyList<ChatImage>? images = null)
+    public void BeginTurn(string userText, IReadOnlyList<ChatImage>? images = null, IReadOnlyList<ChatFile>? files = null)
     {
-        Entries.Add(new ChatUserEntry(userText) { Images = images ?? [] });
+        Entries.Add(new ChatUserEntry(userText) { Images = images ?? [], Files = files ?? [] });
         _openGroup = null;
         _turnStart = _lastEventUtc = UtcNow();
         _turnToolCount = 0;
@@ -775,16 +867,18 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     }
 
     // 글이나 이미지 중 하나는 있어야 한다. 이미지를 붙인 뒤 지원하지 않는 프로필로 바뀌었으면 막는다(글만 보내려면 이미지를 뺀다).
-    private bool CanSend() => CanType && (!string.IsNullOrWhiteSpace(Draft) || Attachments.Count > 0) && (Attachments.Count == 0 || ImagesAllowed);
+    // 파일은 이미지 지원과 무관하다(글 파일은 프롬프트에 넣고, PDF 는 보낼 때 보낼 곳을 따로 본다).
+    private bool CanSend() => CanType && (!string.IsNullOrWhiteSpace(Draft) || Attachments.Count > 0 || FileAttachments.Count > 0) && (Attachments.Count == 0 || ImagesAllowed);
 
     [RelayCommand(CanExecute = nameof(CanSend))]
     private void Send()
     {
         if (Owner is { } owner)
         {
-            var mine = new ChatFollowUp(Draft.Trim(), [.. Attachments]);
+            var mine = new ChatFollowUp(Draft.Trim(), [.. Attachments]) { Files = [.. FileAttachments] };
             Draft = string.Empty; // 취소되면 흐름이 RestoreFollowUp 으로 되돌린다
             Attachments.Clear();
+            FileAttachments.Clear();
             AttachNotice = null;
             _ = SendToOwnerAsync(owner, mine);
             return;
@@ -796,9 +890,10 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
             return;
         }
 
-        var followUp = new ChatFollowUp(Draft.Trim(), [.. Attachments]);
+        var followUp = new ChatFollowUp(Draft.Trim(), [.. Attachments]) { Files = [.. FileAttachments] };
         Draft = string.Empty; // 이벤트 전에 비운다. 취소되면 호출 쪽이 RestoreFollowUp 으로 되돌린다
         Attachments.Clear();
+        FileAttachments.Clear();
         AttachNotice = null;
         FollowUpRequested?.Invoke(this, followUp);
     }
@@ -934,6 +1029,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         OnPropertyChanged(nameof(CanSaveReport));
         OnPropertyChanged(nameof(CanType));
         OnPropertyChanged(nameof(CanAttach));
+        OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(WikiChipEnabled));
         SaveReportCommand.NotifyCanExecuteChanged();
         SendCommand.NotifyCanExecuteChanged();

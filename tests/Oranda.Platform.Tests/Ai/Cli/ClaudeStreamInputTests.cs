@@ -81,4 +81,26 @@ public class ClaudeStreamInputTests
         Assert.Equal("prompt_empty", ClaudeStreamInput.Validate("", [])?.Code);
         Assert.Null(ClaudeStreamInput.Validate("", [new AiImageAttachment("image/png", [1])]));
     }
+
+    [Fact]
+    public void Pdf_files_become_document_blocks_and_text_files_are_left_to_the_prompt()
+    {
+        AiFileAttachment[] files =
+        [
+            new("query.sql", AiFileKind.Text, 8, Text: "SELECT 1"),
+            new("spec.pdf", AiFileKind.Pdf, 9, Data: [0x25, 0x50, 0x44, 0x46]),
+        ];
+
+        var content = JsonDocument.Parse(ClaudeStreamInput.Build("이 문서 요약", null, files: files)).RootElement.GetProperty("message").GetProperty("content");
+
+        Assert.Equal(2, content.GetArrayLength());
+        Assert.Equal("text", content[0].GetProperty("type").GetString());
+        var document = content[1];
+        Assert.Equal("document", document.GetProperty("type").GetString());
+        Assert.Equal("application/pdf", document.GetProperty("source").GetProperty("media_type").GetString());
+        Assert.Equal(Convert.ToBase64String([0x25, 0x50, 0x44, 0x46]), document.GetProperty("source").GetProperty("data").GetString());
+        Assert.Equal("spec.pdf", document.GetProperty("title").GetString());
+        Assert.Equal("file_invalid", ClaudeStreamInput.ValidateFiles([new("empty.pdf", AiFileKind.Pdf, 0)])!.Code);
+        Assert.Null(ClaudeStreamInput.ValidateFiles(files));
+    }
 }

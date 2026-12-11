@@ -9,7 +9,8 @@ namespace Oranda.Platform.Ai.Wiki;
 /// <param name="Model">모델 이름이나 별칭. null 이면 claude 기본값.</param>
 /// <param name="Effort">추론 노력. null 이나 모르는 값이면 claude 기본값.</param>
 /// <param name="ResumeId">되묻기에 답해 이어 실행할 세션 id. 새 실행이면 null.</param>
-internal sealed record WikiCliInvocation(string McpConfigPath, WikiMode Mode, string? Model = null, string? Effort = null, string? ResumeId = null);
+/// <param name="AddDirectory">첨부 파일을 쓴 이 실행 전용 폴더(<c>--add-dir</c>, 사용자 요청 2026-12-11). 첨부가 없으면 null.</param>
+internal sealed record WikiCliInvocation(string McpConfigPath, WikiMode Mode, string? Model = null, string? Effort = null, string? ResumeId = null, string? AddDirectory = null);
 
 /// <summary>
 /// 위키 실행의 claude -p 인자 목록(설계 2026-12-10-llm-wiki-connection §3·§6·§8, 2026-12-10 실측 탐침으로 확인한 조합).
@@ -69,6 +70,13 @@ internal static class WikiCliArguments
         {
             arguments.Add("--resume");
             arguments.Add(resumeId);
+        }
+
+        // 첨부 파일 폴더: 위키 폴더 밖이라 Read 가 읽을 수 있게 작업 폴더로 더한다(도구는 늘리지 않는다).
+        if (invocation.AddDirectory is { Length: > 0 } addDirectory)
+        {
+            arguments.Add("--add-dir");
+            arguments.Add(addDirectory);
         }
 
         // 가변 인자 옵션이라 마지막에 둔다(뒤에 오는 값을 도구 이름으로 삼킨다).

@@ -90,7 +90,7 @@ public class AiChatImageViewTests
     });
 
     [Fact]
-    public Task A_profile_without_image_support_disables_the_attach_button_and_explains_why() => HeadlessHost.Run(async () =>
+    public Task A_profile_without_image_support_closes_images_but_keeps_the_attach_button_for_files() => HeadlessHost.Run(async () =>
     {
         var (window, view, vm) = await Open();
         var settings = AiChatImageAttachTests.ProfileSettings(supportsImages: false);
@@ -99,7 +99,8 @@ public class AiChatImageViewTests
         await Task.Yield();
 
         var button = view.FindControl<Button>("AttachButton")!;
-        Assert.False(button.IsEnabled);
+        Assert.True(button.IsEnabled); // 파일은 이미지 지원과 무관하게 붙인다(사용자 요청 2026-12-11)
+        Assert.False(vm.CanAttach);
         Assert.Equal("예제 LLM", view.FindControl<TextBlock>("ModelLabelText")!.Text);
         Assert.Equal(AiChatViewModel.ImagesUnsupportedText, vm.ImagesBlockedReason);
         Render(window, "chat-unsupported");

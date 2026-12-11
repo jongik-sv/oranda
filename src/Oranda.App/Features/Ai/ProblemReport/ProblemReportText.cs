@@ -81,6 +81,7 @@ public static class ProblemReportText
     public const string TurnMasking = "가리는 대화";
     public const string TurnImages = "보낸 이미지";
     public const string TurnImagesValue = "{0}장 (바이트: {1})";
+    public const string TurnFiles = "보낸 파일";
     public const string TurnTokens = "토큰(입력/출력)";
     public const string TurnPrompt = "보낸 프롬프트";
     public const string TurnAnswer = "원답";

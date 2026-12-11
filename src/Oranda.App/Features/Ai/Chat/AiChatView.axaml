@@ -301,20 +301,46 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+        <!-- 붙인 파일(사용자 요청 2026-12-11): 종류·이름·크기 칩과 ✕(빼기). 툴팁은 원래 경로(보내지 않는다). 넘치면 줄을 바꾼다. -->
+        <ItemsControl x:Name="FileAttachmentList" ItemsSource="{Binding FileAttachments}" IsVisible="{Binding HasFileAttachments}" AutomationProperties.Name="붙인 파일">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ChatFile">
+              <Border Height="26" CornerRadius="13" BorderThickness="1" Padding="8,0,3,0" Margin="0,0,6,6" MaxWidth="260"
+                      BorderBrush="{DynamicResource OrandaSeparatorBrush}" Background="{DynamicResource OrandaToolbarBackgroundBrush}"
+                      ToolTip.Tip="{Binding FullPath}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding KindText}" Opacity="0.6" VerticalAlignment="Center" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxWidth="190" VerticalAlignment="Center" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                  <Button x:Name="RemoveFileButton" Classes="aiIconButton" Width="20" Height="20" MinHeight="0" Padding="0" CornerRadius="10" VerticalAlignment="Center"
+                          Command="{Binding $parent[ItemsControl].((vm:AiChatViewModel)DataContext).RemoveFileCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="파일 빼기" ToolTip.Tip="파일 빼기">
+                    <Path Data="M1 1l6 6M7 1 1 7" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4" Width="8" Height="8" Stretch="None"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Button>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <TextBlock x:Name="AttachNoticeText" Text="{Binding AttachNotice}" IsVisible="{Binding HasAttachNotice}" TextWrapping="Wrap"
                    Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
         <TextBox x:Name="DraftBox" Text="{Binding Draft, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" MaxHeight="120"
-                 PlaceholderText="AI 에게 묻거나 요청하세요. 이미지는 붙여 넣거나 끌어 놓으세요." IsEnabled="{Binding CanType}" AutomationProperties.Name="AI 에게 보낼 글">
+                 PlaceholderText="AI 에게 묻거나 요청하세요. 이미지·파일은 붙여 넣거나 끌어 놓으세요." IsEnabled="{Binding CanType}" AutomationProperties.Name="AI 에게 보낼 글">
           <TextBox.KeyBindings>
             <KeyBinding Gesture="Enter" Command="{Binding SendCommand}" />
           </TextBox.KeyBindings>
         </TextBox>
         <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="6">
-          <!-- 이미지 첨부(파일 선택). 활성 프로필이 이미지를 지원하지 않으면 꺼지고 툴팁이 이유를 알린다. -->
-          <Button x:Name="AttachButton" Classes="aiIconButton" Width="30" Height="28" MinHeight="0" Padding="0" IsEnabled="{Binding CanAttach}" AutomationProperties.Name="이미지 첨부"
+          <!-- 이미지·파일 첨부(파일 선택). 파일은 모델의 이미지 지원과 무관하게 붙인다. 이미지를 지원하지 않으면 툴팁이 이유를 알린다(그때 고른 이미지는 거절 안내가 나온다). -->
+          <Button x:Name="AttachButton" Classes="aiIconButton" Width="30" Height="28" MinHeight="0" Padding="0" IsEnabled="{Binding CanPick}" AutomationProperties.Name="이미지·파일 첨부"
                   ToolTip.ShowOnDisabled="True">
             <ToolTip.Tip>
-              <TextBlock x:Name="AttachTip" MaxWidth="260" TextWrapping="Wrap" Text="{Binding ImagesBlockedReason, TargetNullValue=이미지 첨부}" />
+              <TextBlock x:Name="AttachTip" MaxWidth="260" TextWrapping="Wrap" Text="{Binding ImagesBlockedReason, TargetNullValue=이미지·파일 첨부}" />
             </ToolTip.Tip>
             <Path Data="M13 7.5 8 12.5a3 3 0 0 1-4.3-4.3L9 3a2 2 0 0 1 2.8 2.8L6.6 11a1 1 0 0 1-1.4-1.4L10 5" Width="16" Height="16" Stretch="None"
                   Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.3" />
@@ -363,6 +389,25 @@
                               BorderBrush="{DynamicResource OrandaSeparatorBrush}" Background="{DynamicResource OrandaToolbarBackgroundBrush}"
                               ToolTip.Tip="{Binding Description}">
                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" Margin="4" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- 보낸 파일: 이름·크기만 보인다(내용은 보이지 않는다). -->
+                <ItemsControl x:Name="SentFiles" ItemsSource="{Binding Files}" IsVisible="{Binding HasFiles}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ChatFile">
+                      <Border CornerRadius="10" BorderThickness="1" Padding="8,2" Margin="0,0,6,4" BorderBrush="{DynamicResource OrandaSeparatorBrush}"
+                              Background="{DynamicResource OrandaToolbarBackgroundBrush}" ToolTip.Tip="{Binding FullPath}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding KindText}" Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxWidth="260" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                        </StackPanel>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>

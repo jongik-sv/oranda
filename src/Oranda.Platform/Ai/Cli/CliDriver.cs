@@ -119,7 +119,7 @@ internal sealed class CliDriver : IAiDriver
             yield break;
         }
 
-        if (ClaudeStreamInput.Validate(request.Prompt, request.Images) is { } imageError)
+        if ((ClaudeStreamInput.Validate(request.Prompt, request.Images) ?? ClaudeStreamInput.ValidateFiles(request.Files)) is { } imageError)
         {
             yield return imageError;
             yield break;
@@ -173,7 +173,7 @@ internal sealed class CliDriver : IAiDriver
                 checkedRun.Executable!,
                 ClaudeCliArguments.Build(invocation),
                 workDirectory!,
-                ClaudeStreamInput.Build(request.Prompt, request.Images),
+                ClaudeStreamInput.Build(request.Prompt, request.Images, files: request.Files), // PDF 첨부는 문서 블록으로(글 파일은 프롬프트에 이미 들어 있다)
                 variables,
                 route.ApiKey,
                 IsolateEnvironment: route.Profile is not null,

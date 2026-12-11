@@ -8,15 +8,15 @@
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         FontSize="{DynamicResource OrandaFontSizeBase}">
-  <!-- 가리는 대화에서 입력한 글을 처음 보낼 때(대화당 한 번) 뜨는 확인 창. 이미지 확인 창과 같은 모양이다. 받는 곳을 보이고, 취소하면 아무것도 보내지 않는다. -->
+  <!-- 가리는 대화에서 입력한 글이나 붙인 파일을 처음 보낼 때(대화당 한 번) 뜨는 확인 창. 이미지 확인 창과 같은 모양이다. 받는 곳을 보이고, 취소하면 아무것도 보내지 않는다. -->
   <StackPanel Margin="20" Spacing="14">
     <StackPanel Orientation="Horizontal" Spacing="10">
       <Path Data="M7 1.5 13 12.5H1Z M7 5.5v3.5M7 10.4v.6" Stroke="{DynamicResource OrandaEnvProductionBrush}" StrokeThickness="1.2" Width="22" Height="22"
             Stretch="Uniform" VerticalAlignment="Center" />
-      <TextBlock Text="입력한 글은 가려지지 않습니다" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <TextBlock Text="입력한 글과 붙인 파일은 가려지지 않습니다" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
     </StackPanel>
     <TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="20"
-               Text="이 대화는 SQL 리터럴을 가리고 있지만, 직접 입력한 글은 가리지 않고 그대로 나갑니다. 글에 실제 값(이름·번호·금액 등)이 들어 있지 않은지 확인하십시오. 이 대화에서는 다시 묻지 않습니다." />
+               Text="이 대화는 SQL 리터럴을 가리고 있지만, 직접 입력한 글과 붙인 파일의 내용은 가리지 않고 그대로 나갑니다. 글과 파일에 실제 값(이름·번호·금액 등)이 들어 있지 않은지 확인하십시오. 이 대화에서는 다시 묻지 않습니다." />
     <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
       <Grid ColumnDefinitions="64,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="6">
         <Grid.Styles>

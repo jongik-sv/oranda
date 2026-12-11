@@ -171,6 +171,7 @@ public sealed class ChatProblemLog
             ResumeId = request.ResumeId,
             Masking = masking,
             ImageBytes = [.. (request.Images ?? []).Select(i => (long)(i.Data?.Length ?? 0))], // 장수·크기만 남긴다(이미지는 남기지 않는다)
+            Files = [.. (request.Files ?? []).Select(f => new WikiFileRecord(f.Name, f.SizeBytes, f.Kind.ToString()))], // 이름·크기·종류만(내용은 남기지 않는다)
         };
         _turns.Add(record);
         while (_turns.Count > MaxTurns)
@@ -291,6 +292,9 @@ public enum WikiTurnOutcome
 }
 
 /// <summary>위키 차례 하나의 기록(<see cref="ChatProblemLog"/>).</summary>
+/// <summary>위키 차례에 보낸 파일 하나(문제 보고서용: 이름·원래 크기·종류만).</summary>
+public sealed record WikiFileRecord(string Name, long SizeBytes, string Kind);
+
 public sealed class WikiTurnRecord
 {
     public int Number { get; init; }
@@ -324,6 +328,9 @@ public sealed class WikiTurnRecord
 
     /// <summary>이 차례에 함께 보낸 이미지마다 보낸 크기(바이트). 이미지가 없으면 비어 있다. 이미지 자체는 남기지 않는다.</summary>
     public IReadOnlyList<long> ImageBytes { get; init; } = [];
+
+    /// <summary>이 차례에 함께 보낸 파일(이름·크기·종류). 내용은 남기지 않는다.</summary>
+    public IReadOnlyList<WikiFileRecord> Files { get; init; } = [];
 
     public TimeSpan? Duration { get; set; }
 

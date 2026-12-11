@@ -21,6 +21,18 @@ public class WikiCliArgumentsTests
     }
 
     [Fact]
+    public void An_attachment_folder_is_added_before_the_variadic_disallowed_list_without_new_tools()
+    {
+        var arguments = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Index, AddDirectory: "run/files"));
+
+        var index = arguments.ToList().IndexOf("--add-dir");
+        Assert.Equal("run/files", arguments[index + 1]);
+        Assert.True(index < arguments.ToList().IndexOf("--disallowedTools"));
+        Assert.Contains("Read,Grep,Glob", arguments);
+        Assert.DoesNotContain("--add-dir", WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Index)));
+    }
+
+    [Fact]
     public void Index_mode_reads_only()
     {
         var arguments = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Index));

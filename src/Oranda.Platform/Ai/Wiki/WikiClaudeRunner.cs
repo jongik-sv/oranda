@@ -72,7 +72,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
             yield break;
         }
 
-        if (ClaudeStreamInput.Validate(request.Prompt, request.Images) is { } promptError)
+        if ((ClaudeStreamInput.Validate(request.Prompt, request.Images) ?? ValidateFiles(request.Files)) is { } promptError)
         {
             yield return promptError;
             yield break;
@@ -91,20 +91,26 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
         CancellationTokenRegistration killOnCancel = default;
         try
         {
-            var (configPath, prepareError) = SystemCliRun.Prepare(() => WriteEmptyMcpConfig(runDirectory));
+            var (prepared, prepareError) = SystemCliRun.Prepare(() =>
+            {
+                var config = WriteEmptyMcpConfig(runDirectory);
+                return (config, WriteFiles(runDirectory, request.Files));
+            });
             if (prepareError is not null)
             {
                 yield return prepareError;
                 yield break;
             }
 
-            var invocation = new WikiCliInvocation(configPath, request.Mode, settings!.Model, settings.Effort, request.ResumeId);
+            var (configPath, attached) = prepared;
+            var invocation = new WikiCliInvocation(configPath, request.Mode, settings!.Model, settings.Effort, request.ResumeId, attached?.Directory);
+            var prompt = attached is null ? request.Prompt : request.Prompt.TrimEnd() + "\n\n" + FilesSection(request.Files!, attached.Paths);
             var launch = new ClaudeLaunch(
                 executable!,
                 WikiCliArguments.Build(invocation),
                 request.Folder,
                 // 이미지는 일반 대화와 같은 이미지 블록으로 싣되 글 블록 앞에 둔다: 글이 마지막 블록이어야 첫머리의 /스킬 이 펼쳐진다(2026-12-11 실측). 이어 실행도 같다.
-                ClaudeStreamInput.Build(request.Prompt, request.Images, imagesFirst: true),
+                ClaudeStreamInput.Build(prompt, request.Images, imagesFirst: true),
 
                 // 구독 경로: 부모 환경을 그대로 쓴다. 실행 토큰만은 물려받았더라도 지운다(위키 실행에는 Oranda 도구 통로가 없다).
                 new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null },
@@ -361,6 +367,95 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
     }
 
     internal const string EmptyMcpConfig = """{"mcpServers":{}}""";
+
+    /// <summary>프롬프트 끝에 붙이는 첨부 파일 절의 머리.</summary>
+    internal const string FilesHeading = "[첨부 파일]";
+
+    /// <summary>첨부 파일을 쓴 폴더와 파일마다의 절대 경로(요청 순서).</summary>
+    private sealed record AttachedFiles(string Directory, IReadOnlyList<string> Paths);
+
+    private static AiError? ValidateFiles(IReadOnlyList<AiFileAttachment>? files)
+    {
+        foreach (var file in files ?? [])
+        {
+            if (file is null || string.IsNullOrWhiteSpace(SafeName(file.Name))
+                || (file.Kind == AiFileKind.Text ? file.Text is null : file.Data is not { Length: > 0 }))
+            {
+                return new AiError("비어 있거나 이름이 없는 첨부 파일은 보낼 수 없습니다.", "file_invalid");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 첨부 파일을 이 실행 전용 폴더(<c>files/1/이름</c>, 소유자 전용)에 쓴다. 이름이 겹쳐도 덮어쓰지 않게 차례 번호 폴더를 둔다.
+    /// 글 파일은 읽어 낸 글을 UTF-8 로(원래 CP949 여도 Read 가 바로 읽게), PDF 는 원본 바이트 그대로 쓴다. 원래 경로는 쓰지 않는다. 첨부가 없으면 null.
+    /// </summary>
+    private static AttachedFiles? WriteFiles(string runDirectory, IReadOnlyList<AiFileAttachment>? files)
+    {
+        if (files is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var directory = Path.Combine(runDirectory, "files");
+        PrivateDirectory.Ensure(directory);
+        var paths = new List<string>();
+        foreach (var file in files)
+        {
+            var folder = Path.Combine(directory, (paths.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            PrivateDirectory.Ensure(folder);
+            var path = Path.Combine(folder, SafeName(file.Name));
+            if (file.Kind == AiFileKind.Text)
+            {
+                File.WriteAllText(path, file.Text ?? string.Empty, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            }
+            else
+            {
+                File.WriteAllBytes(path, file.Data!);
+            }
+
+            paths.Add(path);
+        }
+
+        return new AttachedFiles(directory, paths);
+    }
+
+    /// <summary>경로 없는 파일 이름(경로 구분자·상위 폴더를 떼고 쓸 수 없는 글자는 「_」).</summary>
+    private static string SafeName(string? name)
+    {
+        var bare = Path.GetFileName((name ?? string.Empty).Replace('\\', '/').Split('/').LastOrDefault() ?? string.Empty).Trim();
+        if (bare is "." or "..")
+        {
+            return string.Empty;
+        }
+
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string([.. bare.Select(c => invalid.Contains(c) ? '_' : c)]);
+    }
+
+    /// <summary>프롬프트 끝의 「[첨부 파일]」 절: 파일마다 「이름 (크기) — 절대 경로」 와 Read 로 읽으라는 말.</summary>
+    internal static string FilesSection(IReadOnlyList<AiFileAttachment> files, IReadOnlyList<string> paths)
+    {
+        var text = new StringBuilder();
+        text.Append(FilesHeading).Append('\n');
+        for (var i = 0; i < files.Count && i < paths.Count; i++)
+        {
+            text.Append("- ").Append(files[i].Name).Append(" (").Append(SizeText(files[i].SizeBytes)).Append(files[i].Kind == AiFileKind.Pdf ? ", PDF" : string.Empty)
+                .Append(") — ").Append(paths[i]).Append('\n');
+        }
+
+        text.Append("사용자가 붙인 파일이다. 위 경로를 Read 로 읽는다(이 실행 동안만 있다). 위키 파일이 아니므로 출처 주석의 경로로 쓰지 않는다.\n");
+        return text.ToString();
+    }
+
+    private static string SizeText(long bytes) => bytes switch
+    {
+        < 1024 => bytes.ToString(System.Globalization.CultureInfo.InvariantCulture) + " B",
+        < 1024 * 1024 => (bytes / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " KB",
+        _ => (bytes / (1024.0 * 1024)).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " MB",
+    };
 
     private async Task<(AiError? Error, string? Executable, AiSettings? Settings)> CheckExecutableAsync(CancellationToken ct)
     {

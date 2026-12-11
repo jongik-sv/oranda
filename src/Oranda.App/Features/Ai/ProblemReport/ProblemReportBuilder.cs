@@ -350,7 +350,8 @@ public static partial class ProblemReportBuilder
 
     private static (string Who, string Text)? EntryLine(ChatEntry entry) => entry switch
     {
-        ChatUserEntry user => (User, user.Text + (user.HasImages ? " (+" + user.Images.Count.ToString(CultureInfo.InvariantCulture) + " img)" : string.Empty)),
+        ChatUserEntry user => (User, user.Text + (user.HasImages ? " (+" + user.Images.Count.ToString(CultureInfo.InvariantCulture) + " img)" : string.Empty)
+            + (user.HasFiles ? " (+ " + string.Join(", ", user.Files.Select(f => f.Name + " " + f.Attachment.Kind + " " + f.Attachment.SizeBytes.ToString(CultureInfo.InvariantCulture) + " B")) + ")" : string.Empty)), // 파일은 이름·종류·크기만
         ChatAssistantEntry assistant => (Assistant, assistant.Text),
         ChatModelEntry model => (Model, model.Label),
         ChatToolEntry tool => (Tool, tool.Name + (string.IsNullOrEmpty(tool.Arguments) ? string.Empty : " " + tool.Arguments) + " · " + tool.Verdict
@@ -404,6 +405,11 @@ public static partial class ProblemReportBuilder
             if (turn.ImageBytes.Count > 0)
             {
                 Item(TurnImages, F(TurnImagesValue, turn.ImageBytes.Count, string.Join(", ", turn.ImageBytes.Select(b => b.ToString(CultureInfo.InvariantCulture)))));
+            }
+
+            if (turn.Files.Count > 0)
+            {
+                Item(TurnFiles, string.Join(", ", turn.Files.Select(f => f.Name + " (" + f.Kind + ", " + f.SizeBytes.ToString(CultureInfo.InvariantCulture) + " B)")));
             }
 
             if (turn.InputTokens is not null || turn.OutputTokens is not null)
@@ -517,6 +523,7 @@ public static partial class ProblemReportBuilder
                 ["answerKind"] = turn.AnswerKind,
                 ["masking"] = turn.Masking,
                 ["imageBytes"] = new JsonArray([.. turn.ImageBytes.Select(b => (JsonNode?)JsonValue.Create(b))]),
+                ["files"] = new JsonArray([.. turn.Files.Select(f => (JsonNode?)new JsonObject { ["name"] = scrubber.Scrub(f.Name), ["kind"] = f.Kind, ["bytes"] = f.SizeBytes })]),
                 ["inputTokens"] = turn.InputTokens,
                 ["outputTokens"] = turn.OutputTokens,
                 ["rawAnswer"] = turn.RawAnswer is null ? null : scrubber.Scrub(turn.RawAnswer),

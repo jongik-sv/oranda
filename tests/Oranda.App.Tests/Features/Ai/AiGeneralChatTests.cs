@@ -1760,4 +1760,132 @@ public class AiGeneralChatTests
         Assert.Contains("no statement in the active SQL tab", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("another connection's tab", prompt, StringComparison.Ordinal);
     }
+
+    // ---- 파일 첨부(사용자 요청 2026-12-11) ----
+
+    private const string SampleSql = "SELECT * FROM tb_sample WHERE code = :code";
+
+    private static ChatFile TextFile(string name = "query.sql", string text = SampleSql) =>
+        new(new AiFileAttachment(name, AiFileKind.Text, System.Text.Encoding.UTF8.GetByteCount(text), Text: text), "/example/" + name);
+
+    private static ChatFile PdfFile(string name = "spec.pdf") => new(new AiFileAttachment(name, AiFileKind.Pdf, 9, Data: "%PDF-1.4\n"u8.ToArray()), "/example/" + name);
+
+    private static async Task SendFilesAsync(Harness h, string text, params ChatFile[] files)
+    {
+        h.Chat.AddFiles(files.Select(f => new AiFileReadResult(f, null)));
+        h.Chat.Draft = text;
+        h.Chat.SendCommand.Execute(null);
+        while (h.Chat.IsRunning || h.Flow.IsRunning || h.Chat.IsBusy)
+        {
+            await Task.Delay(5);
+        }
+
+        await Task.Delay(20);
+    }
+
+    [Fact]
+    public async Task Text_files_are_inlined_in_fenced_blocks_for_a_profile_target()
+    {
+        var h = new Harness();
+
+        await SendFilesAsync(h, "이 쿼리 설명해 줘", TextFile());
+
+        var request = Assert.Single(h.Driver.Requests);
+        Assert.StartsWith("이 쿼리 설명해 줘", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("[첨부 파일]", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("파일: query.sql", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("```sql\n" + SampleSql + "\n```", request.Prompt.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.DoesNotContain("/example/", request.Prompt, StringComparison.Ordinal); // 원래 경로는 보내지 않는다
+        Assert.Null(request.Files);
+        Assert.Equal("query.sql", Assert.Single(h.Chat.Entries.OfType<ChatUserEntry>().Single().Files).Name);
+        Assert.Empty(h.Chat.FileAttachments);
+    }
+
+    [Fact]
+    public async Task Files_alone_can_be_sent_with_a_stand_in_question()
+    {
+        var h = new Harness();
+
+        await SendFilesAsync(h, string.Empty, TextFile("notes.txt", "메모"));
+
+        var request = Assert.Single(h.Driver.Requests);
+        Assert.StartsWith("Look at the attached file(s) and answer.", request.Prompt, StringComparison.Ordinal);
+        Assert.Equal("(파일)", h.Chat.Entries.OfType<ChatUserEntry>().Single().Text);
+    }
+
+    [Fact]
+    public async Task A_pdf_is_refused_for_a_non_claude_target_and_the_files_come_back()
+    {
+        var h = new Harness();
+
+        await SendFilesAsync(h, "이 문서 요약", PdfFile());
+
+        Assert.Empty(h.Driver.Requests);
+        Assert.Contains(h.Chat.Entries.OfType<ChatAssistantEntry>(), e => e.Text == AiFileText.PdfNeedsClaudeCode);
+        Assert.Single(h.Chat.FileAttachments);
+        Assert.Equal("이 문서 요약", h.Chat.Draft);
+    }
+
+    [Fact]
+    public async Task A_pdf_goes_to_system_claude_code_as_a_document()
+    {
+        var h = new Harness { Settings = new AiSettings() };
+
+        await SendFilesAsync(h, "이 문서 요약", PdfFile(), TextFile());
+
+        var request = Assert.Single(h.Driver.Requests);
+        var pdf = Assert.Single(request.Files!);
+        Assert.Equal(("spec.pdf", AiFileKind.Pdf), (pdf.Name, pdf.Kind));
+        Assert.Contains("spec.pdf", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("파일: query.sql", request.Prompt, StringComparison.Ordinal); // 글 파일은 프롬프트에
+    }
+
+    [Fact]
+    public async Task A_masking_conversation_asks_the_text_confirmation_once_for_files()
+    {
+        var h = new Harness(withMasker: true) { Mask = true };
+
+        await SendFilesAsync(h, string.Empty, TextFile());
+        await SendFilesAsync(h, string.Empty, TextFile("other.sql"));
+
+        Assert.Single(h.TextConfirmed); // 대화당 한 번
+        Assert.Equal(2, h.Driver.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Refusing_the_text_confirmation_sends_no_files()
+    {
+        var h = new Harness(withMasker: true) { Mask = true, ConfirmTextAnswer = false };
+
+        await SendFilesAsync(h, string.Empty, TextFile());
+
+        Assert.Single(h.TextConfirmed);
+        Assert.Empty(h.Driver.Requests);
+        Assert.Single(h.Chat.FileAttachments);
+    }
+
+    [Fact]
+    public async Task An_attached_file_with_a_placeholder_like_bind_steers_the_vault_prefix()
+    {
+        var h = new Harness(withMasker: true) { Mask = true, MaskerOverride = new PrefixAwareMasker() };
+        h.Editor.Statement = "SELECT * FROM t WHERE c = 1";
+
+        await SendFilesAsync(h, "이 파일과 비교", TextFile("mine.sql", "SELECT * FROM t WHERE c = :v1"));
+
+        Assert.Equal("lit", h.Driver.Requests[0].Session!.Run.Literals!.Prefix); // 파일의 :v1 이 자리표시로 되돌려지지 않게
+    }
+
+    [Fact]
+    public async Task A_later_file_that_collides_with_the_vault_prefix_starts_a_new_conversation()
+    {
+        var h = new Harness(withMasker: true) { Mask = true, MaskerOverride = new PrefixAwareMasker() };
+        h.Editor.Statement = "SELECT * FROM t WHERE c = 1";
+        await h.SendAsync("첫 질문");
+
+        await SendFilesAsync(h, "이 파일도", TextFile("mine.sql", "SELECT * FROM t WHERE c = :v1"));
+
+        Assert.Null(h.Driver.Requests[1].ResumeId);
+        Assert.Contains(h.Chat.Entries.OfType<ChatAssistantEntry>(), e => e.Text == AiTuningFlow.GeneralPrefixChangedText);
+        Assert.Equal("lit", h.Driver.Requests[1].Session!.Run.Literals!.Prefix);
+    }
 }

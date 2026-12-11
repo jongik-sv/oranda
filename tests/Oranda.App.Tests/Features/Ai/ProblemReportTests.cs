@@ -368,6 +368,22 @@ public class ProblemReportTests
         Assert.DoesNotContain(Convert.ToBase64String([9, 9, 9]), files.WikiTurnsJson);
     }
 
+    [Fact]
+    public async Task Wiki_turn_files_are_recorded_as_names_kinds_and_sizes_only()
+    {
+        var log = new ChatProblemLog([], () => DateTime.UtcNow);
+        var withFiles = Request with { Files = [new AiFileAttachment("query.sql", AiFileKind.Text, 8, Text: "SELECT 'secret-value' FROM dual")] };
+        await Drain(log.Watch(Events(new AiFinal("ok", null, "s")), "이 쿼리", Wiki, withFiles, masking: false));
+        var input = new ProblemReportInput { CreatedAt = DateTimeOffset.UnixEpoch, TimeZone = TimeZoneInfo.Utc, WikiTurns = log.WikiTurns };
+
+        var files = ProblemReportBuilder.Build(input);
+
+        Assert.Contains("- " + ProblemReportText.TurnFiles + ": query.sql (Text, 8 B)", files.ReportMd);
+        Assert.Contains("\"query.sql\"", files.WikiTurnsJson);
+        Assert.DoesNotContain("secret-value", files.ReportMd);
+        Assert.DoesNotContain("secret-value", files.WikiTurnsJson);
+    }
+
     // ---- 가리기 ----
 
     [Theory]

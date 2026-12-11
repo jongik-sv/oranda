@@ -401,6 +401,13 @@ public sealed partial class AiTuningFlow(
             return null;
         }
 
+        // 파일 첨부는 일반 대화·위키만 받는다(사용자 요청 2026-12-11). 튜닝·AI 명령 대화는 결과 형식(구조 결과·제안)이 정해져 있어 받지 않고 되돌린다.
+        if (followUp.Files.Count > 0)
+        {
+            chat.AddAssistantText(AiFileText.L(AiFileText.FeatureRefused));
+            return null;
+        }
+
         // 보낼 곳(프로필·주소·형식·모델)이 대화를 시작할 때와 다르면 앞 대화의 ResumeId 를 쓸 수 없고, 앞서 보낸 이미지가 경고 없이 새로운 곳으로 가면 안 된다.
         if (route is { } started && CurrentTarget(started.Tier) is { } now && !started.IsSameAs(now))
         {

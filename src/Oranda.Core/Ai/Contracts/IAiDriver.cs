@@ -28,6 +28,27 @@ public sealed record AiDriverCapabilities(bool Skills, bool Tools, bool Resume, 
 /// <param name="Data">인코딩된 이미지 바이트(base64 가 아닌 원본).</param>
 public sealed record AiImageAttachment(string MediaType, byte[] Data);
 
+/// <summary>붙인 파일의 종류(사용자 요청 2026-12-11: 파일 첨부).</summary>
+public enum AiFileKind
+{
+    /// <summary>글 파일(SQL·텍스트·CSV·JSON·XML 등). 읽어 낸 글(<see cref="AiFileAttachment.Text"/>)을 쓴다.</summary>
+    Text,
+
+    /// <summary>PDF. 원본 바이트(<see cref="AiFileAttachment.Data"/>)를 쓴다. 읽을 수 있는 곳(Claude Code)에만 보낸다.</summary>
+    Pdf,
+}
+
+/// <summary>
+/// 대화에 붙인 파일 하나. 파일 안의 값은 가리지 않으므로 가리는 대화에서는 보내기 전에 호출한 쪽이 사용자 확인을 거친다.
+/// 원래 경로는 싣지 않는다(이름만): 파일을 읽어야 하는 곳은 실행 전용 임시 폴더에 다시 쓴다.
+/// </summary>
+/// <param name="Name">원래 파일 이름(경로 없이).</param>
+/// <param name="Kind">종류.</param>
+/// <param name="SizeBytes">원래 파일 크기(바이트).</param>
+/// <param name="Text">글 파일이면 읽어 낸 글(UTF-8·BOM·CP949 판별 뒤). PDF 면 null.</param>
+/// <param name="Data">PDF 면 원본 바이트. 글 파일이면 null.</param>
+public sealed record AiFileAttachment(string Name, AiFileKind Kind, long SizeBytes, string? Text = null, byte[]? Data = null);
+
 /// <summary>한 번의 AI 요청.</summary>
 /// <param name="Prompt">사용자 글 또는 슬래시 명령.</param>
 /// <param name="Context">편집기·접속 문맥(비밀 없음).</param>
@@ -41,6 +62,10 @@ public sealed record AiImageAttachment(string MediaType, byte[] Data);
 /// 호출한 쪽도 같은 객체로 중간에 <see cref="Oranda.Core.Ai.Gate.AgentSession.Revoke"/> 할 수 있다. 도구를 쓰지 않는 요청은 null.
 /// </param>
 /// <param name="Images">함께 보낼 이미지. null 이거나 비어 있으면 글만 보낸다.</param>
+/// <param name="Files">
+/// 함께 보낼 PDF(<see cref="AiFileKind.Pdf"/>). Claude Code 경로(<c>CliDriver</c>)만 문서 블록으로 싣고 다른 드라이버는 보지 않는다: 호출한 쪽이 Claude Code 가 아니면 PDF 를 거절하고,
+/// 글 파일은 드라이버와 무관하게 프롬프트에 이미 넣어 보낸다(사용자 요청 2026-12-11). null 이면 없음.
+/// </param>
 /// <param name="Expected">
 /// 호출한 쪽이 화면에서 확인한 활성 프로필. 실행 때 설정의 활성 프로필이 이와 다르면 라우터가 <c>profile_changed</c> 오류로 끝낸다(사용자가 경고 창에서 본 곳과 실제 전송처가 달라지지 않게).
 /// null 이면 검사하지 않는다.
@@ -67,7 +92,8 @@ public sealed record AiRequest(
     AiProfileExpectation? Expected = null,
     bool? MaskingRequired = null,
     AiTier Tier = AiTier.Main,
-    AiTier? RequestedTier = null);
+    AiTier? RequestedTier = null,
+    IReadOnlyList<AiFileAttachment>? Files = null);
 
 /// <summary>
 /// 호출한 쪽이 기대하는 활성 프로필. <paramref name="ProfileId"/> 가 null 이면 시스템 CLI 의 Claude Code 를 기대한다.

@@ -99,6 +99,13 @@ public sealed class PartitionAdviceConversation : IAiChatConversation
             return;
         }
 
+        if (followUp.Files.Count > 0)
+        {
+            _chat.AddAssistantText(AiFileText.L(AiFileText.FeatureRefused)); // 파일 첨부는 일반 대화·위키만(사용자 요청 2026-12-11)
+            _chat.RestoreFollowUp(followUp);
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(followUp.Text))
         {
             _chat.RestoreFollowUp(followUp);

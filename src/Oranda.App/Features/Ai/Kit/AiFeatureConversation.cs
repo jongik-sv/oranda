@@ -68,7 +68,7 @@ public abstract class AiFeatureConversation : IAiChatConversation
     public async Task FollowUpAsync(ChatFollowUp followUp, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(followUp);
-        if (!IsCurrent || string.IsNullOrWhiteSpace(followUp.Text) && followUp.Images.Count == 0)
+        if (!IsCurrent || followUp.IsEmpty)
         {
             Chat.RestoreFollowUp(followUp);
             return;
@@ -84,6 +84,13 @@ public abstract class AiFeatureConversation : IAiChatConversation
         if (followUp.Images.Count > 0)
         {
             Chat.AddAssistantText(ImagesRefusedText);
+            Chat.RestoreFollowUp(followUp);
+            return;
+        }
+
+        if (followUp.Files.Count > 0)
+        {
+            Chat.AddAssistantText(AiFileText.L(AiFileText.FeatureRefused)); // 파일 첨부는 일반 대화·위키만(사용자 요청 2026-12-11)
             Chat.RestoreFollowUp(followUp);
             return;
         }
