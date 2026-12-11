@@ -25,6 +25,7 @@ namespace Oranda.Language.Ai.Wiki;
 /// 가리는 대화(설계 결정 1, 사용자 문제 제보 2026-12-11): 편집기·직전 위키 탭 SQL 은 이미 값을 가린 글이다. SQL 줄에 「값은 가림」 을 붙이고 자리표시를 그대로 두라고 적으며,
 /// 직전 위키 탭의 바인드 값은 이름만 적는다. 가리지 않으면 null.
 /// </param>
+/// <param name="ImageCount">이 메시지에 함께 붙인 이미지 장수(사용자 요청 2026-12-11). 0 보다 크면 「[첨부 이미지]」 절을 싣는다.</param>
 public sealed record WikiPromptInput(
     WikiMode Mode,
     string? SkillName,
@@ -36,7 +37,8 @@ public sealed record WikiPromptInput(
     DateOnly? Today = null,
     bool EditorWholeDocument = false,
     WikiPromptTab? LastWikiTab = null,
-    WikiPromptMask? Masked = null);
+    WikiPromptMask? Masked = null,
+    int ImageCount = 0);
 
 /// <summary>가린 SQL 의 자리표시 모양(값은 싣지 않는다).</summary>
 /// <param name="Placeholder">값 자리표시 보기(예 <c>:v1</c>).</param>
@@ -81,6 +83,9 @@ public static class WikiPrompt
     /// <summary>가린 SQL 줄에 붙이는 말(「지금 편집기 SQL(값은 가림: …)」, 사용자 문제 제보 2026-12-11).</summary>
     public const string MaskedNote = "값은 가림: 따옴표 값·숫자는 자리표시로 바뀜";
 
+    /// <summary>「[첨부 이미지]」 절의 머리(이미지가 있을 때만 싣는다).</summary>
+    public const string ImagesHeading = "[첨부 이미지]";
+
     /// <summary>프롬프트에 싣는 편집기·탭 SQL 의 최대 글자 수(넘으면 앞부분만 싣고 「(앞 N자만)」 으로 적는다).</summary>
     public const int EditorSqlLimit = 20_000;
 
@@ -121,6 +126,7 @@ public static class WikiPrompt
         var text = new StringBuilder();
         text.Append('/').Append(skill).Append(' ').Append(OneLine(question)).Append("\n\n");
         AppendOrandaInfo(text, input);
+        AppendImages(text, input);
         text.Append('\n');
         text.Append("[답 형식]\n");
         text.Append("스킬 절차를 끝까지 마친 뒤, 최종 SQL 을 맨 끝에 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로 적는다.\n");
@@ -141,6 +147,7 @@ public static class WikiPrompt
         var text = new StringBuilder();
         text.Append(input.Question.Trim()).Append("\n\n");
         AppendOrandaInfo(text, input);
+        AppendImages(text, input);
         text.Append('\n');
         text.Append("[답 형식]\n");
         text.Append("앞 답과 같은 형식으로 답한다: 최종 SQL 은 맨 끝에 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로, 바인드 값은 ```").Append(BindsFenceInfo).Append(" 블록으로.\n");
@@ -177,6 +184,7 @@ public static class WikiPrompt
         text.Append("   위키에 없는 이름은 지어내지 않는다.\n");
         text.Append("4. 확실하지 않은 조건은 가정으로 적는다. 되물을 게 있으면 질문만 적고 멈춘다.\n\n");
         AppendOrandaInfo(text, input);
+        AppendImages(text, input);
         text.Append('\n');
         text.Append("[답 형식]\n");
         text.Append("- 근거: 읽은 페이지 경로와, 각 페이지에서 쓴 내용 한 줄\n");
@@ -248,6 +256,22 @@ public static class WikiPrompt
         {
             text.Append("- 지금 편집기 SQL: 없음\n");
         }
+    }
+
+    /// <summary>
+    /// 이미지를 붙였으면 「[첨부 이미지]」 절(장수와 보는 법). 이미지는 파일이 아니라 이 메시지에 함께 실린 이미지 블록이다(일반 대화와 같은 stream-json 입력):
+    /// 파일로 찾거나 Read 로 열지 말고 그대로 보라고 적는다. 이미지 안의 값은 가려지지 않았다.
+    /// </summary>
+    private static void AppendImages(StringBuilder text, WikiPromptInput input)
+    {
+        if (input.ImageCount <= 0)
+        {
+            return;
+        }
+
+        text.Append(ImagesHeading).Append('\n');
+        text.Append("- 사용자가 이미지 ").Append(input.ImageCount.ToString(CultureInfo.InvariantCulture))
+            .Append("장을 이 메시지에 함께 붙였다(화면 캡처·오류 메시지·결과 표 등). 파일로 찾지 말고 메시지의 이미지를 직접 보고, 질문과 함께 판단에 쓴다.\n");
     }
 
     /// <summary>글을 <see cref="EditorSqlLimit"/> 자까지 자른다(끝 공백은 뗀다). 잘랐으면 참.</summary>

@@ -170,6 +170,7 @@ public sealed class ChatProblemLog
             Prompt = Cap(request.Prompt ?? string.Empty),
             ResumeId = request.ResumeId,
             Masking = masking,
+            ImageBytes = [.. (request.Images ?? []).Select(i => (long)(i.Data?.Length ?? 0))], // 장수·크기만 남긴다(이미지는 남기지 않는다)
         };
         _turns.Add(record);
         while (_turns.Count > MaxTurns)
@@ -320,6 +321,9 @@ public sealed class WikiTurnRecord
     public string? SessionId { get; set; }
 
     public bool Masking { get; init; }
+
+    /// <summary>이 차례에 함께 보낸 이미지마다 보낸 크기(바이트). 이미지가 없으면 비어 있다. 이미지 자체는 남기지 않는다.</summary>
+    public IReadOnlyList<long> ImageBytes { get; init; } = [];
 
     public TimeSpan? Duration { get; set; }
 

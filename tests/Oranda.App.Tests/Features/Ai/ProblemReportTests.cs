@@ -352,6 +352,22 @@ public class ProblemReportTests
         Assert.Contains("- " + ProblemReportText.TurnMasking + ": " + ProblemReportText.Yes, files.ReportMd);
     }
 
+    [Fact]
+    public async Task Wiki_turn_images_are_recorded_as_count_and_sizes_only()
+    {
+        var log = new ChatProblemLog([], () => DateTime.UtcNow);
+        var withImages = Request with { Images = [new AiImageAttachment("image/png", [9, 9, 9]), new AiImageAttachment("image/jpeg", [7, 7])] };
+        await Drain(log.Watch(Events(new AiFinal("ok", null, "s")), "이 화면", Wiki, withImages, masking: false));
+        var input = new ProblemReportInput { CreatedAt = DateTimeOffset.UnixEpoch, TimeZone = TimeZoneInfo.Utc, WikiTurns = log.WikiTurns };
+
+        var files = ProblemReportBuilder.Build(input);
+
+        Assert.Equal(new long[] { 3, 2 }, log.WikiTurns[0].ImageBytes);
+        Assert.Contains("- " + ProblemReportText.TurnImages + ": 2장 (바이트: 3, 2)", files.ReportMd);
+        Assert.Contains("\"imageBytes\"", files.WikiTurnsJson);
+        Assert.DoesNotContain(Convert.ToBase64String([9, 9, 9]), files.WikiTurnsJson);
+    }
+
     // ---- 가리기 ----
 
     [Theory]

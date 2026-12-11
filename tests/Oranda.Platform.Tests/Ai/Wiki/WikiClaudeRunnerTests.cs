@@ -244,6 +244,46 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.Empty(_launcher.Launches);
     }
 
+    [Theory]
+    [InlineData(WikiMode.Skill, null)]
+    [InlineData(WikiMode.Index, null)]
+    [InlineData(WikiMode.Skill, "sid-prev")]
+    [InlineData(WikiMode.Index, "sid-prev")]
+    public async Task Images_ride_in_the_stdin_message_before_the_text_in_both_modes_and_on_resume(WikiMode mode, string? resumeId)
+    {
+        _launcher.Lines = [mode == WikiMode.Skill ? Init("Read", "Grep", "Glob", "Bash", "Write") : Init("Read", "Grep", "Glob"), Result("ok")];
+        var images = new List<AiImageAttachment> { new("image/png", [1, 2, 3]), new("image/jpeg", [4, 5]) };
+
+        var events = await RunAsync(NewRunner(), Request(mode, resumeId) with { Images = images });
+
+        Assert.IsType<AiFinal>(events[^1]);
+        var launch = _launcher.Launches.Single();
+        if (resumeId is not null)
+        {
+            AssertPair(launch.Arguments, "--resume", resumeId);
+        }
+
+        Assert.DoesNotContain("--add-dir", launch.Arguments); // 파일로 쓰지 않는다: 메시지 안의 이미지 블록이다
+        var content = JsonDocument.Parse(launch.StandardInput).RootElement.GetProperty("message").GetProperty("content");
+        Assert.Equal(3, content.GetArrayLength());
+
+        // 이미지가 앞, 글이 마지막 블록: 글이 앞이면 /스킬 이 스킬 호출로 펼쳐지지 않는다(2026-12-11 실측).
+        Assert.Equal("image", content[0].GetProperty("type").GetString());
+        Assert.Equal("image/png", content[0].GetProperty("source").GetProperty("media_type").GetString());
+        Assert.Equal(Convert.ToBase64String([1, 2, 3]), content[0].GetProperty("source").GetProperty("data").GetString());
+        Assert.Equal("image/jpeg", content[1].GetProperty("source").GetProperty("media_type").GetString());
+        Assert.Equal("text", content[2].GetProperty("type").GetString());
+        Assert.Equal("/sample-sql 반품 건수", content[2].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task Unsupported_or_empty_images_are_refused_before_starting()
+    {
+        Assert.Equal("image_invalid", await ErrorCodeAsync(NewRunner(), Request(WikiMode.Skill) with { Images = [new AiImageAttachment("image/bmp", [1])] }));
+        Assert.Equal("image_invalid", await ErrorCodeAsync(NewRunner(), Request(WikiMode.Index) with { Images = [new AiImageAttachment("image/png", [])] }));
+        Assert.Empty(_launcher.Launches);
+    }
+
     [Fact]
     public void Registered_as_the_wiki_agent_runner()
     {

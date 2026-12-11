@@ -111,7 +111,11 @@ public interface IWikiFolderScanner
 /// <param name="ResumeId">되묻기에 답해 이어 실행할 세션 id. 새 실행이면 null.</param>
 /// <param name="Timeout">시간 제한. 넘으면 프로세스 트리를 끝내고 <c>wiki_timeout</c> 오류를 낸다.</param>
 /// <param name="Agent">실행할 에이전트. 1단계는 <see cref="WikiAgentKind.ClaudeCode"/> 만.</param>
-public sealed record WikiRunRequest(string Folder, WikiMode Mode, string Prompt, string? ResumeId, TimeSpan Timeout, WikiAgentKind Agent = WikiAgentKind.ClaudeCode);
+/// <param name="Images">
+/// 함께 보낼 이미지(사용자 요청 2026-12-11: 위키에도 이미지). 일반 대화와 같이 표준 입력 한 줄(stream-json)의 이미지 블록으로 싣는다(파일로 쓰지 않는다). 없으면 null.
+/// </param>
+public sealed record WikiRunRequest(
+    string Folder, WikiMode Mode, string Prompt, string? ResumeId, TimeSpan Timeout, WikiAgentKind Agent = WikiAgentKind.ClaudeCode, IReadOnlyList<AiImageAttachment>? Images = null);
 
 /// <summary>
 /// 위키 폴더에서 에이전트를 띄워 실행한다. 일반 대화의 드라이버(<c>IAiDriver</c>)와 다른 길이다: Oranda MCP(orandactl)를 붙이지 않고,

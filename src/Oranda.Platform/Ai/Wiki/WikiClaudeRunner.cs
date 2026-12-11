@@ -72,7 +72,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
             yield break;
         }
 
-        if (ClaudeStreamInput.Validate(request.Prompt, null) is { } promptError)
+        if (ClaudeStreamInput.Validate(request.Prompt, request.Images) is { } promptError)
         {
             yield return promptError;
             yield break;
@@ -103,7 +103,8 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                 executable!,
                 WikiCliArguments.Build(invocation),
                 request.Folder,
-                ClaudeStreamInput.Build(request.Prompt, null),
+                // 이미지는 일반 대화와 같은 이미지 블록으로 싣되 글 블록 앞에 둔다: 글이 마지막 블록이어야 첫머리의 /스킬 이 펼쳐진다(2026-12-11 실측). 이어 실행도 같다.
+                ClaudeStreamInput.Build(request.Prompt, request.Images, imagesFirst: true),
 
                 // 구독 경로: 부모 환경을 그대로 쓴다. 실행 토큰만은 물려받았더라도 지운다(위키 실행에는 Oranda 도구 통로가 없다).
                 new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null },

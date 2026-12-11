@@ -226,6 +226,13 @@ public class AiWikiChatTests
 
         public List<AiImageSendNotice> TextConfirmed { get; } = [];
 
+        public List<AiImageSendNotice> ImagesConfirmed { get; } = [];
+
+        public List<AiImageSendNotice> ImagesAudited { get; } = [];
+
+        /// <summary>이미지 확인 창의 답.</summary>
+        public bool ImageAnswer { get; set; } = true;
+
         /// <summary>정해 두면 접속 정보로 이 값을 그대로 준다(접속하지 않은 접속에 묶인 탭·닫힌 묶임 등).</summary>
         public AiGeneralScope? Scope { get; set; }
 
@@ -247,7 +254,17 @@ public class AiWikiChatTests
                 },
                 wikiRunner: Runner,
                 wikiConsent: Consent,
-                wikiTabs: Tabs);
+                wikiTabs: Tabs,
+                confirmImages: (notice, _) =>
+                {
+                    ImagesConfirmed.Add(notice);
+                    return Task.FromResult(ImageAnswer);
+                },
+                auditImages: (notice, _) =>
+                {
+                    ImagesAudited.Add(notice);
+                    return Task.CompletedTask;
+                });
             Chat.SettingsProvider = () => Settings;
             Flow.Attach();
             Tabs.Opening = (id, title, sql, connection) =>
@@ -271,6 +288,19 @@ public class AiWikiChatTests
             }
 
             await Task.Delay(20);
+        }
+
+        /// <summary>이미지를 붙여 보낸다(정규화를 거치지 않고 붙인 그대로).</summary>
+        public async Task SendWithImagesAsync(string text, int count = 1)
+        {
+            var images = Enumerable.Range(1, count)
+                .Select(i => new ChatImage(new AiNormalizedImage(new AiImageAttachment("image/png", [1, 2, (byte)i]), [1], 1, 1, false)))
+                .ToList();
+            await Flow.FollowUpAsync(new ChatFollowUp(text, images), CancellationToken.None);
+            while (Chat.IsRunning || Flow.IsRunning || Chat.IsBusy)
+            {
+                await Task.Delay(5);
+            }
         }
 
         public IEnumerable<string> Texts => Chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.Text);
@@ -698,7 +728,7 @@ public class AiWikiChatTests
     {
         string[] texts =
         [
-            AiTuningFlow.WikiNotClaudeCodeText, AiTuningFlow.WikiUnavailableText, AiTuningFlow.WikiImagesText, AiTuningFlow.WikiSkillMissingText,
+            AiTuningFlow.WikiNotClaudeCodeText, AiTuningFlow.WikiUnavailableText, AiTuningFlow.WikiImageOnlyQuestion, AiTuningFlow.WikiSkillMissingText,
             AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiOpenedText, AiTuningFlow.WikiRanText, AiTuningFlow.WikiRunStoppedText,
             AiTuningFlow.WikiNoConnectionText, AiTuningFlow.WikiWriteOpenedText, AiTuningFlow.WikiMultipleOpenedText, AiTuningFlow.WikiNoSqlText,
             AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, AiTuningFlow.WikiNotConnectedText, AiTuningFlow.WikiMaskFailedText,
@@ -1463,5 +1493,134 @@ public class AiWikiChatTests
         Assert.Contains(AiTuningFlow.WikiRanText, h.Texts);
         Assert.Equal("20261201", opened.Binds["FR_DD"]);
         Assert.DoesNotContain(h.Texts, t => t.StartsWith("값이 없는 바인드", StringComparison.Ordinal));
+    }
+
+    // ---- 위키에도 이미지(사용자 요청 2026-12-11) ----
+
+    [Fact]
+    public async Task Images_go_to_the_wiki_runner_with_an_image_section_in_the_skill_prompt()
+    {
+        var h = new Harness();
+
+        await h.SendWithImagesAsync("이 화면의 오류 원인", count: 2);
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.NotNull(request.Images);
+        Assert.Equal(2, request.Images!.Count);
+        Assert.All(request.Images, i => Assert.Equal("image/png", i.MediaType));
+        Assert.StartsWith("/nl2sql 이 화면의 오류 원인", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains(WikiPrompt.ImagesHeading + "\n- 사용자가 이미지 2장을", request.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(h.Texts, t => t.Contains("이미지를 보낼 수 없습니다", StringComparison.Ordinal));
+        Assert.Equal(2, h.Chat.Entries.OfType<ChatUserEntry>().Single().Images.Count); // 사용자 줄에 축소 이미지
+        Assert.Empty(h.ImagesConfirmed); // 가리지 않는 대화: 확인 없이 감사만
+        Assert.Single(h.ImagesAudited);
+        Assert.Equal(new long[] { 3, 3 }, h.Chat.ProblemLog.WikiTurns.Single().ImageBytes); // 문제 보고서: 장수·크기만
+    }
+
+    [Fact]
+    public async Task Index_mode_sends_images_too()
+    {
+        var h = new Harness { Settings = ClaudeCode(IndexWiki) };
+
+        await h.SendWithImagesAsync("이 표를 만드는 SQL");
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Equal(WikiMode.Index, request.Mode);
+        Assert.Single(request.Images!);
+        Assert.Contains(WikiPrompt.ImagesHeading, request.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Text_only_wiki_turns_carry_no_images_and_no_image_section()
+    {
+        var h = new Harness();
+
+        await h.SendAsync("공장별 반품");
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Null(request.Images);
+        Assert.DoesNotContain(WikiPrompt.ImagesHeading, request.Prompt, StringComparison.Ordinal);
+        Assert.Empty(h.Chat.ProblemLog.WikiTurns.Single().ImageBytes);
+    }
+
+    [Fact]
+    public async Task A_follow_up_with_new_images_resumes_the_same_wiki_session()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => EmpAnswer("wiki-img");
+
+        await h.SendAsync("사원 조회");
+        await h.SendWithImagesAsync("이 결과와 다르게 나와", count: 3);
+
+        Assert.Equal(2, h.Runner.Requests.Count);
+        var second = h.Runner.Requests[1];
+        Assert.Equal("wiki-img", second.ResumeId);
+        Assert.Equal(3, second.Images!.Count);
+        Assert.StartsWith("이 결과와 다르게 나와", second.Prompt, StringComparison.Ordinal); // 이어 묻기 틀
+        Assert.Contains(WikiPrompt.ImagesHeading + "\n- 사용자가 이미지 3장을", second.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Images_only_are_sent_with_a_stand_in_question()
+    {
+        var h = new Harness();
+
+        await h.SendWithImagesAsync(string.Empty);
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.StartsWith("/nl2sql " + AiTuningFlow.WikiImageOnlyQuestion, request.Prompt, StringComparison.Ordinal);
+        Assert.Single(request.Images!);
+    }
+
+    [Fact]
+    public async Task More_than_five_images_are_refused_like_the_general_chat()
+    {
+        var h = new Harness();
+
+        await h.SendWithImagesAsync("질문", count: AiImageNormalizer.MaxCount + 1);
+
+        Assert.Empty(h.Runner.Requests);
+        Assert.Contains(h.Texts, t => t.Contains("장까지 보낼 수 있습니다", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_masking_conversation_asks_the_existing_text_and_image_confirmations()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true };
+
+        await h.SendWithImagesAsync("이 화면 설명");
+
+        Assert.Single(h.TextConfirmed);
+        var notice = Assert.Single(h.ImagesConfirmed);
+        Assert.True(notice.Masking);
+        Assert.Equal(1, notice.Count);
+        Assert.Single(h.ImagesAudited);
+        Assert.Single(h.Runner.Requests);
+        Assert.True(h.Chat.ProblemLog.WikiTurns.Single().Masking);
+    }
+
+    [Fact]
+    public async Task Refusing_the_image_confirmation_sends_nothing_and_records_no_audit()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true, ImageAnswer = false };
+
+        await h.SendWithImagesAsync("이 화면 설명");
+
+        Assert.Single(h.ImagesConfirmed);
+        Assert.Empty(h.ImagesAudited);
+        Assert.Empty(h.Runner.Requests);
+    }
+
+    [Fact]
+    public async Task Refusing_the_wiki_consent_does_not_ask_or_audit_images()
+    {
+        var h = new Harness();
+        h.Consent.Answer = false;
+
+        await h.SendWithImagesAsync("이 화면 설명");
+
+        Assert.Empty(h.ImagesConfirmed);
+        Assert.Empty(h.ImagesAudited);
+        Assert.Empty(h.Runner.Requests);
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -37,8 +39,8 @@ public sealed partial class AiTuningFlow
     /// <summary>위키 실행기나 확인 창이 없을 때.</summary>
     public const string WikiUnavailableText = "위키를 실행할 수 없어 보내지 않았습니다. 위키 칩을 끄면 위키 없이 답합니다.";
 
-    /// <summary>위키로는 이미지를 보내지 않는다.</summary>
-    public const string WikiImagesText = "위키로는 이미지를 보낼 수 없습니다. 이미지를 빼고 다시 보내세요.";
+    /// <summary>글 없이 이미지만 붙여 위키로 보낼 때 질문 대신 쓰는 글(사용자 요청 2026-12-11: 위키에도 이미지).</summary>
+    public const string WikiImageOnlyQuestion = "첨부한 이미지를 보고 답해 주세요.";
 
     /// <summary>스킬 방식인데 고른 스킬이 없을 때.</summary>
     public const string WikiSkillMissingText = "이 위키는 스킬 방식인데 고른 스킬이 없습니다. 위키 칩에서 방식을 다시 고르세요.";
@@ -276,13 +278,14 @@ public sealed partial class AiTuningFlow
     /// </summary>
     private async Task<WikiTurn?> PrepareWikiAsync(ChatFollowUp followUp, AiWikiEntry wiki, AiGeneralScope scope, int generation, CancellationToken ct)
     {
-        if (followUp.Images.Count > 0)
+        // 이미지도 일반 대화와 같은 한도·확인으로 보낸다(사용자 요청 2026-12-11: 위키에도 이미지). 형식·크기는 붙일 때 정규화가 맞춘다.
+        if (followUp.Images.Count > AiImageNormalizer.MaxCount)
         {
-            chat.AddAssistantText(WikiImagesText);
+            chat.AddAssistantText(string.Create(CultureInfo.CurrentCulture, $"이미지는 한 번에 {AiImageNormalizer.MaxCount}장까지 보낼 수 있습니다."));
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(followUp.Text))
+        if (string.IsNullOrWhiteSpace(followUp.Text) && followUp.Images.Count == 0)
         {
             return null;
         }
@@ -302,9 +305,10 @@ public sealed partial class AiTuningFlow
         var signature = SignatureOf(scope);
         var closed = scope.UnsafeBinding || generalContext is null; // 알 수 없으면 아무 SQL 도 싣지 않는다(닫힌 쪽)
 
-        // 입력한 글은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다.
+        // 입력한 글은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다(글 없이 이미지만 보내면 묻지 않는다).
         var context = scope.Context ?? new AiContext(null, null, AiAccessLevel.Off);
-        if (scope.Masking && !await ConfirmTextAsync(context, CurrentTarget(AiCommandTiers.General), signature, generation, ct).ConfigureAwait(true))
+        var route = CurrentTarget(AiCommandTiers.General);
+        if (scope.Masking && !string.IsNullOrWhiteSpace(followUp.Text) && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
         {
             return null;
         }
@@ -312,6 +316,12 @@ public sealed partial class AiTuningFlow
         if (!await wikiConsent.EnsureConsentAsync(wiki, ct).ConfigureAwait(true))
         {
             chat.AddAssistantText(WikiConsentRefusedText);
+            return null;
+        }
+
+        // 이미지도 가려지지 않는다: 일반 대화와 같은 이미지 확인(가리는 대화)과 감사 기록. 위키 확인 뒤에 둬 보내지 않은 차례가 감사에 남지 않게 한다.
+        if (followUp.Images.Count > 0 && !await ConfirmAndAuditImagesAsync(followUp, route, context, scope.Masking, ct).ConfigureAwait(true))
+        {
             return null;
         }
 
@@ -351,13 +361,16 @@ public sealed partial class AiTuningFlow
             }
         }
 
+        var question = string.IsNullOrWhiteSpace(followUp.Text) ? WikiImageOnlyQuestion : followUp.Text;
         var input = new WikiPromptInput(
-            wiki.Mode, wiki.SkillName, followUp.Text, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
-            Masked: mask);
+            wiki.Mode, wiki.SkillName, question, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
+            Masked: mask, ImageCount: followUp.Images.Count);
         var prompt = session is null ? WikiPrompt.Build(input) : WikiPrompt.BuildFollowUp(input);
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
-        var request = new WikiRunRequest(wiki.Folder, wiki.Mode, prompt, session?.SessionId, TimeSpan.FromSeconds(seconds), wiki.Agent);
+        var request = new WikiRunRequest(
+            wiki.Folder, wiki.Mode, prompt, session?.SessionId, TimeSpan.FromSeconds(seconds), wiki.Agent,
+            followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)]);
         return new WikiTurn(wiki, request, generation, signature, scope.SqlDocumentActive)
         {
             ConnectionId = scope.ConnectionId,
@@ -529,8 +542,9 @@ public sealed partial class AiTuningFlow
         }
 
         // 되물음에 답한 차례면 처음 질문까지 함께 본다(「반품 조회해줘」 → 「기간은?」 → 「지난달」 도 실행을 바란 것이다).
-        var question = turn.AskedQuestion is { } asked ? asked + "\n" + followUp.Text : followUp.Text;
-        chat.BeginTurn(followUp.Text);
+        var said = string.IsNullOrWhiteSpace(followUp.Text) && followUp.Images.Count > 0 ? WikiImageOnlyQuestion : followUp.Text; // 이미지만 보낸 차례
+        var question = turn.AskedQuestion is { } asked ? asked + "\n" + said : said;
+        chat.BeginTurn(followUp.Text, followUp.Images);
         chat.Apply(new AiModelChosen(WikiHeader(turn.Wiki), AiTier.Main)); // 차례 머리에 작게: 어느 위키·방식으로 찾는지(글 조각이 이 줄에 붙지 않게 답 줄과 따로)
 
         var capture = new WikiCapture();

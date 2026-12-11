@@ -17,6 +17,25 @@ public sealed class WikiPromptAnswerTests
         Assert.Contains("```sql oranda", prompt, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(WikiMode.Skill, false)]
+    [InlineData(WikiMode.Index, false)]
+    [InlineData(WikiMode.Skill, true)]
+    public void Attached_images_add_a_short_section_in_every_prompt_shape(WikiMode mode, bool followUp)
+    {
+        var input = new WikiPromptInput(mode, "wiki-sql", "이 화면의 값", "Oracle", null, null, ImageCount: 2);
+        var prompt = followUp ? WikiPrompt.BuildFollowUp(input) : WikiPrompt.Build(input);
+
+        Assert.Contains(WikiPrompt.ImagesHeading + "\n- 사용자가 이미지 2장을 이 메시지에 함께 붙였다", prompt, StringComparison.Ordinal);
+        if (mode == WikiMode.Skill && !followUp)
+        {
+            Assert.StartsWith("/wiki-sql 이 화면의 값\n", prompt, StringComparison.Ordinal); // 스킬 호출은 그대로 첫 줄
+        }
+
+        var none = followUp ? WikiPrompt.BuildFollowUp(input with { ImageCount = 0 }) : WikiPrompt.Build(input with { ImageCount = 0 });
+        Assert.DoesNotContain(WikiPrompt.ImagesHeading, none, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Skill_prompt_needs_a_skill_name()
     {

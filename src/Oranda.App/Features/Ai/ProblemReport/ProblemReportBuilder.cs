@@ -401,6 +401,11 @@ public static partial class ProblemReportBuilder
             }
 
             Item(TurnMasking, L(turn.Masking ? Yes : No));
+            if (turn.ImageBytes.Count > 0)
+            {
+                Item(TurnImages, F(TurnImagesValue, turn.ImageBytes.Count, string.Join(", ", turn.ImageBytes.Select(b => b.ToString(CultureInfo.InvariantCulture)))));
+            }
+
             if (turn.InputTokens is not null || turn.OutputTokens is not null)
             {
                 Item(TurnTokens, (turn.InputTokens ?? 0).ToString(CultureInfo.InvariantCulture) + " / " + (turn.OutputTokens ?? 0).ToString(CultureInfo.InvariantCulture));
@@ -511,6 +516,7 @@ public static partial class ProblemReportBuilder
                 ["errorMessage"] = turn.ErrorMessage is null ? null : scrubber.Scrub(turn.ErrorMessage),
                 ["answerKind"] = turn.AnswerKind,
                 ["masking"] = turn.Masking,
+                ["imageBytes"] = new JsonArray([.. turn.ImageBytes.Select(b => (JsonNode?)JsonValue.Create(b))]),
                 ["inputTokens"] = turn.InputTokens,
                 ["outputTokens"] = turn.OutputTokens,
                 ["rawAnswer"] = turn.RawAnswer is null ? null : scrubber.Scrub(turn.RawAnswer),
