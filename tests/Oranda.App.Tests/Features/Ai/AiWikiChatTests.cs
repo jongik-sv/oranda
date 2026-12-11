@@ -938,6 +938,74 @@ public class AiWikiChatTests
     }
 
     [Fact]
+    public async Task The_same_statement_under_a_different_sources_comment_is_still_the_same_sql()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n/* 출처\n - 해석: 입사 = 입사일\n*/\n" + EmpSql + "\n```");
+        await h.SendAsync("이번 달 입사자");
+
+        h.Runner.Events = _ => FakeRunner.Answer(
+            "```sql oranda\n/* 출처\n - 해석: 입사 = 입사일자(다시 씀)\n*/\n" + EmpSql + ";\n```\n```binds oranda\n{\"FR_DD\":\"20260101\",\"TO_DD\":\"20260131\"}\n```", "wiki-1");
+        await h.SendAsync("올해 1월을 바인드 변수에 넣어줘");
+
+        Assert.Single(h.Tabs.Opened); // 출처 주석만 다르다: 새 탭을 열지 않는다
+        Assert.Contains("직전 탭 「이번 달 입사자」 의 바인드를 바꿨습니다: FR_DD=20260101, TO_DD=20260131", h.Texts);
+    }
+
+    /// <summary>추적 기록을 모으는 듣는 곳(시험 동안만 붙인다).</summary>
+    private sealed class CollectingListener : System.Diagnostics.TraceListener
+    {
+        private readonly List<string> _lines = [];
+
+        public IReadOnlyList<string> Lines
+        {
+            get
+            {
+                lock (_lines)
+                {
+                    return [.. _lines];
+                }
+            }
+        }
+
+        public override void Write(string? message) => Add(message);
+
+        public override void WriteLine(string? message) => Add(message);
+
+        private void Add(string? message)
+        {
+            lock (_lines)
+            {
+                _lines.Add(message ?? string.Empty);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_gate_that_dropped_the_editor_sql_is_traced_without_the_sql_text()
+    {
+        var listener = new CollectingListener();
+        System.Diagnostics.Trace.Listeners.Add(listener);
+        try
+        {
+            var h = new Harness { Mask = true };
+            await h.SendAsync("공장별 반품");
+
+            var h2 = new Harness { SqlDocumentActive = false };
+            await h2.SendAsync("공장별 반품");
+        }
+        finally
+        {
+            System.Diagnostics.Trace.Listeners.Remove(listener);
+        }
+
+        var wiki = listener.Lines.Where(l => l.Contains("[wiki] editor SQL:", StringComparison.Ordinal)).ToList();
+        Assert.Contains(wiki, l => l.Contains("[wiki] editor SQL: masking", StringComparison.Ordinal));
+        Assert.Contains(wiki, l => l.Contains("[wiki] editor SQL: other-document", StringComparison.Ordinal));
+        Assert.DoesNotContain(wiki, l => l.Contains("SELECT", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task A_changed_user_sql_opens_a_new_tab_and_names_the_tab_it_was_based_on()
     {
         var h = new Harness();

@@ -485,14 +485,23 @@ public sealed partial class AiTuningFlow
         }
     }
 
-    /// <summary>답의 SQL 이 직전 위키 탭의 지금 글과 같으면(공백·끝 표지 차이 무시) 그 탭. 아니면(탭이 없거나 닫힘) null.</summary>
+    /// <summary>
+    /// 답의 SQL 이 직전 위키 탭의 지금 글과 같은 문장이면 그 탭. 아니면(탭이 없거나 닫힘) null.
+    /// 맨 앞 출처 주석·공백·끝 표지 차이는 보지 않는다(위키가 같은 SQL 에 출처 주석만 달리 써 보내도 새 탭을 열지 않게).
+    /// </summary>
     private WikiLastTab? SameAsLastTab(WikiAnswerResult result, WikiTurn turn) =>
         turn.LastTab is { } last && result.Sql is { } sql && wikiTabs?.Snapshot(last.TabId) is { } snapshot
         && string.Equals(SqlShape(sql), SqlShape(snapshot.Text), StringComparison.Ordinal) ? last : null;
 
-    /// <summary>견줄 모양: 공백을 하나로, 끝의 <c>;</c>·<c>/</c> 와 공백을 뗀다.</summary>
-    private static string SqlShape(string sql) =>
-        string.Join(' ', sql.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd(' ', ';', '/');
+    /// <summary>
+    /// 견줄 모양: 한 문장이면 그 문장 글(문장 나누기가 앞 주석·끝 <c>;</c>·<c>/</c> 를 뗀다, 힌트 주석은 남는다), 아니면 글 전체. 공백은 하나로.
+    /// </summary>
+    private static string SqlShape(string sql)
+    {
+        var statements = StatementSplitter.Split(sql, SplitOptions.Default).Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
+        var text = statements.Count == 1 ? statements[0].Text : sql;
+        return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimEnd(' ', ';', '/');
+    }
 
     /// <summary>
     /// 바인드 값만 온 답(또는 같은 SQL)을 직전 위키 탭의 「바인드 변수」 목록에 넣는다(설계 결정 13). 새 탭은 열지 않는다.
