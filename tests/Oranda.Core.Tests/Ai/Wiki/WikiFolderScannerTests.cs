@@ -90,13 +90,72 @@ public sealed class WikiFolderScannerTests : IDisposable
         Assert.Equal(WikiMode.Index, scan.DefaultMode);
     }
 
-    [Fact]
-    public void Index_md_in_a_subfolder_does_not_count()
+    private void Index(string relative)
     {
-        Directory.CreateDirectory(Path.Combine(_dir, "pages"));
-        File.WriteAllText(Path.Combine(_dir, "pages", "index.md"), "# index\n");
+        var path = Path.Combine([_dir, .. relative.Split('/')]);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "# index\n");
+    }
 
-        Assert.False(_scanner.Scan(_dir).HasIndex);
+    [Fact]
+    public void Index_md_up_to_two_levels_down_is_found_top_level_first_then_by_path()
+    {
+        Index("modules/b/index.md");
+        Index("modules/a/INDEX.md");
+        Index("global/index.md");
+        Index("index.md");
+        Index("modules/a/deep/index.md"); // 세 단계 아래: 보지 않는다
+        Index("modules/a/notes.md");
+
+        var scan = _scanner.Scan(_dir);
+
+        Assert.Equal(["index.md", "global/index.md", "modules/a/INDEX.md", "modules/b/index.md"], scan.IndexFiles);
+        Assert.True(scan.HasIndex);
+        Assert.Equal("modules/a/INDEX.md", scan.FindIndex("modules/a/index.md"));
+        Assert.Equal("index.md", scan.FindIndex(null));
+        Assert.Null(scan.FindIndex("modules/c/index.md"));
+    }
+
+    [Fact]
+    public void Nested_index_only_wiki_can_attach_in_index_mode()
+    {
+        Index("global/vault/index.md");
+
+        var scan = _scanner.Scan(_dir);
+
+        Assert.Equal(["global/vault/index.md"], scan.IndexFiles);
+        Assert.True(scan.CanAttach);
+        Assert.Equal(WikiMode.Index, scan.DefaultMode);
+        Assert.Null(scan.FindIndex(null)); // 맨 위 index.md 는 없다
+    }
+
+    [Fact]
+    public void Hidden_folders_and_node_modules_are_not_searched()
+    {
+        Index(".git/index.md");
+        Index(".obsidian/x/index.md");
+        Index(".claude/skills/index.md");
+        Index("node_modules/pkg/index.md");
+        Index("pages/index.md");
+
+        Assert.Equal(["pages/index.md"], _scanner.Scan(_dir).IndexFiles);
+    }
+
+    [Fact]
+    public void Index_list_is_capped()
+    {
+        for (var i = 0; i < WikiFolderScanner.MaxIndexFiles + 5; i++)
+        {
+            Index($"m{i:D3}/index.md");
+        }
+
+        Index("index.md");
+
+        var files = _scanner.Scan(_dir).IndexFiles;
+
+        Assert.Equal(WikiFolderScanner.MaxIndexFiles, files.Count);
+        Assert.Equal("index.md", files[0]);
+        Assert.Equal("m000/index.md", files[1]);
     }
 
     [Fact]

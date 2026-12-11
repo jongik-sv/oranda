@@ -36,6 +36,30 @@ public sealed class WikiPromptAnswerTests
     }
 
     [Fact]
+    public void Index_prompt_starts_from_a_nested_index_file_relative_to_the_wiki_root()
+    {
+        var prompt = WikiPrompt.Build(new WikiPromptInput(WikiMode.Index, null, "공장별 반품", "Oracle", null, null, IndexPath: "modules/a/index.md"));
+
+        Assert.Contains("- modules/a/index.md: 이 질문의 시작 index.", prompt, StringComparison.Ordinal);
+        Assert.Contains("1. modules/a/index.md 를 읽고", prompt, StringComparison.Ordinal);
+        Assert.Contains("이 폴더(위키 맨 위) 기준", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("1. index.md 를 읽고", prompt, StringComparison.Ordinal);
+        Assert.EndsWith("[질문]\n공장별 반품\n", prompt, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("index.md")]
+    [InlineData("../x/index.md")]
+    public void Index_prompt_without_a_nested_start_file_is_unchanged(string? indexPath)
+    {
+        var plain = WikiPrompt.Build(new WikiPromptInput(WikiMode.Index, null, "q", null, null, null));
+
+        Assert.Equal(plain, WikiPrompt.Build(new WikiPromptInput(WikiMode.Index, null, "q", null, null, null, IndexPath: indexPath)));
+        Assert.Contains("- index.md: 모든 페이지의 링크와 한 줄 요약. 여기서 시작한다.", plain, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Oranda_block_wins_over_a_later_plain_sql_block()
     {
         var result = WikiAnswer.Read("근거\n```sql oranda\nSELECT A FROM T;\n```\n참고\n```sql\nDELETE FROM T\n```\n");

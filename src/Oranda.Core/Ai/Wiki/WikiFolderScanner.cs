@@ -6,7 +6,8 @@ namespace Oranda.Core.Ai.Wiki;
 
 /// <summary>
 /// 위키 폴더를 살핀다(설계 2026-12-10-llm-wiki-connection §2). <c>.claude/skills/&lt;이름&gt;/SKILL.md</c>(Claude Code)·
-/// <c>.agents/skills/&lt;이름&gt;/SKILL.md</c>(Codex) 스킬과 맨 위 <c>index.md</c> 를 찾는다.
+/// <c>.agents/skills/&lt;이름&gt;/SKILL.md</c>(Codex) 스킬과, 맨 위부터 두 단계 아래 폴더까지의 <c>index.md</c> 를 찾는다
+/// (사용자 결정 2026-12-11: 스킬은 맨 위에, index.md 는 <c>modules/&lt;x&gt;/index.md</c> 처럼 하위 폴더에만 있는 위키도 있다).
 /// 폴더가 없거나 읽을 수 없으면 빈 결과를 돌려주고 예외를 내지 않는다. 스킬 하나를 읽지 못해도 나머지는 돌려준다.
 /// 위키 밖을 가리키는 심볼릭 링크(폴더·SKILL.md)는 따라가지 않는다. 1 MiB 를 넘는 SKILL.md 는 건너뛴다.
 /// </summary>
@@ -16,7 +17,15 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
     /// <summary>SKILL.md 크기 상한(바이트). 넘으면 건너뛴다.</summary>
     public const long MaxSkillFileBytes = 1024 * 1024;
 
+    /// <summary>찾는 index.md 의 최대 개수. 넘으면 앞의 것(맨 위 → 경로 순)만 둔다.</summary>
+    public const int MaxIndexFiles = 50;
+
+    /// <summary>index.md 를 찾을 하위 폴더 깊이(맨 위 = 0).</summary>
+    public const int MaxIndexDepth = 2;
+
     private const int MaxLinkDepth = 40;
+
+    private const string IndexFileName = "index.md";
 
     private static readonly string[] SqlWords = ["sql", "쿼리", "query"];
 
@@ -32,12 +41,12 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or System.Security.SecurityException)
         {
-            return new WikiFolderScan(folder ?? string.Empty, [], false);
+            return new WikiFolderScan(folder ?? string.Empty, [], []);
         }
 
         if (!SafeDirectoryExists(root))
         {
-            return new WikiFolderScan(root, [], false);
+            return new WikiFolderScan(root, [], []);
         }
 
         var context = new ScanContext(root);
@@ -52,7 +61,7 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
             .ThenBy(s => s.SkillFilePath, StringComparer.Ordinal)
             .ToList();
 
-        return new WikiFolderScan(root, ordered, HasIndexFile(root));
+        return new WikiFolderScan(root, ordered, FindIndexFiles(context));
     }
 
     /// <summary>이름이나 설명에 sql·쿼리·query 가 들었다(대소문자 무시). 이런 스킬을 앞에 둔다.</summary>
@@ -82,15 +91,52 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
         }
     }
 
-    private static bool HasIndexFile(string root)
+    /// <summary>
+    /// 맨 위와 <see cref="MaxIndexDepth"/> 단계 아래 폴더까지의 index.md(대소문자 무시)를 상대 경로로 모은다. 숨은 폴더(<c>.</c> 로 시작)·<c>node_modules</c>·
+    /// 위키 밖을 가리키는 링크 폴더는 들어가지 않는다. 맨 위의 것이 먼저, 그다음 경로 순으로 <see cref="MaxIndexFiles"/> 개까지.
+    /// 읽지 못하는 폴더는 건너뛴다.
+    /// </summary>
+    private static List<string> FindIndexFiles(ScanContext context)
     {
-        try
+        var found = new List<string>();
+        Walk([], 0);
+        return found
+            .OrderBy(p => WikiIndexPath.IsTopLevel(p) ? 0 : 1)
+            .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p, StringComparer.Ordinal)
+            .Take(MaxIndexFiles)
+            .ToList();
+
+        void Walk(string[] segments, int depth)
         {
-            return Directory.EnumerateFiles(root).Any(f => string.Equals(Path.GetFileName(f), "index.md", StringComparison.OrdinalIgnoreCase));
-        }
-        catch (Exception ex) when (IsIoFailure(ex))
-        {
-            return false;
+            var dir = Path.Combine([context.Root, .. segments]);
+            try
+            {
+                found.AddRange(Directory.EnumerateFiles(dir)
+                    .Select(Path.GetFileName)
+                    .Where(n => string.Equals(n, IndexFileName, StringComparison.OrdinalIgnoreCase))
+                    .Where(n => context.IsInside(Path.Combine(dir, n!), [.. segments, n!]))
+                    .Select(n => string.Join('/', [.. segments, n!])));
+                if (depth >= MaxIndexDepth)
+                {
+                    return;
+                }
+
+                foreach (var child in Directory.EnumerateDirectories(dir).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToList())
+                {
+                    if (child.StartsWith('.') || string.Equals(child, "node_modules", StringComparison.OrdinalIgnoreCase)
+                        || !context.IsInside(Path.Combine(dir, child), [.. segments, child]))
+                    {
+                        continue;
+                    }
+
+                    Walk([.. segments, child], depth + 1);
+                }
+            }
+            catch (Exception ex) when (IsIoFailure(ex))
+            {
+                // 이 폴더만 건너뛴다.
+            }
         }
     }
 

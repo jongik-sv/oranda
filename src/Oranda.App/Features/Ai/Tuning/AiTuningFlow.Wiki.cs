@@ -221,8 +221,16 @@ public sealed partial class AiTuningFlow
         }
 
         // 확인을 기다리는 사이 대화·위키·보낼 곳이 바뀌었으면 보내지 않는다(확인한 위키와 다른 곳으로 나가지 않게).
-        if (generation != chat.ConversationGeneration || IsRunning || ActiveWiki(scope.ConnectionId) is not { } now || !SameWiki(now, wiki))
+        // 같은 위키(id)면 확인 중에 고친 항목(다시 고른 방식·스킬·index 파일)을 다시 읽어 쓴다.
+        if (generation != chat.ConversationGeneration || IsRunning || ActiveWiki(scope.ConnectionId) is not { } now || now.Id != wiki.Id)
         {
+            return null;
+        }
+
+        wiki = now;
+        if (wiki.Mode == WikiMode.Skill && string.IsNullOrWhiteSpace(wiki.SkillName))
+        {
+            chat.AddAssistantText(WikiSkillMissingText);
             return null;
         }
 
@@ -242,7 +250,7 @@ public sealed partial class AiTuningFlow
                 editorSql = statement.Text;
             }
 
-            prompt = WikiPrompt.Build(new WikiPromptInput(wiki.Mode, wiki.SkillName, followUp.Text, scope.Dbms?.ToString(), scope.Schema, editorSql));
+            prompt = WikiPrompt.Build(new WikiPromptInput(wiki.Mode, wiki.SkillName, followUp.Text, scope.Dbms?.ToString(), scope.Schema, editorSql, IndexPath: wiki.IndexPath));
         }
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
@@ -288,7 +296,7 @@ public sealed partial class AiTuningFlow
 
     /// <summary>차례 머리 한 줄: 「위키 「이름」 · ① /스킬 로 찾는 중…」.</summary>
     private static string WikiHeader(AiWikiEntry wiki) =>
-        "위키 「" + wiki.Name + "」 · " + (wiki.Mode == WikiMode.Skill ? "① /" + (wiki.SkillName ?? string.Empty).Trim().TrimStart('/') : "② index.md") + " 로 찾는 중…";
+        "위키 「" + wiki.Name + "」 · " + (wiki.Mode == WikiMode.Skill ? "① /" + (wiki.SkillName ?? string.Empty).Trim().TrimStart('/') : "② " + (wiki.IndexPath ?? "index.md")) + " 로 찾는 중…";
 
     /// <summary>
     /// 실행기의 사건을 대화 창에 넘기면서 세션 id 와 답 전체 글을 따로 받아 둔다. 세션 id 는 대화 창에 넘기지 않는다:

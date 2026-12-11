@@ -82,8 +82,8 @@ public sealed partial class AiChatViewModel
     }
 
     /// <summary>
-    /// 칩 메뉴: 등록한 위키(켜진 것에 체크) · 위키 없이 · 구분선 · 위키 붙이기… · (켜진 위키가 있으면) 방식 바꾸기(두 방식이 다 될 때만) · 이 위키 지우기.
-    /// 방식 바꾸기를 보일지 정하려고 켜진 위키 폴더를 살핀다(메뉴를 열 때 한 번).
+    /// 칩 메뉴: 등록한 위키(켜진 것에 체크) · 위키 없이 · 구분선 · 위키 붙이기… · (켜진 위키가 있으면) 방식 바꾸기… · 이 위키 지우기.
+    /// 방식 바꾸기…는 방식 고르기 창을 다시 여는 것이라 늘 보인다(메뉴를 열 때 폴더를 살피지 않는다; 쓸 수 없는 방식은 창에서 꺼져 보인다).
     /// </summary>
     public IReadOnlyList<WikiMenuChoice> BuildWikiMenu()
     {
@@ -96,12 +96,7 @@ public sealed partial class AiChatViewModel
         items.Add(new WikiMenuChoice(WikiMenuAction.Attach, WikiText.L(WikiText.MenuAttach)));
         if (active is not null)
         {
-            if (_wiki?.CanSwitchMode(active) == true)
-            {
-                var header = active.Mode == WikiMode.Skill ? WikiText.MenuSwitchToIndex : WikiText.MenuSwitchToSkill;
-                items.Add(new WikiMenuChoice(WikiMenuAction.SwitchMode, WikiText.L(header), active.Id));
-            }
-
+            items.Add(new WikiMenuChoice(WikiMenuAction.SwitchMode, WikiText.L(WikiText.MenuSwitchMode), active.Id));
             items.Add(new WikiMenuChoice(WikiMenuAction.Remove, WikiText.L(WikiText.MenuRemove), active.Id));
         }
 
@@ -162,7 +157,7 @@ public sealed partial class AiChatViewModel
         }
         else if (result.Entry is { } entry)
         {
-            AddAssistantText(WikiText.F(WikiText.Attached, entry.Name, WikiText.Mode(entry.Mode, entry.SkillName)));
+            AddAssistantText(WikiText.F(WikiText.Attached, entry.Name, WikiText.Mode(entry.Mode, entry.SkillName, entry.IndexPath)));
         }
     }
 

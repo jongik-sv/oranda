@@ -15,7 +15,7 @@ public enum WikiMenuAction
     /// <summary>위키 붙이기…(폴더 고르기).</summary>
     Attach,
 
-    /// <summary>켜진 위키의 방식 바꾸기(① ⇄ ②).</summary>
+    /// <summary>켜진 위키의 방식 바꾸기…(방식 고르기 창을 다시 연다).</summary>
     SwitchMode,
 
     /// <summary>켜진 위키 지우기.</summary>

@@ -11,7 +11,7 @@ using Oranda.Testing;
 
 namespace Oranda.App.Tests.Features.Ai.Wiki;
 
-/// <summary>AI 대화의 위키 칩과 붙이기 흐름(설계 2026-12-10-llm-wiki-connection §4): 살피기 · 스킬 고르기 · 확인 · 저장 · 다시 확인.</summary>
+/// <summary>AI 대화의 위키 칩과 붙이기 흐름(설계 2026-12-10-llm-wiki-connection §4): 살피기 · 방식 고르기 · 확인 · 저장 · 다시 확인.</summary>
 public class WikiAttachTests
 {
     private const string Folder = "/wikis/sample-wiki";
@@ -26,12 +26,14 @@ public class WikiAttachTests
 
         public int Count { get; private set; }
 
-        public void Set(string folder, bool hasIndex, params WikiSkill[] skills) => Scans[folder] = new WikiFolderScan(folder, skills, hasIndex);
+        public void Set(string folder, bool hasIndex, params WikiSkill[] skills) => Scans[folder] = new WikiFolderScan(folder, skills, hasIndex ? ["index.md"] : []);
+
+        public void SetIndexes(string folder, string[] indexFiles, params WikiSkill[] skills) => Scans[folder] = new WikiFolderScan(folder, skills, indexFiles);
 
         public WikiFolderScan Scan(string folder)
         {
             Count++;
-            return Scans.TryGetValue(folder, out var scan) ? scan : new WikiFolderScan(folder, [], false);
+            return Scans.TryGetValue(folder, out var scan) ? scan : new WikiFolderScan(folder, [], []);
         }
     }
 
@@ -39,20 +41,23 @@ public class WikiAttachTests
     {
         public string? Folder { get; set; }
 
-        public Func<WikiFolderScan, WikiSkill?> Choose { get; set; } = scan => scan.Skills.FirstOrDefault(s => s.Agent == WikiAgentKind.ClaudeCode);
+        /// <summary>방식 고르기 창의 답. 기본은 진짜 창 모델이 미리 고른 것을 그대로 「다음」.</summary>
+        public Func<WikiMethodRequest, WikiMethodChoice?> Choose { get; set; } = request => new WikiMethodDialogViewModel(request).Choice;
 
         public bool Confirm { get; set; } = true;
 
-        public int ChooseCount { get; private set; }
+        public List<WikiMethodRequest> MethodRequests { get; } = [];
+
+        public int ChooseCount => MethodRequests.Count;
 
         public List<WikiConsentRequest> Requests { get; } = [];
 
         public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult(Folder);
 
-        public Task<WikiSkill?> ChooseSkillAsync(WikiFolderScan scan, CancellationToken ct)
+        public Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct)
         {
-            ChooseCount++;
-            return Task.FromResult(Choose(scan));
+            MethodRequests.Add(request);
+            return Task.FromResult(Choose(request));
         }
 
         public Task<bool> ConfirmAsync(WikiConsentRequest request, CancellationToken ct)
@@ -118,7 +123,7 @@ public class WikiAttachTests
         Assert.True(menu[0].IsChecked);
         Assert.Equal("sample-wiki", menu[0].Header);
         Assert.False(menu[1].IsChecked);
-        Assert.Equal("방식 바꾸기: ② index.md", menu[4].Header);
+        Assert.Equal("방식 바꾸기…", menu[4].Header);
 
         // 위키 없이 → 칩이 「위키 ▾」 로, 「위키 없이」 에 체크.
         await rig.Vm.RunWikiMenuAsync(menu[1]);
@@ -134,12 +139,14 @@ public class WikiAttachTests
     }
 
     [Fact]
-    public async Task Switch_mode_is_offered_only_when_both_methods_work_and_remove_turns_the_chip_off()
+    public async Task Switch_mode_is_offered_for_the_active_wiki_without_scanning_and_remove_turns_the_chip_off()
     {
         var rig = Make();
         rig.Scanner.Set(Folder, hasIndex: false, Skill("sql"));
         await rig.Vm.AttachWikiFolderAsync(Folder);
-        Assert.DoesNotContain(rig.Vm.BuildWikiMenu(), c => c.Action == WikiMenuAction.SwitchMode);
+        var scans = rig.Scanner.Count;
+        Assert.Contains(rig.Vm.BuildWikiMenu(), c => c.Action == WikiMenuAction.SwitchMode);
+        Assert.Equal(scans, rig.Scanner.Count); // 메뉴를 열 때 폴더를 살피지 않는다
 
         await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Remove));
         Assert.Empty(rig.Wiki.Entries);
@@ -148,21 +155,35 @@ public class WikiAttachTests
     }
 
     [Fact]
-    public async Task Switching_from_skill_to_index_asks_again_and_saves_the_new_fingerprint()
+    public async Task Switch_mode_reopens_the_chooser_preselected_and_asks_again_for_a_new_choice()
     {
         var rig = Make();
-        rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"));
+        rig.Scanner.SetIndexes(Folder, ["index.md", "modules/a/index.md"], Skill("sql"));
         await rig.Vm.AttachWikiFolderAsync(Folder);
+        Assert.Equal(WikiMode.Skill, rig.Wiki.Entries[0].Mode);
 
+        rig.Dialogs.Choose = _ => new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md");
         await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.SwitchMode));
 
+        var asked = rig.Dialogs.MethodRequests[^1];
+        Assert.Equal((WikiMode.Skill, "sql"), (asked.Mode, asked.SkillName)); // 지금 방식으로 미리 고른다
         var entry = Assert.Single(rig.Wiki.Entries);
-        Assert.Equal(WikiMode.Index, entry.Mode);
-        Assert.Null(entry.SkillName);
-        Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Index, null), entry.ConsentHash);
+        Assert.Equal((WikiMode.Index, (string?)null, "modules/a/index.md"), (entry.Mode, entry.SkillName, entry.IndexPath));
+        Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Index, null, "modules/a/index.md"), entry.ConsentHash);
         Assert.Equal(2, rig.Dialogs.Requests.Count);
         Assert.Equal(WikiAttachFlow.IndexTools, rig.Dialogs.Requests[^1].Tools);
-        Assert.Equal("방식 바꾸기: ① 스킬", rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.SwitchMode).Header);
+        Assert.Equal("modules/a/index.md", rig.Dialogs.Requests[^1].IndexPath);
+
+        // 다시 열면 고른 index 파일로 미리 고르고, 같은 것을 고르면 다시 묻지 않는다.
+        rig.Dialogs.Choose = request => new WikiMethodDialogViewModel(request).Choice;
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.SwitchMode));
+        Assert.Equal((WikiMode.Index, "modules/a/index.md"), (rig.Dialogs.MethodRequests[^1].Mode, rig.Dialogs.MethodRequests[^1].IndexPath));
+        Assert.Equal(2, rig.Dialogs.Requests.Count);
+
+        // 취소하면 그대로다.
+        rig.Dialogs.Choose = _ => null;
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.SwitchMode));
+        Assert.Equal(entry, rig.Wiki.Entries[0]);
     }
 
     [Fact]
@@ -250,7 +271,7 @@ public class WikiAttachTests
     }
 
     [Fact]
-    public async Task One_skill_is_used_without_the_chooser_and_consent_is_saved_with_its_fingerprint()
+    public async Task The_chooser_opens_even_for_one_skill_and_consent_is_saved_with_its_fingerprint()
     {
         var rig = Make();
         var sql = Skill("sql");
@@ -259,7 +280,7 @@ public class WikiAttachTests
 
         var result = await rig.Flow.AttachAsync(null, null, CancellationToken.None);
 
-        Assert.Equal(0, rig.Dialogs.ChooseCount);
+        Assert.Equal(1, rig.Dialogs.ChooseCount);
         var request = Assert.Single(rig.Dialogs.Requests);
         Assert.Equal((Folder, WikiMode.Skill, "sql"), (request.Folder, request.Mode, request.SkillName));
         Assert.Equal(["Read", "Grep", "Glob", "Bash", "Write"], request.Tools);
@@ -276,18 +297,18 @@ public class WikiAttachTests
         var rig = Make();
         var report = Skill("report-sql");
         rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"), report, Skill("codex-sql", agent: WikiAgentKind.Codex));
-        rig.Dialogs.Choose = scan => scan.Skills.Single(s => s.Name == "report-sql");
+        rig.Dialogs.Choose = request => new WikiMethodChoice(WikiMode.Skill, request.Scan.Skills.Single(s => s.Name == "report-sql"), null);
 
         await rig.Flow.AttachAsync(Folder, null, CancellationToken.None);
 
         Assert.Equal(1, rig.Dialogs.ChooseCount);
         Assert.Equal("report-sql", Assert.Single(rig.Wiki.Entries).SkillName);
 
-        // 고를 수 있는 Claude Code 스킬이 하나뿐이면 Codex 스킬이 있어도 고르기 창 없이 그것을 쓴다.
+        // Codex 스킬이 앞에 있어도 고르기 창은 Claude Code 스킬을 미리 고른다.
         var single = Make();
         single.Scanner.Set(Other, hasIndex: false, Skill("codex-sql", agent: WikiAgentKind.Codex), Skill("sql"));
         await single.Flow.AttachAsync(Other, null, CancellationToken.None);
-        Assert.Equal(0, single.Dialogs.ChooseCount);
+        Assert.Equal(1, single.Dialogs.ChooseCount);
         Assert.Equal(("sql", WikiAgentKind.ClaudeCode), (single.Wiki.Entries[0].SkillName, single.Wiki.Entries[0].Agent));
 
         // Codex 스킬뿐이고 index.md 가 없으면 붙이지 않는다.
@@ -297,20 +318,156 @@ public class WikiAttachTests
         Assert.Null(result.Entry);
         Assert.Equal(WikiText.CodexOnly, result.Message);
         Assert.Empty(codex.Wiki.Entries);
+        Assert.Equal(0, codex.Dialogs.ChooseCount);
     }
+
+    // ---- 방식 고르기 창 모델 ------------------------------------------------------------------
 
     [Fact]
     public void The_chooser_lists_codex_skills_disabled_and_preselects_the_first_claude_skill()
     {
-        var scan = new WikiFolderScan(Folder, [Skill("codex-sql", agent: WikiAgentKind.Codex), Skill("sql"), Skill("notes", description: "")], true);
-        var model = new WikiSkillDialogViewModel(scan);
+        var scan = new WikiFolderScan(Folder, [Skill("codex-sql", agent: WikiAgentKind.Codex), Skill("sql"), Skill("notes", description: "")], ["index.md"]);
+        var model = new WikiMethodDialogViewModel(new WikiMethodRequest(scan));
 
-        Assert.Equal(["/codex-sql", "/sql", "/notes"], model.Choices.Select(c => c.Name));
-        Assert.False(model.Choices[0].IsSelectable);
-        Assert.Equal("Codex 는 다음 단계", model.Choices[0].Note);
-        Assert.Equal("/sql", model.Selected?.Name);
-        model.Selected = model.Choices[0];
-        Assert.False(model.ChooseCommand.CanExecute(null));
+        Assert.Equal(["/codex-sql", "/sql", "/notes"], model.SkillChoices.Select(c => c.Name));
+        Assert.False(model.SkillChoices[0].IsSelectable);
+        Assert.Equal("Codex 는 다음 단계", model.SkillChoices[0].Note);
+        Assert.Equal("/sql", model.SelectedSkill?.Name);
+        Assert.True(model.IsSkillSelected);
+        Assert.Equal("질문을 SQL 로 바꾼다", model.SelectedSkillDescription);
+        Assert.Equal(new WikiMethodChoice(WikiMode.Skill, scan.Skills[1], null), model.Choice);
+
+        // Codex 스킬은 골라도 넘어가지 않는다.
+        model.SelectedSkill = model.SkillChoices[0];
+        Assert.False(model.NextCommand.CanExecute(null));
+        Assert.Null(model.Choice);
+    }
+
+    [Fact]
+    public void Both_rows_are_enabled_with_their_tool_notes_and_switching_rows_changes_the_result()
+    {
+        var sql = Skill("sql");
+        var scan = new WikiFolderScan(Folder, [sql], ["index.md", "modules/a/index.md"]);
+        var model = new WikiMethodDialogViewModel(new WikiMethodRequest(scan));
+        WikiMethodChoice? closed = null;
+        model.CloseRequested += (_, c) => closed = c;
+
+        Assert.True(model.CanUseSkill && model.CanUseIndex);
+        Assert.Equal("실행·쓰기 포함(Read·Grep·Glob·Bash·Write)", model.SkillNote);
+        Assert.Equal("읽기만(Read·Grep·Glob)", model.IndexNote);
+        Assert.Equal(["index.md", "modules/a/index.md"], model.IndexChoices);
+        Assert.Equal("index.md", model.SelectedIndex);
+
+        model.IsIndexSelected = true;
+        model.IsSkillSelected = false; // 라디오 그룹이 다른 단추를 끄며 넣는 false 는 무시한다
+        Assert.Equal(WikiMode.Index, model.Mode);
+        model.SelectedIndex = "modules/a/index.md";
+        Assert.True(model.NextCommand.CanExecute(null));
+        model.NextCommand.Execute(null);
+        Assert.Equal(new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md"), closed);
+
+        model.CancelCommand.Execute(null);
+        Assert.Null(closed);
+    }
+
+    [Fact]
+    public void A_missing_method_is_disabled_with_a_reason_and_the_other_one_is_chosen()
+    {
+        var indexOnly = new WikiMethodDialogViewModel(new WikiMethodRequest(new WikiFolderScan(Folder, [], ["modules/a/index.md"]), WikiMode.Skill, "sql"));
+        Assert.False(indexOnly.CanUseSkill);
+        Assert.False(indexOnly.HasSkillChoices);
+        Assert.Equal("스킬 없음", indexOnly.SkillNote);
+        Assert.Equal(WikiMode.Index, indexOnly.Mode);
+        indexOnly.IsSkillSelected = true; // 꺼진 줄은 고를 수 없다
+        Assert.Equal(WikiMode.Index, indexOnly.Mode);
+        Assert.Equal(new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md"), indexOnly.Choice);
+
+        var skillOnly = new WikiMethodDialogViewModel(new WikiMethodRequest(new WikiFolderScan(Folder, [Skill("sql")], []), WikiMode.Index));
+        Assert.False(skillOnly.CanUseIndex);
+        Assert.Equal("index.md 없음", skillOnly.IndexNote);
+        Assert.Equal(WikiMode.Skill, skillOnly.Mode);
+
+        var codexOnly = new WikiMethodDialogViewModel(new WikiMethodRequest(new WikiFolderScan(Folder, [Skill("codex-sql", agent: WikiAgentKind.Codex)], ["index.md"])));
+        Assert.False(codexOnly.CanUseSkill);
+        Assert.Equal("Codex 는 다음 단계", codexOnly.SkillNote);
+        Assert.Equal(WikiMode.Index, codexOnly.Mode);
+    }
+
+    [Fact]
+    public void The_chooser_preselects_the_given_skill_and_index_file()
+    {
+        var scan = new WikiFolderScan(Folder, [Skill("sql"), Skill("report-sql")], ["index.md", "modules/a/index.md", "modules/b/index.md"]);
+
+        var skill = new WikiMethodDialogViewModel(new WikiMethodRequest(scan, WikiMode.Skill, "report-sql", Reason: "까닭"));
+        Assert.Equal(("/report-sql", WikiMode.Skill), (skill.SelectedSkill?.Name, skill.Mode));
+        Assert.True(skill.HasReason);
+
+        var index = new WikiMethodDialogViewModel(new WikiMethodRequest(scan, WikiMode.Index, null, "modules/b/index.md"));
+        Assert.Equal((WikiMode.Index, "modules/b/index.md"), (index.Mode, index.SelectedIndex));
+        Assert.False(index.HasReason);
+
+        // 옛 항목(index 파일 없음 = 맨 위)과 사라진 파일은 맨 위 / 첫 파일로.
+        Assert.Equal("index.md", new WikiMethodDialogViewModel(new WikiMethodRequest(scan, WikiMode.Index)).SelectedIndex);
+        Assert.Equal("index.md", new WikiMethodDialogViewModel(new WikiMethodRequest(scan, WikiMode.Index, null, "modules/z/index.md")).SelectedIndex);
+    }
+
+    [Fact]
+    public Task The_chooser_window_shows_both_rows() => HeadlessHost.Run(async () =>
+    {
+        var scan = new WikiFolderScan(Folder, [Skill("sql"), Skill("codex-sql", agent: WikiAgentKind.Codex)], ["modules/a/index.md"]);
+        var model = new WikiMethodDialogViewModel(new WikiMethodRequest(scan));
+        var window = new WikiMethodDialog { DataContext = model };
+        window.Show();
+        await Task.Yield();
+
+        Assert.True(window.FindControl<RadioButton>("SkillRadio")!.IsChecked);
+        Assert.False(window.FindControl<RadioButton>("IndexRadio")!.IsChecked);
+        Assert.True(window.FindControl<ComboBox>("SkillCombo")!.IsEnabled);
+        Assert.False(window.FindControl<ComboBox>("IndexCombo")!.IsEnabled);
+        Assert.Equal("읽기만(Read·Grep·Glob)", window.FindControl<TextBlock>("IndexNoteText")!.Text);
+
+        window.FindControl<RadioButton>("IndexRadio")!.IsChecked = true;
+        await HeadlessHost.WaitUntil(() => model.Mode == WikiMode.Index && window.FindControl<ComboBox>("IndexCombo")!.IsEnabled);
+        Assert.False(window.FindControl<RadioButton>("SkillRadio")!.IsChecked);
+        window.Close();
+    });
+
+    // ---- 붙이기(이어서) ------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Cancelling_the_chooser_attaches_nothing_and_asks_no_consent()
+    {
+        var rig = Make();
+        rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"));
+        rig.Dialogs.Choose = _ => null;
+
+        var result = await rig.Flow.AttachAsync(Folder, null, CancellationToken.None);
+
+        Assert.Same(WikiAttachResult.Cancelled, result);
+        Assert.Empty(rig.Dialogs.Requests);
+        Assert.Empty(rig.Wiki.Entries);
+    }
+
+    [Fact]
+    public async Task A_nested_index_file_chosen_in_the_chooser_is_confirmed_and_saved()
+    {
+        var rig = Make();
+        rig.Scanner.SetIndexes(Folder, ["global/vault/index.md", "modules/a/index.md"], Skill("sql"));
+        rig.Dialogs.Choose = _ => new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md");
+
+        await rig.Vm.AttachWikiFolderAsync(Folder);
+
+        var request = Assert.Single(rig.Dialogs.Requests);
+        Assert.Equal((WikiMode.Index, (string?)null, "modules/a/index.md"), (request.Mode, request.SkillName, request.IndexPath));
+        Assert.Equal("② modules/a/index.md", new WikiConsentViewModel(request).ModeText);
+        var entry = Assert.Single(rig.Wiki.Entries);
+        Assert.Equal((WikiMode.Index, "modules/a/index.md"), (entry.Mode, entry.IndexPath));
+        Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Index, null, "modules/a/index.md"), entry.ConsentHash);
+        Assert.Contains("② modules/a/index.md", Assert.IsType<ChatAssistantEntry>(rig.Vm.Entries[^1]).Text, StringComparison.Ordinal);
+
+        // 지문이 같으면 보내기 전에 묻지 않는다.
+        Assert.True(await rig.Flow.EnsureConsentAsync(entry, CancellationToken.None));
+        Assert.Single(rig.Dialogs.Requests);
     }
 
     [Fact]
@@ -353,9 +510,12 @@ public class WikiAttachTests
         var first = (await rig.Flow.AttachAsync(Folder, null, CancellationToken.None)).Entry!;
         await rig.Flow.AttachAsync(Other, null, CancellationToken.None);
 
-        rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"));
+        var sql = Skill("sql");
+        rig.Scanner.Set(Folder, hasIndex: true, sql);
+        rig.Dialogs.Choose = _ => new WikiMethodChoice(WikiMode.Skill, sql, null);
         var again = (await rig.Flow.AttachAsync(Folder, null, CancellationToken.None)).Entry!;
 
+        Assert.Equal(WikiMode.Index, rig.Dialogs.MethodRequests[^1].Mode); // 붙어 있던 방식으로 미리 고른다
         Assert.Equal(2, rig.Wiki.Entries.Count);
         Assert.Equal((first.Id, first.Name), (again.Id, again.Name));
         Assert.Equal((WikiMode.Skill, "sql"), (again.Mode, again.SkillName));
@@ -395,7 +555,7 @@ public class WikiAttachTests
     }
 
     [Fact]
-    public async Task EnsureConsent_offers_index_when_the_skill_is_gone_and_fails_when_nothing_is_left()
+    public async Task EnsureConsent_reopens_the_chooser_when_the_skill_is_gone_and_fails_when_nothing_is_left()
     {
         var rig = Make();
         rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"));
@@ -403,15 +563,50 @@ public class WikiAttachTests
 
         rig.Scanner.Set(Folder, hasIndex: true);
         Assert.True(await rig.Flow.EnsureConsentAsync(entry, CancellationToken.None));
+        Assert.Equal("스킬 /sql 을 찾지 못했습니다. 방식을 다시 고르세요.", rig.Dialogs.MethodRequests[^1].Reason);
         var request = rig.Dialogs.Requests[^1];
         Assert.Equal(WikiMode.Index, request.Mode);
-        Assert.Equal("스킬 /sql 을 찾지 못해 index.md 방식으로 붙입니다.", request.Reason);
-        Assert.Equal((WikiMode.Index, (string?)null), (rig.Wiki.Entries[0].Mode, rig.Wiki.Entries[0].SkillName));
+        Assert.Equal("스킬 /sql 을 찾지 못했습니다. 방식을 다시 고르세요.", request.Reason);
+        Assert.Equal((WikiMode.Index, (string?)null, "index.md"), (rig.Wiki.Entries[0].Mode, rig.Wiki.Entries[0].SkillName, rig.Wiki.Entries[0].IndexPath));
 
         rig.Scanner.Set(Folder, hasIndex: false);
-        var asked = rig.Dialogs.Requests.Count;
+        var asked = (rig.Dialogs.Requests.Count, rig.Dialogs.ChooseCount);
         Assert.False(await rig.Flow.EnsureConsentAsync(rig.Wiki.Entries[0], CancellationToken.None));
-        Assert.Equal(asked, rig.Dialogs.Requests.Count);
+        Assert.Equal(asked, (rig.Dialogs.Requests.Count, rig.Dialogs.ChooseCount));
+    }
+
+    [Fact]
+    public async Task EnsureConsent_reopens_the_chooser_when_the_index_file_is_gone_and_cancelling_refuses()
+    {
+        var rig = Make();
+        rig.Scanner.SetIndexes(Folder, ["modules/a/index.md", "modules/b/index.md"]);
+        rig.Dialogs.Choose = _ => new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md");
+        var entry = (await rig.Flow.AttachAsync(Folder, null, CancellationToken.None)).Entry!;
+
+        rig.Scanner.SetIndexes(Folder, ["modules/b/index.md"]);
+        rig.Dialogs.Choose = _ => null;
+        Assert.False(await rig.Flow.EnsureConsentAsync(entry, CancellationToken.None));
+        Assert.Equal("modules/a/index.md 을 찾지 못했습니다. 방식을 다시 고르세요.", rig.Dialogs.MethodRequests[^1].Reason);
+        Assert.Single(rig.Dialogs.Requests);
+        Assert.Equal("modules/a/index.md", rig.Wiki.Entries[0].IndexPath);
+
+        rig.Dialogs.Choose = request => new WikiMethodDialogViewModel(request).Choice;
+        Assert.True(await rig.Flow.EnsureConsentAsync(entry, CancellationToken.None));
+        Assert.Equal("modules/b/index.md", rig.Wiki.Entries[0].IndexPath);
+        Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Index, null, "modules/b/index.md"), rig.Wiki.Entries[0].ConsentHash);
+    }
+
+    [Fact]
+    public async Task EnsureConsent_keeps_an_old_index_entry_without_an_index_path_confirmed()
+    {
+        var rig = Make();
+        rig.Scanner.SetIndexes(Folder, ["index.md", "modules/a/index.md"]);
+        var old = new AiWikiEntry(Guid.NewGuid(), "sample-wiki", Folder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, WikiConsent.Fingerprint(Folder, WikiMode.Index, null));
+        await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = new AiWikiSettings { Entries = [old], ActiveId = old.Id } } });
+
+        Assert.True(await rig.Flow.EnsureConsentAsync(old, CancellationToken.None));
+        Assert.Empty(rig.Dialogs.Requests);
+        Assert.Equal(0, rig.Dialogs.ChooseCount);
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public sealed record WikiAttachResult(AiWikiEntry? Entry, string? Message)
 }
 
 /// <summary>
-/// AI 대화의 위키 칩 뒤의 일(설계 2026-12-10-llm-wiki-connection §4): 폴더 고르기 → 살피기 → 스킬 고르기 → 확인 창 → 설정 <c>ai.wiki</c> 에 저장.
+/// AI 대화의 위키 칩 뒤의 일(설계 2026-12-10-llm-wiki-connection §4): 폴더 고르기 → 살피기 → 방식 고르기(① 스킬 · ② index.md) → 확인 창 → 설정 <c>ai.wiki</c> 에 저장.
 /// 칩 메뉴의 켜기·끄기·방식 바꾸기·지우기와, 보내기 전 다시 확인(<see cref="EnsureConsentAsync"/>)도 여기서 한다.
 /// 설정은 <see cref="SettingsService"/> 로만 바꾼다(파일의 다른 섹션은 건드리지 않는다).
 /// </summary>
@@ -65,8 +65,10 @@ public sealed class WikiAttachFlow
 
     /// <summary>
     /// 「위키 붙이기…」·폴더 끌어 놓기. <paramref name="folder"/> 가 null 이면 폴더 고르기 창을 연다.
-    /// 같은 폴더를 다시 붙이면 새로 만들지 않고 그 항목(id·이름)을 고친다. 붙이면 그 위키를 <paramref name="connectionId"/> 접속에서만 켠다
-    /// (<see cref="AiWikiSettings.WithActive"/>, null = 접속 없음).
+    /// 살핀 뒤 방식 고르기 창(<see cref="IWikiDialogs.ChooseMethodAsync"/>)을 늘 띄우고(사용자 결정 2026-12-11), 고른 것으로 확인 창을 띄운다.
+    /// Claude Code 스킬도 index.md 도 없으면 창 없이 까닭을 돌려준다.
+    /// 같은 폴더를 다시 붙이면 새로 만들지 않고 그 항목(id·이름)을 고친다(고르기 창은 그 항목의 방식으로 미리 고른다).
+    /// 붙이면 그 위키를 <paramref name="connectionId"/> 접속에서만 켠다(<see cref="AiWikiSettings.WithActive"/>, null = 접속 없음).
     /// </summary>
     public async Task<WikiAttachResult> AttachAsync(string? folder, Guid? connectionId, CancellationToken ct)
     {
@@ -77,30 +79,23 @@ public sealed class WikiAttachFlow
         }
 
         var scan = await ScanAsync(folder, ct).ConfigureAwait(true);
-        var claude = scan.Skills.Where(s => s.Agent == WikiAgentKind.ClaudeCode).ToList();
-        WikiMode mode;
-        WikiSkill? skill = null;
-        if (claude.Count > 0)
-        {
-            mode = WikiMode.Skill;
-            skill = claude.Count == 1 ? claude[0] : await _dialogs.ChooseSkillAsync(scan, ct).ConfigureAwait(true);
-            if (skill is null)
-            {
-                return WikiAttachResult.Cancelled;
-            }
-        }
-        else if (scan.HasIndex)
-        {
-            mode = WikiMode.Index;
-        }
-        else
+        if (!scan.HasClaudeSkill && !scan.HasIndex)
         {
             return new WikiAttachResult(null, scan.Skills.Count > 0
                 ? WikiText.L(WikiText.CodexOnly)
                 : WikiText.L(WikiText.NothingToAttach) + "\n\n" + WikiText.L(WikiText.SkillHint));
         }
 
-        if (!await _dialogs.ConfirmAsync(new WikiConsentRequest(scan.Folder, mode, skill?.Name, ToolsFor(mode)), ct).ConfigureAwait(true))
+        var previous = Current.Entries.FirstOrDefault(e => SameFolder(e.Folder, scan.Folder));
+        var request = previous is null
+            ? new WikiMethodRequest(scan)
+            : new WikiMethodRequest(scan, previous.Mode, previous.SkillName, previous.IndexPath);
+        if (await _dialogs.ChooseMethodAsync(request, ct).ConfigureAwait(true) is not { } choice)
+        {
+            return WikiAttachResult.Cancelled;
+        }
+
+        if (!await _dialogs.ConfirmAsync(ConsentRequest(scan, choice, null), ct).ConfigureAwait(true))
         {
             return WikiAttachResult.Cancelled;
         }
@@ -109,7 +104,7 @@ public sealed class WikiAttachFlow
         await UpdateWikiAsync(wiki =>
         {
             var existing = wiki.Entries.FirstOrDefault(e => SameFolder(e.Folder, scan.Folder));
-            var entry = Consented(existing ?? new AiWikiEntry(Guid.NewGuid(), FolderName(scan.Folder), scan.Folder, mode, null, WikiAgentKind.ClaudeCode, null), scan.Folder, mode, skill);
+            var entry = Consented(existing ?? new AiWikiEntry(Guid.NewGuid(), FolderName(scan.Folder), scan.Folder, choice.Mode, null, WikiAgentKind.ClaudeCode, null), scan.Folder, choice);
             saved = entry;
             return (wiki with { Entries = Replace(wiki.Entries, entry) }).WithActive(connectionId, entry.Id);
         }, ct).ConfigureAwait(true);
@@ -118,8 +113,9 @@ public sealed class WikiAttachFlow
 
     /// <summary>
     /// 보내기 전 확인(설계 §4 3단계·§8). 폴더를 다시 살펴 지문이 <see cref="AiWikiEntry.ConsentHash"/> 와 같으면 묻지 않고 true.
-    /// 다르면(SKILL.md 가 바뀜·아직 확인 안 함) 확인 창을 다시 띄우고, 받아들이면 항목을 고쳐 저장한다. 고른 스킬이 사라졌고 index.md 가 있으면 ② 로 바꿔 묻는다.
-    /// 사용자가 거절하거나 더는 붙일 수 없으면(폴더·스킬·index.md 가 모두 없음) false.
+    /// 다르면(SKILL.md 가 바뀜·아직 확인 안 함) 확인 창을 다시 띄우고, 받아들이면 항목을 고쳐 저장한다.
+    /// 고른 스킬이나 index 파일이 사라졌으면 까닭과 함께 방식 고르기 창을 다시 띄우고(남은 것 중에서), 고른 것으로 확인 창을 띄운다.
+    /// 사용자가 거절·취소하거나 더는 붙일 수 없으면(폴더·Claude Code 스킬·index.md 가 모두 없음) false.
     /// true 이면 항목이 바뀌었을 수 있다(① → ② 등): 실행 전에 <see cref="ActiveFor"/>·<see cref="Current"/> 에서 같은 id 로 다시 읽어 쓴다.
     /// </summary>
     public async Task<bool> EnsureConsentAsync(AiWikiEntry entry, CancellationToken ct)
@@ -127,34 +123,48 @@ public sealed class WikiAttachFlow
         ArgumentNullException.ThrowIfNull(entry);
         var current = Current.Entries.FirstOrDefault(e => e.Id == entry.Id) ?? entry;
         var scan = await ScanAsync(current.Folder, ct).ConfigureAwait(true);
-        var mode = current.Mode;
-        WikiSkill? skill = null;
-        string? reason = current.ConsentHash is null ? WikiText.L(WikiText.ReasonUnconfirmed) : WikiText.L(WikiText.ReasonChanged);
-        if (mode == WikiMode.Skill)
+        string? gone = null;
+        WikiMethodChoice? choice = null;
+        if (current.Mode == WikiMode.Skill)
         {
-            skill = scan.Skills.FirstOrDefault(s => s.Agent == current.Agent && string.Equals(s.Name, current.SkillName, StringComparison.Ordinal));
+            var skill = scan.Skills.FirstOrDefault(s => s.Agent == current.Agent && string.Equals(s.Name, current.SkillName, StringComparison.Ordinal));
             if (skill is null)
             {
-                if (!scan.HasIndex)
-                {
-                    return false;
-                }
-
-                mode = WikiMode.Index;
-                reason = WikiText.F(WikiText.ReasonSkillGone, current.SkillName ?? string.Empty);
+                gone = WikiText.F(WikiText.ReasonSkillGone, current.SkillName ?? string.Empty);
+            }
+            else
+            {
+                choice = new WikiMethodChoice(WikiMode.Skill, skill, null);
             }
         }
-        else if (!scan.HasIndex)
+        else if (scan.FindIndex(current.IndexPath) is { } index)
+        {
+            choice = new WikiMethodChoice(WikiMode.Index, null, index);
+        }
+        else
+        {
+            gone = WikiText.F(WikiText.ReasonIndexGone, current.IndexPath ?? "index.md");
+        }
+
+        if (choice is not null)
+        {
+            if (string.Equals(Fingerprint(scan.Folder, choice), current.ConsentHash, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var reason = current.ConsentHash is null ? WikiText.L(WikiText.ReasonUnconfirmed) : WikiText.L(WikiText.ReasonChanged);
+            return await ConfirmAndSaveAsync(current.Id, scan, choice, reason, ct).ConfigureAwait(true);
+        }
+
+        // 고른 것이 사라졌다: 남은 것이 있으면 다시 고르게 한다.
+        if (!scan.HasClaudeSkill && !scan.HasIndex)
         {
             return false;
         }
 
-        if (mode == current.Mode && string.Equals(WikiConsent.Fingerprint(scan.Folder, mode, skill), current.ConsentHash, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return await ConfirmAndSaveAsync(current.Id, scan, mode, skill, reason, ct).ConfigureAwait(true);
+        var picked = await _dialogs.ChooseMethodAsync(new WikiMethodRequest(scan, Reason: gone), ct).ConfigureAwait(true);
+        return picked is not null && await ConfirmAndSaveAsync(current.Id, scan, picked, gone, ct).ConfigureAwait(true);
     }
 
     /// <summary>이 접속(null = 접속 없음)에서 켜진 위키. 없으면 null.</summary>
@@ -168,16 +178,10 @@ public sealed class WikiAttachFlow
     public Task RemoveAsync(Guid id, CancellationToken ct) => UpdateWikiAsync(wiki => wiki.WithoutEntry(id), ct);
 
     /// <summary>
-    /// 「방식 바꾸기」 를 보일 수 있는가: 그 폴더에서 두 방식이 모두 된다(Claude Code 스킬이 있고 index.md 도 있다). 폴더를 살핀다(메뉴를 열 때).
+    /// 「방식 바꾸기…」: 그 위키 폴더를 다시 살펴 방식 고르기 창을 지금 방식·스킬·index 파일로 미리 골라 띄운다.
+    /// 고른 것이 지금 확인한 것과 같으면(지문이 같음) 묻지 않고 그대로 둔다. 다르면 확인 창을 띄워 저장한다. 바꿨거나 그대로 두었으면 true.
+    /// 폴더에 쓸 것이 없거나 취소·거절하면 false.
     /// </summary>
-    public bool CanSwitchMode(AiWikiEntry entry)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        var scan = _scanner.Scan(entry.Folder);
-        return scan.HasIndex && scan.Skills.Any(s => s.Agent == WikiAgentKind.ClaudeCode);
-    }
-
-    /// <summary>① ⇄ ② 를 바꾼다. 지문이 바뀌므로 확인 창을 다시 띄운다. ② → ① 에서 스킬이 여럿이면 고른다. 바꿨으면 true.</summary>
     public async Task<bool> SwitchModeAsync(Guid id, CancellationToken ct)
     {
         if (Current.Entries.FirstOrDefault(e => e.Id == id) is not { } entry)
@@ -186,24 +190,28 @@ public sealed class WikiAttachFlow
         }
 
         var scan = await ScanAsync(entry.Folder, ct).ConfigureAwait(true);
-        if (entry.Mode == WikiMode.Skill)
+        if (!scan.HasClaudeSkill && !scan.HasIndex)
         {
-            return scan.HasIndex && await ConfirmAndSaveAsync(id, scan, WikiMode.Index, null, null, ct).ConfigureAwait(true);
+            return false;
         }
 
-        var claude = scan.Skills.Where(s => s.Agent == WikiAgentKind.ClaudeCode).ToList();
-        var skill = claude.Count switch
+        var request = new WikiMethodRequest(scan, entry.Mode, entry.SkillName, entry.IndexPath);
+        if (await _dialogs.ChooseMethodAsync(request, ct).ConfigureAwait(true) is not { } choice)
         {
-            0 => null,
-            1 => claude[0],
-            _ => await _dialogs.ChooseSkillAsync(scan, ct).ConfigureAwait(true),
-        };
-        return skill is not null && await ConfirmAndSaveAsync(id, scan, WikiMode.Skill, skill, null, ct).ConfigureAwait(true);
+            return false;
+        }
+
+        if (choice.Mode == entry.Mode && string.Equals(Fingerprint(scan.Folder, choice), entry.ConsentHash, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return await ConfirmAndSaveAsync(id, scan, choice, null, ct).ConfigureAwait(true);
     }
 
-    private async Task<bool> ConfirmAndSaveAsync(Guid id, WikiFolderScan scan, WikiMode mode, WikiSkill? skill, string? reason, CancellationToken ct)
+    private async Task<bool> ConfirmAndSaveAsync(Guid id, WikiFolderScan scan, WikiMethodChoice choice, string? reason, CancellationToken ct)
     {
-        if (!await _dialogs.ConfirmAsync(new WikiConsentRequest(scan.Folder, mode, skill?.Name, ToolsFor(mode), reason), ct).ConfigureAwait(true))
+        if (!await _dialogs.ConfirmAsync(ConsentRequest(scan, choice, reason), ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -217,19 +225,30 @@ public sealed class WikiAttachFlow
             }
 
             found = true;
-            return wiki with { Entries = Replace(wiki.Entries, Consented(existing, scan.Folder, mode, skill)) };
+            return wiki with { Entries = Replace(wiki.Entries, Consented(existing, scan.Folder, choice)) };
         }, ct).ConfigureAwait(true);
         return found;
     }
 
-    private static AiWikiEntry Consented(AiWikiEntry entry, string folder, WikiMode mode, WikiSkill? skill) => entry with
+    private static WikiConsentRequest ConsentRequest(WikiFolderScan scan, WikiMethodChoice choice, string? reason) =>
+        new(scan.Folder, choice.Mode, choice.Skill?.Name, ToolsFor(choice.Mode), reason, choice.Mode == WikiMode.Index ? choice.IndexPath : null);
+
+    private static string Fingerprint(string folder, WikiMethodChoice choice) =>
+        WikiConsent.Fingerprint(folder, choice.Mode, choice.Mode == WikiMode.Skill ? choice.Skill : null, choice.Mode == WikiMode.Index ? choice.IndexPath : null);
+
+    private static AiWikiEntry Consented(AiWikiEntry entry, string folder, WikiMethodChoice choice)
     {
-        Folder = folder,
-        Mode = mode,
-        SkillName = skill?.Name,
-        Agent = skill?.Agent ?? WikiAgentKind.ClaudeCode,
-        ConsentHash = WikiConsent.Fingerprint(folder, mode, skill),
-    };
+        var skill = choice.Mode == WikiMode.Skill ? choice.Skill : null;
+        return entry with
+        {
+            Folder = folder,
+            Mode = choice.Mode,
+            SkillName = skill?.Name,
+            Agent = skill?.Agent ?? WikiAgentKind.ClaudeCode,
+            IndexPath = choice.Mode == WikiMode.Index ? choice.IndexPath : null,
+            ConsentHash = Fingerprint(folder, choice),
+        };
+    }
 
     private static IReadOnlyList<AiWikiEntry> Replace(IReadOnlyList<AiWikiEntry> entries, AiWikiEntry entry) =>
         entries.Any(e => e.Id == entry.Id) ? [.. entries.Select(e => e.Id == entry.Id ? entry : e)] : [.. entries, entry];

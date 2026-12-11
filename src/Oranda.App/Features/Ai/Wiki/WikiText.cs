@@ -18,8 +18,7 @@ public static class WikiText
     public const string NotInstalled = "이 빌드에는 위키 연결이 없습니다.";
     public const string MenuNone = "위키 없이";
     public const string MenuAttach = "위키 붙이기…";
-    public const string MenuSwitchToIndex = "방식 바꾸기: ② index.md";
-    public const string MenuSwitchToSkill = "방식 바꾸기: ① 스킬";
+    public const string MenuSwitchMode = "방식 바꾸기…";
     public const string MenuRemove = "이 위키 지우기";
     public const string ModeSkill = "① 스킬 /{0}";
     public const string ModeIndex = "② index.md";
@@ -27,8 +26,13 @@ public static class WikiText
     public const string SkillHint = "SQL 스킬 예: 위키 폴더에 `.claude/skills/sql/SKILL.md` 를 두고, 맨 위에 `name: sql` · `description: 질문을 SQL 로 바꾼다` 를 적은 뒤 「질문을 위키로 풀어 맨 끝에 sql 코드 블록 하나로 적는다」 는 절차를 씁니다. 또는 위키 맨 위에 모든 페이지를 잇는 `index.md` 를 둡니다.";
     public const string CodexOnly = "이 폴더의 스킬은 Codex 용(.agents/skills)뿐이고 index.md 가 없어 붙이지 않았습니다. Codex 는 다음 단계에서 지원합니다.";
     public const string CodexLater = "Codex 는 다음 단계";
+    public const string NoSkill = "스킬 없음";
+    public const string NoIndex = "index.md 없음";
+    public const string SkillToolsNote = "실행·쓰기 포함(Read·Grep·Glob·Bash·Write)";
+    public const string IndexToolsNote = "읽기만(Read·Grep·Glob)";
     public const string ReasonChanged = "스킬 파일(SKILL.md)이 바뀌어 다시 확인합니다.";
-    public const string ReasonSkillGone = "스킬 /{0} 을 찾지 못해 index.md 방식으로 붙입니다.";
+    public const string ReasonSkillGone = "스킬 /{0} 을 찾지 못했습니다. 방식을 다시 고르세요.";
+    public const string ReasonIndexGone = "{0} 을 찾지 못했습니다. 방식을 다시 고르세요.";
     public const string ReasonUnconfirmed = "이 위키는 아직 확인하지 않았습니다.";
     public const string SaveFailed = "위키 설정을 저장하지 못했습니다: {0}";
     public const string Attached = "위키 「{0}」 를 붙였습니다({1}). 이제 질문은 이 위키로 갑니다.";
@@ -40,7 +44,14 @@ public static class WikiText
     /// <summary>틀(<c>{0}</c>…)을 언어에 맞게 고른 뒤 값을 채운다.</summary>
     public static string F(string template, params object?[] args) => string.Format(CultureInfo.CurrentCulture, L(template), args);
 
-    /// <summary>방식 한 줄: 「① 스킬 /sql」 또는 「② index.md」.</summary>
-    public static string Mode(WikiMode mode, string? skillName) =>
-        mode == WikiMode.Skill ? F(ModeSkill, skillName ?? string.Empty) : L(ModeIndex);
+    /// <summary>방식 한 줄: 「① 스킬 /sql」, 「② index.md」, 하위 폴더의 index 면 「② modules/a/index.md」.</summary>
+    public static string Mode(WikiMode mode, string? skillName, string? indexPath = null)
+    {
+        if (mode == WikiMode.Skill)
+        {
+            return F(ModeSkill, skillName ?? string.Empty);
+        }
+
+        return indexPath is { } path && !WikiIndexPath.IsTopLevel(path) ? "② " + path : L(ModeIndex);
+    }
 }

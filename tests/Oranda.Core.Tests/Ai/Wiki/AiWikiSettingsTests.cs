@@ -32,7 +32,7 @@ public class AiWikiSettingsTests
             Entries =
             [
                 new AiWikiEntry(FirstId, "team wiki", "/example/wiki", WikiMode.Skill, "wiki-sql", WikiAgentKind.ClaudeCode, "abc123"),
-                new AiWikiEntry(SecondId, "notes", "/example/notes", WikiMode.Index, null, WikiAgentKind.Codex, null),
+                new AiWikiEntry(SecondId, "notes", "/example/notes", WikiMode.Index, null, WikiAgentKind.Codex, null, "modules/a/index.md"),
             ],
             ActiveId = SecondId,
             TimeoutSeconds = 300,
@@ -43,6 +43,7 @@ public class AiWikiSettingsTests
 
         Assert.Contains("\"timeoutSeconds\": 300", json, StringComparison.Ordinal);
         Assert.Contains("\"mode\": \"Skill\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"indexPath\": \"modules/a/index.md\"", json, StringComparison.Ordinal);
         Assert.DoesNotContain("\"active\"", json, StringComparison.Ordinal);
         Assert.Equal(wiki, back);
         Assert.Equal("notes", back.Active?.Name);
@@ -119,5 +120,63 @@ public class AiWikiSettingsTests
 
         Assert.NotEqual(a, b);
         Assert.Equal(b, b with { });
+    }
+
+    [Theory]
+    [InlineData("\"modules/a/index.md\"", "modules/a/index.md")]
+    [InlineData("\"modules\\\\a\\\\index.md\"", "modules/a/index.md")]
+    [InlineData("\"index.md\"", "index.md")]
+    [InlineData("\"/example/wiki/index.md\"", null)]
+    [InlineData("\"\\\\host\\\\share\\\\index.md\"", null)]
+    [InlineData("\"C:/wiki/index.md\"", null)]
+    [InlineData("\"../other/index.md\"", null)]
+    [InlineData("\"modules/../../index.md\"", null)]
+    [InlineData("\"modules//index.md\"", null)]
+    [InlineData("\"\"", null)]
+    [InlineData("3", null)]
+    [InlineData("[\"index.md\"]", null)]
+    public void Index_path_is_read_only_when_relative_and_inside_the_wiki(string value, string? expected)
+    {
+        var wiki = Read(Wrap($$"""
+            { "entries": [ { "id": "{{FirstId}}", "folder": "/example/wiki", "mode": "Index", "indexPath": {{value}}, "consentHash": "h" } ] }
+            """)).Ai.Wiki;
+
+        var entry = Assert.Single(wiki.Entries); // 나쁜 경로여도 항목은 남는다
+        Assert.Equal(expected, entry.IndexPath);
+        Assert.Equal("h", entry.ConsentHash);
+    }
+
+    [Fact]
+    public void Index_path_of_a_skill_entry_is_ignored_and_old_entries_have_none()
+    {
+        var wiki = Read(Wrap($$"""
+            { "entries": [
+              { "id": "{{FirstId}}", "folder": "/example/wiki", "mode": "Skill", "skillName": "sql", "indexPath": "modules/a/index.md" },
+              { "id": "{{SecondId}}", "folder": "/example/notes", "mode": "Index" }
+            ] }
+            """)).Ai.Wiki;
+
+        Assert.Null(wiki.Entries[0].IndexPath);
+        Assert.Null(wiki.Entries[1].IndexPath);
+        Assert.DoesNotContain("indexPath", JsonSerializer.Serialize(new AppSettings { Ai = new AiSettings { Wiki = wiki } }, OrandaJsonContext.Default.AppSettings), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Fingerprint_includes_a_nested_index_path_only_in_index_mode()
+    {
+        const string folder = "/example/wiki";
+        var skill = new WikiSkill("sql", "", folder + "/.claude/skills/sql/SKILL.md", WikiAgentKind.ClaudeCode, [], "h1");
+        var top = WikiConsent.Fingerprint(folder, WikiMode.Index, null);
+
+        // 맨 위 index.md 는 옛 지문과 같다(이미 확인한 위키를 다시 묻지 않는다).
+        Assert.Equal(top, WikiConsent.Fingerprint(folder, WikiMode.Index, null, "index.md"));
+        Assert.Equal(top, WikiConsent.Fingerprint(folder, WikiMode.Index, null, "Index.MD"));
+        var a = WikiConsent.Fingerprint(folder, WikiMode.Index, null, "modules/a/index.md");
+        var b = WikiConsent.Fingerprint(folder, WikiMode.Index, null, "modules/b/index.md");
+        Assert.NotEqual(top, a);
+        Assert.NotEqual(a, b);
+
+        var skillHash = WikiConsent.Fingerprint(folder, WikiMode.Skill, skill);
+        Assert.Equal(skillHash, WikiConsent.Fingerprint(folder, WikiMode.Skill, skill, "modules/a/index.md"));
     }
 }

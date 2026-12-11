@@ -6,6 +6,7 @@ namespace Oranda.Core.Ai.Wiki;
 /// <summary>
 /// <c>ai.wiki</c> 판독기. 객체가 아닌 값(null·숫자·배열)은 기본값으로 읽는다. <c>entries</c> 의 항목은 id(빈 Guid 가 아닌 글)·<c>folder</c>(빈 글이 아님)·
 /// <c>mode</c>(이 빌드가 아는 이름)가 다 있어야 읽고, <c>agent</c> 는 없으면 Claude Code, 모르는 이름이면 그 항목을 건너뛴다. 같은 id 는 처음 것만 둔다.
+/// <c>indexPath</c> 는 없거나 상대 경로가 아니면(절대 경로·<c>..</c> 마디) null(맨 위 index.md)로 읽는다 — 항목은 버리지 않는다(<see cref="WikiIndexPath.Normalize"/>).
 /// <c>timeoutSeconds</c> 는 정수가 아니면 기본값, 정수면 <see cref="MinTimeoutSeconds"/>..<see cref="MaxTimeoutSeconds"/> 로 자른다.
 /// 설정 파일 전체가 손상으로 취급되어 초기화되지 않게 한다(<c>TolerantAiSetupSettingsConverter</c> 와 같은 원칙).
 /// </summary>
@@ -126,6 +127,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         string? skillName = null;
         WikiAgentKind? agent = WikiAgentKind.ClaudeCode;
         string? consentHash = null;
+        string? indexPath = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             var property = reader.GetString();
@@ -159,6 +161,10 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             {
                 consentHash = Text(ref reader);
             }
+            else if (string.Equals(property, "indexPath", StringComparison.OrdinalIgnoreCase))
+            {
+                indexPath = WikiIndexPath.Normalize(Text(ref reader));
+            }
 
             if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
             {
@@ -172,7 +178,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         }
 
         var display = string.IsNullOrWhiteSpace(name) ? FolderName(folder) : name;
-        return new AiWikiEntry(entryId, display, folder, entryMode, skillName, entryAgent, consentHash);
+        return new AiWikiEntry(entryId, display, folder, entryMode, skillName, entryAgent, consentHash, entryMode == WikiMode.Index ? indexPath : null);
     }
 
     private static string FolderName(string folder)
@@ -209,6 +215,11 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             if (entry.ConsentHash is { } consent)
             {
                 writer.WriteString("consentHash", consent);
+            }
+
+            if (entry.IndexPath is { } index)
+            {
+                writer.WriteString("indexPath", index);
             }
 
             writer.WriteEndObject();

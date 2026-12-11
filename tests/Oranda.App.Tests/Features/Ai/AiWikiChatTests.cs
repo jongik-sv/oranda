@@ -107,9 +107,13 @@ public class AiWikiChatTests
 
         public List<AiWikiEntry> Asked { get; } = [];
 
+        /// <summary>확인 중에 하는 일(진짜 흐름이 항목을 고쳐 저장하는 것을 흉내 낸다).</summary>
+        public Action<AiWikiEntry>? OnAsk { get; set; }
+
         public Task<bool> EnsureConsentAsync(AiWikiEntry entry, CancellationToken ct)
         {
             Asked.Add(entry);
+            OnAsk?.Invoke(entry);
             return Task.FromResult(Answer);
         }
     }
@@ -282,6 +286,38 @@ public class AiWikiChatTests
         Assert.Contains("- DB: Tibero · 접속 스키마: APP_USER", prompt, StringComparison.Ordinal);
         Assert.Contains(FakeEditor.DefaultSql, prompt, StringComparison.Ordinal);
         Assert.True(h.Consent.Asked.Count == 1 && h.Consent.Asked[0] == SkillWiki);
+    }
+
+    [Fact]
+    public async Task A_nested_index_file_is_the_start_of_the_prompt_and_the_turn_header()
+    {
+        var nested = IndexWiki with { IndexPath = "modules/a/index.md" };
+        var h = new Harness();
+        h.Settings = h.Settings with { Wiki = new AiWikiSettings { Entries = [SkillWiki, nested] }.WithActive(ConnectionA, nested.Id) };
+
+        await h.SendAsync("공장별 반품");
+
+        var request = h.Runner.Requests.Single();
+        Assert.Equal(nested.Folder, request.Folder); // 작업 폴더는 위키 맨 위 그대로
+        Assert.Contains("1. modules/a/index.md 를 읽고", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains(h.Chat.Entries.OfType<ChatModelEntry>(), e => e.Label == "위키 「색인 위키」 · ② modules/a/index.md 로 찾는 중…");
+    }
+
+    [Fact]
+    public async Task An_entry_changed_during_consent_is_read_again_and_used()
+    {
+        var h = new Harness();
+        var rechosen = SkillWiki with { Mode = WikiMode.Index, SkillName = null, IndexPath = "modules/a/index.md", ConsentHash = "hash-9" };
+        h.Consent.OnAsk = _ => h.Settings = h.Settings with
+        {
+            Wiki = h.Settings.Wiki with { Entries = [rechosen, IndexWiki] },
+        };
+
+        await h.SendAsync("공장별 반품");
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Equal(WikiMode.Index, request.Mode);
+        Assert.Contains("1. modules/a/index.md 를 읽고", request.Prompt, StringComparison.Ordinal);
     }
 
     [Fact]

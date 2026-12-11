@@ -24,10 +24,10 @@ public sealed class WikiDialogs(IServiceProvider services) : IWikiDialogs
         return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
     }
 
-    public async Task<WikiSkill?> ChooseSkillAsync(WikiFolderScan scan, CancellationToken ct)
+    public async Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Owner is { } owner ? await WikiSkillDialog.ShowAsync(owner, scan).ConfigureAwait(true) : null;
+        return Owner is { } owner ? await WikiMethodDialog.ShowAsync(owner, request).ConfigureAwait(true) : null;
     }
 
     public async Task<bool> ConfirmAsync(WikiConsentRequest request, CancellationToken ct)

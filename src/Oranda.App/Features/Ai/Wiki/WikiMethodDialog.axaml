@@ -1,0 +1,59 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki"
+        x:Class="Oranda.App.Features.Ai.Wiki.WikiMethodDialog"
+        x:DataType="vm:WikiMethodDialogViewModel"
+        Title="위키 방식 고르기"
+        Width="480" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 붙일 때마다 방식을 묻는다(사용자 결정 2026-12-11). 두 줄: 1 스킬(Claude Code 스킬 고르기, Codex 는 보이되 꺼짐) · 2 index.md(찾은 index.md 고르기). 쓸 수 없는 줄은 꺼지고 까닭을 보인다. -->
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Text="위키를 어떤 방식으로 쓸지 고르세요" FontSize="15" FontWeight="SemiBold" />
+    <TextBlock x:Name="FolderText" Text="{Binding Folder}" TextWrapping="Wrap" Opacity="0.7"
+               FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    <TextBlock x:Name="ReasonText" Text="{Binding Reason}" IsVisible="{Binding HasReason}" TextWrapping="Wrap"
+               Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
+      <StackPanel Spacing="6">
+        <RadioButton x:Name="SkillRadio" GroupName="WikiMethod" Content="① 스킬"
+                     IsChecked="{Binding IsSkillSelected, Mode=TwoWay}" IsEnabled="{Binding CanUseSkill}" />
+        <ComboBox x:Name="SkillCombo" ItemsSource="{Binding SkillChoices}" SelectedItem="{Binding SelectedSkill, Mode=TwoWay}"
+                  IsVisible="{Binding HasSkillChoices}" IsEnabled="{Binding IsSkillSelected}" HorizontalAlignment="Stretch" Margin="24,0,0,0"
+                  AutomationProperties.Name="위키 스킬">
+          <ComboBox.Styles>
+            <Style Selector="ComboBoxItem" x:DataType="vm:WikiSkillChoice">
+              <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
+            </Style>
+          </ComboBox.Styles>
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:WikiSkillChoice">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding Name}" FontFamily="{DynamicResource OrandaCodeFontFamily}" />
+                <TextBlock Text="{Binding Note}" Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" VerticalAlignment="Center" />
+              </StackPanel>
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock x:Name="SkillDescriptionText" Text="{Binding SelectedSkillDescription}" IsVisible="{Binding HasSelectedSkillDescription}"
+                   TextWrapping="Wrap" Opacity="0.75" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        <TextBlock x:Name="SkillNoteText" Text="{Binding SkillNote}" Opacity="0.7" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      </StackPanel>
+    </Border>
+    <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
+      <StackPanel Spacing="6">
+        <RadioButton x:Name="IndexRadio" GroupName="WikiMethod" Content="② index.md"
+                     IsChecked="{Binding IsIndexSelected, Mode=TwoWay}" IsEnabled="{Binding CanUseIndex}" />
+        <ComboBox x:Name="IndexCombo" ItemsSource="{Binding IndexChoices}" SelectedItem="{Binding SelectedIndex, Mode=TwoWay}"
+                  IsVisible="{Binding HasIndexChoices}" IsEnabled="{Binding IsIndexSelected}" HorizontalAlignment="Stretch" Margin="24,0,0,0"
+                  FontFamily="{DynamicResource OrandaCodeFontFamily}" AutomationProperties.Name="index.md 파일" />
+        <TextBlock x:Name="IndexNoteText" Text="{Binding IndexNote}" Opacity="0.7" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      </StackPanel>
+    </Border>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" Command="{Binding CancelCommand}" />
+      <Button x:Name="NextButton" Classes="accent" Content="다음" IsDefault="True" Command="{Binding NextCommand}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

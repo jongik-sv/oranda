@@ -31,14 +31,70 @@ public sealed record WikiSkill(string Name, string Description, string SkillFile
 /// <summary>위키 폴더를 살핀 결과.</summary>
 /// <param name="Folder">살핀 폴더(정규화한 절대 경로).</param>
 /// <param name="Skills">찾은 스킬. SQL 쪽 스킬(이름·설명에 sql·쿼리·query 가 든 것)이 앞에 온다.</param>
-/// <param name="HasIndex">폴더 맨 위에 <c>index.md</c> 가 있다(대소문자 무시).</param>
-public sealed record WikiFolderScan(string Folder, IReadOnlyList<WikiSkill> Skills, bool HasIndex)
+/// <param name="IndexFiles">
+/// 찾은 <c>index.md</c>(대소문자 무시)의 위키 폴더 기준 상대 경로(<c>/</c> 로 나눔). 맨 위의 것이 먼저, 그다음 두 단계 아래까지의 것을 경로 순으로
+/// (예: <c>index.md</c>, <c>modules/a/index.md</c>). 숨은 폴더(<c>.git</c> 등)·<c>node_modules</c> 는 보지 않는다.
+/// </param>
+public sealed record WikiFolderScan(string Folder, IReadOnlyList<WikiSkill> Skills, IReadOnlyList<string> IndexFiles)
 {
+    /// <summary>index.md 가 하나라도 있다.</summary>
+    public bool HasIndex => IndexFiles.Count > 0;
+
+    /// <summary>Claude Code 스킬(지금 고를 수 있는 스킬)이 있다.</summary>
+    public bool HasClaudeSkill => Skills.Any(s => s.Agent == WikiAgentKind.ClaudeCode);
+
     /// <summary>스킬이나 index.md 중 하나라도 있어 붙일 수 있다.</summary>
     public bool CanAttach => Skills.Count > 0 || HasIndex;
 
     /// <summary>기본 방식: 스킬이 있으면 ①, 없고 index.md 가 있으면 ②. 둘 다 없으면 null.</summary>
     public WikiMode? DefaultMode => Skills.Count > 0 ? WikiMode.Skill : HasIndex ? WikiMode.Index : null;
+
+    /// <summary>
+    /// 고른 index 파일을 이 결과에서 찾는다. <paramref name="indexPath"/> 가 null 이면(옛 항목) 맨 위 index.md.
+    /// 같은 글을 먼저, 없으면 대소문자만 다른 것을 찾는다. 없으면 null.
+    /// </summary>
+    public string? FindIndex(string? indexPath)
+    {
+        if (indexPath is null)
+        {
+            return IndexFiles.FirstOrDefault(WikiIndexPath.IsTopLevel);
+        }
+
+        return IndexFiles.FirstOrDefault(f => string.Equals(f, indexPath, StringComparison.Ordinal))
+            ?? IndexFiles.FirstOrDefault(f => string.Equals(f, indexPath, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+/// <summary>② 방식에서 고른 index 파일의 상대 경로 규칙.</summary>
+public static class WikiIndexPath
+{
+    /// <summary>
+    /// 설정에서 읽은 경로를 정리한다. <c>\</c> 는 <c>/</c> 로 바꾼다. 비었거나, 절대 경로(<c>/</c>·<c>\</c> 로 시작, 드라이브 글자)이거나,
+    /// 빈 마디·<c>.</c>·<c>..</c> 마디가 있으면 null(위키 밖을 가리키지 못하게).
+    /// </summary>
+    public static string? Normalize(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        var text = path.Trim().Replace('\\', '/');
+        if (text.StartsWith('/') || text.Contains(':', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var segments = text.Split('/');
+        return segments.Any(s => s.Length == 0 || s == "." || s == "..") ? null : text;
+    }
+
+    /// <summary>위키 맨 위의 파일이다(폴더 마디가 없다).</summary>
+    public static bool IsTopLevel(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return !path.Contains('/', StringComparison.Ordinal);
+    }
 }
 
 /// <summary>위키 폴더를 살핀다. 시험은 가짜로 바꾼다.</summary>
@@ -76,10 +132,13 @@ public interface IWikiAgentRunner
 /// <param name="SkillName">① 일 때 고른 스킬 이름. ② 면 null.</param>
 /// <param name="Agent">실행할 에이전트.</param>
 /// <param name="ConsentHash">
-/// 사용자가 확인한 내용의 지문(폴더 + 방식 + 스킬 이름 + SKILL.md 해시). 지금 살핀 값과 다르면 다시 확인한다.
+/// 사용자가 확인한 내용의 지문(폴더 + 방식 + 스킬 이름 + SKILL.md 해시, ② 면 index 파일). 지금 살핀 값과 다르면 다시 확인한다.
 /// null 이면 아직 확인하지 않았다.
 /// </param>
-public sealed record AiWikiEntry(Guid Id, string Name, string Folder, WikiMode Mode, string? SkillName, WikiAgentKind Agent, string? ConsentHash);
+/// <param name="IndexPath">
+/// ② 일 때 시작할 index 파일(위키 폴더 기준 상대 경로, 예: <c>modules/a/index.md</c>). null 이면 맨 위 index.md(옛 항목). ① 이면 null.
+/// </param>
+public sealed record AiWikiEntry(Guid Id, string Name, string Folder, WikiMode Mode, string? SkillName, WikiAgentKind Agent, string? ConsentHash, string? IndexPath = null);
 
 /// <summary>위키 연결 설정(<c>ai.wiki</c>). 키가 없는 옛 파일 = 기본값.</summary>
 public sealed record AiWikiSettings
@@ -158,13 +217,21 @@ public sealed record AiWikiSettings
     public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count);
 }
 
-/// <summary>위키 확인의 지문(설계 §4 3단계). 폴더·방식·스킬 이름·SKILL.md 해시 중 하나라도 바뀌면 값이 달라져 다시 묻는다.</summary>
+/// <summary>
+/// 위키 확인의 지문(설계 §4 3단계). 폴더·방식·스킬 이름·SKILL.md 해시, ② 면 고른 index 파일 중 하나라도 바뀌면 값이 달라져 다시 묻는다.
+/// ② 의 맨 위 index.md(또는 null = 옛 항목)는 index 파일을 넣기 전과 같은 값이 나와, 이미 확인한 위키를 다시 묻지 않는다.
+/// </summary>
 public static class WikiConsent
 {
-    public static string Fingerprint(string folder, WikiMode mode, WikiSkill? skill)
+    public static string Fingerprint(string folder, WikiMode mode, WikiSkill? skill, string? indexPath = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         var text = string.Join('\n', folder, mode.ToString(), skill?.Name ?? string.Empty, skill?.ContentHash ?? string.Empty, skill?.Agent.ToString() ?? string.Empty);
+        if (mode == WikiMode.Index && indexPath is not null && !WikiIndexPath.IsTopLevel(indexPath))
+        {
+            text += "\nindex:" + indexPath;
+        }
+
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));
         return Convert.ToHexStringLower(hash);
     }
