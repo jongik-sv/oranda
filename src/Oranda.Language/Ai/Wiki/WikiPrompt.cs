@@ -15,7 +15,28 @@ namespace Oranda.Language.Ai.Wiki;
 /// ② 일 때 시작할 index 파일(위키 폴더 기준 상대 경로). null 이거나 맨 위의 것이면 지금까지의 지시문 그대로(index.md 에서 시작). ① 이면 보지 않는다.
 /// </param>
 /// <param name="Today">오늘 날짜(「이번 달」·「어제」 같은 말을 바인드 값으로 풀 기준). null 이면 지금 컴퓨터 날짜.</param>
-public sealed record WikiPromptInput(WikiMode Mode, string? SkillName, string Question, string? DatabaseKind, string? Schema, string? EditorSql, string? IndexPath = null, DateOnly? Today = null);
+/// <param name="EditorWholeDocument">
+/// <paramref name="EditorSql"/> 이 캐럿의 문장이 아니라 활성 탭 글 전체다(캐럿에 문장이 없을 때, 설계 결정 13). 「지금 편집기 SQL(문서 전체)」 로 적는다.
+/// </param>
+/// <param name="LastWikiTab">이 대화에서 위키가 마지막으로 연 탭(아직 열려 있고 보내도 되는 접속일 때만, 설계 결정 13). 없으면 null.</param>
+public sealed record WikiPromptInput(
+    WikiMode Mode,
+    string? SkillName,
+    string Question,
+    string? DatabaseKind,
+    string? Schema,
+    string? EditorSql,
+    string? IndexPath = null,
+    DateOnly? Today = null,
+    bool EditorWholeDocument = false,
+    WikiPromptTab? LastWikiTab = null);
+
+/// <summary>프롬프트에 싣는 직전 위키 탭(설계 결정 13): 사용자가 고쳤을 수 있으므로 지금 글과 지금 바인드 값.</summary>
+/// <param name="Title">탭 제목.</param>
+/// <param name="Sql">탭의 지금 글.</param>
+/// <param name="Binds">값을 정한 바인드(이름 → 값 글, 빈 글 = NULL).</param>
+/// <param name="IsEditor">이 탭이 지금 편집기(활성 탭)이기도 하다: 「지금 편집기 SQL」 을 따로 싣지 않고 이 줄에 함께 적는다.</param>
+public sealed record WikiPromptTab(string Title, string Sql, IReadOnlyList<KeyValuePair<string, string>> Binds, bool IsEditor = false);
 
 /// <summary>
 /// 위키 실행 프롬프트(설계 §5). ① 은 스킬 호출로 시작하고, ② 는 Karpathy 식 위키를 읽는 절차까지 준다.
@@ -34,6 +55,17 @@ public static class WikiPrompt
         "SQL 의 바인드 변수(:이름)는 SQL 에 그대로 두고 값으로 바꾸지 않는다. 질문에서 값을 알 수 있으면(날짜·코드·숫자. 이번 달·어제·지난주 같은 말은 위의 오늘 날짜로 계산) "
         + "SQL 블록 바로 뒤에 ```" + BindsFenceInfo + " 코드 블록 하나로 JSON 객체(이름 → 문자열 값)를 적는다. 값은 컬럼이 받는 형식으로 적는다"
         + "(예 {\"FR_DD\":\"20261201\",\"TO_DD\":\"20261210\"}). 질문에서 알 수 없는 값은 빼고, 줄 값이 하나도 없으면 이 블록을 적지 않는다.\n";
+
+    /// <summary>
+    /// [답 형식] 의 이어 묻기 지시(두 방식·이어 보내기 같다, 설계 결정 13): 직전 위키 SQL 의 값만 바꾸는 질문이면 바인드 블록만 답한다.
+    /// Oranda 는 바인드 블록만 온 답(또는 같은 SQL)을 직전 위키 탭의 바인드 목록에 넣고 새 탭을 열지 않는다.
+    /// </summary>
+    public const string FollowUpInstruction =
+        "질문이 위 「직전 위키 SQL」 의 바인드 값만 바꾸라는 것이면 SQL 블록 없이 ```" + BindsFenceInfo + " 블록만 적는다. "
+        + "SQL 을 바꿀 때만(편집기 SQL 을 고치거나 주석을 붙일 때 포함) ```" + SqlFenceInfo + " 블록을 적는다.\n";
+
+    /// <summary>프롬프트에 싣는 편집기·탭 SQL 의 최대 글자 수(넘으면 앞부분만 싣고 「(앞 N자만)」 으로 적는다).</summary>
+    public const int EditorSqlLimit = 20_000;
 
     /// <summary>
     /// [답 형식] 의 출처 주석 지시(두 방식 같다, 사용자 결정 2026-12-11). 스킬(nl2sql 등)이 출처 주석을 스스로 만들 수 있으므로 모자랄 때만 채우는 대비책이다:
@@ -77,6 +109,25 @@ public static class WikiPrompt
         text.Append("스킬 절차를 끝까지 마친 뒤, 최종 SQL 을 맨 끝에 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로 적는다.\n");
         text.Append(SourcesInstruction);
         text.Append(BindsInstruction);
+        text.Append(FollowUpInstruction);
+        text.Append("되물을 게 있으면 질문만 적고 멈춘다.\n");
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// 같은 위키 세션을 이어(<c>--resume</c>) 보내는 이어 묻기(설계 결정 13): 스킬 호출(<c>/스킬</c>)·위키 읽기 절차는 세션에 이미 있으므로 다시 붙이지 않는다.
+    /// 사용자 글 그대로 + [Oranda 에서 온 정보](지금 편집기·직전 위키 탭 SQL 과 바인드 값) + 짧은 [답 형식].
+    /// </summary>
+    public static string BuildFollowUp(WikiPromptInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var text = new StringBuilder();
+        text.Append(input.Question.Trim()).Append("\n\n");
+        AppendOrandaInfo(text, input);
+        text.Append('\n');
+        text.Append("[답 형식]\n");
+        text.Append("앞 답과 같은 형식으로 답한다: 최종 SQL 은 맨 끝에 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로, 바인드 값은 ```").Append(BindsFenceInfo).Append(" 블록으로.\n");
+        text.Append(FollowUpInstruction);
         text.Append("되물을 게 있으면 질문만 적고 멈춘다.\n");
         return text.ToString();
     }
@@ -115,7 +166,8 @@ public static class WikiPrompt
         text.Append("- 가정: 있으면\n");
         text.Append("- 맨 끝에 최종 SQL 을 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로\n");
         text.Append("- ").Append(SourcesInstruction);
-        text.Append("- ").Append(BindsInstruction).Append('\n');
+        text.Append("- ").Append(BindsInstruction);
+        text.Append("- ").Append(FollowUpInstruction).Append('\n');
         text.Append("[질문]\n");
         text.Append(question).Append('\n');
         return text.ToString();
@@ -126,15 +178,49 @@ public static class WikiPrompt
         text.Append("[Oranda 에서 온 정보]\n");
         text.Append("- DB: ").Append(Blank(input.DatabaseKind) ?? "모름").Append(" · 접속 스키마: ").Append(Blank(input.Schema) ?? "모름").Append('\n');
         text.Append("- 오늘: ").Append((input.Today ?? DateOnly.FromDateTime(DateTime.Now)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('\n');
-        if (Blank(input.EditorSql) is { } sql)
+        var tab = input.LastWikiTab is { } last && Blank(last.Sql) is not null ? last : null;
+        var editor = tab is { IsEditor: true } ? null : Blank(input.EditorSql);
+        if (editor is not null)
         {
-            text.Append("- 지금 편집기 SQL:\n");
-            text.Append("```sql\n").Append(sql.TrimEnd()).Append("\n```\n");
+            var (sql, cut) = Cap(editor);
+            var notes = new List<string>();
+            if (input.EditorWholeDocument)
+            {
+                notes.Add("문서 전체");
+            }
+
+            if (cut)
+            {
+                notes.Add(string.Create(CultureInfo.InvariantCulture, $"앞 {EditorSqlLimit}자만"));
+            }
+
+            text.Append("- 지금 편집기 SQL").Append(notes.Count > 0 ? "(" + string.Join(", ", notes) + ")" : string.Empty).Append(":\n");
+            text.Append("```sql\n").Append(sql).Append("\n```\n");
         }
-        else
+
+        if (tab is not null)
+        {
+            var (sql, cut) = Cap(tab.Sql.Trim());
+            text.Append("- 직전 위키 SQL(새 탭 「").Append(tab.Title).Append('」');
+            text.Append(tab.IsEditor ? " · 지금 편집기 탭" : string.Empty);
+            text.Append(cut ? string.Create(CultureInfo.InvariantCulture, $", 앞 {EditorSqlLimit}자만") : string.Empty).Append("):\n");
+            text.Append("```sql\n").Append(sql).Append("\n```\n");
+            text.Append("- 그 탭의 바인드 값: ")
+                .Append(tab.Binds.Count == 0 ? "없음" : string.Join(", ", tab.Binds.Select(b => b.Key + "=" + (b.Value.Length == 0 ? "NULL" : b.Value))))
+                .Append('\n');
+        }
+
+        if (editor is null && tab is null)
         {
             text.Append("- 지금 편집기 SQL: 없음\n");
         }
+    }
+
+    /// <summary>글을 <see cref="EditorSqlLimit"/> 자까지 자른다(끝 공백은 뗀다). 잘랐으면 참.</summary>
+    private static (string Sql, bool Cut) Cap(string sql)
+    {
+        var trimmed = sql.TrimEnd();
+        return trimmed.Length <= EditorSqlLimit ? (trimmed, false) : (trimmed[..EditorSqlLimit].TrimEnd(), true);
     }
 
     // 스킬 인자는 첫 줄에 있어야 한다: 질문의 줄바꿈을 공백으로 바꾼다.

@@ -1,4 +1,5 @@
 using Oranda.App.Features.Ai.Tuning;
+using Oranda.App.Features.SqlEditor;
 using Oranda.App.Tests.Features.Execution;
 using Oranda.Core.Connection;
 using Oranda.Core.Execution;
@@ -79,6 +80,43 @@ public sealed class WikiSqlTabsTests
 
         Assert.False(await tabs.RunAsync(Guid.NewGuid(), CancellationToken.None));
         Assert.False(tabs.IsOpen(Guid.NewGuid()));
+        Assert.Null(tabs.Snapshot(Guid.NewGuid()));
+        Assert.Null(tabs.SetBinds(Guid.NewGuid(), new Dictionary<string, string> { ["FR_DD"] = "20260101" }));
         Assert.Empty(rig.Exec.Statements);
+    }
+
+    [Fact]
+    public async Task The_caret_starts_at_the_statement_after_the_sources_comment_and_the_run_path_still_finds_it()
+    {
+        var (rig, tabs) = Create();
+        using var _ = rig;
+
+        var id = tabs.Open("입사자", Sql, rig.Profile.Id, new Dictionary<string, string> { ["FR_DD"] = "20261201", ["DEPTNO"] = "10" });
+
+        var tab = rig.Host.Tabs.Single(t => t.TabId == id);
+        Assert.Equal(Sql.IndexOf("SELECT", StringComparison.Ordinal), tab.CaretOffset); // 출처 주석 안(0)이 아니라 문장 머리
+        Assert.StartsWith("SELECT ename", new EditorContext { Host = rig.Host }.GetCurrentStatement()!.Text, StringComparison.Ordinal); // 다음 위키 보내기가 이 문장을 본다
+        Assert.True(await tabs.RunAsync(id!.Value, CancellationToken.None));
+        Assert.StartsWith("SELECT ename FROM EMP", Assert.Single(rig.Exec.Statements).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Set_binds_changes_only_the_values_of_an_open_tab_and_the_snapshot_shows_them()
+    {
+        var (rig, tabs) = Create();
+        using var _ = rig;
+        var id = tabs.Open("입사자", Sql, rig.Profile.Id, new Dictionary<string, string> { ["FR_DD"] = "20261201" })!.Value;
+
+        var applied = tabs.SetBinds(id, new Dictionary<string, string> { [":fr_dd"] = "20260101", ["DEPTNO"] = "20", ["OTHER"] = "1" });
+
+        Assert.Equal([new("FR_DD", "20260101"), new("DEPTNO", "20")], applied); // 글에 없는 이름은 넣지 않는다
+        var tab = rig.Host.Tabs.Single(t => t.TabId == id);
+        Assert.Equal(Sql, tab.Text); // SQL 글은 그대로
+        Assert.Same(tab, rig.Host.Active);
+        var snapshot = tabs.Snapshot(id)!;
+        Assert.Equal("입사자", snapshot.Title);
+        Assert.Equal(rig.Profile.Id, snapshot.ConnectionProfileId);
+        Assert.Contains(new KeyValuePair<string, string>("FR_DD", "20260101"), snapshot.Binds);
+        Assert.Contains(new KeyValuePair<string, string>("DEPTNO", "20"), snapshot.Binds);
     }
 }

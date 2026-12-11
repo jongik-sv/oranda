@@ -23,6 +23,12 @@ public enum WikiAnswerKind
 
     /// <summary>SQL 블록이 없다(빈 블록 포함). 답만 보인다.</summary>
     NoSql,
+
+    /// <summary>
+    /// SQL 블록 없이 바인드 블록만 있다(앞 SQL 의 값만 바꾸는 이어 묻기, 설계 결정 13). 값은 직전 위키 탭에 넣는다.
+    /// 답이 물음표로 끝나도 바인드 블록이 있으면 이것이다.
+    /// </summary>
+    BindsOnly,
 }
 
 /// <summary>위키 답에서 꺼낸 것.</summary>
@@ -41,6 +47,9 @@ public sealed record WikiAnswerResult(WikiAnswerKind Kind, string? Sql)
 
     /// <summary>문장의 바인드 중 답이 값을 주지 않은 이름(등장 순서).</summary>
     public IReadOnlyList<string> MissingBinds => [.. BindNames.Where(n => !Binds.ContainsKey(n))];
+
+    /// <summary>한 문장(조회·쓰기)일 때 그 문장의 분류(DML·DDL·PL/SQL 을 대화 안내에서 가른다). 그 밖에는 null.</summary>
+    public StatementKind? StatementKind { get; init; }
 }
 
 /// <summary>
@@ -82,6 +91,12 @@ public static partial class WikiAnswer
         var block = oranda ?? lastSql;
         if (block is null)
         {
+            // 바인드 블록만 있다: 앞 SQL 의 값만 바꾼 이어 묻기의 답(이름은 넣을 탭이 거른다).
+            if (ReadBinds(binds, null) is { Count: > 0 } only)
+            {
+                return new WikiAnswerResult(WikiAnswerKind.BindsOnly, null) { Binds = only };
+            }
+
             return new WikiAnswerResult(EndsWithQuestion(text) ? WikiAnswerKind.Question : WikiAnswerKind.NoSql, null);
         }
 
@@ -91,10 +106,11 @@ public static partial class WikiAnswer
         return statements.Count switch
         {
             0 => new WikiAnswerResult(WikiAnswerKind.NoSql, null),
-            1 => new WikiAnswerResult(statements[0].Kind == StatementKind.Query ? WikiAnswerKind.Query : WikiAnswerKind.Write, WithLeadingComments(block, statements[0].Text.Trim()))
+            1 => new WikiAnswerResult(statements[0].Kind == StatementKind.Query ? WikiAnswerKind.Query : WikiAnswerKind.Write, WithSlash(block, WithLeadingComments(block, statements[0].Text.Trim())))
             {
                 BindNames = statements[0].BindNames,
                 Binds = ReadBinds(binds, statements[0].BindNames),
+                StatementKind = statements[0].Kind,
             },
             _ => new WikiAnswerResult(WikiAnswerKind.MultipleStatements, block.Trim()),
         };
@@ -120,13 +136,23 @@ public static partial class WikiAnswer
     }
 
     /// <summary>
-    /// 바인드 블록(JSON 객체)을 읽어 <paramref name="names"/> 에 있는 이름만 남긴다. 이름은 대소문자를 가리지 않고 앞의 <c>:</c> 를 뗀다.
+    /// PL/SQL 블록(패키지 본문·프로시저 등)이 단독 줄 <c>/</c> 로 끝나면 새 탭에도 그 <c>/</c> 를 남긴다(위키가 쓴 그대로: 탭에서 사람이 실행할 때 블록 끝 표지).
+    /// 문장 나누기는 끝 표지를 문장 글에서 뺀다.
+    /// </summary>
+    private static string WithSlash(string block, string statement)
+    {
+        var lines = block.TrimEnd().Split('\n');
+        return lines.Length > 1 && lines[^1].Trim() == "/" && !statement.TrimEnd().EndsWith('/') ? statement.TrimEnd() + "\n/" : statement;
+    }
+
+    /// <summary>
+    /// 바인드 블록(JSON 객체)을 읽어 <paramref name="names"/> 에 있는 이름만 남긴다(null 이면 이름을 거르지 않고 모두, 이름은 앞 <c>:</c> 를 뗀 그대로). 이름은 대소문자를 가리지 않고 앞의 <c>:</c> 를 뗀다.
     /// JSON 이 아니거나 객체가 아니면 블록 전체를, 문자열이 아니거나 빈 값이면 그 항목만 버린다(값을 지어내지 않게 숫자도 받지 않는다).
     /// </summary>
-    private static Dictionary<string, string> ReadBinds(string? block, IReadOnlyList<string> names)
+    private static Dictionary<string, string> ReadBinds(string? block, IReadOnlyList<string>? names)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(block) || names.Count == 0)
+        if (string.IsNullOrWhiteSpace(block) || names is { Count: 0 })
         {
             return result;
         }
@@ -142,8 +168,8 @@ public static partial class WikiAnswer
             foreach (var property in json.RootElement.EnumerateObject())
             {
                 var key = property.Name.Trim().TrimStart(':').Trim();
-                if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() is not { Length: > 0 } value
-                    || names.FirstOrDefault(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase)) is not { } name)
+                if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() is not { Length: > 0 } value || key.Length == 0
+                    || (names is null ? key : names.FirstOrDefault(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase))) is not { } name)
                 {
                     continue;
                 }

@@ -60,8 +60,36 @@ public static class WikiChatText
     /// <summary>값을 받지 못한 바인드 이름 한 줄.</summary>
     public const string BindsMissing = "값이 없는 바인드: {0} — 「바인드 변수」 창에 값을 넣은 뒤 실행하세요.";
 
+    /// <summary>직전 위키 탭의 바인드를 바꿨다(설계 결정 13): {0} = 탭 제목, {1} = 「이름=값, …」.</summary>
+    public const string LastTabBindsChanged = "직전 탭 「{0}」 의 바인드를 바꿨습니다: {1}";
+
+    /// <summary>바인드 값이 왔지만 직전 위키 탭 글에 그 이름이 없거나 형식에 맞지 않는다.</summary>
+    public const string LastTabNoMatchingBinds = "직전 탭 「{0}」 에 맞는 바인드가 없어 값을 넣지 않았습니다: {1}";
+
+    /// <summary>직전 위키 탭이 닫혔다.</summary>
+    public const string LastTabClosed = "직전 탭 「{0}」 이 닫혀 바인드 값을 넣지 못했습니다: {1}";
+
+    /// <summary>이 대화에서 위키가 연 탭이 없다.</summary>
+    public const string NoLastTab = "위키가 연 탭이 없어 바인드 값을 넣지 못했습니다: {0}";
+
+    /// <summary>직전 위키 탭을 실행했다.</summary>
+    public const string LastTabRan = "직전 탭 「{0}」 을 실행했습니다.";
+
+    /// <summary>직전 위키 탭을 실행하려 했지만 멈췄다.</summary>
+    public const string LastTabRunStopped = "직전 탭 「{0}」 을 실행하지 못했습니다(취소했거나 바인드 값이 모자라거나 실행할 수 없습니다). 그 탭의 메시지를 보세요.";
+
+    /// <summary>답의 SQL 이 직전 위키 탭과 같고 바인드 값도 없다.</summary>
+    public const string LastTabSameSql = "직전 탭 「{0}」 과 같은 SQL 이라 새 탭을 열지 않았습니다.";
+
+    /// <summary>프롬프트에 실은 편집기 탭은 그대로 두고 새 탭에 열었다.</summary>
+    public const string BasedOn = "「{0}」 탭의 SQL 은 그대로 두고 새 탭에 열었습니다.";
+
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
-    public static IReadOnlyList<string> All { get; } = [CardTitle, CardRan, CardNotRun, CardTabClosed, BindsUsed, BindsMissing];
+    public static IReadOnlyList<string> All { get; } =
+    [
+        CardTitle, CardRan, CardNotRun, CardTabClosed, BindsUsed, BindsMissing,
+        LastTabBindsChanged, LastTabNoMatchingBinds, LastTabClosed, NoLastTab, LastTabRan, LastTabRunStopped, LastTabSameSql, BasedOn,
+    ];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

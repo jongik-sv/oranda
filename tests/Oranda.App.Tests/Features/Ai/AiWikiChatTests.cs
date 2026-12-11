@@ -11,6 +11,7 @@ using Oranda.Core.Execution;
 using Oranda.Core.Extensibility;
 using Oranda.Core.Settings;
 using Oranda.Core.Text;
+using Oranda.Language.Ai.Wiki;
 
 namespace Oranda.App.Tests.Features.Ai;
 
@@ -54,9 +55,20 @@ public class AiWikiChatTests
 
         public List<TextEdit> Edits { get; } = [];
 
-        public EditorSnapshot? GetActiveDocument() => HasDocument ? new EditorSnapshot(Guid.Empty, Text, Selection, Caret) : null;
+        /// <summary>활성 탭 id(위키가 새 탭을 열면 그 탭이 활성이 된다: <see cref="Harness"/> 가 맞춘다).</summary>
+        public Guid TabId { get; set; } = Guid.Empty;
 
-        public SqlStatement? GetCurrentStatement() => HasDocument ? new(Text, new TextRange(0, Text.Length), StatementKind.Query) : null;
+        public string? Title { get; set; } = "SQL 1";
+
+        public Guid? ConnectionProfileId { get; set; }
+
+        /// <summary>캐럿에 문장이 없다(주석 안·빈 줄).</summary>
+        public bool NoStatement { get; set; }
+
+        public EditorSnapshot? GetActiveDocument() =>
+            HasDocument ? new EditorSnapshot(TabId, Text, Selection, Caret) { Title = Title, ConnectionProfileId = ConnectionProfileId } : null;
+
+        public SqlStatement? GetCurrentStatement() => HasDocument && !NoStatement ? new(Text, new TextRange(0, Text.Length), StatementKind.Query) : null;
 
         public Task<bool> ProposeEditAsync(TextEdit edit, CancellationToken ct)
         {
@@ -131,6 +143,15 @@ public class AiWikiChatTests
 
         public HashSet<Guid> Closed { get; } = [];
 
+        /// <summary>탭마다 지금 글·접속·값을 정한 바인드(사용자가 고친 것처럼 시험이 바꾼다).</summary>
+        public Dictionary<Guid, (string Title, string Text, Guid? Connection, Dictionary<string, string> Binds)> State { get; } = [];
+
+        /// <summary>바인드만 바꾼 기록.</summary>
+        public List<(Guid Id, IReadOnlyDictionary<string, string> Binds)> BindSets { get; } = [];
+
+        /// <summary>새 탭을 열면(활성이 된다) 부른다.</summary>
+        public Action<Guid, string, string, Guid?>? Opening { get; set; }
+
         public Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds)
         {
             if (!Available)
@@ -140,6 +161,8 @@ public class AiWikiChatTests
 
             var id = Guid.NewGuid();
             Opened.Add((id, title, sql, connectionProfileId, binds));
+            State[id] = (title, sql, connectionProfileId, new Dictionary<string, string>(binds, StringComparer.OrdinalIgnoreCase));
+            Opening?.Invoke(id, title, sql, connectionProfileId);
             return id;
         }
 
@@ -150,6 +173,31 @@ public class AiWikiChatTests
         }
 
         public bool IsOpen(Guid tabId) => !Closed.Contains(tabId);
+
+        public WikiTabSnapshot? Snapshot(Guid tabId) =>
+            Closed.Contains(tabId) || !State.TryGetValue(tabId, out var tab) ? null : new WikiTabSnapshot(tab.Title, tab.Text, tab.Connection, [.. tab.Binds]);
+
+        public IReadOnlyList<KeyValuePair<string, string>>? SetBinds(Guid tabId, IReadOnlyDictionary<string, string> binds)
+        {
+            if (Closed.Contains(tabId) || !State.TryGetValue(tabId, out var tab))
+            {
+                return null;
+            }
+
+            BindSets.Add((tabId, binds));
+            var applied = new List<KeyValuePair<string, string>>();
+            foreach (var (name, value) in binds)
+            {
+                var upper = name.TrimStart(':').ToUpperInvariant();
+                if (tab.Text.Contains(":" + upper, StringComparison.OrdinalIgnoreCase)) // 글에 있는 이름만(앱은 set_binds 와 같은 검사)
+                {
+                    tab.Binds[upper] = value;
+                    applied.Add(new(upper, value));
+                }
+            }
+
+            return applied;
+        }
     }
 
     private sealed class Harness
@@ -195,6 +243,14 @@ public class AiWikiChatTests
                 wikiTabs: Tabs);
             Chat.SettingsProvider = () => Settings;
             Flow.Attach();
+            Tabs.Opening = (id, title, sql, connection) =>
+            {
+                // 앱에서는 새 탭이 활성이 된다: 편집기 맥락도 그 탭을 본다
+                Editor.TabId = id;
+                Editor.Title = title;
+                Editor.Text = sql;
+                Editor.ConnectionProfileId = connection;
+            };
         }
 
         public async Task SendAsync(string text)
@@ -564,7 +620,7 @@ public class AiWikiChatTests
     }
 
     [Fact]
-    public async Task A_question_back_resumes_the_wiki_session_with_the_raw_reply_once()
+    public async Task A_question_back_resumes_the_wiki_session_and_the_next_send_resumes_too()
     {
         var h = new Harness();
         h.Runner.Events = request => request.ResumeId is null && h.Runner.Requests.Count == 1
@@ -580,9 +636,10 @@ public class AiWikiChatTests
 
         Assert.Equal(3, h.Runner.Requests.Count);
         Assert.Equal("wiki-q1", h.Runner.Requests[1].ResumeId);
-        Assert.Equal("지난달", h.Runner.Requests[1].Prompt); // 틀 없이 답 글 그대로
-        Assert.Null(h.Runner.Requests[2].ResumeId); // SQL 을 받은 뒤에는 새로 시작한다
-        Assert.StartsWith("/nl2sql 다른 질문", h.Runner.Requests[2].Prompt, StringComparison.Ordinal);
+        Assert.StartsWith("지난달\n\n[Oranda 에서 온 정보]\n", h.Runner.Requests[1].Prompt, StringComparison.Ordinal); // 답 글 그대로 + 지금 편집기 SQL(설계 결정 13)
+        Assert.DoesNotContain("/nl2sql", h.Runner.Requests[1].Prompt, StringComparison.Ordinal);
+        Assert.Equal("wiki-q2", h.Runner.Requests[2].ResumeId); // SQL 을 받은 뒤에도 같은 대화면 잇는다(설계 결정 13)
+        Assert.StartsWith("다른 질문\n\n", h.Runner.Requests[2].Prompt, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -637,12 +694,326 @@ public class AiWikiChatTests
             AiTuningFlow.WikiNotClaudeCodeText, AiTuningFlow.WikiUnavailableText, AiTuningFlow.WikiImagesText, AiTuningFlow.WikiSkillMissingText,
             AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiOpenedText, AiTuningFlow.WikiRanText, AiTuningFlow.WikiRunStoppedText,
             AiTuningFlow.WikiNoConnectionText, AiTuningFlow.WikiWriteOpenedText, AiTuningFlow.WikiMultipleOpenedText, AiTuningFlow.WikiNoSqlText,
-            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, .. WikiChatText.All,
+            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, .. WikiChatText.All,
             "새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)", // 「실행」 카드 단추 툴팁(AXAML)
         ];
         foreach (var text in texts)
         {
             Assert.True(LiteralTranslator.Table.ContainsKey(text), "literals-en 없음: " + text);
         }
+    }
+
+    // ---- 설계 결정 13: 대화 안에서 위키 세션 이어 가기 · 직전 위키 탭 SQL 을 프롬프트에 · 바인드만 바꾸는 이어 묻기 ----
+
+    private const string EmpSql = "SELECT ename FROM EMP WHERE hiredate BETWEEN TO_DATE(:FR_DD, 'YYYYMMDD') AND TO_DATE(:TO_DD, 'YYYYMMDD')";
+
+    private static IReadOnlyList<AiEvent> EmpAnswer(string session = "wiki-1") => FakeRunner.Answer(
+        "```sql oranda\n" + EmpSql + "\n```\n```binds oranda\n{\"FR_DD\":\"20261201\",\"TO_DD\":\"20261210\"}\n```", session);
+
+    private static IReadOnlyList<AiEvent> BindsOnlyAnswer(string session = "wiki-1") => FakeRunner.Answer(
+        "값만 바꿨습니다.\n```binds oranda\n{\"FR_DD\":\"20260101\",\"TO_DD\":\"20260131\"}\n```", session);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_second_send_in_the_same_conversation_resumes_the_session_without_the_skill_call(bool index)
+    {
+        var h = new Harness { Settings = ClaudeCode(index ? IndexWiki : SkillWiki) };
+        h.Runner.Events = request => request.ResumeId is null ? EmpAnswer("wiki-1") : BindsOnlyAnswer("wiki-2");
+
+        await h.SendAsync("이번 달 입사자");
+        await h.SendAsync("올해 1월을 바인드 변수에 넣어줘");
+
+        var second = h.Runner.Requests[1];
+        Assert.Equal("wiki-1", second.ResumeId);
+        Assert.StartsWith("올해 1월을 바인드 변수에 넣어줘\n\n[Oranda 에서 온 정보]\n", second.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("/nl2sql", second.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Karpathy", second.Prompt, StringComparison.Ordinal);
+        Assert.Contains(WikiPrompt.FollowUpInstruction, second.Prompt, StringComparison.Ordinal);
+
+        await h.SendAsync("다음 달도");
+        Assert.Equal("wiki-2", h.Runner.Requests[2].ResumeId); // 답마다 남긴 세션을 잇는다
+    }
+
+    [Fact]
+    public async Task The_session_is_dropped_on_error_new_conversation_wiki_off_mode_change_and_connection_change()
+    {
+        var h = new Harness();
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionB, SkillWiki.Id) }; // 두 접속 모두 같은 위키
+        var fail = false;
+        h.Runner.Events = _ => fail ? [new AiStarted("wiki-e"), new AiError("위키 실행 시간이 지났습니다.", "wiki_timeout")] : EmpAnswer("wiki-ok");
+
+        await h.SendAsync("이번 달 입사자"); // 0: 새 세션
+        fail = true;
+        await h.SendAsync("다음 달"); // 1: 잇지만 오류
+        fail = false;
+        await h.SendAsync("다음 달"); // 2: 오류 뒤라 새 세션
+        Assert.Equal("wiki-ok", h.Runner.Requests[1].ResumeId);
+        Assert.Null(h.Runner.Requests[2].ResumeId);
+
+        h.Chat.StartNewConversation();
+        await h.SendAsync("이번 달 입사자"); // 3: 새 대화
+        Assert.Null(h.Runner.Requests[3].ResumeId);
+
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionA, null) };
+        await h.SendAsync("일반 질문"); // 위키를 껐다: 일반 대화
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionA, SkillWiki.Id) };
+        await h.SendAsync("이번 달 입사자"); // 4: 다시 켰다
+        Assert.Single(h.Driver.Requests);
+        Assert.Null(h.Runner.Requests[4].ResumeId);
+
+        var otherSkill = SkillWiki with { SkillName = "wiki-sql" };
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki with { Entries = [otherSkill, IndexWiki] } };
+        await h.SendAsync("다음 달"); // 5: 스킬이 바뀌었다
+        Assert.Null(h.Runner.Requests[5].ResumeId);
+        Assert.StartsWith("/wiki-sql 다음 달", h.Runner.Requests[5].Prompt, StringComparison.Ordinal);
+
+        h.ConnectionId = ConnectionB;
+        await h.SendAsync("다음 달"); // 6: 접속이 바뀌었다
+        Assert.Null(h.Runner.Requests[6].ResumeId);
+        Assert.Equal(7, h.Runner.Requests.Count);
+    }
+
+    [Fact]
+    public async Task The_prompt_carries_the_last_wiki_tab_text_and_bind_values_once_when_it_is_the_active_tab()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => EmpAnswer();
+
+        await h.SendAsync("이번 달 입사자");
+        var tabId = Assert.Single(h.Tabs.Opened).Id;
+        var edited = EmpSql + " AND deptno = 10"; // 사용자가 탭 글을 고쳤다
+        h.Tabs.State[tabId] = h.Tabs.State[tabId] with { Text = edited };
+        h.Runner.Events = _ => BindsOnlyAnswer();
+        await h.SendAsync("올해 1월을 바인드 변수에 넣어줘");
+
+        var prompt = h.Runner.Requests[1].Prompt;
+        Assert.Contains("- 직전 위키 SQL(새 탭 「이번 달 입사자」 · 지금 편집기 탭):\n```sql\n" + edited + "\n```\n", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 그 탭의 바인드 값: FR_DD=20261201, TO_DD=20261210\n", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("- 지금 편집기 SQL", prompt, StringComparison.Ordinal); // 같은 탭을 두 번 싣지 않는다
+    }
+
+    [Fact]
+    public async Task Another_active_tab_is_sent_as_the_editor_sql_and_the_last_wiki_tab_too()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => EmpAnswer();
+
+        await h.SendAsync("이번 달 입사자");
+        h.Editor.TabId = Guid.NewGuid(); // 사용자가 자기 탭으로 돌아갔다
+        h.Editor.Title = "SQL 2";
+        h.Editor.Text = "SELECT * FROM DEPT";
+        h.Editor.ConnectionProfileId = ConnectionA;
+        await h.SendAsync("부서 이름도 붙여줘");
+
+        var prompt = h.Runner.Requests[1].Prompt;
+        Assert.Contains("- 지금 편집기 SQL:\n```sql\nSELECT * FROM DEPT\n```\n", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 직전 위키 SQL(새 탭 「이번 달 입사자」):\n", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_masking_connection_sends_neither_the_last_wiki_tab_nor_its_binds()
+    {
+        var h = new Harness { Mask = true };
+        h.Runner.Events = _ => EmpAnswer();
+
+        await h.SendAsync("이번 달 입사자");
+        await h.SendAsync("다음 달로 바꿔줘");
+
+        var prompt = h.Runner.Requests[1].Prompt;
+        Assert.Equal("wiki-1", h.Runner.Requests[1].ResumeId);
+        Assert.DoesNotContain("TO_DATE(:FR_DD", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("20261201", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("- 직전 위키 SQL(", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_a_statement_at_the_caret_the_whole_document_is_sent_and_labelled()
+    {
+        var h = new Harness();
+        h.Editor.NoStatement = true;
+        h.Editor.Text = "/* 메모 */\nSELECT * FROM DEPT";
+
+        await h.SendAsync("이 쿼리에 설명을 붙여줘");
+
+        Assert.Contains("- 지금 편집기 SQL(문서 전체):\n```sql\n/* 메모 */\nSELECT * FROM DEPT\n```", h.Runner.Requests[0].Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_follow_up_after_the_wiki_opened_a_tab_sees_that_tab_even_without_a_statement_at_the_caret()
+    {
+        // 사용자 제보 2026-12-11: 위키가 연 탭을 앞에 두고 「지금 열려있는 쿼리에 …」 를 보냈는데 「지금 편집기 SQL: 없음」 이었다.
+        var h = new Harness();
+        h.Runner.Events = _ => EmpAnswer();
+        await h.SendAsync("이번 달 입사자");
+        h.Editor.NoStatement = true;
+
+        await h.SendAsync("지금 열려있는 쿼리에 비즈니스 설명을 붙여줘");
+
+        var prompt = h.Runner.Requests[1].Prompt;
+        Assert.DoesNotContain("지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+        Assert.Contains(EmpSql, prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_binds_only_answer_changes_the_last_tab_without_a_new_tab_and_offers_run()
+    {
+        var h = new Harness();
+        h.Runner.Events = request => request.ResumeId is null ? EmpAnswer() : BindsOnlyAnswer();
+
+        await h.SendAsync("이번 달 입사자"); // 실행을 바라지 않았다
+        await h.SendAsync("올해 1월을 바인드 변수에 넣어줘");
+
+        var opened = Assert.Single(h.Tabs.Opened); // 새 탭을 열지 않았다
+        var set = Assert.Single(h.Tabs.BindSets);
+        Assert.Equal(opened.Id, set.Id);
+        Assert.Equal("20260101", h.Tabs.State[opened.Id].Binds["FR_DD"]);
+        Assert.Contains("직전 탭 「이번 달 입사자」 의 바인드를 바꿨습니다: FR_DD=20260101, TO_DD=20260131", h.Texts);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Equal(2, h.RunCards.Count()); // 처음 연 탭 카드 + 값을 바꾼 탭 카드
+    }
+
+    [Fact]
+    public async Task A_binds_only_answer_runs_the_last_tab_when_asked()
+    {
+        var h = new Harness();
+        h.Runner.Events = request => request.ResumeId is null ? EmpAnswer() : BindsOnlyAnswer();
+
+        await h.SendAsync("이번 달 입사자");
+        await h.SendAsync("올해 1월로 바꿔서 조회해줘");
+
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal([opened.Id], h.Tabs.Runs);
+        Assert.Contains(WikiChatText.F(WikiChatText.LastTabRan, "이번 달 입사자"), h.Texts);
+    }
+
+    [Fact]
+    public async Task A_binds_only_answer_for_a_closed_tab_says_so()
+    {
+        var h = new Harness();
+        h.Runner.Events = request => request.ResumeId is null ? EmpAnswer() : BindsOnlyAnswer();
+
+        await h.SendAsync("이번 달 입사자");
+        h.Tabs.Closed.Add(h.Tabs.Opened[0].Id);
+        await h.SendAsync("올해 1월로 바꿔서 조회해줘");
+
+        Assert.Single(h.Tabs.Opened);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Contains("직전 탭 「이번 달 입사자」 이 닫혀 바인드 값을 넣지 못했습니다: FR_DD=20260101, TO_DD=20260131", h.Texts);
+    }
+
+    [Fact]
+    public async Task A_binds_only_answer_without_a_wiki_tab_says_so()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => BindsOnlyAnswer();
+
+        await h.SendAsync("FR_DD 를 올해 1월 1일로");
+
+        Assert.Empty(h.Tabs.Opened);
+        Assert.Contains(WikiChatText.F(WikiChatText.NoLastTab, "FR_DD=20260101, TO_DD=20260131"), h.Texts);
+    }
+
+    [Fact]
+    public async Task The_same_sql_with_new_binds_changes_the_last_tab_and_a_changed_sql_opens_a_new_tab()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => EmpAnswer();
+        await h.SendAsync("이번 달 입사자");
+
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n" + EmpSql + ";\n```\n```binds oranda\n{\"FR_DD\":\"20260101\"}\n```", "wiki-1");
+        await h.SendAsync("1월부터");
+        Assert.Single(h.Tabs.Opened);
+        Assert.Contains("직전 탭 「이번 달 입사자」 의 바인드를 바꿨습니다: FR_DD=20260101", h.Texts);
+
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n" + EmpSql + " AND deptno = :DEPTNO\n```", "wiki-1");
+        await h.SendAsync("부서 조건 추가");
+        Assert.Equal(2, h.Tabs.Opened.Count); // SQL 이 바뀌었다: 새 탭(위키 탭을 덮어쓰지 않는다)
+        Assert.Contains(WikiChatText.F(WikiChatText.BasedOn, "이번 달 입사자"), h.Texts);
+
+        h.Runner.Events = _ => BindsOnlyAnswer();
+        await h.SendAsync("올해 1월");
+        Assert.Equal(h.Tabs.Opened[1].Id, h.Tabs.BindSets[^1].Id); // 직전 위키 탭 = 마지막으로 연 탭
+    }
+
+    [Fact]
+    public async Task A_changed_user_sql_opens_a_new_tab_and_names_the_tab_it_was_based_on()
+    {
+        var h = new Harness();
+        h.Editor.Title = "SQL 2";
+        h.Editor.Text = "SELECT * FROM DEPT";
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n/* 부서 */\nSELECT * FROM DEPT\n```");
+
+        await h.SendAsync("이 쿼리에 주석을 붙여줘");
+
+        Assert.Single(h.Tabs.Opened);
+        Assert.Contains(WikiChatText.F(WikiChatText.BasedOn, "SQL 2"), h.Texts);
+        Assert.Empty(h.Editor.Edits); // 사용자 탭은 그대로
+    }
+
+    // ---- 위키가 쓰는 DML·DDL·PL/SQL: 새 탭에 열기만 한다(사용자 결정 2026-12-11) ----
+
+    [Theory]
+    [InlineData("UPDATE EMP SET sal = sal * 1.1 WHERE deptno = 10", "실행해줘")]
+    [InlineData("DELETE FROM EMP WHERE empno = 7369", "조회해줘")]
+    [InlineData("INSERT INTO DEPT (deptno, dname) VALUES (50, 'EXAMPLE')", "실행해줘")]
+    [InlineData("MERGE INTO EMP e USING DEPT d ON (e.deptno = d.deptno) WHEN MATCHED THEN UPDATE SET e.sal = e.sal", "돌려줘")]
+    public async Task A_dml_answer_is_opened_and_never_run_even_when_asked(string sql, string ask)
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n" + sql + ";\n```");
+
+        await h.SendAsync("사원 급여 " + ask);
+
+        Assert.Equal(sql, Assert.Single(h.Tabs.Opened).Sql);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Empty(h.RunCards);
+        Assert.Contains(AiTuningFlow.WikiWriteOpenedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task A_package_body_with_a_closing_slash_is_one_ddl_tab_that_keeps_the_slash()
+    {
+        const string body = "CREATE OR REPLACE PACKAGE BODY EMP_PKG AS\n  PROCEDURE RAISE_SAL(p_deptno NUMBER) IS\n  BEGIN\n    UPDATE EMP SET sal = sal * 1.1 WHERE deptno = p_deptno;\n  END;\nEND EMP_PKG;\n/";
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n" + body + "\n```");
+
+        await h.SendAsync("급여 패키지 만들어서 실행해줘");
+
+        Assert.Equal(body, Assert.Single(h.Tabs.Opened).Sql);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Empty(h.RunCards);
+        Assert.Contains(AiTuningFlow.WikiDdlOpenedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task A_procedure_with_inner_semicolons_is_one_ddl_tab()
+    {
+        const string proc = "CREATE OR REPLACE PROCEDURE RAISE_DEPT(p_deptno IN NUMBER) AS\n  v_cnt NUMBER;\nBEGIN\n  SELECT COUNT(*) INTO v_cnt FROM EMP WHERE deptno = p_deptno;\n  UPDATE EMP SET sal = sal + 100 WHERE deptno = p_deptno;\nEND;";
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n" + proc + "\n/\n```");
+
+        await h.SendAsync("부서 급여 올리는 프로시저 실행해줘");
+
+        Assert.Equal(proc + "\n/", Assert.Single(h.Tabs.Opened).Sql);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Contains(AiTuningFlow.WikiDdlOpenedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task Ddl_with_comments_and_an_index_opens_the_whole_block_in_one_tab_and_is_not_run()
+    {
+        const string block = "/* 출처\n - 테이블 설명: tables/EMP_HIST.md\n*/\nCREATE TABLE EMP_HIST (empno NUMBER(4), chg_dt DATE);\n"
+            + "COMMENT ON TABLE EMP_HIST IS '사원 이력';\nCOMMENT ON COLUMN EMP_HIST.empno IS '사번';\nCREATE INDEX EMP_HIST_IX1 ON EMP_HIST (empno, chg_dt);";
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\n" + block + "\n```");
+
+        await h.SendAsync("사원 이력 테이블 만들어서 실행해줘");
+
+        Assert.Equal(block, Assert.Single(h.Tabs.Opened).Sql);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Empty(h.RunCards);
+        Assert.Contains(AiTuningFlow.WikiMultipleOpenedText, h.Texts);
     }
 }

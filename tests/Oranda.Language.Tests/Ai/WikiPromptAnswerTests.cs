@@ -1,4 +1,5 @@
 using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Execution;
 using Oranda.Language.Ai.Wiki;
 
 namespace Oranda.Language.Tests.Ai;
@@ -151,5 +152,138 @@ public sealed class WikiPromptAnswerTests
         Assert.Equal(WikiAnswerKind.Query, result.Kind);
         Assert.Empty(result.Binds);
         Assert.Equal(["DEPTNO"], result.MissingBinds);
+    }
+
+    // ---- 설계 결정 13: 이어 묻기·직전 위키 탭·바인드만 온 답 ----
+
+    private static readonly WikiPromptTab EmpTab = new(
+        "입사자", "SELECT ename FROM EMP WHERE hiredate BETWEEN :FR_DD AND :TO_DD", [new("FR_DD", "20261201"), new("TO_DD", "")]);
+
+    [Theory]
+    [InlineData(WikiMode.Skill, "nl2sql")]
+    [InlineData(WikiMode.Index, null)]
+    public void Both_prompts_allow_a_binds_only_answer_for_a_value_change(WikiMode mode, string? skill)
+    {
+        var prompt = WikiPrompt.Build(new WikiPromptInput(mode, skill, "q", null, null, null));
+
+        Assert.Contains(WikiPrompt.FollowUpInstruction, prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_follow_up_has_no_skill_call_and_carries_the_info_block_and_the_last_wiki_tab()
+    {
+        var prompt = WikiPrompt.BuildFollowUp(new WikiPromptInput(
+            WikiMode.Skill, "nl2sql", "올해 1월을 바인드 변수에 넣어줘", "Oracle", "SCOTT", null, Today: new DateOnly(2026, 12, 11), LastWikiTab: EmpTab with { IsEditor = true }));
+
+        Assert.StartsWith("올해 1월을 바인드 변수에 넣어줘\n\n[Oranda 에서 온 정보]\n", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("/nl2sql", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 오늘: 2026-12-11\n", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 직전 위키 SQL(새 탭 「입사자」 · 지금 편집기 탭):\n```sql\n" + EmpTab.Sql + "\n```\n", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 그 탭의 바인드 값: FR_DD=20261201, TO_DD=NULL\n", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("지금 편집기 SQL", prompt.Replace("지금 편집기 탭", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal); // 같은 탭을 두 번 싣지 않는다
+        Assert.Contains(WikiPrompt.FollowUpInstruction, prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_active_tab_other_than_the_last_wiki_tab_is_sent_too_and_both_are_labelled()
+    {
+        var prompt = WikiPrompt.Build(new WikiPromptInput(WikiMode.Skill, "nl2sql", "q", null, null, "SELECT * FROM DEPT", LastWikiTab: EmpTab));
+
+        Assert.Contains("- 지금 편집기 SQL:\n```sql\nSELECT * FROM DEPT\n```\n", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 직전 위키 SQL(새 탭 「입사자」):\n", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_whole_document_is_labelled_and_a_long_one_is_cut()
+    {
+        var whole = WikiPrompt.Build(new WikiPromptInput(WikiMode.Skill, "nl2sql", "q", null, null, "-- 메모\n", EditorWholeDocument: true));
+        Assert.Contains("- 지금 편집기 SQL(문서 전체):\n```sql\n-- 메모\n```", whole, StringComparison.Ordinal);
+
+        var longSql = "SELECT * FROM EMP\n" + new string('x', WikiPrompt.EditorSqlLimit);
+        var cut = WikiPrompt.Build(new WikiPromptInput(WikiMode.Skill, "nl2sql", "q", null, null, longSql, EditorWholeDocument: true));
+        Assert.Contains("- 지금 편집기 SQL(문서 전체, 앞 20000자만):\n```sql\nSELECT * FROM EMP\n", cut, StringComparison.Ordinal);
+        Assert.DoesNotContain(longSql, cut, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("값만 바꿨습니다.\n```binds oranda\n{\":FR_DD\":\"20260101\",\"TO_DD\":\"20260131\",\"N\":1}\n```")]
+    [InlineData("이렇게 넣을까요?\n```binds oranda\n{\"FR_DD\":\"20260101\",\"TO_DD\":\"20260131\"}\n```\n맞나요?")]
+    public void A_binds_block_without_sql_is_a_binds_only_answer(string answer)
+    {
+        var result = WikiAnswer.Read(answer);
+
+        Assert.Equal(WikiAnswerKind.BindsOnly, result.Kind);
+        Assert.Null(result.Sql);
+        Assert.Equal(2, result.Binds.Count);
+        Assert.Equal("20260101", result.Binds["FR_DD"]);
+        Assert.Equal("20260131", result.Binds["to_dd"]);
+    }
+
+    [Fact]
+    public void An_empty_binds_block_without_sql_is_not_binds_only()
+    {
+        Assert.Equal(WikiAnswerKind.NoSql, WikiAnswer.Read("```binds oranda\n{}\n```").Kind);
+    }
+
+    // ---- 위키가 쓰는 DML·DDL·PL/SQL(새 탭에 열기만 한다) ----
+
+    [Theory]
+    [InlineData("UPDATE EMP SET sal = sal * 1.1 WHERE deptno = :DEPTNO", StatementKind.Dml)]
+    [InlineData("DELETE FROM EMP WHERE empno = :EMPNO", StatementKind.Dml)]
+    [InlineData("INSERT INTO DEPT (deptno, dname) VALUES (50, 'EXAMPLE')", StatementKind.Dml)]
+    [InlineData("MERGE INTO EMP e USING DEPT d ON (e.deptno = d.deptno) WHEN MATCHED THEN UPDATE SET e.sal = e.sal", StatementKind.Dml)]
+    public void A_single_dml_is_a_write(string sql, StatementKind kind)
+    {
+        var result = WikiAnswer.Read("```sql oranda\n" + sql + ";\n```");
+
+        Assert.Equal(WikiAnswerKind.Write, result.Kind);
+        Assert.Equal(kind, result.StatementKind);
+        Assert.Equal(sql, result.Sql);
+    }
+
+    [Fact]
+    public void A_package_body_ending_with_a_slash_is_one_write_and_keeps_the_slash()
+    {
+        const string body = "CREATE OR REPLACE PACKAGE BODY EMP_PKG AS\n  PROCEDURE RAISE_SAL(p_deptno NUMBER) IS\n  BEGIN\n    UPDATE EMP SET sal = sal * 1.1 WHERE deptno = p_deptno;\n  END;\nEND EMP_PKG;\n/";
+        var result = WikiAnswer.Read("```sql oranda\n/* 출처\n - 원본 쿼리: queries/emp.md\n*/\n" + body + "\n```");
+
+        Assert.Equal(WikiAnswerKind.Write, result.Kind);
+        Assert.Equal(StatementKind.Ddl, result.StatementKind); // CREATE OR REPLACE 는 DDL 로 나뉜다(블록 하나)
+        Assert.StartsWith("/* 출처", result.Sql, StringComparison.Ordinal);
+        Assert.EndsWith("END EMP_PKG;\n/", result.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_procedure_with_inner_semicolons_is_one_statement()
+    {
+        const string proc = "CREATE OR REPLACE PROCEDURE RAISE_DEPT(p_deptno IN NUMBER) AS\n  v_cnt NUMBER;\nBEGIN\n  SELECT COUNT(*) INTO v_cnt FROM EMP WHERE deptno = p_deptno;\n  UPDATE EMP SET sal = sal + 100 WHERE deptno = p_deptno;\nEND;";
+        var result = WikiAnswer.Read("```sql oranda\n" + proc + "\n/\n```");
+
+        Assert.Equal(WikiAnswerKind.Write, result.Kind);
+        Assert.Equal(StatementKind.Ddl, result.StatementKind); // CREATE OR REPLACE 는 DDL 로 나뉜다(블록 하나)
+        Assert.Contains("UPDATE EMP SET sal = sal + 100", result.Sql, StringComparison.Ordinal);
+        Assert.EndsWith("END;\n/", result.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ddl_with_comments_and_an_index_is_multiple_statements_with_the_whole_block()
+    {
+        const string block = "/* 출처\n - 테이블 설명: tables/EMP_HIST.md\n*/\nCREATE TABLE EMP_HIST (empno NUMBER(4), chg_dt DATE);\n"
+            + "COMMENT ON TABLE EMP_HIST IS '사원 이력';\nCOMMENT ON COLUMN EMP_HIST.empno IS '사번';\nCOMMENT ON COLUMN EMP_HIST.chg_dt IS '변경일';\n"
+            + "CREATE INDEX EMP_HIST_IX1 ON EMP_HIST (empno, chg_dt);";
+        var result = WikiAnswer.Read("```sql oranda\n" + block + "\n```");
+
+        Assert.Equal(WikiAnswerKind.MultipleStatements, result.Kind);
+        Assert.Equal(block, result.Sql);
+    }
+
+    [Fact]
+    public void A_single_ddl_is_a_write_with_the_ddl_kind()
+    {
+        var result = WikiAnswer.Read("```sql oranda\nCREATE TABLE EMP_COPY AS SELECT * FROM EMP\n```");
+
+        Assert.Equal(WikiAnswerKind.Write, result.Kind);
+        Assert.Equal(StatementKind.Ddl, result.StatementKind);
     }
 }

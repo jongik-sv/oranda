@@ -5,10 +5,13 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Oranda.App.Features.Ai.External.Run;
+using Oranda.App.Features.Binds;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Composition;
 using Oranda.Core.Ai.Gate;
+using Oranda.Core.Language;
+using Oranda.Language.Lexing;
 
 namespace Oranda.App.Features.Ai.Tuning;
 
@@ -31,7 +34,23 @@ public interface IWikiSqlTabs
 
     /// <summary>탭이 아직 열려 있는가.</summary>
     bool IsOpen(Guid tabId);
+
+    /// <summary>탭의 지금 모습(제목·글·접속·값을 정한 바인드). 탭이 닫혔으면 null(설계 결정 13: 직전 위키 탭을 프롬프트에 싣는다).</summary>
+    WikiTabSnapshot? Snapshot(Guid tabId);
+
+    /// <summary>
+    /// 열린 탭의 「바인드 변수」 목록에 값을 넣는다(<see cref="Open"/> 과 같은 검사·정리, SQL 글은 바꾸지 않는다). 탭을 활성으로 만든다.
+    /// 넣은 이름과 넣은 뒤의 값 글을 돌려준다(그 탭 글에 없는 이름·형식에 맞지 않는 값은 넣지 않는다). 탭이 닫혔으면 null.
+    /// </summary>
+    IReadOnlyList<KeyValuePair<string, string>>? SetBinds(Guid tabId, IReadOnlyDictionary<string, string> binds);
 }
+
+/// <summary>위키 탭의 지금 모습.</summary>
+/// <param name="Title">탭 제목.</param>
+/// <param name="Text">탭의 지금 글(사용자가 고쳤을 수 있다).</param>
+/// <param name="ConnectionProfileId">탭의 접속. 없으면 null.</param>
+/// <param name="Binds">값을 정한 바인드(미리 채운 줄 빼고, 목록 순서, 이름 → 값 글).</param>
+public sealed record WikiTabSnapshot(string Title, string Text, Guid? ConnectionProfileId, IReadOnlyList<KeyValuePair<string, string>> Binds);
 
 /// <summary>
 /// <see cref="IWikiSqlTabs"/> 의 앱 구현: 새 탭은 <see cref="SqlEditorHost.OpenTextTab"/>(밖의 에이전트 <c>new_tab</c>·AI 인덱스 탭과 같은 길),
@@ -69,28 +88,84 @@ public sealed class HostWikiSqlTabs(IServiceProvider services) : IWikiSqlTabs
         tab.EnsureReferencedBinds(); // 글의 바인드 이름을 「바인드 변수」 창에 보이게(미리 채운 줄: 값이 없으면 실행이 한 번 멈춘다)
         foreach (var (name, value) in binds)
         {
-            FillBind(tab, name, value);
+            _ = FillBind(tab, name, value);
         }
 
-        tab.Select(sql.Length, 0); // 캐럿을 글 끝에(「이 행 변경 이력」 과 같다): 맨 앞 출처 주석 안이 아니라 문장에 있어야 「문장 실행」 이 이 문장을 고른다
+        // 캐럿을 첫 문장의 시작(맨 앞 출처 주석 뒤)에 둔다: 주석 안(0)이면 「문장 실행」·현재 문장이 문장을 찾지 못한다.
+        // 글 끝도 문장을 찾지만, 사용자가 탭을 보면 문장 머리에서 시작하는 편이 읽기 쉽다(실행 길은 같다, 시험이 지킨다).
+        tab.Select(StatementStart(sql), 0);
         return tab.TabId;
     }
 
-    /// <summary>값 하나를 <c>set_binds</c> 와 같은 검사·정리로 넣는다. 형식에 맞지 않거나 모르는 이름이면 넣지 않는다(그 줄은 미리 채운 줄로 남는다).</summary>
-    private static void FillBind(SqlEditorViewModel tab, string name, string value)
+    /// <summary>첫 문장(빈 문장 빼고)의 시작 자리. 문장이 없으면 글 끝.</summary>
+    internal static int StatementStart(string sql) =>
+        StatementSplitter.Split(sql, SplitOptions.Default).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Text)) is { } first ? first.Range.Start : sql.Length;
+
+    public WikiTabSnapshot? Snapshot(Guid tabId)
+    {
+        if (Find(tabId) is not { } tab)
+        {
+            return null;
+        }
+
+        var binds = tab.Binds.Rows.Where(r => !r.IsSuggested).Select(r => new KeyValuePair<string, string>(r.Name, r.Text)).ToList();
+        return new WikiTabSnapshot(tab.Title, tab.Text, tab.ConnectionProfileId, binds);
+    }
+
+    public IReadOnlyList<KeyValuePair<string, string>>? SetBinds(Guid tabId, IReadOnlyDictionary<string, string> binds)
+    {
+        ArgumentNullException.ThrowIfNull(binds);
+        if (Find(tabId) is not { } tab)
+        {
+            return null;
+        }
+
+        _host().Active = tab; // 바뀐 값을 바로 보게
+        tab.EnsureReferencedBinds(); // 사용자가 고친 글의 바인드 이름도 목록에
+        var applied = new List<KeyValuePair<string, string>>();
+        foreach (var (name, value) in binds)
+        {
+            if (FillBind(tab, name, value) is { } row)
+            {
+                applied.Add(new KeyValuePair<string, string>(row.Name, row.Text));
+            }
+        }
+
+        return applied;
+    }
+
+    private SqlEditorViewModel? Find(Guid tabId)
+    {
+        try
+        {
+            return _host().Tabs.FirstOrDefault(t => t.TabId == tabId);
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // 편집기가 아직 없다
+        }
+    }
+
+    /// <summary>
+    /// 값 하나를 <c>set_binds</c> 와 같은 검사·정리로 넣는다. 형식에 맞지 않거나 모르는 이름이면 넣지 않는다(그 줄은 미리 채운 줄로 남는다).
+    /// 넣었으면 그 줄, 아니면 null.
+    /// </summary>
+    private static BindVariableRow? FillBind(SqlEditorViewModel tab, string name, string value)
     {
         try
         {
             var plan = ExternalBindFill.Plan(tab, new JsonObject { [name] = value });
-            if (plan.Denial is null)
+            if (plan.Denial is null && ExternalBindFill.Apply(tab, plan) is [var applied])
             {
-                ExternalBindFill.Apply(tab, plan);
+                return tab.Binds.Find(applied);
             }
         }
         catch (AppToolArgumentException)
         {
             // 이름이 비었다: 넣지 않는다
         }
+
+        return null;
     }
 
     public bool IsOpen(Guid tabId)

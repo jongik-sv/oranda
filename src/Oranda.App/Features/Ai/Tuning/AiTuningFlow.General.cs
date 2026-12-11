@@ -91,7 +91,7 @@ public sealed partial class AiTuningFlow
             return;
         }
 
-        _wikiResume = null; // 위키 없이 보낸다: 위키의 되묻기를 이어 가지 않는다
+        _wikiSession = null; // 위키 없이 보낸다(칩을 껐거나 이 접속에 위키가 없다): 위키 세션을 이어 가지 않는다
 
         if (_preparing)
         {
