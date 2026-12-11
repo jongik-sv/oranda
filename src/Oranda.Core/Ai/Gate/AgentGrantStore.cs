@@ -320,7 +320,7 @@ public sealed class AgentGrantStore : IAgentGrants, IAgentGrantSessions, IDispos
             new AgentSendScope(true, []))
         {
             External = true,
-            Literals = masksLiterals ? new LiteralVault() : null,
+            Literals = masksLiterals ? new LiteralVault(maskComments: true) : null, // 밖의 에이전트에는 「주석도 가리기」 설정이 닿지 않는다: 예전처럼 주석까지 가린다
             MaskLiteralsRequired = masksLiterals,
         };
         return new AgentSession(scope) { Client = client };

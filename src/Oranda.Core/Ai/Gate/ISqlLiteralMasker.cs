@@ -15,8 +15,19 @@ public interface ISqlLiteralMasker
     LiteralVault CreateVault(string statementText);
 
     /// <summary>
-    /// 문장 글의 리터럴(문자열·숫자·<c>DATE '…'</c> 묶음)을 자리표시로 바꾸고 주석을 주석 자리표시(<c>--c1</c>·<c>/*c1*/</c>)로 바꾼다(힌트는 유지).
-    /// 주석 본문은 LLM 에 보내지 않고 사전(<see cref="LiteralVault.AddComment"/>)에만 둔다.
+    /// <see cref="CreateVault(string)"/> 과 같되 가릴 범위를 정한다: <paramref name="maskComments"/> 가 참이면 주석·힌트도 가리는 사전(설정 「주석도 가리기」),
+    /// 거짓이면 주석·힌트는 그대로 두는 사전(기본). 기본 구현은 접두만 이어받아 새 빈 사전을 만든다.
+    /// </summary>
+    LiteralVault CreateVault(string statementText, bool maskComments)
+    {
+        var vault = CreateVault(statementText);
+        return vault.MaskComments == maskComments ? vault : new LiteralVault(vault.Prefix, maskComments);
+    }
+
+    /// <summary>
+    /// 문장 글의 리터럴(문자열·숫자·<c>DATE '…'</c> 묶음)을 자리표시로 바꾼다. 서식 모델(<c>TO_CHAR(x, 'YYYY-MM-DD')</c> 의 둘째·셋째 인자 등)은 값이 아니므로 두고,
+    /// 주석·힌트는 기본으로 그대로 둔다. 사전이 <see cref="LiteralVault.MaskComments"/> 이면 주석을 주석 자리표시(<c>--c1</c>·<c>/*c1*/</c>)로 바꾸고 힌트 안의 값도 가린다
+    /// (그때 주석 본문은 LLM 에 보내지 않고 사전(<see cref="LiteralVault.AddComment"/>)에만 둔다).
     /// 가린 글과 원래 글은 <see cref="LiteralVault.RememberStatement"/> 로 짝을 지어 둔다.
     /// 렉서가 읽지 못하는 글(Error 토큰·닫히지 않은 문자열)은 <see cref="SqlMaskResult.Failed"/> 를 돌려준다.
     /// </summary>
@@ -31,7 +42,7 @@ public interface ISqlLiteralMasker
     SqlRestoreResult Restore(string sql, LiteralVault vault);
 
     /// <summary>
-    /// 실행 계획의 술어 칸(<c>access_predicates</c>·<c>filter_predicates</c>)이나 <see cref="AgentFields.SqlTextFields"/> 의 글에서 리터럴과 주석을 <see cref="Mask"/> 와 같은 방식으로 가린다
+    /// 실행 계획의 술어 칸(<c>access_predicates</c>·<c>filter_predicates</c>)이나 <see cref="AgentFields.SqlTextFields"/> 의 글에서 리터럴(사전에 따라 주석도)을 <see cref="Mask"/> 와 같은 방식으로 가린다
     /// (같은 사전을 쓰므로 프롬프트에 나온 주석은 같은 자리표시가 된다).
     /// 읽지 못하면 칸 전체를 <see cref="RedactedPlaceholder"/> 로 바꾼다.
     /// </summary>

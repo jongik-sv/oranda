@@ -5,7 +5,8 @@ namespace Oranda.Core.Ai.Gate;
 
 /// <summary>
 /// 리터럴 값 사전(설계 ai-tuning-2): SQL 글에서 가린 리터럴의 원래 토큰 글을 <c>:v1</c> 꼴 자리표시와 짝지어 기억한다.
-/// 주석도 본문 대신 <c>/*c1*/</c>·<c>--c1</c> 꼴 자리표시로 보내므로 원래 주석 글을 따로 번호를 매겨 기억한다(리터럴 번호와 따로 1부터).
+/// 주석까지 가리는 사전(<see cref="MaskComments"/>, 설정 「주석도 가리기」)이면 주석도 본문 대신 <c>/*c1*/</c>·<c>--c1</c> 꼴 자리표시로 보내므로
+/// 원래 주석 글을 따로 번호를 매겨 기억한다(리터럴 번호와 따로 1부터). 기본은 주석·힌트를 그대로 보낸다(업무 설명이지 값이 아니다).
 /// 수명은 AI 대화 하나(이어 말하기 포함)이고, 대화를 시작하는 쪽이 만들어 세션(<see cref="AgentRunScope.Literals"/>)에 넘긴다.
 /// <b>원래 값은 LLM 으로 가는 길(프롬프트·게이트 결과)에 실리면 안 된다.</b> 그래서 직렬화하지 않고 <see cref="ToString"/> 도 값을 내지 않으며,
 /// 값을 꺼내는 길은 <see cref="TryGetRaw"/>(자리표시 하나를 되돌릴 때)와 <see cref="Redact"/>(글에 섞인 값을 다시 가릴 때)뿐이다.
@@ -27,7 +28,8 @@ public sealed partial class LiteralVault
     private readonly Dictionary<string, int> _commentNumbers = new(StringComparer.Ordinal);
 
     /// <param name="prefix">자리표시 접두. 영문자로 시작하고 영문자·숫자·밑줄만 쓴다(<c>:</c> 와 번호는 붙이지 않는다).</param>
-    public LiteralVault(string prefix = DefaultPrefix)
+    /// <param name="maskComments">주석과 힌트도 가린다(설정 「주석도 가리기」). 거짓이면 주석·힌트는 그대로 둔다.</param>
+    public LiteralVault(string prefix = DefaultPrefix, bool maskComments = false)
     {
         ArgumentNullException.ThrowIfNull(prefix);
         if (!PrefixShape().IsMatch(prefix))
@@ -36,7 +38,14 @@ public sealed partial class LiteralVault
         }
 
         Prefix = prefix;
+        MaskComments = maskComments;
     }
+
+    /// <summary>
+    /// 이 대화는 주석(<c>--</c>·<c>/* */</c>)과 힌트(<c>/*+ */</c>)까지 가린다(설정 「주석도 가리기」). 거짓(기본)이면 주석·힌트는 원래 글 그대로 보낸다.
+    /// 가림 구현이 이 값을 보고 가릴 범위를 정하므로, 같은 사전을 쓰는 프롬프트·도구 결과의 가림 범위가 같다.
+    /// </summary>
+    public bool MaskComments { get; }
 
     /// <summary>자리표시 접두(<c>:</c> 와 번호 제외). 예: <c>v</c>.</summary>
     public string Prefix { get; }
@@ -314,6 +323,41 @@ public sealed partial class LiteralVault
                 alternatives.Add((matched.Length, regex));
             }
         }
+    }
+
+    /// <summary>
+    /// 화면에 보일 글(AI 답의 Markdown·코드 블록·카드)의 자리표시를 원래 글로 되돌린다. <b>화면·복사·편집기 적용 전용이다: 결과를 LLM 으로 보내지 않는다.</b>
+    /// 이 사전이 발급한 자리표시만 바꾼다: 접두가 맞고 번호가 발급한 범위 안인 <c>:v1</c>(대소문자 무시, 앞에 식별자 글자·<c>:</c> 가 붙지 않고 뒤에 식별자 글자가 붙지 않은 것)과
+    /// 기억한 주석 자리표시(<c>--c1</c>·<c>/*c1*/</c>, 종류가 같을 때만). 따옴표로 감싼 <c>':v1'</c> 은 따옴표째 원래 토큰으로 바꾼다(<c>''X''</c> 가 되지 않게).
+    /// 발급하지 않은 번호(<c>:v9</c>)·선행 0(<c>:v01</c>)·다른 접두는 그대로 둔다. 렉서를 쓰지 않는다(산문의 따옴표가 문자열로 읽혀 자리표시를 삼키지 않게).
+    /// </summary>
+    public string RestoreForDisplay(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0 || (Count == 0 && CommentCount == 0))
+        {
+            return text;
+        }
+
+        var pattern = @"(?<![\w:$#])(?<q>')?:" + Regex.Escape(Prefix) + @"(?<n>[1-9][0-9]*)(?![\w$#])(?(q)')"
+            + @"|--[ \t]*c[1-9][0-9]*(?![\w$#])"
+            + @"|/\*[ \t]*c[1-9][0-9]*[ \t]*\*/";
+        return Regex.Replace(
+            text,
+            pattern,
+            m =>
+            {
+                if (m.Groups["n"].Success)
+                {
+                    return TryGetRaw(":" + Prefix + m.Groups["n"].Value, out var raw)
+                        ? (m.Groups["q"].Success && !raw.StartsWith('\'') && !raw.EndsWith('\'') ? "'" + raw + "'" : raw)
+                        : m.Value;
+                }
+
+                return TryGetComment(m.Value, out var comment) ? comment : m.Value;
+            },
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+            TimeSpan.FromSeconds(1));
     }
 
     /// <summary>값을 내지 않는다: 형 이름과 개수만. 로그·예외·감사에 우연히 실려도 원래 값이 새지 않게 한다.</summary>

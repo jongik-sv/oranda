@@ -129,12 +129,15 @@ internal sealed class GetHistoryHandler(IHistoryStore history, ISqlLiteralMasker
         return json;
     }
 
-    /// <summary>운영 이력 글: 리터럴·주석을 자리표시로. 실패하면 글 전체를 가린다(닫힌 쪽).</summary>
+    /// <summary>
+    /// 운영 이력 글: 리터럴·주석을 자리표시로. 실패하면 글 전체를 가린다(닫힌 쪽).
+    /// 밖의 에이전트 허가에는 「주석도 가리기」 설정이 닿지 않으므로 예전처럼 주석까지 가린다(기본 범위보다 좁히지 않는다).
+    /// </summary>
     private string Mask(string sql)
     {
         try
         {
-            return masker.MaskPredicate(sql, masker.CreateVault(string.Empty));
+            return masker.MaskPredicate(sql, masker.CreateVault(string.Empty, maskComments: true));
         }
         catch (Exception)
         {

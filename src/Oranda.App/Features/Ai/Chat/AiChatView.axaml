@@ -451,7 +451,7 @@
           </DataTemplate>
           <DataTemplate x:DataType="vm:ChatAssistantEntry">
             <!-- AI 글: Markdown 부분 집합으로 그린다. 글 선택·복사가 된다(SelectableTextBlock). -->
-            <vm:MarkdownView Markdown="{Binding Text}" Margin="0,0,0,12" />
+            <vm:MarkdownView Markdown="{Binding DisplayText}" SqlActions="{Binding SqlActions}" Margin="0,0,0,12" />
           </DataTemplate>
         </ItemsControl.DataTemplates>
       </ItemsControl>

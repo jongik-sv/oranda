@@ -41,7 +41,7 @@ public sealed record AiKitRoute(AiConversationTarget Target, AiContext Context, 
         var context = new AiContext(profile.Name, profile.Environment, AiAccessPolicy.Effective(profile), LocalAi: target.LocalAi);
         var mask = AiAccessPolicy.MaskLiterals(profile, chosen.MaskLiterals, target.LocalAi);
         var label = AiTierRouting.ModelLabel(AiActiveProfile.Find(settings, target.Tier), chosen.Model);
-        return new AiKitRoute(target, context, mask, profile, target.LocalAi ? label + " · 로컬" : label, target.Tier);
+        return new AiKitRoute(target, context, mask, profile, target.LocalAi ? label + " · 로컬" : label, target.Tier) { MaskComments = settings.MaskComments };
     }
 
     /// <summary>보낼 글(꾸러미에 넣을 원문들)의 추정 토큰: 글 + 지시·규칙 몫.</summary>
@@ -51,6 +51,9 @@ public sealed record AiKitRoute(AiConversationTarget Target, AiContext Context, 
         return texts.Sum(AiTierRouting.EstimateTokens) + AiTierRouting.PromptOverheadTokens;
     }
 
+    /// <summary>값을 가릴 때 주석·힌트도 가린다(설정 「주석도 가리기」).</summary>
+    public bool MaskComments { get; init; }
+
     /// <summary>요청이 원한 등급(크기 올림 전).</summary>
     public AiTier RequestedTier => Target.RequestedTier;
 
@@ -59,7 +62,7 @@ public sealed record AiKitRoute(AiConversationTarget Target, AiContext Context, 
 
     /// <summary>꾸러미를 이 받는 곳의 규칙(허용 수준·로컬 AI·가림)으로 모으기 시작한다.</summary>
     public AiContextBundleBuilder Bundle(string title, ISqlLiteralMasker? masker) =>
-        new(title, Context.AccessLevel, Context.LocalAi, MaskRequired, masker);
+        new(title, Context.AccessLevel, Context.LocalAi, MaskRequired, masker, MaskComments);
 }
 
 /// <summary>한 번짜리 요청의 결과.</summary>

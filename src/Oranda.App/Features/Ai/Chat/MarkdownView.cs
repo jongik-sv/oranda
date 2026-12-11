@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -22,11 +23,29 @@ namespace Oranda.App.Features.Ai.Chat;
 /// 글은 <see cref="SelectableTextBlock"/> 이라 마우스로 고르고 복사할 수 있다. 색은 기존 리소스 키를 동적으로 묶어 테마를 따른다.
 /// <see cref="Markdown"/> 이 바뀌면 통째로 다시 그린다(스트리밍으로 글이 늘 때마다 대화 창이 새 글을 넘겨 준다).
 /// SQL 코드 블록은 닫는 울타리까지 온 뒤에만 편집기와 같은 색으로 칠한다(<see cref="SqlInlineText"/>, 스트리밍 중인 블록은 일반 글).
+/// <see cref="SqlActions"/> 가 있으면 닫힌 SQL 코드 블록 머리에 「편집기에 적용」·「새 탭에 열기」 단추를 붙인다(일반 대화). 넘기는 글은 보이는 글 그대로다.
 /// 그리다 예외가 나면 일반 글 한 덩어리로 보인다.
 /// </summary>
 public sealed partial class MarkdownView : StackPanel
 {
     public static readonly StyledProperty<string?> MarkdownProperty = AvaloniaProperty.Register<MarkdownView, string?>(nameof(Markdown));
+
+    public static readonly StyledProperty<IChatSqlActions?> SqlActionsProperty = AvaloniaProperty.Register<MarkdownView, IChatSqlActions?>(nameof(SqlActions));
+
+    /// <summary>「편집기에 적용」 단추 글.</summary>
+    public const string ApplyToEditorText = "편집기에 적용";
+
+    /// <summary>「새 탭에 열기」 단추 글.</summary>
+    public const string OpenInNewTabText = "새 탭에 열기";
+
+    /// <summary>「편집기에 적용」 단추 풍선 도움말.</summary>
+    public const string ApplyToEditorTip = "활성 SQL 탭의 지금 문장을 이 SQL 로 바꿉니다(차이 미리보기에서 확인한 뒤 들어갑니다. 실행하지 않습니다)";
+
+    /// <summary>활성 SQL 탭이 없어 「편집기에 적용」 을 쓸 수 없을 때의 풍선 도움말.</summary>
+    public const string ApplyToEditorDisabledTip = "활성 SQL 탭이 없어 편집기에 적용할 수 없습니다";
+
+    /// <summary>「새 탭에 열기」 단추 풍선 도움말.</summary>
+    public const string OpenInNewTabTip = "이 SQL 을 대화의 접속으로 새 SQL 탭에 엽니다(실행하지 않습니다)";
 
     private const double CellMaxWidth = 320;
 
@@ -36,11 +55,19 @@ public sealed partial class MarkdownView : StackPanel
     static MarkdownView()
     {
         MarkdownProperty.Changed.AddClassHandler<MarkdownView>((view, _) => view.Rebuild());
+        SqlActionsProperty.Changed.AddClassHandler<MarkdownView>((view, _) => view.Rebuild());
     }
 
     public MarkdownView()
     {
         Spacing = 12;
+    }
+
+    /// <summary>SQL 코드 블록 단추가 부르는 동작. null 이면 단추가 없다.</summary>
+    public IChatSqlActions? SqlActions
+    {
+        get => GetValue(SqlActionsProperty);
+        set => SetValue(SqlActionsProperty, value);
     }
 
     /// <summary>그릴 Markdown 글.</summary>
@@ -62,6 +89,7 @@ public sealed partial class MarkdownView : StackPanel
 
         try
         {
+            var actions = SqlActions;
             var blocks = MarkdownParser.Parse(markdown);
             var conclusion = ConclusionAt(blocks);
             for (var i = 0; i < blocks.Count; i++)
@@ -73,7 +101,7 @@ public sealed partial class MarkdownView : StackPanel
                     continue;
                 }
 
-                Children.Add(Render(blocks[i]));
+                Children.Add(Render(blocks[i], actions));
             }
         }
 #pragma warning disable CA1031 // 그리는 중 어떤 실패든 대화 창을 죽이지 않고 일반 글로 보인다.
@@ -127,13 +155,13 @@ public sealed partial class MarkdownView : StackPanel
     [GeneratedRegex(@"^[+\-−]?\d[\d,]*(?:\.\d+)?\s*(?:%|ms|s|초|분|회|행|건|개|블록|자|배|x|KB|MB|GB)?$", RegexOptions.CultureInvariant)]
     private static partial Regex NumericCell();
 
-    private static Control Render(MarkdownBlock block) => block switch
+    private static Control Render(MarkdownBlock block, IChatSqlActions? actions = null) => block switch
     {
         MarkdownHeading heading => Heading(heading),
-        MarkdownCode code => CodeBlock(code),
+        MarkdownCode code => CodeBlock(code, actions),
         MarkdownList list => List(list),
         MarkdownTable table => Table(table),
-        MarkdownQuote quote => Caution(quote),
+        MarkdownQuote quote => Caution(quote, actions),
         MarkdownRule => Rule(),
         MarkdownParagraph paragraph => TextOf(paragraph.Spans),
         _ => Prepared(new SelectableTextBlock { TextWrapping = TextWrapping.Wrap }),
@@ -213,12 +241,12 @@ public sealed partial class MarkdownView : StackPanel
     }
 
     /// <summary><c>&gt;</c> 인용 = 주의 상자: 노랑 바탕 · 노랑 테두리 · 경고 아이콘 · 한 줄 글(시안 「적용 전 확인」).</summary>
-    private static Border Caution(MarkdownQuote quote)
+    private static Border Caution(MarkdownQuote quote, IChatSqlActions? actions)
     {
         var stack = new StackPanel { Spacing = 4 };
         foreach (var block in quote.Blocks)
         {
-            stack.Children.Add(block is MarkdownParagraph p ? SmallText(p.Spans) : Render(block));
+            stack.Children.Add(block is MarkdownParagraph p ? SmallText(p.Spans) : Render(block, actions));
         }
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
@@ -247,8 +275,11 @@ public sealed partial class MarkdownView : StackPanel
     private static bool IsSql(string language) =>
         language.Trim().ToUpperInvariant() is "SQL" or "PLSQL" or "PL/SQL" or "ORACLE";
 
-    /// <summary>코드 블록: 머리 줄(언어 이름·「복사」 글 단추)과 가로로 스크롤되는 본문. SQL 은 닫힌 블록만 색을 칠한다.</summary>
-    private static Border CodeBlock(MarkdownCode code)
+    /// <summary>
+    /// 코드 블록: 머리 줄(언어 이름·「복사」 글 단추)과 가로로 스크롤되는 본문. SQL 은 닫힌 블록만 색을 칠한다.
+    /// <paramref name="actions"/> 가 있고 닫힌 SQL 블록이면 머리 줄에 「편집기에 적용」·「새 탭에 열기」 를 더한다.
+    /// </summary>
+    private static Border CodeBlock(MarkdownCode code, IChatSqlActions? actions = null)
     {
         var text = Prepared(new SelectableTextBlock
         {
@@ -297,7 +328,28 @@ public sealed partial class MarkdownView : StackPanel
 
         var language = new TextBlock { Text = code.Language.Trim().ToLowerInvariant(), VerticalAlignment = VerticalAlignment.Center, Opacity = MutedOpacity, Margin = new Thickness(10, 0, 0, 0) };
         language.Bind(TextBlock.FontSizeProperty, language.GetResourceObservable("OrandaFontSizeSmall"));
-        var bar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), MinHeight = 26, Child = new Grid { Children = { language, copy } } };
+        Control right = copy;
+        Button? apply = null;
+        if (actions is not null && code.Closed && IsSql(code.Language))
+        {
+            apply = BarButton(ApplyToEditorText, ApplyToEditorTip);
+            apply.Name = "ApplyToEditorButton";
+            apply.Click += async (_, _) =>
+            {
+                if (actions.CanApplyToEditor)
+                {
+                    await actions.ApplyToEditorAsync(code.Code, CancellationToken.None).ConfigureAwait(true);
+                }
+            };
+            var open = BarButton(OpenInNewTabText, OpenInNewTabTip);
+            open.Name = "OpenInNewTabButton";
+            open.Click += (_, _) => actions.OpenInNewTab(code.Code);
+            copy.HorizontalAlignment = HorizontalAlignment.Left;
+            right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 0, Children = { apply, open, copy } };
+            RefreshApply(apply, actions);
+        }
+
+        var bar = new Border { BorderThickness = new Thickness(0, 0, 0, 1), MinHeight = 26, Child = new Grid { Children = { language, right } } };
         bar.Bind(Border.BorderBrushProperty, bar.GetResourceObservable("OrandaSeparatorBrush"));
         bar.Bind(Border.BackgroundProperty, bar.GetResourceObservable("OrandaToolbarBackgroundBrush"));
         DockPanel.SetDock(bar, Avalonia.Controls.Dock.Top);
@@ -305,7 +357,39 @@ public sealed partial class MarkdownView : StackPanel
         var border = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), ClipToBounds = true, Child = new DockPanel { Children = { bar, scroll } } };
         border.Bind(Border.BackgroundProperty, border.GetResourceObservable("OrandaCodeBackgroundBrush"));
         border.Bind(Border.BorderBrushProperty, border.GetResourceObservable("OrandaSeparatorBrush"));
+        if (apply is not null)
+        {
+            // 그린 뒤에 SQL 탭이 열리거나 닫힐 수 있다: 화면에 붙을 때와 마우스가 블록에 들어올 때 「편집기에 적용」 을 다시 정한다(누를 때도 다시 본다).
+            border.AttachedToVisualTree += (_, _) => RefreshApply(apply, actions!);
+            border.PointerEntered += (_, _) => RefreshApply(apply, actions!);
+        }
+
         return border;
+    }
+
+    /// <summary>「편집기에 적용」 을 쓸 수 있는지(활성 SQL 탭) 다시 정하고 풍선 도움말을 맞춘다.</summary>
+    internal static void RefreshApply(Button apply, IChatSqlActions actions)
+    {
+        var can = actions.CanApplyToEditor;
+        apply.IsEnabled = can;
+        ToolTip.SetTip(apply, can ? ApplyToEditorTip : ApplyToEditorDisabledTip);
+    }
+
+    /// <summary>코드 블록 머리 줄의 작은 글 단추(「복사」 와 같은 모양).</summary>
+    private static Button BarButton(string text, string tip)
+    {
+        var button = new Button
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = text,
+            Padding = new Thickness(8, 2),
+            Margin = new Thickness(0, 0, 2, 0),
+        };
+        button.Classes.Add("toolbar");
+        button.Bind(TemplatedControl.ForegroundProperty, button.GetResourceObservable("OrandaIconBlueBrush"));
+        button.Bind(TemplatedControl.FontSizeProperty, button.GetResourceObservable("OrandaFontSizeSmall"));
+        ToolTip.SetTip(button, tip); // 고정 문구라야 영어 사전(literals-en.json)이 번역한다
+        return button;
     }
 
     /// <summary>블릿 목록: 항목 사이 2px.</summary>

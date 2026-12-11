@@ -115,6 +115,10 @@ public sealed partial class AiModelSettingsPage : ObservableObject
     [ObservableProperty]
     private bool _maskLiterals;
 
+    /// <summary>값을 가릴 때 주석·힌트도 가린다(「주석도 가리기」, <see cref="AiSettings.MaskComments"/>).</summary>
+    [ObservableProperty]
+    private bool _maskComments;
+
     /// <summary>운영 벤치마크 제한 시간(초) 입력 글. 올바르지 않으면 <see cref="ToSettings(AiSettings)"/> 가 설정의 기존 값을 그대로 둔다.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BenchmarkTimeoutValid), nameof(ShowBenchmarkTimeoutError), nameof(ShowBenchmarkTimeoutWarning))]
@@ -218,6 +222,7 @@ public sealed partial class AiModelSettingsPage : ObservableObject
         _systemCliId = _source.SystemCliId;
         _profiles = _source.Profiles;
         _maskLiterals = _source.MaskLiterals;
+        _maskComments = _source.MaskComments;
         _benchmarkTimeoutText = _source.BenchmarkTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _joinSyntax = _source.JoinSyntax;
         _light = _source.Light;
@@ -442,6 +447,7 @@ public sealed partial class AiModelSettingsPage : ObservableObject
             Model = Driver == AiDriverKind.None ? null : Model,
             Effort = Effort == DefaultEffortText ? null : Effort,
             MaskLiterals = MaskLiterals,
+            MaskComments = MaskComments,
             BenchmarkTimeoutSeconds = ParsedBenchmarkTimeout ?? current.BenchmarkTimeoutSeconds, // 올바르지 않은 글은 저장하지 않는다
             JoinSyntax = JoinSyntax,
             Light = _light,

@@ -9,6 +9,7 @@ using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Connection;
+using Oranda.Core.Extensibility;
 
 namespace Oranda.App.Features.Ai.Tuning;
 
@@ -86,6 +87,7 @@ public sealed partial class AiTuningFlow
     private string? _generalSignature; // 이 일반 대화가 시작된 접속(id)과 가림 상태
     private (int Generation, string Signature, AiConversationTarget? Route)? _textConfirmed; // 입력 글 확인을 받은 대화
     private (int Generation, string Key)? _scopeShown; // 대화에 마지막으로 보인 도구 범위 안내
+    private Guid? _generalConnectionId; // 이 일반 대화의 접속(답의 SQL 을 「새 탭에 열기」 할 때 묶는다)
 
     /// <summary>일반 대화에서 보내기 전에 준비를 마친 한 차례.</summary>
     private sealed record GeneralTurn(string Prompt, AiContext Context, bool Tools, LiteralVault? Vault, AiConversationTarget? Route, int Generation, bool Masking);
@@ -252,7 +254,9 @@ public sealed partial class AiTuningFlow
         }
 
         // 새 일반 대화(이어 갈 앞 대화가 없음)면 지금의 보낼 곳·접속을 기준으로 삼는다. 이어 가는 중에 달라졌으면 새 대화로 바꾼다.
-        var signature = SignatureOf(scope);
+        // 「주석도 가리기」 를 바꾸면 가림 범위가 다른 사전이 필요하므로 가림 상태가 바뀐 것으로 본다.
+        var maskComments = MaskCommentsSetting;
+        var signature = SignatureOf(scope) + (scope.Masking && maskComments ? "+comments" : string.Empty);
         if (chat.ResumeId is not null)
         {
             if (_route is { } started && now is { } current && !started.IsSameAs(current))
@@ -274,6 +278,8 @@ public sealed partial class AiTuningFlow
             _generalVault = null;
         }
 
+        _generalConnectionId = scope.ConnectionId is { } chatConnection && chatConnection != Guid.Empty ? chatConnection : null;
+
         var generation = chat.ConversationGeneration;
         var route = _route;
 
@@ -291,7 +297,9 @@ public sealed partial class AiTuningFlow
             {
                 try
                 {
-                    vault = _generalVault ??= masker.CreateVault(scopeText!); // 접두를 못 고르는 등 사전을 못 만들어도 고정 글로 끝낸다
+                    // 접두는 문장의 바인드와, 대화를 연 글에 사용자가 쓴 :v1 꼴과도 겹치지 않게 고른다(화면 되돌림이 사용자가 쓴 글을 값으로 바꾸지 않게).
+                    // 접두를 못 고르는 등 사전을 못 만들어도 고정 글로 끝낸다.
+                    vault = _generalVault ??= masker.CreateVault(scopeText! + "\n" + followUp.Text, maskComments);
                     var masked = masker.Mask(scopeText!, vault);
                     if (masked.Succeeded)
                     {
@@ -439,11 +447,13 @@ public sealed partial class AiTuningFlow
     internal static string GeneralStyle(GeneralToolState state, bool masked = false) =>
         "This is a general conversation inside Oranda, an Oracle development tool, not a SQL tuning request: answer the question directly in Korean, briefly, in Markdown; "
         + "do not produce a tuning report, index suggestions or a structured result unless the user asks for one. "
+        + "Under every ```sql code block of your answer the app shows the buttons 「편집기에 적용」 (replaces the current statement of the user's active SQL tab after a diff preview the user must accept) and 「새 탭에 열기」 (opens it in a new SQL tab); nothing is executed. "
+        + "When the user asks you to change or apply SQL, give the complete statement in one ```sql block and tell them to use these buttons; do not say that you cannot change the editor. "
         + state switch
         {
             GeneralToolState.Tools =>
                 $"The user's active editor statement is given below as the scope of the Oranda tools: use the tools only for that statement and its related objects, only when the answer needs facts from the connected database (at most {ToolBudget} tool calls); do not guess those facts. If the user asks about any SQL other than that statement, say that the tools cannot see it."
-                + (masked ? " Literal values in that statement and in tool results are masked; the user's own message is not masked." : string.Empty),
+                + (masked ? " Literal values in that statement and in tool results are masked; the user's own message is not masked. Keep the placeholders (such as :v1) exactly as they are in the SQL you write: the app shows the user the original values and applies the SQL with them." : string.Empty),
             GeneralToolState.OtherDocument =>
                 "No database tools are available in this conversation: the active document is not an SQL tab of the current connection (another connection's tab, a PL/SQL editor or an object detail), so its statement was not sent. If the question needs live database facts or that statement, say so and tell the user to activate the SQL tab of the current connection and put the cursor on a statement.",
             GeneralToolState.CustomCli =>
@@ -494,12 +504,56 @@ public sealed partial class AiTuningFlow
                 Expected: turn.Route?.ToExpectation(), // 확인 창에 적은 곳과 실제 전송처가 같게: 라우터가 설정의 활성 프로필과 대조한다
                 MaskingRequired: turn.Masking, // 값을 가려 보낼 수 없는 기타 CLI 의 라우터만 읽는다(접속을 알 수 없는 대화는 이미 가리는 대화로 본다)
                 Tier: turn.Route?.Tier ?? AiCommandTiers.General);
+            // 이 차례의 AI 글은 이 대화의 사전으로 되돌려 보이고(가리는 대화만, 화면 전용), SQL 코드 블록에 「편집기에 적용」·「새 탭에 열기」 를 붙인다.
+            // 도구를 닫은 차례라도 앞 차례의 자리표시를 되풀이할 수 있으므로 차례의 사전이 아니라 대화의 사전을 쓴다.
+            chat.DisplayVault = turn.Vault ?? _generalVault; // 가리는 대화에만 사전이 있다
+            chat.SqlActions = new GeneralSqlActions(this);
             await chat.RunAsync(driver.RunAsync(request, cts.Token), cts.Token).ConfigureAwait(true);
         }
         finally
         {
             _running = null;
+            chat.DisplayVault = null;
+            chat.SqlActions = null;
             session?.Revoke();
+        }
+    }
+
+    /// <summary>「편집기에 적용」 의 차이 미리보기 창 제목.</summary>
+    public const string ApplyToEditorTitle = "AI 대화 — 편집기에 적용";
+
+    /// <summary>「새 탭에 열기」 로 여는 탭의 제목.</summary>
+    public const string OpenInNewTabTitle = "AI 대화 SQL";
+
+    /// <summary>
+    /// 일반 대화 답의 SQL 코드 블록 단추(<see cref="IChatSqlActions"/>). 「편집기에 적용」 은 활성 SQL 탭의 지금 문장(문장이 없으면 선택 영역·캐럿)을
+    /// 편집기 제안(<see cref="IEditorContext.ProposeEditAsync"/>, 차이 미리보기)으로 바꾸고, 「새 탭에 열기」 는 대화의 접속으로 새 SQL 탭을 연다.
+    /// 어느 쪽도 실행하지 않는다. 글은 화면에 보인 되돌린 글이다(대화 창이 넘긴다).
+    /// </summary>
+    private IEditorContext GeneralEditor => editor;
+
+    private Action<string, string, Guid?> GeneralOpenTab => openTab;
+
+    private sealed class GeneralSqlActions(AiTuningFlow flow) : IChatSqlActions
+    {
+        public bool CanApplyToEditor => flow.GeneralEditor.GetActiveDocument() is not null;
+
+        public async Task<bool> ApplyToEditorAsync(string sql, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(sql);
+            if (flow.GeneralEditor.GetActiveDocument() is not { } document)
+            {
+                return false;
+            }
+
+            var range = flow.GeneralEditor.GetCurrentStatement()?.Range ?? document.Selection;
+            return await flow.GeneralEditor.ProposeEditAsync(new TextEdit(range, sql) { Description = ApplyToEditorTitle }, ct).ConfigureAwait(true);
+        }
+
+        public void OpenInNewTab(string sql)
+        {
+            ArgumentNullException.ThrowIfNull(sql);
+            flow.GeneralOpenTab(OpenInNewTabTitle, sql, flow._generalConnectionId);
         }
     }
 

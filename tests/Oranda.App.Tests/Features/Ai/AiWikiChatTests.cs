@@ -1134,6 +1134,22 @@ public class AiWikiChatTests
     }
 
     [Fact]
+    public async Task A_masked_wiki_answer_is_shown_restored_with_the_wiki_vault_only()
+    {
+        var h = MaskingHarness();
+        h.Runner.Events = _ => FakeRunner.Answer("설명을 붙였습니다(:v1, `:v7`).\n```sql oranda\n/* 사원 조회 */\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :v2\n```");
+
+        await h.SendAsync("쿼리에 비즈니스 설명을 붙여줘");
+
+        // 화면·복사는 이 위키 세션의 사전이 발급한 자리표시만 되돌린 글, 받은 글(문제 보고서 등)은 가린 그대로.
+        var answer = h.Chat.Entries.OfType<ChatAssistantEntry>().Single(e => e.Text.Contains("```sql", StringComparison.Ordinal));
+        Assert.Contains("ename = :v1 AND deptno = :v2", answer.Text, StringComparison.Ordinal);
+        Assert.Contains("ename = 'EMP' AND deptno = 10", answer.DisplayText, StringComparison.Ordinal);
+        Assert.Contains("설명을 붙였습니다('EMP', `:v7`)", answer.DisplayText, StringComparison.Ordinal);
+        Assert.Null(h.Chat.DisplayVault); // 차례가 끝나면 다음 안내 글에 붙지 않는다
+    }
+
+    [Fact]
     public async Task A_follow_up_reuses_the_vault_of_the_wiki_session()
     {
         var h = MaskingHarness();

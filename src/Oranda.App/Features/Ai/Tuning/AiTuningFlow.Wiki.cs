@@ -381,7 +381,7 @@ public sealed partial class AiTuningFlow
         LiteralVault vault;
         try
         {
-            vault = fresh ? masker.CreateVault(texts) : kept!;
+            vault = fresh ? masker.CreateVault(texts, MaskCommentsSetting) : kept!;
         }
 #pragma warning disable CA1031 // 사전을 못 만들면 값을 가릴 수 없다: SQL 을 싣지 않는다.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -533,11 +533,13 @@ public sealed partial class AiTuningFlow
         try
         {
             var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(turn.Request, cts.Token), question, turn.Wiki, turn.Request, turn.Vault is not null || turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록(가린 차례: 값 가림)
+            chat.DisplayVault = turn.Vault; // 위키 답 글도 이 세션의 사전이 발급한 자리표시만 되돌려 보인다(화면·복사 전용)
             await chat.RunAsync(Relay(events, capture, cts.Token), cts.Token).ConfigureAwait(true);
         }
         finally
         {
             _running = null;
+            chat.DisplayVault = null;
         }
 
         if (capture.Final is not { } answer || turn.Generation != chat.ConversationGeneration)

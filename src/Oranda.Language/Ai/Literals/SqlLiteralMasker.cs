@@ -11,7 +11,10 @@ namespace Oranda.Language.Ai.Literals;
 /// <see cref="ISqlLiteralMasker"/> 구현(설계 ai-tuning-2). 렉서(<see cref="SqlLexer"/>) 토큰 기준으로 SQL 글의 리터럴을 <c>:vN</c> 으로 가리고 되돌린다.
 /// <list type="bullet">
 /// <item>문자열(<c>'…'</c>·<c>N'…'</c>·<c>q'…'</c>)과 숫자를 가린다. <c>DATE '…'</c>·<c>TIMESTAMP '…'</c> 은 키워드까지 한 묶음이다. 줄을 넘는 문자열은 하나로 합친다.</item>
-/// <item>주석은 본문 대신 자리표시(<c>--c1</c>·<c>/*c1*/</c>)로 바꾸고 원래 글은 사전에 둔다(되돌릴 때 제자리에 넣는다). 힌트(<c>/*+ … */</c>)는 그대로 둔다.</item>
+/// <item>서식 모델은 값이 아니므로 둔다: <c>TO_CHAR</c>·<c>TO_DATE</c>·<c>TO_TIMESTAMP</c>·<c>TO_TIMESTAMP_TZ</c>·<c>TO_NUMBER</c> 의 둘째(서식)·셋째(NLS) 인자,
+/// <c>TRUNC</c>·<c>ROUND</c> 의 둘째 인자(날짜 서식) — 인자 전체가 문자열 하나일 때만(<c>'fmt' || '값'</c> 은 가린다).</item>
+/// <item>주석·힌트(<c>/*+ … */</c>)는 기본으로 그대로 둔다(업무 설명이지 값이 아니다). 사전이 <see cref="LiteralVault.MaskComments"/>(설정 「주석도 가리기」)이면
+/// 주석은 본문 대신 자리표시(<c>--c1</c>·<c>/*c1*/</c>)로 바꾸고 원래 글은 사전에 두며(되돌릴 때 제자리에 넣는다), 힌트는 남기되 그 안의 값은 가린다.</item>
 /// <item>읽을 수 없는 글은 닫힌 쪽으로 실패한다: 렉서 Error 토큰, 닫히지 않은 문자열·따옴표 식별자·힌트, 사전에 없는 우리 모양의 자리표시.</item>
 /// </list>
 /// </summary>
@@ -23,15 +26,26 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
     /// <summary>줄 경계를 넘는 토큰을 합친 토큰. 위치는 문서 오프셋이다.</summary>
     private readonly record struct Lexeme(int Start, int End, TokenKind Kind);
 
-    public LiteralVault CreateVault(string statementText)
+    public LiteralVault CreateVault(string statementText) => CreateVault(statementText, maskComments: false);
+
+    /// <summary>
+    /// 가릴 범위(<paramref name="maskComments"/>)를 정한 빈 사전. 접두는 문장의 바인드와 겹치지 않게 고르고, 주석·힌트를 그대로 보내는 사전이면
+    /// 그 안의 <c>:v1</c> 꼴 글과도 겹치지 않게 고른다(화면 되돌림 <see cref="LiteralVault.RestoreForDisplay"/> 이 주석 속 글을 값으로 바꾸지 않게).
+    /// </summary>
+    public LiteralVault CreateVault(string statementText, bool maskComments)
     {
         ArgumentNullException.ThrowIfNull(statementText);
         var binds = new List<string>();
+        var verbatim = new List<string>();
         foreach (var lexeme in Lex(statementText, out _))
         {
             if (lexeme.Kind == TokenKind.Bind)
             {
                 binds.Add(statementText[lexeme.Start..lexeme.End]);
+            }
+            else if (!maskComments && lexeme.Kind is TokenKind.Comment or TokenKind.Hint)
+            {
+                verbatim.Add(statementText[lexeme.Start..lexeme.End]);
             }
         }
 
@@ -43,8 +57,8 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
                 1 => "lit",
                 _ => "lit" + i.ToString(CultureInfo.InvariantCulture),
             };
-            var candidate = new LiteralVault(prefix);
-            if (!binds.Exists(candidate.IsOwnPlaceholder))
+            var candidate = new LiteralVault(prefix, maskComments);
+            if (!binds.Exists(candidate.IsOwnPlaceholder) && !verbatim.Exists(t => MentionsPlaceholder(t, prefix)))
             {
                 return candidate;
             }
@@ -52,6 +66,22 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
 
         // 이만큼 겹치는 문장은 정상이 아니다. 자리표시가 겹치는 사전을 내주느니 실패시킨다.
         throw new InvalidOperationException("No free placeholder prefix for this statement.");
+    }
+
+    /// <summary>글에 <c>:접두+숫자</c> 꼴(대소문자 무시)이 있는가.</summary>
+    private static bool MentionsPlaceholder(string text, string prefix)
+    {
+        var marker = ":" + prefix;
+        for (var at = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase); at >= 0; at = text.IndexOf(marker, at + 1, StringComparison.OrdinalIgnoreCase))
+        {
+            var next = at + marker.Length;
+            if (next < text.Length && char.IsAsciiDigit(text[next]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public SqlMaskResult Mask(string sql, LiteralVault vault)
@@ -195,6 +225,7 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
             return null;
         }
 
+        var formats = FormatModelLiterals(text, lexemes);
         var builder = new StringBuilder(text.Length);
         var cursor = 0;
         for (var i = 0; i < lexemes.Count; i++)
@@ -202,6 +233,11 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
             var lexeme = lexemes[i];
             var end = lexeme.End;
             string replacement;
+            if (!vault.MaskComments && lexeme.Kind is TokenKind.Comment or TokenKind.Hint)
+            {
+                continue; // 주석·힌트는 그대로 보낸다(설정 「주석도 가리기」 가 꺼져 있다)
+            }
+
             switch (lexeme.Kind)
             {
                 case TokenKind.Error:
@@ -242,6 +278,9 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
                     replacement = MaskHint(text, lexemes, i, vault) ?? vault.AddComment(text[lexeme.Start..lexeme.End]);
                     break;
 
+                case TokenKind.StringLiteral when formats.Contains(i):
+                    continue; // 서식 모델('YYYY-MM-DD HH24:MI' 등)은 값이 아니다
+
                 case TokenKind.Number:
                 case TokenKind.StringLiteral:
                     replacement = vault.Add(text[lexeme.Start..lexeme.End]);
@@ -273,6 +312,85 @@ internal sealed class SqlLiteralMasker : ISqlLiteralMasker
         builder.Append(text, cursor, text.Length - cursor);
         return builder.ToString();
     }
+
+    /// <summary>서식 모델 인자를 받는 함수와 그 인자 자리(0부터).</summary>
+    private static readonly FrozenDictionary<string, int[]> FormatArguments = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["TO_CHAR"] = [1, 2],
+        ["TO_DATE"] = [1, 2],
+        ["TO_TIMESTAMP"] = [1, 2],
+        ["TO_TIMESTAMP_TZ"] = [1, 2],
+        ["TO_NUMBER"] = [1, 2],
+        ["TRUNC"] = [1],
+        ["ROUND"] = [1],
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 서식 모델 문자열 토큰의 자리(<paramref name="lexemes"/> 번호): <see cref="FormatArguments"/> 의 함수 호출에서 서식·NLS 인자 자리에 있고,
+    /// 인자 전체가 문자열 하나인 것(앞 토큰이 <c>,</c>, 뒤 토큰이 <c>,</c> 또는 <c>)</c>, 주석·힌트는 건너뛴다). 괄호를 짝지어 인자 번호를 센다.
+    /// </summary>
+    private static HashSet<int> FormatModelLiterals(string text, List<Lexeme> lexemes)
+    {
+        var result = new HashSet<int>();
+        var frames = new Stack<(int[]? Formats, int Argument)>();
+        var previous = -1; // 바로 앞의 의미 있는 토큰(주석·힌트 빼고)
+        for (var i = 0; i < lexemes.Count; i++)
+        {
+            var lexeme = lexemes[i];
+            if (lexeme.Kind is TokenKind.Comment or TokenKind.Hint)
+            {
+                continue;
+            }
+
+            if (lexeme.Kind == TokenKind.Punct && lexeme.End - lexeme.Start == 1)
+            {
+                switch (text[lexeme.Start])
+                {
+                    case '(':
+                        var owner = previous >= 0 && lexemes[previous].Kind is TokenKind.Identifier or TokenKind.Keyword
+                            && FormatArguments.TryGetValue(text[lexemes[previous].Start..lexemes[previous].End], out var formats)
+                            ? formats
+                            : null;
+                        frames.Push((owner, 0));
+                        break;
+                    case ',' when frames.Count > 0:
+                        var top = frames.Pop();
+                        frames.Push((top.Formats, top.Argument + 1));
+                        break;
+                    case ')' when frames.Count > 0:
+                        frames.Pop();
+                        break;
+                }
+            }
+            else if (lexeme.Kind == TokenKind.StringLiteral
+                && frames.Count > 0 && frames.Peek() is { Formats: { } allowed } frame && Array.IndexOf(allowed, frame.Argument) >= 0
+                && previous >= 0 && IsPunct(text, lexemes[previous], ',')
+                && NextSignificant(lexemes, i) is { } next && (IsPunct(text, lexemes[next], ',') || IsPunct(text, lexemes[next], ')')))
+            {
+                result.Add(i);
+            }
+
+            previous = i;
+        }
+
+        return result;
+    }
+
+    private static int? NextSignificant(List<Lexeme> lexemes, int index)
+    {
+        for (var k = index + 1; k < lexemes.Count; k++)
+        {
+            if (lexemes[k].Kind is not (TokenKind.Comment or TokenKind.Hint))
+            {
+                return k;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsPunct(string text, Lexeme lexeme, char c) =>
+        lexeme.Kind == TokenKind.Punct && lexeme.End - lexeme.Start == 1 && text[lexeme.Start] == c;
 
     private static string? MaskHint(string text, List<Lexeme> lexemes, int index, LiteralVault vault)
     {

@@ -185,7 +185,8 @@ public sealed class AiContextBundle : IAiContextBundle
 /// <param name="localAi">받는 곳이 「로컬 AI」 다(D-045).</param>
 /// <param name="maskRequired">가림 대상 접속이다(<see cref="AiAccessPolicy.MaskLiterals(Oranda.Core.Connection.ConnectionProfile, bool, bool)"/>).</param>
 /// <param name="masker">SQL 리터럴 가림 구현. 가림 대상인데 null 이면 SQL 칸을 뺀다.</param>
-public sealed class AiContextBundleBuilder(string title, AiAccessLevel level, bool localAi = false, bool maskRequired = false, ISqlLiteralMasker? masker = null)
+/// <param name="maskComments">가릴 때 주석·힌트도 가린다(설정 「주석도 가리기」). 거짓이면 주석·힌트는 그대로 싣는다.</param>
+public sealed class AiContextBundleBuilder(string title, AiAccessLevel level, bool localAi = false, bool maskRequired = false, ISqlLiteralMasker? masker = null, bool maskComments = false)
 {
     private readonly List<(AiContextItem Item, int Order)> _items = [];
 
@@ -219,7 +220,7 @@ public sealed class AiContextBundleBuilder(string title, AiAccessLevel level, bo
         var omitted = new List<AiContextOmission>();
         var dataLevel = AiAccessPolicy.DataLevel(level, localAi);
         var sqlTexts = _items.Where(i => i.Item.Kind == AiContextKind.Sql).Select(i => i.Item.Text).ToList();
-        var vault = maskRequired && masker is not null && sqlTexts.Count > 0 ? masker.CreateVault(string.Join("\n", sqlTexts)) : null;
+        var vault = maskRequired && masker is not null && sqlTexts.Count > 0 ? masker.CreateVault(string.Join("\n", sqlTexts), maskComments) : null;
         foreach (var (item, _) in _items)
         {
             if (Omit(item, dataLevel) is { } reason)

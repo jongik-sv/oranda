@@ -163,4 +163,50 @@ public class LiteralVaultTests
         Assert.Equal("ORA-00933: near /*c1*/ -- x", redacted);
         Assert.Equal("ORA-00933: /*c1*/ 근처", vault.Redact("ORA-00933: 고객 홍길동 요청 근처"));
     }
+
+    [Fact]
+    public void Restore_for_display_replaces_only_placeholders_the_vault_issued()
+    {
+        var vault = new LiteralVault();
+        vault.Add("'X'");
+        vault.Add("10");
+
+        var shown = vault.RestoreForDisplay("""
+            값은 `:v1`, 부서는 :V2 입니다. :v3 과 :v01, :v2x, a:v1, ::v1, :lit1 은 그대로입니다.
+            ```sql
+            SELECT * FROM EMP WHERE ENAME = ':v1' AND DEPTNO = :v2 AND SAL > ':v2'
+            ```
+            """);
+
+        Assert.Equal("""
+            값은 `'X'`, 부서는 10 입니다. :v3 과 :v01, :v2x, a:v1, ::v1, :lit1 은 그대로입니다.
+            ```sql
+            SELECT * FROM EMP WHERE ENAME = 'X' AND DEPTNO = 10 AND SAL > '10'
+            ```
+            """, shown);
+        Assert.Equal("아무 자리표시도 없는 글", vault.RestoreForDisplay("아무 자리표시도 없는 글"));
+        Assert.Equal(":v1 그대로", new LiteralVault().RestoreForDisplay(":v1 그대로")); // 발급한 것이 없으면 바꾸지 않는다
+    }
+
+    [Fact]
+    public void Restore_for_display_uses_the_vault_prefix_and_restores_comment_placeholders_of_the_same_kind()
+    {
+        var vault = new LiteralVault("lit", maskComments: true);
+        vault.Add("'X'");
+        vault.AddComment("-- 사원 구분");
+        vault.AddComment("/* 기준일 */");
+
+        Assert.True(vault.MaskComments);
+        Assert.Equal(
+            "SELECT /* 기준일 */ A -- 사원 구분\nFROM EMP WHERE B = 'X' AND C = :v1 /*c1*/ --c3",
+            vault.RestoreForDisplay("SELECT /*c2*/ A --c1\nFROM EMP WHERE B = :lit1 AND C = :v1 /*c1*/ --c3"));
+    }
+
+    [Fact]
+    public void A_new_vault_does_not_mask_comments_unless_asked()
+    {
+        Assert.False(new LiteralVault().MaskComments);
+        Assert.True(new LiteralVault(maskComments: true).MaskComments);
+    }
+
 }

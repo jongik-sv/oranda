@@ -232,8 +232,9 @@ public sealed record AiCommandPromptInput(AiCommandTarget Target, string PromptS
         {
             // 앞부분만 가린 글이 전체를 가린 글의 앞부분과 같을 때만 믿는다: 리터럴 뒤에 글자가 붙거나 DATE 키워드·주석 한가운데서 자르면
             // 앞부분과 전체의 가림 모양이 달라 위치가 어긋나므로 그때는 null(위치를 빼고 보낸다).
-            var prefix = Masker.Mask(original[..originalOffset], Masker.CreateVault(original));
-            var whole = Masker.Mask(original, Masker.CreateVault(original));
+            // 대화의 사전과 같은 범위(주석까지 가리는지)로 가려야 위치가 맞는다.
+            var prefix = Masker.Mask(original[..originalOffset], Masker.CreateVault(original, Vault!.MaskComments));
+            var whole = Masker.Mask(original, Masker.CreateVault(original, Vault.MaskComments));
             return prefix.Succeeded && whole.Succeeded && whole.Text.StartsWith(prefix.Text, StringComparison.Ordinal) ? prefix.Text.Length : null;
         }
 #pragma warning disable CA1031 // 위치 환산은 알림용이다: 어떤 실패든 위치를 빼고 보내는 쪽으로 닫는다.

@@ -481,6 +481,8 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         Owner = null; // 앞 대화를 가진 흐름은 새 대화의 이어 말하기를 받지 않는다
         Entries.Clear();
         ProblemLog.Clear(); // 앞 대화의 위키 차례 기록을 새 대화의 문제 보고서에 넣지 않게
+        DisplayVault = null; // 앞 대화의 사전·단추를 새 대화의 글에 붙이지 않게
+        SqlActions = null;
         SetReportSource(null); // 앞 대화의 결과로 새 대화의 레포트를 저장하지 않게
         ResumeId = null; // 앞 대화의 claude 세션을 새 대화가 이어 받지 않게
         Title = title;
@@ -535,6 +537,18 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     public void AddAssistantText(string text) => Entries.Add(new ChatAssistantEntry(text));
 
     /// <summary>
+    /// 지금 차례의 AI 글을 화면에서 되돌릴 사전(가리는 일반 대화가 차례 동안 둔다). 드라이버 사건으로 생긴 AI 글·선택지·도구 인자에만 쓰고, 앱 안내 글에는 쓰지 않는다.
+    /// 글 줄마다 붙여 두므로 대화가 바뀐 뒤에도 앞 줄은 자기 사전으로 되돌린다.
+    /// </summary>
+    public Oranda.Core.Ai.Gate.LiteralVault? DisplayVault { get; set; }
+
+    /// <summary>지금 차례의 AI 글 SQL 코드 블록에 붙일 단추(일반 대화가 차례 동안 둔다). null 이면 단추가 없다.</summary>
+    public IChatSqlActions? SqlActions { get; set; }
+
+    /// <summary>드라이버가 보낸 AI 글 한 줄(이 차례의 사전·단추를 붙인다).</summary>
+    private ChatAssistantEntry ModelText(string text) => new(text) { Vault = DisplayVault, SqlActions = SqlActions };
+
+    /// <summary>
     /// 제안 카드를 남긴다. <paramref name="reopen"/> 은 같은 제안의 비교 창을 다시 여는 호출 쪽 동작, <paramref name="change"/> 는 벤치마크 변화율(없으면 null),
     /// <paramref name="note"/> 는 카드에 붙일 기준 한 줄(없으면 null).
     /// </summary>
@@ -569,17 +583,18 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
                 _writingAnswer = true;
                 if (Entries.Count > 0 && Entries[^1] is ChatAssistantEntry last)
                 {
-                    Entries[^1] = last with { Text = last.Text + delta.Text };
+                    // 받은 글 전체를 이어 붙인 뒤 되돌린다(:v 와 1 이 다른 조각으로 와도 맞게). 앞 줄의 사전·단추는 그대로 둔다.
+                    Entries[^1] = last with { Text = last.Text + delta.Text, Vault = last.Vault ?? DisplayVault, SqlActions = last.SqlActions ?? SqlActions };
                 }
                 else
                 {
-                    AddAssistantText(delta.Text);
+                    Entries.Add(ModelText(delta.Text));
                 }
 
                 break;
             case AiToolCall call:
                 _writingAnswer = false;
-                AddToolCard(new ChatToolEntry(call.ToolName, string.Empty, "실행 중", Done: false, call.CallId) { Arguments = call.ArgumentsSummary, StartedUtc = DateTime.UtcNow });
+                AddToolCard(new ChatToolEntry(call.ToolName, string.Empty, "실행 중", Done: false, call.CallId) { Arguments = call.ArgumentsSummary, Vault = DisplayVault, StartedUtc = DateTime.UtcNow });
                 break;
             case AiToolResult result:
                 _writingAnswer = false;
@@ -589,14 +604,14 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
                 Entries.Add(new ChatModelEntry(chosen.Label.Trim())); // 이 턴에 답한 모델(설계 §1.2 「표시」): 머리의 모델 이름은 주 모델이라 턴마다 따로 적는다
                 break;
             case AiNeedsChoice choice:
-                AddAssistantText($"{choice.Question}\n" + string.Join('\n', choice.Options.Select((o, i) => string.Create(CultureInfo.InvariantCulture, $"{i + 1}) {o}"))));
+                Entries.Add(ModelText($"{choice.Question}\n" + string.Join('\n', choice.Options.Select((o, i) => string.Create(CultureInfo.InvariantCulture, $"{i + 1}) {o}")))));
                 EndTurn();
                 break;
             case AiFinal final:
                 ResumeId = final.ResumeId ?? ResumeId;
                 if (!string.IsNullOrEmpty(final.Text) && !(Entries.Count > 0 && Entries[^1] is ChatAssistantEntry))
                 {
-                    AddAssistantText(final.Text);
+                    Entries.Add(ModelText(final.Text));
                 }
 
                 EndTurn();
@@ -744,7 +759,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         ProgressElapsed = DurationText(now - _turnStart);
         IsProgressSlow = now - _lastEventUtc >= slowAfter;
         ProgressText = IsProgressSlow ? string.Create(CultureInfo.CurrentCulture, $"AI 작업 중 · {slowAfter.TotalMinutes:0}분 넘게 새 소식 없음")
-            : tool is not null ? "AI 작업 중 · " + ToolCardText.Describe(tool.Name, tool.Arguments).Title
+            : tool is not null ? "AI 작업 중 · " + ToolCardText.Describe(tool.Name, tool.DisplayArguments).Title
             : _writingAnswer ? "답변 작성 중"
             : "AI 응답을 기다리는 중";
     }

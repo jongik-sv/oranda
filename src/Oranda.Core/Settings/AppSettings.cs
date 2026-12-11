@@ -268,6 +268,13 @@ public sealed record AiSettings
     /// </summary>
     public bool MaskLiterals { get; init; }
 
+    /// <summary>
+    /// 값을 가릴 때 주석(<c>--</c>·<c>/* */</c>)과 힌트(<c>/*+ */</c>)도 가린다(설정 「주석도 가리기」). 기본은 끔: 주석·힌트는 업무 설명이라 그대로 보낸다.
+    /// 값을 가리는 대화(<see cref="MaskLiterals"/>·운영 접속)에만 의미가 있다. 키가 없거나 읽을 수 없는 값은 끔이다.
+    /// </summary>
+    [JsonConverter(typeof(TolerantFalseBoolConverter))]
+    public bool MaskComments { get; init; }
+
     /// <summary>운영 벤치마크 제한 시간(초)의 기본값.</summary>
     public const int DefaultBenchmarkTimeoutSeconds = 30;
 
@@ -390,6 +397,7 @@ public sealed record AiSettings
         && Effort == other.Effort
         && ExecutablePath == other.ExecutablePath
         && MaskLiterals == other.MaskLiterals
+        && MaskComments == other.MaskComments
         && BenchmarkTimeoutSeconds == other.BenchmarkTimeoutSeconds
         && JoinSyntax == other.JoinSyntax
         && ActiveProfileId == other.ActiveProfileId
@@ -400,7 +408,7 @@ public sealed record AiSettings
         && Setup == other.Setup
         && Wiki == other.Wiki;
 
-    public override int GetHashCode() => HashCode.Combine(Driver, Model, Effort, ExecutablePath, MaskLiterals, ActiveProfileId, Profiles.Count, HashCode.Combine(SystemCliId, BenchmarkTimeoutSeconds, JoinSyntax, CustomClis.Count, Light, Setup));
+    public override int GetHashCode() => HashCode.Combine(Driver, Model, Effort, ExecutablePath, MaskLiterals, ActiveProfileId, Profiles.Count, HashCode.Combine(SystemCliId, BenchmarkTimeoutSeconds, JoinSyntax, CustomClis.Count, Light, Setup, MaskComments));
 }
 
 /// <summary>AI 연결 도우미 설정 칸(<c>ai.setup</c>). 화면은 도우미 창·첫 실행 묻기만 바꾼다.</summary>

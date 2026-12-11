@@ -111,6 +111,28 @@ internal sealed class TolerantActiveProfileIdConverter : JsonConverter<Guid?>
 }
 
 /// <summary>
+/// 기본이 거짓인 켬·끔 칸의 판독기(<c>ai.maskComments</c>). JSON <c>true</c> 만 참이고, 그 밖의 값(글·수·null·객체·배열)은 예외 대신 거짓으로 읽어
+/// 설정 파일 전체가 손상으로 취급되지 않게 한다.
+/// </summary>
+internal sealed class TolerantFalseBoolConverter : JsonConverter<bool>
+{
+    public override bool HandleNull => true;
+
+    public override bool Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return false;
+        }
+
+        return reader.TokenType == JsonTokenType.True;
+    }
+
+    public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) => writer.WriteBooleanValue(value);
+}
+
+/// <summary>
 /// <c>ai.joinSyntax</c> 판독기. 이름이 아닌 값이나 모르는 이름은 예외 대신 Oracle 로 읽어, 설정 파일 전체가 손상으로 취급되지 않게 한다.
 /// </summary>
 internal sealed class TolerantJoinSyntaxConverter : JsonConverter<AiJoinSyntax>

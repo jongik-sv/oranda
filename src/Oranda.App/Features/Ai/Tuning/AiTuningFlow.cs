@@ -278,6 +278,9 @@ public sealed partial class AiTuningFlow(
     /// 가림 구현이 없거나 가리지 못하면 원래 글을 보내지 않도록 <paramref name="missingText"/>·<paramref name="failedText"/> 를 대화 창에 남기고 false.
     /// 가림이 필요 없으면 사전 없이 원래 글로 true.
     /// </summary>
+    /// <summary>설정 「주석도 가리기」(<see cref="AiSettings.MaskComments"/>). 설정을 읽을 수 없으면 끔(주석·힌트는 그대로 보낸다).</summary>
+    private bool MaskCommentsSetting => settings?.Invoke()?.MaskComments == true;
+
     private bool TryMaskStatement(AiContext context, SqlStatement statement, string missingText, string failedText, out LiteralVault? vault, out string promptStatement)
     {
         vault = null;
@@ -295,7 +298,7 @@ public sealed partial class AiTuningFlow(
 
         try
         {
-            vault = masker.CreateVault(statement.Text);
+            vault = masker.CreateVault(statement.Text, MaskCommentsSetting);
             var masked = masker.Mask(statement.Text, vault);
             if (!masked.Succeeded)
             {
@@ -758,11 +761,13 @@ public sealed partial class AiTuningFlow(
         JsonElement? result = null;
         try
         {
+            chat.DisplayVault = vault; // 가린 튜닝·명령 대화의 AI 글·도구 카드도 이 대화의 사전이 발급한 자리표시만 되돌려 보인다(화면·복사 전용)
             await chat.RunAsync(Capture(driver.RunAsync(request, cts.Token), r => result = r, cts.Token), cts.Token).ConfigureAwait(true);
         }
         finally
         {
             _running = null;
+            chat.DisplayVault = null;
             session?.Revoke();
         }
 
@@ -1041,7 +1046,7 @@ public sealed partial class AiTuningFlow(
 
         try
         {
-            var scratch = masker.CreateVault(original);
+            var scratch = masker.CreateVault(original, maskComments: true); // 주석을 자리표시로 세야 한다(이 사전은 어디로도 보내지 않는다)
             var before = masker.Mask(original, scratch);
             var after = masker.Mask(proposal, scratch);
             if (!before.Succeeded || !after.Succeeded)

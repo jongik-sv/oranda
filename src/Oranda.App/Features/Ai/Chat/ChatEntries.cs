@@ -99,8 +99,35 @@ public sealed record ChatCardEntry(object Card) : ChatEntry;
 /// </summary>
 public sealed record ChatModelEntry(string Label) : ChatEntry;
 
-/// <summary>AI 가 돌려준 글.</summary>
-public sealed record ChatAssistantEntry(string Text) : ChatEntry;
+/// <summary>
+/// AI 가 돌려준 글. <see cref="Text"/> 는 받은 글 그대로이고(가리는 대화면 자리표시가 남아 있다), 화면·복사는 <see cref="DisplayText"/> 를 쓴다.
+/// </summary>
+public sealed record ChatAssistantEntry(string Text) : ChatEntry
+{
+    /// <summary>이 글을 받은 가리는 대화의 사전. 있으면 화면에 보일 때 그 사전이 발급한 자리표시만 원래 값으로 되돌린다. 안 가리는 대화·앱 안내면 null.</summary>
+    public Oranda.Core.Ai.Gate.LiteralVault? Vault { get; init; }
+
+    /// <summary>SQL 코드 블록에 붙일 단추(「편집기에 적용」·「새 탭에 열기」). 일반 대화의 AI 글에만 있다.</summary>
+    public IChatSqlActions? SqlActions { get; init; }
+
+    /// <summary>화면에 보이는 글: <see cref="Vault"/> 가 있으면 자리표시를 되돌린 글(<see cref="Oranda.Core.Ai.Gate.LiteralVault.RestoreForDisplay"/>). 화면·복사·편집기 적용 전용이다.</summary>
+    public string DisplayText => Vault is { } vault ? vault.RestoreForDisplay(Text) : Text;
+}
+
+/// <summary>
+/// AI 글의 SQL 코드 블록 단추가 부르는 동작(일반 대화가 준다). 넘기는 글은 화면에 보인 글(되돌린 글)이다. 어느 동작도 SQL 을 실행하지 않는다.
+/// </summary>
+public interface IChatSqlActions
+{
+    /// <summary>「편집기에 적용」 을 쓸 수 있다(활성 SQL 탭이 있다). 누를 때 다시 확인한다.</summary>
+    bool CanApplyToEditor { get; }
+
+    /// <summary>활성 SQL 탭의 지금 문장을 <paramref name="sql"/> 로 바꾸는 편집 제안(차이 미리보기)을 띄운다. 받아들였으면 true.</summary>
+    System.Threading.Tasks.Task<bool> ApplyToEditorAsync(string sql, System.Threading.CancellationToken ct);
+
+    /// <summary><paramref name="sql"/> 을 대화의 접속으로 새 SQL 탭에 연다.</summary>
+    void OpenInNewTab(string sql);
+}
 
 /// <summary>
 /// AI 실패 띠(AI 를 아직 연결하지 않아 못 보냈을 때): 안내 한 줄 + 「AI 연결 도우미 열기」 단추. 보일지는 <c>AiSetupOffer.ShouldOffer</c> 가 정한다.
@@ -115,6 +142,12 @@ public sealed record ChatSetupEntry(string Hint, string ButtonText, Oranda.Core.
 public sealed record ChatToolEntry(string Name, string ResponseSize, string Verdict, bool Done = true, string? CallId = null) : ChatEntry
 {
     public string Arguments { get; init; } = string.Empty;
+
+    /// <summary>이 카드를 받은 가리는 대화의 사전. 있으면 제목·펼침 칸은 <see cref="Arguments"/> 의 자리표시를 되돌려 보인다(<see cref="Arguments"/> 는 받은 그대로 둔다).</summary>
+    public Oranda.Core.Ai.Gate.LiteralVault? Vault { get; init; }
+
+    /// <summary>화면에 보일 인자: <see cref="Vault"/> 가 발급한 자리표시만 되돌린 글.</summary>
+    public string DisplayArguments => Vault is { } vault ? vault.RestoreForDisplay(Arguments) : Arguments;
 
     /// <summary>이 카드가 속한 묶음(한 차례에 이어 부른 도구들). 묶음이 접히면 카드는 감춰진다.</summary>
     public ChatToolGroup? Group { get; init; }
@@ -145,7 +178,7 @@ public sealed record ChatToolEntry(string Name, string ResponseSize, string Verd
     {
         get
         {
-            var line = ToolCardText.Describe(Name, Arguments);
+            var line = ToolCardText.Describe(Name, DisplayArguments);
             return line.Detail is { } detail ? line.Title + " · " + detail : line.Title;
         }
     }
@@ -163,7 +196,7 @@ public sealed record ChatToolEntry(string Name, string ResponseSize, string Verd
             var parts = new List<string> { "tool: " + Name };
             if (!string.IsNullOrWhiteSpace(Arguments))
             {
-                parts.Add(ToolCardText.Expand(Arguments));
+                parts.Add(ToolCardText.Expand(DisplayArguments));
             }
 
             if (!string.IsNullOrWhiteSpace(Note))

@@ -184,10 +184,10 @@ public class AiCommandFixErrorTests
             masking);
     }
 
-    private static AiCommandPromptInput Input(AiCommandTarget target, bool masked, SqlLiteralMasker? masker = null)
+    private static AiCommandPromptInput Input(AiCommandTarget target, bool masked, SqlLiteralMasker? masker = null, bool maskComments = false)
     {
         masker ??= new SqlLiteralMasker();
-        var vault = masked ? masker.CreateVault(target.Statement.Text) : null;
+        var vault = masked ? masker.CreateVault(target.Statement.Text, maskComments) : null;
         var promptStatement = masked ? masker.Mask(target.Statement.Text, vault!).Text : target.Statement.Text;
         return new AiCommandPromptInput(target, promptStatement, vault, masker, Full);
     }
@@ -541,10 +541,23 @@ public class AiCommandFixErrorTests
         var offset = sql.IndexOf(at, StringComparison.Ordinal);
         var target = new AiCommandTarget(new SqlStatement(sql, new TextRange(0, sql.Length), StatementKind.Query), State: new FixErrorState(900, offset, null, null, null));
 
-        var text = new FixErrorCommand(new FakeTabs()).BuildInstruction(Input(target, masked: true));
+        var text = new FixErrorCommand(new FakeTabs()).BuildInstruction(Input(target, masked: true, maskComments: true)); // 주석까지 가리는 대화(「주석도 가리기」)
 
         Assert.True(ErrorPosition(text).Length == 0, why + ": " + ErrorPosition(text));
         Assert.Contains("Error: ORA-00900", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_position_inside_a_comment_converts_when_comments_are_sent_as_written()
+    {
+        const string sql = "SELECT 1 /* 주석 본문 */ FROM dual";
+        var offset = sql.IndexOf("주석", StringComparison.Ordinal);
+        var target = new AiCommandTarget(new SqlStatement(sql, new TextRange(0, sql.Length), StatementKind.Query), State: new FixErrorState(900, offset, null, null, null));
+
+        var text = new FixErrorCommand(new FakeTabs()).BuildInstruction(Input(target, masked: true));
+
+        // 기본 범위는 주석을 그대로 보낸다: 가린 글 "SELECT :v1 /* 주석 본문 */ FROM dual" 의 같은 글자를 가리킨다.
+        Assert.Equal("Error position: character 14 (0-based) of the statement below.", ErrorPosition(text));
     }
 
     [Fact]
