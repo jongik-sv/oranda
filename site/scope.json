@@ -378,6 +378,7 @@
     {"id": "ProblemReportDialog", "page": "ai/chat"},
     {"id": "WikiConsentDialog", "page": "ai/chat"},
     {"id": "WikiMethodDialog", "page": "ai/chat"},
+    {"id": "WikiNameDialog", "page": "ai/chat"},
     {"id": "ColumnConversionWindow", "page": "schema/browser"},
     {"id": "ColumnReorderWindow", "page": "schema/browser"},
     {"id": "PointCompareWindow", "page": "run/rollback"},
