@@ -2,7 +2,7 @@ using Avalonia;
 
 namespace Oranda.App.Tests;
 
-/// <summary>진단용 macOS 그리기 방식 환경 변수(ORANDA_MAC_RENDERING).</summary>
+/// <summary>macOS 그리기 방식: 기본 OpenGL 먼저, 환경 변수 ORANDA_MAC_RENDERING 으로 바꾼다.</summary>
 public sealed class ProgramRenderingTests
 {
     [Theory]
@@ -16,6 +16,13 @@ public sealed class ProgramRenderingTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("vulkan")]
-    public void Empty_or_unknown_values_keep_the_avalonia_default(string? value) =>
+    public void Empty_or_unknown_values_use_opengl_first(string? value)
+    {
         Assert.Null(Program.MacRenderingOverride(value));
+        Assert.Equal([AvaloniaNativeRenderingMode.OpenGl, AvaloniaNativeRenderingMode.Metal, AvaloniaNativeRenderingMode.Software], Program.MacRendering(value));
+    }
+
+    [Fact]
+    public void Metal_value_keeps_metal_first() =>
+        Assert.Equal([AvaloniaNativeRenderingMode.Metal, AvaloniaNativeRenderingMode.Software], Program.MacRendering("metal"));
 }

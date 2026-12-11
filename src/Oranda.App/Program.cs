@@ -33,9 +33,9 @@ sealed class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
-        if (MacRenderingOverride(Environment.GetEnvironmentVariable("ORANDA_MAC_RENDERING")) is { } mode)
+        if (OperatingSystem.IsMacOS())
         {
-            builder = builder.With(new AvaloniaNativePlatformOptions { RenderingMode = mode });
+            builder = builder.With(new AvaloniaNativePlatformOptions { RenderingMode = MacRendering(Environment.GetEnvironmentVariable("ORANDA_MAC_RENDERING")) });
         }
 #if DEBUG
         builder = builder.WithDeveloperTools();
@@ -43,7 +43,15 @@ sealed class Program
         return builder;
     }
 
-    /// <summary>진단용: macOS 그리기 방식을 환경 변수 ORANDA_MAC_RENDERING(metal·opengl·software)으로 바꾼다. 기본(비었거나 모르는 값)은 Avalonia 기본(Metal → OpenGL → Software).
+    /// <summary>
+    /// macOS 그리기 방식: 기본은 OpenGL → Metal → Software. Metal 에서는 다시 그릴 때마다(캐럿 깜박임·선택·마우스 올리기) 창 전체가
+    /// 연해졌다 진해지는 일이 있어(사용자 제보 2026-12-11, Avalonia 의 CAMetalLayer 에 색 공간 지정이 없다) OpenGL 을 먼저 쓴다.
+    /// 환경 변수 ORANDA_MAC_RENDERING(metal·opengl·software)으로 바꿀 수 있다.
+    /// </summary>
+    internal static AvaloniaNativeRenderingMode[] MacRendering(string? value) =>
+        MacRenderingOverride(value) ?? [AvaloniaNativeRenderingMode.OpenGl, AvaloniaNativeRenderingMode.Metal, AvaloniaNativeRenderingMode.Software];
+
+    /// <summary>ORANDA_MAC_RENDERING 값(metal·opengl·software)이 고른 그리기 방식. 비었거나 모르는 값이면 null(기본 순서를 쓴다).
     /// 캐럿이 깜박일 때 창 전체가 연해졌다 진해지는 증상이 그리기 방식 탓인지 가르는 데 쓴다.</summary>
     internal static AvaloniaNativeRenderingMode[]? MacRenderingOverride(string? value) => value?.Trim().ToLowerInvariant() switch
     {

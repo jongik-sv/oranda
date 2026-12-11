@@ -64,6 +64,7 @@ public partial class App : Application
             // 설정·레이아웃 파일 읽기는 스레드 풀에서 하고, 그동안 UI 스레드는 창 XAML 을 읽는다(둘이 겹친다).
             var shell = services.GetRequiredService<ShellController>();
             var preload = Task.Run(() => shell.LoadAsync());
+            MacMetalLayerColorSpace.InstallIfRequested(); // 시험: ORANDA_MAC_METAL_SRGB=1 이면 Metal 층에 sRGB 색 공간
             var window = new MainWindow { UseNativeMenu = OperatingSystem.IsMacOS() };
             Start(services, window, preload);
             desktop.MainWindow = window;
