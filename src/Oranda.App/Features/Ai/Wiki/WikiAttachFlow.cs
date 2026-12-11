@@ -10,14 +10,15 @@ namespace Oranda.App.Features.Ai.Wiki;
 /// <summary>위키 붙이기 한 번의 결과.</summary>
 /// <param name="Entry">붙였거나 고친 위키. 붙이지 않았으면 null.</param>
 /// <param name="Message">대화 창에 남길 안내(붙일 수 없는 폴더 등). 사용자가 취소했으면 null.</param>
-public sealed record WikiAttachResult(AiWikiEntry? Entry, string? Message)
+/// <param name="Updated">같은 폴더·방식·스킬·index 파일의 위키가 이미 있어 새로 만들지 않고 그 항목을 고쳤다.</param>
+public sealed record WikiAttachResult(AiWikiEntry? Entry, string? Message, bool Updated = false)
 {
     public static readonly WikiAttachResult Cancelled = new(null, null);
 }
 
 /// <summary>
 /// AI 대화의 위키 칩 뒤의 일(설계 2026-12-10-llm-wiki-connection §4): 폴더 고르기 → 살피기 → 방식 고르기(① 스킬 · ② index.md) → 확인 창 → 설정 <c>ai.wiki</c> 에 저장.
-/// 칩 메뉴의 켜기·끄기·방식 바꾸기·지우기와, 보내기 전 다시 확인(<see cref="EnsureConsentAsync"/>)도 여기서 한다.
+/// 칩 메뉴의 켜기·끄기·방식 바꾸기·이름 바꾸기·지우기와, 보내기 전 다시 확인(<see cref="EnsureConsentAsync"/>)도 여기서 한다.
 /// 설정은 <see cref="SettingsService"/> 로만 바꾼다(파일의 다른 섹션은 건드리지 않는다).
 /// </summary>
 [OrandaService(typeof(WikiAttachFlow))]
@@ -67,7 +68,9 @@ public sealed class WikiAttachFlow
     /// 「위키 붙이기…」·폴더 끌어 놓기. <paramref name="folder"/> 가 null 이면 폴더 고르기 창을 연다.
     /// 살핀 뒤 방식 고르기 창(<see cref="IWikiDialogs.ChooseMethodAsync"/>)을 늘 띄우고(사용자 결정 2026-12-11), 고른 것으로 확인 창을 띄운다.
     /// Claude Code 스킬도 index.md 도 없으면 창 없이 까닭을 돌려준다.
-    /// 같은 폴더를 다시 붙이면 새로 만들지 않고 그 항목(id·이름)을 고친다(고르기 창은 그 항목의 방식으로 미리 고른다).
+    /// 한 폴더를 여러 방식으로 붙일 수 있다(설계 결정 16): 같은 폴더 + 방식 + 스킬(+ 에이전트) + index 파일의 위키가 이미 있으면 새로 만들지 않고
+    /// 그 항목(id)의 이름·확인을 고치고(<see cref="WikiAttachResult.Updated"/>), 아니면 새 항목을 만든다. 고르기 창은 그 폴더의 마지막 항목의 방식으로 미리 고른다.
+    /// 이름은 고르기 창의 「이름」(없으면 같은 위키의 지금 이름, 새 위키면 기본 이름)이며 다른 위키와 겹치면 뒤에 번호를 붙인다.
     /// 붙이면 그 위키를 <paramref name="connectionId"/> 접속에서만 켠다(<see cref="AiWikiSettings.WithActive"/>, null = 접속 없음).
     /// </summary>
     public async Task<WikiAttachResult> AttachAsync(string? folder, Guid? connectionId, CancellationToken ct)
@@ -86,10 +89,11 @@ public sealed class WikiAttachFlow
                 : WikiText.L(WikiText.NothingToAttach) + "\n\n" + WikiText.L(WikiText.SkillHint));
         }
 
-        var previous = Current.Entries.FirstOrDefault(e => SameFolder(e.Folder, scan.Folder));
+        var entries = Current.Entries;
+        var previous = entries.LastOrDefault(e => SameFolder(e.Folder, scan.Folder));
         var request = previous is null
-            ? new WikiMethodRequest(scan)
-            : new WikiMethodRequest(scan, previous.Mode, previous.SkillName, previous.IndexPath);
+            ? new WikiMethodRequest(scan, Entries: entries)
+            : new WikiMethodRequest(scan, previous.Mode, previous.SkillName, previous.IndexPath, Entries: entries);
         if (await _dialogs.ChooseMethodAsync(request, ct).ConfigureAwait(true) is not { } choice)
         {
             return WikiAttachResult.Cancelled;
@@ -101,14 +105,21 @@ public sealed class WikiAttachFlow
         }
 
         AiWikiEntry? saved = null;
+        var updated = false;
         await UpdateWikiAsync(wiki =>
         {
-            var existing = wiki.Entries.FirstOrDefault(e => SameFolder(e.Folder, scan.Folder));
-            var entry = Consented(existing ?? new AiWikiEntry(Guid.NewGuid(), FolderName(scan.Folder), scan.Folder, choice.Mode, null, WikiAgentKind.ClaudeCode, null), scan.Folder, choice);
+            var skill = choice.Mode == WikiMode.Skill ? choice.Skill : null;
+            var indexPath = choice.Mode == WikiMode.Index ? choice.IndexPath : null;
+            var existing = wiki.Entries.FirstOrDefault(e => WikiNames.SameMethod(e, scan.Folder, choice.Mode, skill?.Name, skill?.Agent ?? WikiAgentKind.ClaudeCode, indexPath));
+            var id = existing?.Id ?? Guid.NewGuid();
+            var wanted = WikiNames.Clean(choice.Name) ?? existing?.Name ?? WikiNames.Default(scan.Folder, choice.Mode, skill?.Name, indexPath);
+            var name = WikiNames.Unique(wanted, wiki.Entries, id); // 창이 떠 있는 사이 다른 창이 같은 이름을 저장했을 때의 안전망
+            var entry = Consented(existing ?? new AiWikiEntry(id, name, scan.Folder, choice.Mode, null, WikiAgentKind.ClaudeCode, null), scan.Folder, choice) with { Name = name };
             saved = entry;
+            updated = existing is not null;
             return (wiki with { Entries = Replace(wiki.Entries, entry) }).WithActive(connectionId, entry.Id);
         }, ct).ConfigureAwait(true);
-        return new WikiAttachResult(saved, null);
+        return new WikiAttachResult(saved, null, updated);
     }
 
     /// <summary>
@@ -163,7 +174,7 @@ public sealed class WikiAttachFlow
             return false;
         }
 
-        var picked = await _dialogs.ChooseMethodAsync(new WikiMethodRequest(scan, Reason: gone), ct).ConfigureAwait(true);
+        var picked = await _dialogs.ChooseMethodAsync(new WikiMethodRequest(scan, Reason: gone, Name: current.Name, EditingId: current.Id, Entries: Current.Entries), ct).ConfigureAwait(true);
         return picked is not null && await ConfirmAndSaveAsync(current.Id, scan, picked, gone, ct).ConfigureAwait(true);
     }
 
@@ -178,8 +189,9 @@ public sealed class WikiAttachFlow
     public Task RemoveAsync(Guid id, CancellationToken ct) => UpdateWikiAsync(wiki => wiki.WithoutEntry(id), ct);
 
     /// <summary>
-    /// 「방식 바꾸기…」: 그 위키 폴더를 다시 살펴 방식 고르기 창을 지금 방식·스킬·index 파일로 미리 골라 띄운다.
-    /// 고른 것이 지금 확인한 것과 같으면(지문이 같음) 묻지 않고 그대로 둔다. 다르면 확인 창을 띄워 저장한다. 바꿨거나 그대로 두었으면 true.
+    /// 「방식 바꾸기…」: 그 위키 폴더를 다시 살펴 방식 고르기 창을 지금 방식·스킬·index 파일·이름으로 미리 골라 띄운다.
+    /// 이름 칸은 지금 이름 그대로이며 방식을 바꿔도 따라 바뀌지 않는다(사용자가 고치면 그 이름으로 저장한다).
+    /// 고른 것이 지금 확인한 것과 같으면(지문이 같음) 묻지 않고 이름만 저장한다. 다르면 확인 창을 띄워 저장한다. 바꿨거나 그대로 두었으면 true.
     /// 폴더에 쓸 것이 없거나 취소·거절하면 false.
     /// </summary>
     public async Task<bool> SwitchModeAsync(Guid id, CancellationToken ct)
@@ -195,7 +207,7 @@ public sealed class WikiAttachFlow
             return false;
         }
 
-        var request = new WikiMethodRequest(scan, entry.Mode, entry.SkillName, entry.IndexPath);
+        var request = new WikiMethodRequest(scan, entry.Mode, entry.SkillName, entry.IndexPath, Name: entry.Name, EditingId: id, Entries: Current.Entries);
         if (await _dialogs.ChooseMethodAsync(request, ct).ConfigureAwait(true) is not { } choice)
         {
             return false;
@@ -203,10 +215,51 @@ public sealed class WikiAttachFlow
 
         if (choice.Mode == entry.Mode && string.Equals(Fingerprint(scan.Folder, choice), entry.ConsentHash, StringComparison.Ordinal))
         {
+            if (WikiNames.Clean(choice.Name) is { } name && !string.Equals(name, entry.Name, StringComparison.Ordinal))
+            {
+                await SaveNameAsync(id, name, ct).ConfigureAwait(true);
+            }
+
             return true;
         }
 
         return await ConfirmAndSaveAsync(id, scan, choice, null, ct).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 「이름 바꾸기…」: 이름 바꾸기 창을 지금 이름으로 띄워 새 이름을 저장한다. 이름은 앞뒤 공백을 자르고, 비지 않고, <see cref="WikiNames.MaxLength"/> 자 이하,
+    /// 다른 위키와 대소문자 없이 겹치지 않아야 한다(창이 막는다). 저장했으면(같은 이름이면 그대로) true, 취소·쓸 수 없는 이름·지워진 위키면 false.
+    /// </summary>
+    public async Task<bool> RenameAsync(Guid id, CancellationToken ct)
+    {
+        if (Current.Entries.FirstOrDefault(e => e.Id == id) is not { } entry)
+        {
+            return false;
+        }
+
+        var picked = await _dialogs.RenameAsync(new WikiRenameRequest(id, entry.Name, Current.Entries), ct).ConfigureAwait(true);
+        if (WikiNames.Clean(picked) is not { } name || !WikiNames.IsValid(name) || WikiNames.IsTaken(name, Current.Entries, id))
+        {
+            return false;
+        }
+
+        return string.Equals(name, entry.Name, StringComparison.Ordinal) || await SaveNameAsync(id, name, ct).ConfigureAwait(true);
+    }
+
+    private async Task<bool> SaveNameAsync(Guid id, string name, CancellationToken ct)
+    {
+        var found = false;
+        await UpdateWikiAsync(wiki =>
+        {
+            if (wiki.Entries.FirstOrDefault(e => e.Id == id) is not { } existing)
+            {
+                return wiki; // 창이 떠 있는 사이 지워졌다
+            }
+
+            found = true;
+            return wiki with { Entries = Replace(wiki.Entries, existing with { Name = WikiNames.Unique(name, wiki.Entries, id) }) };
+        }, ct).ConfigureAwait(true);
+        return found;
     }
 
     private async Task<bool> ConfirmAndSaveAsync(Guid id, WikiFolderScan scan, WikiMethodChoice choice, string? reason, CancellationToken ct)
@@ -225,7 +278,8 @@ public sealed class WikiAttachFlow
             }
 
             found = true;
-            return wiki with { Entries = Replace(wiki.Entries, Consented(existing, scan.Folder, choice)) };
+            var name = WikiNames.Clean(choice.Name) is { } picked ? WikiNames.Unique(picked, wiki.Entries, id) : existing.Name;
+            return wiki with { Entries = Replace(wiki.Entries, Consented(existing, scan.Folder, choice) with { Name = name }) };
         }, ct).ConfigureAwait(true);
         return found;
     }
@@ -273,10 +327,5 @@ public sealed class WikiAttachFlow
     }
 
     /// <summary>같은 폴더인가(끝의 구분자 무시, Linux 밖에서는 대소문자 무시).</summary>
-    internal static bool SameFolder(string a, string b) =>
-        string.Equals(Trim(a), Trim(b), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
-
-    private static string Trim(string path) => path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-    private static string FolderName(string folder) => Path.GetFileName(Trim(folder)) is { Length: > 0 } name ? name : folder;
+    internal static bool SameFolder(string a, string b) => WikiNames.SameFolder(a, b);
 }

@@ -51,6 +51,13 @@
         <TextBlock x:Name="IndexNoteText" Text="{Binding IndexNote}" Opacity="0.7" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
       </StackPanel>
     </Border>
+    <!-- 이름(설계 결정 16): 한 폴더를 여러 방식으로 붙일 수 있어 위키마다 이름이 있다. 고치기 전까지는 고른 줄의 기본 이름을 따른다. -->
+    <StackPanel Spacing="4">
+      <TextBlock Text="이름" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      <TextBox x:Name="NameBox" Text="{Binding Name, Mode=TwoWay}" MaxLength="60" AutomationProperties.Name="위키 이름" />
+      <TextBlock x:Name="NameErrorText" Text="{Binding NameError}" IsVisible="{Binding HasNameError}" TextWrapping="Wrap"
+                 Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button x:Name="CancelButton" Content="취소" IsCancel="True" Command="{Binding CancelCommand}" />
       <Button x:Name="NextButton" Classes="accent" Content="다음" IsDefault="True" Command="{Binding NextCommand}" />

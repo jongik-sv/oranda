@@ -65,6 +65,17 @@ public class WikiAttachTests
             Requests.Add(request);
             return Task.FromResult(Confirm);
         }
+
+        /// <summary>이름 바꾸기 창의 답(null = 취소).</summary>
+        public Func<WikiRenameRequest, string?> Rename { get; set; } = _ => null;
+
+        public List<WikiRenameRequest> RenameRequests { get; } = [];
+
+        public Task<string?> RenameAsync(WikiRenameRequest request, CancellationToken ct)
+        {
+            RenameRequests.Add(request);
+            return Task.FromResult(Rename(request));
+        }
     }
 
     private sealed record Rig(WikiAttachFlow Flow, FakeScanner Scanner, FakeDialogs Dialogs, SettingsService Settings, AiChatViewModel Vm)
@@ -114,14 +125,15 @@ public class WikiAttachTests
         rig.Dialogs.Folder = Folder;
         await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Attach));
 
-        Assert.Equal("위키: sample-wiki ▾", rig.Vm.WikiChipText);
+        Assert.Equal("위키: sample-wiki · sql ▾", rig.Vm.WikiChipText);
         Assert.True(rig.Vm.HasActiveWiki);
         var menu = rig.Vm.BuildWikiMenu();
         Assert.Equal(
-            [WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Remove],
+            [WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove],
             menu.Select(c => c.Action));
         Assert.True(menu[0].IsChecked);
-        Assert.Equal("sample-wiki", menu[0].Header);
+        Assert.Equal("sample-wiki · sql", menu[0].Header);
+        Assert.Null(menu[0].Hint); // 폴더를 함께 쓰는 위키가 없으면 방식을 덧붙이지 않는다
         Assert.False(menu[1].IsChecked);
         Assert.Equal("방식 바꾸기…", menu[4].Header);
 
@@ -131,7 +143,7 @@ public class WikiAttachTests
         Assert.Equal("위키 ▾", rig.Vm.WikiChipText);
         menu = rig.Vm.BuildWikiMenu();
         Assert.True(menu.Single(c => c.Action == WikiMenuAction.None).IsChecked);
-        Assert.DoesNotContain(menu, c => c.Action is WikiMenuAction.Remove or WikiMenuAction.SwitchMode);
+        Assert.DoesNotContain(menu, c => c.Action is WikiMenuAction.Remove or WikiMenuAction.SwitchMode or WikiMenuAction.Rename);
 
         // 다시 켠다.
         await rig.Vm.RunWikiMenuAsync(menu[0]);
@@ -224,28 +236,28 @@ public class WikiAttachTests
 
         rig.Connection = dev;
         await rig.Vm.AttachWikiFolderAsync(Folder);
-        Assert.Equal("위키: sample-wiki ▾", rig.Vm.WikiChipText);
+        Assert.Equal("위키: sample-wiki · index ▾", rig.Vm.WikiChipText);
 
         // 다른 접속으로 바꾸면 칩은 그 접속의 위키(아직 없음)를 보인다. 붙이면 그 접속에서만 켜진다.
         rig.Connection = test;
         Assert.Equal("위키 ▾", rig.Vm.WikiChipText);
         await rig.Vm.AttachWikiFolderAsync(Other);
-        Assert.Equal("위키: other-wiki ▾", rig.Vm.WikiChipText);
+        Assert.Equal("위키: other-wiki · index ▾", rig.Vm.WikiChipText);
 
         rig.Connection = dev;
-        Assert.Equal("위키: sample-wiki ▾", rig.Vm.WikiChipText);
+        Assert.Equal("위키: sample-wiki · index ▾", rig.Vm.WikiChipText);
         Assert.Null(rig.Wiki.ActiveId); // 접속 없음 칸은 건드리지 않는다
         rig.Connection = null;
         Assert.Equal("위키 ▾", rig.Vm.WikiChipText);
 
         // 접속 dev 에서 다른 위키를 고르고 「위키 없이」 를 골라도 test 의 선택은 그대로다.
         rig.Connection = dev;
-        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Select && c.Header == "other-wiki"));
-        Assert.Equal("위키: other-wiki ▾", rig.Vm.WikiChipText);
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Select && c.Header == "other-wiki · index"));
+        Assert.Equal("위키: other-wiki · index ▾", rig.Vm.WikiChipText);
         await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.None));
         Assert.Equal("위키 ▾", rig.Vm.WikiChipText);
         Assert.False(rig.Wiki.ByConnection.ContainsKey(dev));
-        Assert.Equal("other-wiki", rig.Wiki.ActiveFor(test)?.Name);
+        Assert.Equal("other-wiki · index", rig.Wiki.ActiveFor(test)?.Name);
 
         // 지우면 그 위키를 고른 모든 접속에서 빠진다.
         rig.Connection = test;
@@ -286,7 +298,7 @@ public class WikiAttachTests
         Assert.Equal(["Read", "Grep", "Glob", "Bash", "Write"], request.Tools);
         var entry = Assert.Single(rig.Wiki.Entries);
         Assert.Equal(result.Entry, entry);
-        Assert.Equal(("sample-wiki", Folder, WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode), (entry.Name, entry.Folder, entry.Mode, entry.SkillName, entry.Agent));
+        Assert.Equal(("sample-wiki · sql", Folder, WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode), (entry.Name, entry.Folder, entry.Mode, entry.SkillName, entry.Agent));
         Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Skill, sql), entry.ConsentHash);
         Assert.Equal(entry.Id, rig.Wiki.ActiveId);
     }
@@ -335,7 +347,7 @@ public class WikiAttachTests
         Assert.Equal("/sql", model.SelectedSkill?.Name);
         Assert.True(model.IsSkillSelected);
         Assert.Equal("질문을 SQL 로 바꾼다", model.SelectedSkillDescription);
-        Assert.Equal(new WikiMethodChoice(WikiMode.Skill, scan.Skills[1], null), model.Choice);
+        Assert.Equal(new WikiMethodChoice(WikiMode.Skill, scan.Skills[1], null, "sample-wiki · sql"), model.Choice);
 
         // Codex 스킬은 골라도 넘어가지 않는다.
         model.SelectedSkill = model.SkillChoices[0];
@@ -364,7 +376,7 @@ public class WikiAttachTests
         model.SelectedIndex = "modules/a/index.md";
         Assert.True(model.NextCommand.CanExecute(null));
         model.NextCommand.Execute(null);
-        Assert.Equal(new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md"), closed);
+        Assert.Equal(new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md", "sample-wiki · a index"), closed);
 
         model.CancelCommand.Execute(null);
         Assert.Null(closed);
@@ -380,7 +392,7 @@ public class WikiAttachTests
         Assert.Equal(WikiMode.Index, indexOnly.Mode);
         indexOnly.IsSkillSelected = true; // 꺼진 줄은 고를 수 없다
         Assert.Equal(WikiMode.Index, indexOnly.Mode);
-        Assert.Equal(new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md"), indexOnly.Choice);
+        Assert.Equal(new WikiMethodChoice(WikiMode.Index, null, "modules/a/index.md", "sample-wiki · a index"), indexOnly.Choice);
 
         var skillOnly = new WikiMethodDialogViewModel(new WikiMethodRequest(new WikiFolderScan(Folder, [Skill("sql")], []), WikiMode.Index));
         Assert.False(skillOnly.CanUseIndex);
@@ -502,25 +514,223 @@ public class WikiAttachTests
     }
 
     [Fact]
-    public async Task Attaching_the_same_folder_again_updates_the_entry_instead_of_adding_one()
+    public async Task Same_folder_with_another_method_adds_a_second_entry_and_the_menu_shows_the_method()
     {
         var rig = Make();
-        rig.Scanner.Set(Folder, hasIndex: true);
+        rig.Scanner.SetIndexes(Folder, ["index.md", "modules/m47/index.md"], Skill("sql"));
         rig.Scanner.Set(Other, hasIndex: true);
-        var first = (await rig.Flow.AttachAsync(Folder, null, CancellationToken.None)).Entry!;
+        var first = await rig.Flow.AttachAsync(Folder, null, CancellationToken.None);
         await rig.Flow.AttachAsync(Other, null, CancellationToken.None);
 
-        var sql = Skill("sql");
-        rig.Scanner.Set(Folder, hasIndex: true, sql);
-        rig.Dialogs.Choose = _ => new WikiMethodChoice(WikiMode.Skill, sql, null);
-        var again = (await rig.Flow.AttachAsync(Folder, null, CancellationToken.None)).Entry!;
+        rig.Dialogs.Choose = request =>
+        {
+            var model = new WikiMethodDialogViewModel(request);
+            model.Mode = WikiMode.Index;
+            model.SelectedIndex = "modules/m47/index.md";
+            return model.Choice;
+        };
+        var second = await rig.Flow.AttachAsync(Folder, null, CancellationToken.None);
 
-        Assert.Equal(WikiMode.Index, rig.Dialogs.MethodRequests[^1].Mode); // 붙어 있던 방식으로 미리 고른다
+        Assert.Equal(WikiMode.Skill, rig.Dialogs.MethodRequests[^1].Mode); // 그 폴더의 마지막 위키 방식으로 미리 고른다
+        Assert.False(first.Updated);
+        Assert.False(second.Updated);
+        Assert.Equal(3, rig.Wiki.Entries.Count);
+        Assert.NotEqual(first.Entry!.Id, second.Entry!.Id);
+        Assert.Equal(["sample-wiki · sql", "other-wiki · index", "sample-wiki · m47 index"], rig.Wiki.Entries.Select(e => e.Name));
+        Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Index, null, "modules/m47/index.md"), second.Entry.ConsentHash);
+        Assert.Equal(first.Entry.ConsentHash, rig.Wiki.Entries[0].ConsentHash); // 확인 지문은 항목마다 따로다
+        Assert.Equal(second.Entry.Id, rig.Wiki.ActiveId);
+
+        // 같은 폴더를 쓰는 위키 줄에만 방식을 작게 덧붙인다.
+        var rows = rig.Vm.BuildWikiMenu().Where(c => c.Action == WikiMenuAction.Select).ToList();
+        Assert.Equal(["① 스킬 /sql", null, "② modules/m47/index.md"], rows.Select(r => r.Hint));
+        Assert.True(rows[2].IsChecked);
+
+        // 하나를 지우면 다른 하나는 남고 방식 덧붙임도 사라진다.
+        await rig.Flow.RemoveAsync(second.Entry.Id, CancellationToken.None);
+        Assert.Equal(first.Entry.Id, rig.Wiki.Entries[0].Id);
+        Assert.All(rig.Vm.BuildWikiMenu().Where(c => c.Action == WikiMenuAction.Select), r => Assert.Null(r.Hint));
+    }
+
+    [Fact]
+    public async Task Same_folder_with_the_same_method_updates_the_entry_and_the_chat_says_so()
+    {
+        // 옛 항목(index 파일 없음 = 맨 위 index.md)도 같은 위키로 본다.
+        var old = new AiWikiEntry(Guid.NewGuid(), "sample-wiki", Folder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        var rig = Make(new AiSettings { Wiki = new AiWikiSettings { Entries = [old] } });
+        rig.Scanner.SetIndexes(Folder, ["index.md", "modules/a/index.md"]);
+        rig.Dialogs.Choose = request => new WikiMethodDialogViewModel(request).Choice! with { Name = "  고친 위키 " };
+
+        await rig.Vm.AttachWikiFolderAsync(Folder);
+
+        var entry = Assert.Single(rig.Wiki.Entries);
+        Assert.Equal((old.Id, "고친 위키", "index.md"), (entry.Id, entry.Name, entry.IndexPath));
+        Assert.Equal(WikiConsent.Fingerprint(Folder, WikiMode.Index, null, "index.md"), entry.ConsentHash);
+        Assert.Equal(old.Id, rig.Wiki.ActiveId);
+        Assert.Equal("같은 폴더·방식의 위키 「고친 위키」 가 이미 있어 새로 만들지 않고 고쳤습니다(② index.md). 이제 질문은 이 위키로 갑니다.",
+            Assert.IsType<ChatAssistantEntry>(rig.Vm.Entries[^1]).Text);
+
+        // 다시 붙이기 창은 같은 위키의 지금 이름을 기본으로 보이고, 그 이름은 겹침이 아니다.
+        var model = new WikiMethodDialogViewModel(new WikiMethodRequest(rig.Scanner.Scan(Folder), WikiMode.Index, Entries: rig.Wiki.Entries));
+        Assert.Equal("고친 위키", model.Name);
+        Assert.False(model.HasNameError);
+        model.SelectedIndex = "modules/a/index.md"; // 다른 index 파일 = 새 위키: 기본 이름으로
+        Assert.Equal("sample-wiki · a index", model.Name);
+    }
+
+    [Fact]
+    public void Chooser_default_name_follows_the_option_until_the_name_is_edited()
+    {
+        var scan = new WikiFolderScan("/example/wiki", [Skill("nl2sql"), Skill("report-sql")], ["index.md", "modules/m47/index.md"]);
+        var model = new WikiMethodDialogViewModel(new WikiMethodRequest(scan));
+
+        Assert.Equal("wiki · nl2sql", model.Name);
+        model.SelectedSkill = model.SkillChoices[1];
+        Assert.Equal("wiki · report-sql", model.Name);
+        model.Mode = WikiMode.Index;
+        Assert.Equal("wiki · index", model.Name);
+        model.SelectedIndex = "modules/m47/index.md";
+        Assert.Equal("wiki · m47 index", model.Name);
+
+        model.Name = "내 위키";
+        model.Mode = WikiMode.Skill;
+        Assert.Equal("내 위키", model.Name);
+        Assert.Equal((WikiMode.Skill, "내 위키"), (model.Choice!.Mode, model.Choice.Name));
+
+        // 고치는 위키(방식 바꾸기)는 지금 이름을 그대로 두고 방식을 바꿔도 따라가지 않는다.
+        var editing = new WikiMethodDialogViewModel(new WikiMethodRequest(scan, WikiMode.Skill, "nl2sql", Name: "업무 위키", EditingId: Guid.NewGuid()));
+        Assert.Equal("업무 위키", editing.Name);
+        editing.Mode = WikiMode.Index;
+        Assert.Equal("업무 위키", editing.Name);
+    }
+
+    [Fact]
+    public void Chooser_name_must_not_be_empty_too_long_or_taken()
+    {
+        var scan = new WikiFolderScan("/example/wiki", [Skill("sql")], []);
+        var taken = new AiWikiEntry(Guid.NewGuid(), "Team Wiki", "/example/team", WikiMode.Index, null, WikiAgentKind.ClaudeCode, "h");
+        var clash = new AiWikiEntry(Guid.NewGuid(), "wiki · sql", "/example/other/wiki", WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode, "h");
+        var model = new WikiMethodDialogViewModel(new WikiMethodRequest(scan, Entries: [taken, clash]));
+
+        Assert.Equal("wiki · sql 2", model.Name); // 다른 폴더의 같은 기본 이름과 겹치지 않게
+        Assert.True(model.NextCommand.CanExecute(null));
+
+        model.Name = "   ";
+        Assert.Equal(WikiText.NameEmpty, model.NameError);
+        Assert.False(model.NextCommand.CanExecute(null));
+        Assert.Null(model.Choice);
+
+        model.Name = new string('a', 61);
+        Assert.Equal("이름은 60자까지 적을 수 있습니다.", model.NameError);
+        Assert.False(model.NextCommand.CanExecute(null));
+
+        model.Name = " team WIKI ";
+        Assert.Equal(WikiText.NameTaken, model.NameError);
+        Assert.False(model.NextCommand.CanExecute(null));
+
+        model.Name = " 새 위키 ";
+        Assert.False(model.HasNameError);
+        Assert.True(model.NextCommand.CanExecute(null));
+        Assert.Equal("새 위키", model.Choice!.Name);
+
+        // 고치는 위키 자신의 이름은 겹침이 아니다.
+        var self = new WikiMethodDialogViewModel(new WikiMethodRequest(scan, Name: "Team Wiki", EditingId: taken.Id, Entries: [taken, clash]));
+        Assert.False(self.HasNameError);
+    }
+
+    [Fact]
+    public async Task Rename_saves_a_valid_name_and_refuses_a_taken_one()
+    {
+        var rig = Make();
+        rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"));
+        rig.Scanner.Set(Other, hasIndex: true);
+        await rig.Vm.AttachWikiFolderAsync(Other);
+        await rig.Vm.AttachWikiFolderAsync(Folder);
+
+        rig.Dialogs.Rename = _ => "  업무 위키 ";
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Rename));
+        var asked = Assert.Single(rig.Dialogs.RenameRequests);
+        Assert.Equal("sample-wiki · sql", asked.Name);
+        Assert.Equal(2, asked.Entries.Count);
+        Assert.Equal("위키: 업무 위키 ▾", rig.Vm.WikiChipText);
+        var renamed = rig.Wiki.ActiveFor(null)!;
+        Assert.Equal(("업무 위키", "sql"), (renamed.Name, renamed.SkillName));
+
+        // 다른 위키와 겹치는 이름(대소문자 무시)·빈 이름은 저장하지 않는다.
+        rig.Dialogs.Rename = _ => "OTHER-WIKI · INDEX";
+        Assert.False(await rig.Flow.RenameAsync(renamed.Id, CancellationToken.None));
+        rig.Dialogs.Rename = _ => " ";
+        Assert.False(await rig.Flow.RenameAsync(renamed.Id, CancellationToken.None));
+        Assert.Equal("업무 위키", rig.Wiki.ActiveFor(null)!.Name);
+
+        // 이름 바꾸기 창 모델도 같은 검사로 「확인」 을 막는다.
+        var model = new WikiNameDialogViewModel(new WikiRenameRequest(renamed.Id, renamed.Name, rig.Wiki.Entries));
+        Assert.True(model.ConfirmCommand.CanExecute(null));
+        model.Name = "other-wiki · index";
+        Assert.Equal(WikiText.NameTaken, model.NameError);
+        Assert.False(model.ConfirmCommand.CanExecute(null));
+        model.Name = "";
+        Assert.False(model.ConfirmCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Old_entries_sharing_a_name_keep_it_when_switched_reattached_or_renamed_unchanged()
+    {
+        // 이름 규칙 전의 옛 설정: 다른 폴더의 같은 폴더 이름 위키 둘이 같은 이름이다.
+        const string a = "/example/a/wiki";
+        const string b = "/example/b/wiki";
+        var first = new AiWikiEntry(Guid.NewGuid(), "wiki", a, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        var second = new AiWikiEntry(Guid.NewGuid(), "wiki", b, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        var rig = Make(new AiSettings { Wiki = new AiWikiSettings { Entries = [first, second], ActiveId = first.Id } });
+        rig.Scanner.SetIndexes(a, ["index.md", "modules/a/index.md"]);
+
+        var switching = new WikiMethodDialogViewModel(new WikiMethodRequest(rig.Scanner.Scan(a), WikiMode.Index, Name: "wiki", EditingId: first.Id, Entries: rig.Wiki.Entries));
+        Assert.False(switching.HasNameError);
+        Assert.True(switching.NextCommand.CanExecute(null));
+
+        rig.Dialogs.Choose = request =>
+        {
+            var model = new WikiMethodDialogViewModel(request);
+            model.SelectedIndex = "modules/a/index.md";
+            return model.Choice;
+        };
+        Assert.True(await rig.Flow.SwitchModeAsync(first.Id, CancellationToken.None));
+        Assert.Equal(("wiki", "modules/a/index.md"), (rig.Wiki.Entries[0].Name, rig.Wiki.Entries[0].IndexPath));
+
+        // 같은 폴더·방식으로 다시 붙여도 번호가 붙지 않는다.
+        rig.Dialogs.Choose = request => new WikiMethodDialogViewModel(request).Choice;
+        var again = await rig.Flow.AttachAsync(a, null, CancellationToken.None);
+        Assert.True(again.Updated);
+        Assert.Equal((first.Id, "wiki"), (again.Entry!.Id, again.Entry.Name));
         Assert.Equal(2, rig.Wiki.Entries.Count);
-        Assert.Equal((first.Id, first.Name), (again.Id, again.Name));
-        Assert.Equal((WikiMode.Skill, "sql"), (again.Mode, again.SkillName));
-        Assert.Equal(again, rig.Wiki.Entries.Single(e => e.Id == first.Id));
-        Assert.Equal(first.Id, rig.Wiki.ActiveId);
+
+        Assert.False(new WikiNameDialogViewModel(new WikiRenameRequest(second.Id, "wiki", rig.Wiki.Entries)).HasNameError);
+    }
+
+    [Fact]
+    public async Task Switch_mode_keeps_the_name_and_saves_an_edited_one_without_asking_again()
+    {
+        var rig = Make();
+        rig.Scanner.Set(Folder, hasIndex: true, Skill("sql"));
+        await rig.Vm.AttachWikiFolderAsync(Folder);
+
+        rig.Dialogs.Choose = request =>
+        {
+            var model = new WikiMethodDialogViewModel(request);
+            model.Mode = WikiMode.Index;
+            return model.Choice;
+        };
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.SwitchMode));
+        var entry = Assert.Single(rig.Wiki.Entries);
+        Assert.Equal((WikiMode.Index, "sample-wiki · sql"), (entry.Mode, entry.Name)); // 방식을 바꿔도 이름은 그대로
+        Assert.Equal("sample-wiki · sql", rig.Dialogs.MethodRequests[^1].Name);
+        Assert.Equal(2, rig.Dialogs.Requests.Count);
+
+        // 방식은 그대로 이름만 고치면 다시 묻지 않고 이름만 저장한다.
+        rig.Dialogs.Choose = request => new WikiMethodDialogViewModel(request).Choice! with { Name = "색인 위키" };
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.SwitchMode));
+        Assert.Equal(2, rig.Dialogs.Requests.Count);
+        Assert.Equal(("색인 위키", entry.ConsentHash), (rig.Wiki.Entries[0].Name, rig.Wiki.Entries[0].ConsentHash));
     }
 
     // ---- 보내기 전 다시 확인 ------------------------------------------------------------------
@@ -641,7 +851,7 @@ public class WikiAttachTests
         rig.Vm.RefreshActiveModel();
         rig.Scanner.Set(Folder, hasIndex: true);
         await rig.Vm.AttachWikiFolderAsync(Folder);
-        await HeadlessHost.WaitUntil(() => chip.IsEnabled && view.FindControl<TextBlock>("WikiChipText")!.Text == "위키: sample-wiki ▾");
+        await HeadlessHost.WaitUntil(() => chip.IsEnabled && view.FindControl<TextBlock>("WikiChipText")!.Text == "위키: sample-wiki · index ▾");
         Assert.Contains("wikiOn", chip.Classes);
         window.Close();
     });

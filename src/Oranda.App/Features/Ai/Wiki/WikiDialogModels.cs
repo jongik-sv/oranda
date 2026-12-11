@@ -37,6 +37,8 @@ public sealed partial class WikiMethodDialogViewModel : ObservableObject
         IndexChoices = [.. scan.IndexFiles];
         CanUseSkill = SkillChoices.Any(c => c.IsSelectable);
         CanUseIndex = IndexChoices.Count > 0;
+        _entries = request.Entries ?? [];
+        _editingId = request.EditingId;
 
         _selectedSkill = SkillChoices.FirstOrDefault(c => c.IsSelectable && string.Equals(c.Skill.Name, request.SkillName, StringComparison.Ordinal))
             ?? SkillChoices.FirstOrDefault(c => c.IsSelectable);
@@ -47,7 +49,16 @@ public sealed partial class WikiMethodDialogViewModel : ObservableObject
             WikiMode.Index when CanUseIndex => WikiMode.Index,
             _ => CanUseSkill ? WikiMode.Skill : WikiMode.Index,
         };
+
+        // 고치는 위키의 이름은 그대로 둔다(방식을 바꿔도 따라 바뀌지 않는다). 새로 붙이면 기본 이름이 고른 줄을 따른다.
+        _nameEdited = request.Name is not null;
+        _name = request.Name ?? SuggestedName;
     }
+
+    private readonly IReadOnlyList<AiWikiEntry> _entries;
+    private readonly Guid? _editingId;
+    private bool _nameEdited;
+    private bool _followingName;
 
     public string Folder { get; }
 
@@ -126,18 +137,149 @@ public sealed partial class WikiMethodDialogViewModel : ObservableObject
     /// <summary>창이 닫을 때 쓰는 결과(고른 방식, 취소면 null).</summary>
     public event EventHandler<WikiMethodChoice?>? CloseRequested;
 
-    /// <summary>지금 고른 것. 고를 수 없는 상태(Codex 스킬·빈 줄)면 null.</summary>
-    public WikiMethodChoice? Choice => Mode switch
+    /// <summary>지금 고른 것(이름 포함). 고를 수 없는 상태(Codex 스킬·빈 줄)이거나 이름이 비었거나 겹치면 null.</summary>
+    public WikiMethodChoice? Choice => Selection is { } selection && !HasNameError ? selection with { Name = WikiNames.Clean(Name) } : null;
+
+    /// <summary>고른 방식(이름 없이). 고를 수 없는 상태면 null.</summary>
+    private WikiMethodChoice? Selection => Mode switch
     {
         WikiMode.Skill when CanUseSkill && SelectedSkill is { IsSelectable: true } skill => new WikiMethodChoice(WikiMode.Skill, skill.Skill, null),
         WikiMode.Index when CanUseIndex && SelectedIndex is { } index && IndexChoices.Contains(index) => new WikiMethodChoice(WikiMode.Index, null, index),
         _ => null,
     };
 
+    /// <summary>
+    /// 새로 붙일 때 고른 줄과 같은 위키(같은 폴더·방식·스킬·index 파일)가 이미 있으면 그 항목(붙이면 그 항목을 고친다). 고치는 중이거나 없으면 null.
+    /// </summary>
+    private AiWikiEntry? Matching => _editingId is null && Selection is { } selection
+        ? _entries.FirstOrDefault(e => WikiNames.SameMethod(e, Folder, selection.Mode, selection.Skill?.Name, selection.Skill?.Agent ?? WikiAgentKind.ClaudeCode, selection.IndexPath))
+        : null;
+
+    /// <summary>이름 겹침 검사에서 뺄 위키: 고치는 위키, 새로 붙일 때는 고칠 같은 위키.</summary>
+    private Guid? OwnId => _editingId ?? Matching?.Id;
+
+    /// <summary>
+    /// 고른 줄의 기본 이름: 같은 위키가 이미 있으면 그 이름, 아니면 「폴더 · 스킬」·「폴더 · m47 index」(<see cref="WikiNames.Default"/>, 겹치면 뒤에 번호).
+    /// </summary>
+    public string SuggestedName
+    {
+        get
+        {
+            if (Matching is { } match)
+            {
+                return match.Name;
+            }
+
+            var selection = Selection;
+            var name = WikiNames.Default(Folder, Mode, selection?.Skill?.Name, selection?.IndexPath);
+            return WikiNames.Unique(name, _entries, _editingId);
+        }
+    }
+
+    /// <summary>「이름」 칸. 사용자가 고치기 전까지는 고른 줄의 기본 이름(<see cref="SuggestedName"/>)을 따른다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NameError), nameof(HasNameError))]
+    [NotifyCanExecuteChangedFor(nameof(NextCommand))]
+    private string _name;
+
+    /// <summary>이름이 쓸 수 없는 까닭(비었음·너무 김·겹침). 쓸 수 있으면 빈 글.</summary>
+    public string NameError => WikiNameRules.Error(Name, _entries, OwnId);
+
+    public bool HasNameError => NameError.Length > 0;
+
+    partial void OnNameChanged(string value)
+    {
+        if (!_followingName)
+        {
+            _nameEdited = true;
+        }
+    }
+
+    partial void OnModeChanged(WikiMode value) => FollowSelection();
+
+    partial void OnSelectedSkillChanged(WikiSkillChoice? value) => FollowSelection();
+
+    partial void OnSelectedIndexChanged(string? value) => FollowSelection();
+
+    // 고른 줄이 바뀌었다: 고치지 않은 이름은 새 기본 이름으로, 겹침 검사(뺄 위키가 바뀔 수 있다)는 다시.
+    private void FollowSelection()
+    {
+        if (!_nameEdited)
+        {
+            _followingName = true;
+            try
+            {
+                Name = SuggestedName;
+            }
+            finally
+            {
+                _followingName = false;
+            }
+        }
+
+        OnPropertyChanged(nameof(NameError));
+        OnPropertyChanged(nameof(HasNameError));
+        NextCommand.NotifyCanExecuteChanged();
+    }
+
     private bool CanNext() => Choice is not null;
 
     [RelayCommand(CanExecute = nameof(CanNext))]
     private void Next() => CloseRequested?.Invoke(this, Choice);
+
+    [RelayCommand]
+    private void Cancel() => CloseRequested?.Invoke(this, null);
+}
+
+/// <summary>위키 이름 검사(설계 결정 16): 앞뒤 공백을 자르고, 비지 않고, <see cref="WikiNames.MaxLength"/> 자 이하, 다른 위키와 대소문자 없이 겹치지 않는다.</summary>
+public static class WikiNameRules
+{
+    /// <summary>쓸 수 없는 까닭(화면 언어로). 쓸 수 있으면 빈 글. <paramref name="ownId"/> 는 겹침 검사에서 뺄 위키.</summary>
+    public static string Error(string? name, IEnumerable<AiWikiEntry> entries, Guid? ownId)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        if (WikiNames.Clean(name) is not { } clean)
+        {
+            return WikiText.L(WikiText.NameEmpty);
+        }
+
+        if (clean.Length > WikiNames.MaxLength)
+        {
+            return WikiText.F(WikiText.NameTooLong, WikiNames.MaxLength);
+        }
+
+        return WikiNames.IsTaken(clean, entries, ownId) ? WikiText.L(WikiText.NameTaken) : string.Empty;
+    }
+}
+
+/// <summary>위키 이름 바꾸기 창 모델(칩 메뉴의 「이름 바꾸기…」). 검사는 방식 고르기 창의 「이름」 과 같다.</summary>
+public sealed partial class WikiNameDialogViewModel : ObservableObject
+{
+    private readonly WikiRenameRequest _request;
+
+    public WikiNameDialogViewModel(WikiRenameRequest request)
+    {
+        _request = request ?? throw new ArgumentNullException(nameof(request));
+        _name = request.Name;
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NameError), nameof(HasNameError))]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
+    private string _name;
+
+    /// <summary>이름이 쓸 수 없는 까닭. 쓸 수 있으면 빈 글.</summary>
+    public string NameError => WikiNameRules.Error(Name, _request.Entries, _request.Id);
+
+    public bool HasNameError => NameError.Length > 0;
+
+    /// <summary>창이 닫을 때 쓰는 결과(새 이름, 취소면 null).</summary>
+    public event EventHandler<string?>? CloseRequested;
+
+    private bool CanConfirm() => !HasNameError;
+
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
+    private void Confirm() => CloseRequested?.Invoke(this, WikiNames.Clean(Name));
 
     [RelayCommand]
     private void Cancel() => CloseRequested?.Invoke(this, null);

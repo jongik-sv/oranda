@@ -5,7 +5,7 @@ using Oranda.Core.Ai.Wiki;
 namespace Oranda.App.Features.Ai.Chat;
 
 /// <summary>
-/// 입력칸의 위키 칩(설계 2026-12-10-llm-wiki-connection §4): 켜진 위키 이름 또는 「위키 ▾」, 누르면 메뉴(등록한 위키 · 위키 없이 · 위키 붙이기… · 방식 바꾸기 · 지우기).
+/// 입력칸의 위키 칩(설계 2026-12-10-llm-wiki-connection §4): 켜진 위키 이름 또는 「위키 ▾」, 누르면 메뉴(등록한 위키 · 위키 없이 · 위키 붙이기… · 방식 바꾸기 · 이름 바꾸기 · 지우기).
 /// 위키는 접속마다 고른다(<see cref="AiWikiSettings.ByConnection"/>): 칩은 지금 보이는 접속(<see cref="ConnectionIdProvider"/>)의 위키를 보이고 바꾼다.
 /// 위키 상태는 <see cref="SettingsProvider"/> 의 <c>ai.wiki</c> 를 읽고, 바꾸는 일은 <see cref="Wiki"/>(<see cref="WikiAttachFlow"/>)가 설정에 저장한다.
 /// 위키 실행은 시스템 CLI 의 Claude Code 에서만 되므로 다른 대상이면 칩을 끄고 까닭을 툴팁에 보인다.
@@ -82,21 +82,29 @@ public sealed partial class AiChatViewModel
     }
 
     /// <summary>
-    /// 칩 메뉴: 등록한 위키(켜진 것에 체크) · 위키 없이 · 구분선 · 위키 붙이기… · (켜진 위키가 있으면) 방식 바꾸기… · 이 위키 지우기.
+    /// 칩 메뉴: 등록한 위키(이름, 켜진 것에 체크) · 위키 없이 · 구분선 · 위키 붙이기… · (켜진 위키가 있으면) 방식 바꾸기… · 이름 바꾸기… · 이 위키 지우기.
     /// 방식 바꾸기…는 방식 고르기 창을 다시 여는 것이라 늘 보인다(메뉴를 열 때 폴더를 살피지 않는다; 쓸 수 없는 방식은 창에서 꺼져 보인다).
+    /// 같은 폴더를 쓰는 위키가 둘 이상이면 그 줄들에 방식을 작게 덧붙인다(<see cref="WikiMenuChoice.Hint"/>, 설계 결정 16).
     /// </summary>
     public IReadOnlyList<WikiMenuChoice> BuildWikiMenu()
     {
         var wiki = WikiSettings;
         var active = wiki.ActiveFor(ConnectionIdProvider());
         var items = new List<WikiMenuChoice>();
-        items.AddRange(wiki.Entries.Select(e => new WikiMenuChoice(WikiMenuAction.Select, e.Name, e.Id, e.Id == active?.Id, e.Folder)));
+        items.AddRange(wiki.Entries.Select(e => new WikiMenuChoice(
+            WikiMenuAction.Select,
+            e.Name,
+            e.Id,
+            e.Id == active?.Id,
+            e.Folder,
+            wiki.Entries.Count(o => WikiAttachFlow.SameFolder(o.Folder, e.Folder)) > 1 ? WikiText.Mode(e.Mode, e.SkillName, e.IndexPath) : null)));
         items.Add(new WikiMenuChoice(WikiMenuAction.None, WikiText.L(WikiText.MenuNone), IsChecked: active is null));
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
         items.Add(new WikiMenuChoice(WikiMenuAction.Attach, WikiText.L(WikiText.MenuAttach)));
         if (active is not null)
         {
             items.Add(new WikiMenuChoice(WikiMenuAction.SwitchMode, WikiText.L(WikiText.MenuSwitchMode), active.Id));
+            items.Add(new WikiMenuChoice(WikiMenuAction.Rename, WikiText.L(WikiText.MenuRename), active.Id));
             items.Add(new WikiMenuChoice(WikiMenuAction.Remove, WikiText.L(WikiText.MenuRemove), active.Id));
         }
 
@@ -129,6 +137,9 @@ public sealed partial class AiChatViewModel
                 case WikiMenuAction.SwitchMode when choice.Id is { } id:
                     await flow.SwitchModeAsync(id, ct).ConfigureAwait(true);
                     break;
+                case WikiMenuAction.Rename when choice.Id is { } id:
+                    await flow.RenameAsync(id, ct).ConfigureAwait(true);
+                    break;
                 case WikiMenuAction.Remove when choice.Id is { } id:
                     await flow.RemoveAsync(id, ct).ConfigureAwait(true);
                     break;
@@ -157,7 +168,7 @@ public sealed partial class AiChatViewModel
         }
         else if (result.Entry is { } entry)
         {
-            AddAssistantText(WikiText.F(WikiText.Attached, entry.Name, WikiText.Mode(entry.Mode, entry.SkillName, entry.IndexPath)));
+            AddAssistantText(WikiText.F(result.Updated ? WikiText.AttachedUpdated : WikiText.Attached, entry.Name, WikiText.Mode(entry.Mode, entry.SkillName, entry.IndexPath)));
         }
     }
 

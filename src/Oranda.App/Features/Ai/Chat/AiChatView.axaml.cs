@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -222,7 +223,7 @@ public partial class AiChatView : UserControl
 
             var item = new MenuItem
             {
-                Header = choice.Header,
+                Header = WikiMenuHeader(choice),
                 ToggleType = choice.IsCheckable ? MenuItemToggleType.CheckBox : MenuItemToggleType.None,
                 IsChecked = choice.IsChecked,
             };
@@ -236,6 +237,23 @@ public partial class AiChatView : UserControl
         }
 
         flyout.ShowAt(WikiChip);
+    }
+
+    /// <summary>메뉴 줄 머리: 이름, 같은 폴더를 쓰는 위키면 그 옆에 방식을 작게(설계 결정 16).</summary>
+    private static object WikiMenuHeader(WikiMenuChoice choice)
+    {
+        if (choice.Hint is not { } hint)
+        {
+            return choice.Header;
+        }
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        panel.Children.Add(new TextBlock { Text = choice.Header, VerticalAlignment = VerticalAlignment.Center });
+        var small = new TextBlock { Text = hint, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
+        small.Bind(TextBlock.FontSizeProperty, small.GetResourceObservable("OrandaFontSizeSmall"));
+
+        panel.Children.Add(small);
+        return panel;
     }
 
     /// <summary>끌어 놓은 것이 폴더면 그 로컬 경로(첫 폴더). 폴더가 없으면 null.</summary>

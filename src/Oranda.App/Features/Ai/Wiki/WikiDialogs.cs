@@ -35,4 +35,10 @@ public sealed class WikiDialogs(IServiceProvider services) : IWikiDialogs
         ct.ThrowIfCancellationRequested();
         return Owner is { } owner && await WikiConsentDialog.ShowAsync(owner, request).ConfigureAwait(true);
     }
+
+    public async Task<string?> RenameAsync(WikiRenameRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Owner is { } owner ? await WikiNameDialog.ShowAsync(owner, request).ConfigureAwait(true) : null;
+    }
 }

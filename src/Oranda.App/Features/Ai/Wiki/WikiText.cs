@@ -19,6 +19,7 @@ public static class WikiText
     public const string MenuNone = "위키 없이";
     public const string MenuAttach = "위키 붙이기…";
     public const string MenuSwitchMode = "방식 바꾸기…";
+    public const string MenuRename = "이름 바꾸기…";
     public const string MenuRemove = "이 위키 지우기";
     public const string ModeSkill = "① 스킬 /{0}";
     public const string ModeIndex = "② index.md";
@@ -36,6 +37,10 @@ public static class WikiText
     public const string ReasonUnconfirmed = "이 위키는 아직 확인하지 않았습니다.";
     public const string SaveFailed = "위키 설정을 저장하지 못했습니다: {0}";
     public const string Attached = "위키 「{0}」 를 붙였습니다({1}). 이제 질문은 이 위키로 갑니다.";
+    public const string AttachedUpdated = "같은 폴더·방식의 위키 「{0}」 가 이미 있어 새로 만들지 않고 고쳤습니다({1}). 이제 질문은 이 위키로 갑니다.";
+    public const string NameEmpty = "이름을 적으세요.";
+    public const string NameTooLong = "이름은 {0}자까지 적을 수 있습니다.";
+    public const string NameTaken = "같은 이름의 위키가 이미 있습니다. 다른 이름을 적으세요.";
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

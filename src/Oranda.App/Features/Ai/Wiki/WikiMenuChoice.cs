@@ -18,6 +18,9 @@ public enum WikiMenuAction
     /// <summary>켜진 위키의 방식 바꾸기…(방식 고르기 창을 다시 연다).</summary>
     SwitchMode,
 
+    /// <summary>켜진 위키의 이름 바꾸기…(이름 바꾸기 창).</summary>
+    Rename,
+
     /// <summary>켜진 위키 지우기.</summary>
     Remove,
 }
@@ -28,7 +31,8 @@ public enum WikiMenuAction
 /// <param name="Id">대상 위키 id(켜기·방식 바꾸기·지우기).</param>
 /// <param name="IsChecked">지금 켜진 줄(체크 표시).</param>
 /// <param name="Tip">툴팁(위키 폴더 경로). 없으면 null.</param>
-public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null)
+/// <param name="Hint">이름 옆에 작게 보일 방식(「① 스킬 /sql」 등). 같은 폴더를 쓰는 위키가 둘 이상일 때만, 아니면 null.</param>
+public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null, string? Hint = null)
 {
     public bool IsCheckable => Action is WikiMenuAction.Select or WikiMenuAction.None;
 }
