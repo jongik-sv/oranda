@@ -43,6 +43,9 @@ public sealed record ExportOptions(TransferFormat Format)
     /// <summary>INSERT 형식의 대상 테이블 이름.</summary>
     public string? InsertTableName { get; init; }
 
+    /// <summary>INSERT 형식: INSERT 묶음 앞에 <c>-- </c> 주석 한 줄로 적을 글(집계·여러 테이블 결과의 출처 알림). null 이면 쓰지 않는다.</summary>
+    public string? InsertComment { get; init; }
+
     /// <summary>xlsx 한 시트 최대 행(넘으면 시트 분할).</summary>
     public int MaxRowsPerSheet { get; init; } = 1_048_575;
 

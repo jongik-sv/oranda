@@ -25,7 +25,7 @@ internal static partial class TransferWriters
         TransferFormat.Csv => new DelimitedWriter(destination, ',', options.IncludeHeader),
         TransferFormat.Tsv => new DelimitedWriter(destination, '\t', options.IncludeHeader),
         TransferFormat.Json => new JsonRowWriter(destination),
-        TransferFormat.Insert => new InsertWriter(destination, options.InsertTableName),
+        TransferFormat.Insert => new InsertWriter(destination, options.InsertTableName, options.InsertComment),
         TransferFormat.Xlsx => new XlsxWriter(destination, options.IncludeHeader, options.MaxRowsPerSheet, options.SheetName),
         _ => throw new ArgumentOutOfRangeException(nameof(options)),
     };
@@ -155,12 +155,14 @@ internal static partial class TransferWriters
         private readonly StreamWriter _w;
         private readonly string _table;
         private IReadOnlyList<ResultColumn> _columns = [];
+        private readonly string? _comment;
         private string _prefix = string.Empty;
 
-        public InsertWriter(Stream destination, string? table)
+        public InsertWriter(Stream destination, string? table, string? comment = null)
         {
             _w = new StreamWriter(destination, new UTF8Encoding(false), 64 * 1024, leaveOpen: true) { NewLine = "\n" };
             _table = string.IsNullOrWhiteSpace(table) ? "TABLE_NAME" : table.Trim();
+            _comment = string.IsNullOrWhiteSpace(comment) ? null : string.Join(' ', comment.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         }
 
         public IList<string> Warnings { get; } = [];
@@ -168,6 +170,11 @@ internal static partial class TransferWriters
         public void Begin(IReadOnlyList<ResultColumn> columns)
         {
             _columns = columns;
+            if (_comment is not null)
+            {
+                _w.WriteLine("-- " + _comment); // 집계·여러 테이블 결과: 대상 표를 사람이 정했다는 알림
+            }
+
             _prefix = "INSERT INTO " + _table + " (" + string.Join(", ", columns.Select(c => CellValueFormatter.QuoteIdentifier(c.Name))) + ") VALUES (";
         }
 

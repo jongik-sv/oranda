@@ -2430,5 +2430,12 @@
   "앱 로그": "App log",
   "app-log.txt 에 {0}줄(오늘 로그의 [wiki] 줄과 오류·경고 줄).": "{0} lines in app-log.txt ([wiki], error and warning lines from today's log).",
   "(오늘 로그 파일을 찾지 못했습니다)": "(today's log file was not found)",
-  "빠진 부분: {0}": "Left out: {0}"
+  "빠진 부분: {0}": "Left out: {0}",
+  "필수": "Required",
+  "결과 열 ← 원본 식": "Result column ← source expression",
+  "결과 열 출처": "Result column sources",
+  "확인했습니다": "I checked",
+  "대상 테이블 확인": "Confirm target table",
+  "대상 테이블 이름과 열이 맞는지 확인했으면 체크합니다. 테이블 이름을 넣고 체크해야 내보낼 수 있습니다.": "Check this once you have verified the target table name and columns. Export needs a table name and this check.",
+  "⚠ 표시한 결과는 집계·여러 테이블 결과입니다. 대상 테이블 이름과 열이 맞는지 확인했으면 체크합니다.": "Results marked ⚠ are aggregated or multi-table results. Check this once you have verified their target table names and columns."
 }

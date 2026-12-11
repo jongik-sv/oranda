@@ -18,6 +18,15 @@ public sealed record ExportResultItem(string Title, ExportSource? Source, Result
 {
     /// <summary>INSERT 파일의 주석에 적을 문장 글. 없으면 <see cref="Source"/> 의 문장.</summary>
     public string? StatementText { get; init; }
+
+    /// <summary>결과 영역의 결과 번호(<c>export_result</c> 의 <c>index</c> 와 같은 번호). 모르면 -1.</summary>
+    public int Index { get; init; } = -1;
+
+    /// <summary>INSERT 대상 표 이름을 사람(또는 에이전트)이 정했으면 그 이름. null 이면 <see cref="ExportAllPlan.TableName"/> 의 기본 규칙.</summary>
+    public string? InsertTableName { get; init; }
+
+    /// <summary>결과 출처(집계·여러 테이블 판정). null 이면 쓸 때 문장 글로 가린다(<see cref="ExportOrigin.Of(ExportResultItem)"/>).</summary>
+    public Oranda.Language.Editing.ResultOrigin? Origin { get; init; }
 }
 
 /// <summary>
@@ -61,11 +70,21 @@ public static class ExportAllPlan
         return names;
     }
 
-    /// <summary>INSERT 대상 표 이름: 단일 내보내기와 같은 순서(질의가 알려 준 표 → 그리드 열의 기준 표 → <c>TABLE_NAME</c>).</summary>
+    /// <summary>INSERT 대상 표 이름: 정한 이름(<see cref="ExportResultItem.InsertTableName"/>) → 질의가 알려 준 표 → 그리드 열의 기준 표 → <c>TABLE_NAME</c>.</summary>
     public static string TableName(ExportResultItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return item.Source?.SuggestedTableName ?? ExcelExportPlan.TableNameOf(item.Grid.Columns) ?? "TABLE_NAME";
+        return (string.IsNullOrWhiteSpace(item.InsertTableName) ? null : item.InsertTableName.Trim())
+            ?? DefaultTableName(item) ?? "TABLE_NAME";
+    }
+
+    /// <summary>
+    /// 정하지 않았을 때의 기본 표 이름: 집계·여러 테이블 결과(<see cref="ExportOrigin"/>)면 짐작하지 않고 null, 아니면 질의가 알려 준 표 → 그리드 열의 기준 표(모르면 null).
+    /// </summary>
+    public static string? DefaultTableName(ExportResultItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return ExportOrigin.Of(item).IsDerived ? null : item.Source?.SuggestedTableName ?? ExcelExportPlan.TableNameOf(item.Grid.Columns);
     }
 
     /// <summary>INSERT 묶음 앞 주석 한 줄: <c>-- 결과 1: SELECT …</c>(줄바꿈은 빈칸으로, 길면 줄임).</summary>
@@ -200,7 +219,8 @@ internal sealed class ExportAllWriter(IReadOnlyList<ExportResultItem> results, E
             await WriteLineAsync(destination, (i > 0 ? "\n" : string.Empty) + ExportAllPlan.CommentLine(item), ct).ConfigureAwait(true);
             var start = destination.Position;
             var table = ExportAllPlan.TableName(item);
-            if (!await OneAsync(item, table, options with { InsertTableName = table, SheetName = null }, destination, ct).ConfigureAwait(true))
+            var comment = ExportOrigin.Comment(ExportOrigin.Of(item)); // 집계·여러 테이블 결과: 대상 표를 사람이 정했다는 주석
+            if (!await OneAsync(item, table, options with { InsertTableName = table, InsertComment = comment, SheetName = null }, destination, ct).ConfigureAwait(true))
             {
                 destination.SetLength(start);
                 destination.Position = start;

@@ -141,7 +141,7 @@ public sealed class DataTransferTests : IDisposable
     [Fact]
     public async Task Export_dialog_writes_file_and_deletes_partial_file_on_failure()
     {
-        var source = new ExportSource(new StubSession(), new SqlStatement("SELECT 1 FROM dual", default, StatementKind.Query), new Dictionary<string, BindValue>())
+        var source = new ExportSource(new StubSession(), new SqlStatement("SELECT * FROM scott.emp", default, StatementKind.Query), new Dictionary<string, BindValue>())
         {
             SuggestedTableName = "SCOTT.EMP",
         };

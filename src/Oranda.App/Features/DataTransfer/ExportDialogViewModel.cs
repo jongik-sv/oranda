@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -9,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using Oranda.App.Features.ResultGrid;
 using Oranda.App.ViewModels;
 using Oranda.Core.Transfer;
+using Oranda.Language.Editing;
 
 namespace Oranda.App.Features.DataTransfer;
 
@@ -33,6 +35,7 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     private readonly string _singleLoadedLabel;
     private readonly string _baseName;
     private readonly DateTime _now;
+    private readonly ResultOrigin _origin;
     private CancellationTokenSource? _cts;
 
     /// <summary>폴더 모드(모든 결과·결과마다 파일)로 바꾸기 전의 파일 경로. 파일 모드로 돌아갈 때 이름을 되살린다.</summary>
@@ -40,13 +43,17 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsInsert), nameof(IsXlsx), nameof(HasHeaderOption), nameof(SuggestedExtension), nameof(SelectedFormatOption),
-        nameof(IsFolderTarget), nameof(ShowInsertTableBox), nameof(ShowInsertTables), nameof(ShowSheetName), nameof(ShowFolderHint))]
+        nameof(IsFolderTarget), nameof(ShowInsertTableBox), nameof(ShowInsertTables), nameof(ShowSheetName), nameof(ShowFolderHint),
+        nameof(ShowDerivedWarning), nameof(ShowAllDerivedConfirm))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     private TransferFormat _format = TransferFormat.Csv;
 
     /// <summary>「모든 결과」(이번 실행의 결과 탭 전부)를 내보낸다. 결과가 둘 이상일 때만 고를 수 있다.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsThisResult), nameof(IsAllResults), nameof(CanAllRows), nameof(SelectionEnabled), nameof(ShowFetchedAll), nameof(LoadedLabel),
-        nameof(IsFolderTarget), nameof(ShowInsertTableBox), nameof(ShowInsertTables), nameof(ShowSheetName), nameof(ShowFolderHint))]
+        nameof(IsFolderTarget), nameof(ShowInsertTableBox), nameof(ShowInsertTables), nameof(ShowSheetName), nameof(ShowFolderHint),
+        nameof(ShowDerivedWarning), nameof(ShowAllDerivedConfirm))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     private bool _exportAll;
 
     [ObservableProperty]
@@ -56,8 +63,18 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _includeHeader = true;
 
+    /// <summary>INSERT 대상 표 이름(이 결과). 집계·여러 테이블 결과면 처음에 비어 있고 넣어야 내보낼 수 있다.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
     private string _insertTableName;
+
+    /// <summary>
+    /// 집계·여러 테이블 결과를 INSERT 로 내보낼 때 「확인했습니다」(대상 표와 열을 봤다). 이 결과·모든 결과가 함께 쓰고, 대상을 바꾸면 다시 체크해야 한다.
+    /// 막지는 않는다 — 합계를 다른 표에 넣거나 조인 결과로 새 표를 채우는 일도 있다. 처음 값은 언제나 false(AI 대화가 연 창도).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    private bool _confirmed;
 
     [ObservableProperty]
     private string _sheetName;
@@ -139,7 +156,20 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
         // 이름: 그리드 열의 기준 표 → 질의가 알려 준 표 → 「조회결과」. 시트 이름도 같다(「Excel 로 내보내기」 와 같은 규칙).
         Title = (_grid is null ? null : ExcelExportPlan.TableNameOf(_grid.Columns)) ?? source?.SuggestedTableName ?? ExportText.DefaultBaseName;
         _sheetName = Title;
-        _insertTableName = source?.SuggestedTableName ?? (_grid is null ? null : ExcelExportPlan.TableNameOf(_grid.Columns)) ?? "TABLE_NAME";
+
+        // INSERT 표 이름: 표 하나의 결과면 질의가 알려 준 표 → 그리드 열의 기준 표 → TABLE_NAME. 집계·여러 테이블 결과면 짐작하지 않고 비워 둔다.
+        var shownItem = _grid is null ? null : _results.FirstOrDefault(r => ReferenceEquals(r.Grid, _grid));
+        _origin = ExportOrigin.Of(source?.Query.Text ?? shownItem?.StatementText ?? shownItem?.Source?.Query.Text, _grid?.Columns ?? source?.Columns);
+        _insertTableName = _origin.IsDerived
+            ? string.Empty
+            : source?.SuggestedTableName ?? (_grid is null ? null : ExcelExportPlan.TableNameOf(_grid.Columns)) ?? "TABLE_NAME";
+        DerivedColumns = _origin.IsDerived ? ExportOrigin.ColumnLines(_origin, _grid?.Columns ?? source?.Columns) : [];
+        InsertTargets = _results.Select(r => new ExportInsertTarget(r)).ToList();
+        foreach (var target in InsertTargets)
+        {
+            target.PropertyChanged += OnTargetChanged;
+        }
+
         _format = format;
         _openAfter = openAfter ?? ExcelExportPlan.StartOpenAfter(format);
         _baseName = source?.SuggestedFileName ?? Title;
@@ -229,8 +259,54 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
 
     public bool ShowInsertTables => IsInsert && ExportAll;
 
-    /// <summary>모든 결과 INSERT 의 결과별 표 이름(「결과 1 → EMP, 결과 2 → DEPT」).</summary>
-    public string InsertTables => ExportText.InsertTables(string.Join(", ", _results.Select(r => r.Title + " → " + ExportAllPlan.TableName(r))));
+    /// <summary>모든 결과 INSERT 의 결과별 표 이름 목록(탭 순서). 집계·여러 테이블 결과는 ⚠ 로 표시하고 이름을 비워 둔다.</summary>
+    public IReadOnlyList<ExportInsertTarget> InsertTargets { get; }
+
+    // ---- 집계·여러 테이블 결과의 INSERT 확인 ----
+
+    /// <summary>이 결과가 표 하나의 열 그대로가 아니다(집계·GROUP BY·DISTINCT·조인·하위 질의·WITH·집합 연산·계산식 열, 또는 읽지 못함).</summary>
+    public bool IsDerived => _origin.IsDerived;
+
+    /// <summary>이 결과 INSERT 의 경고·열 목록·「확인했습니다」 를 보인다.</summary>
+    public bool ShowDerivedWarning => ShowInsertTableBox && IsDerived;
+
+    /// <summary>「이 결과는 집계(SUM)·GROUP BY 결과입니다. INSERT 대상 테이블과 컬럼이 맞는지 확인하세요.」</summary>
+    public string DerivedWarning => ExportText.DerivedWarning(ExportOrigin.Reasons(_origin));
+
+    /// <summary>열 목록(「TOTAL_QTY ← SUM(D.CSM_QTY)」). 표 하나의 결과면 비어 있다.</summary>
+    public IReadOnlyList<string> DerivedColumns { get; }
+
+    public bool HasDerivedColumns => DerivedColumns.Count > 0;
+
+    /// <summary>모든 결과 중 확인이 필요한 결과가 있다.</summary>
+    public bool HasDerivedTargets => InsertTargets.Any(t => t.IsDerived);
+
+    /// <summary>모든 결과 INSERT 의 「확인했습니다」 를 보인다(⚠ 결과가 있을 때만).</summary>
+    public bool ShowAllDerivedConfirm => ShowInsertTables && HasDerivedTargets;
+
+    /// <summary>
+    /// INSERT 를 내보낼 준비가 됐다: INSERT 가 아니거나, 표 하나의 결과이거나, 대상 표 이름을 넣고 「확인했습니다」 를 체크했다.
+    /// 모든 결과는 ⚠ 결과마다 이름이 있고 ⚠ 결과가 있으면 체크했다.
+    /// </summary>
+    public bool InsertReady
+    {
+        get
+        {
+            if (!IsInsert)
+            {
+                return true;
+            }
+
+            if (ExportAll)
+            {
+                return InsertTargets.All(t => !t.IsMissing) && (!HasDerivedTargets || Confirmed);
+            }
+
+            return !IsDerived || (!string.IsNullOrWhiteSpace(InsertTableName) && Confirmed);
+        }
+    }
+
+    private void OnTargetChanged(object? sender, PropertyChangedEventArgs e) => StartCommand.NotifyCanExecuteChanged();
 
     /// <summary>시트 이름 칸(이 결과만). 모든 결과는 결과 탭 제목이 시트 이름이다.</summary>
     public bool ShowSheetName => IsXlsx && !ExportAll;
@@ -400,6 +476,8 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     /// <summary>「이 결과」·「모든 결과」 를 바꾼다: 모든 결과에 뜻이 없는 범위(선택·가져온 전체)는 풀고, 저장 위치를 파일·폴더에 맞춘다.</summary>
     partial void OnExportAllChanged(bool value)
     {
+        Confirmed = false; // 확인한 대상(이 결과 / 모든 결과)이 바뀌었다
+
         if ((value && Scope is ExcelExportScope.Selection or ExcelExportScope.FetchedAll) || (!CanAllRows && Scope == ExcelExportScope.AllRows))
         {
             Scope = CanAllRows ? ExcelExportScope.AllRows : ExcelExportScope.LoadedRows;
@@ -450,7 +528,7 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
         StartCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanStart() => !IsRunning && PathError is null;
+    private bool CanStart() => !IsRunning && PathError is null && InsertReady;
 
     /// <summary>저장한다. 실패하거나 취소하면 만들다 만 파일은 지운다.</summary>
     [RelayCommand(CanExecute = nameof(CanStart))]
@@ -467,6 +545,7 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
             {
                 IncludeHeader = IncludeHeader,
                 InsertTableName = IsInsert ? InsertTableName : null,
+                InsertComment = IsInsert && !ExportAll ? ExportOrigin.Comment(_origin) : null,
                 MaxRowsPerSheet = Math.Max(1, MaxRowsPerSheet),
                 SheetName = IsXlsx && !string.IsNullOrWhiteSpace(SheetName) ? SheetName.Trim() : null,
             };
@@ -483,7 +562,11 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
             {
                 // 모든 결과: 결과마다 시트·표 이름은 실행기가 정한다(선택 범위는 여기 오지 않는다).
                 var scope = Scope is ExcelExportScope.Selection or ExcelExportScope.FetchedAll ? ExcelExportScope.LoadedRows : Scope;
-                outcome = await ExportAllRunner.ExportAsync(_service, _results, scope, options with { InsertTableName = null, SheetName = null },
+                // INSERT: 결과마다 목록에 넣은 이름과 출처(주석 줄은 쓰기기가 결과마다 붙인다).
+                var items = IsInsert
+                    ? _results.Select((r, i) => r with { InsertTableName = InsertTargets[i].Name.Trim(), Origin = InsertTargets[i].Origin }).ToList()
+                    : _results;
+                outcome = await ExportAllRunner.ExportAsync(_service, items, scope, options with { InsertTableName = null, InsertComment = null, SheetName = null },
                     FilePath.Trim(), OpenAfter, progress, _cts.Token).ConfigureAwait(true);
             }
             else
@@ -525,8 +608,49 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
     /// <summary>창이 닫히면 진행 중인 작업을 취소하고 취소 토큰을 정리한다.</summary>
     public void Dispose()
     {
+        foreach (var target in InsertTargets)
+        {
+            target.PropertyChanged -= OnTargetChanged;
+        }
+
         _cts?.Cancel();
         _cts?.Dispose();
         _cts = null;
     }
+}
+
+/// <summary>
+/// 모든 결과 INSERT 의 결과 하나: 결과 탭 제목, 대상 표 이름(고칠 수 있다), 출처. 집계·여러 테이블 결과는 ⚠ 와 이유를 보이고 이름이 비어 있으며 넣어야 내보낼 수 있다.
+/// </summary>
+public sealed partial class ExportInsertTarget : ObservableObject
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMissing))]
+    private string _name;
+
+    public ExportInsertTarget(ExportResultItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        Title = item.Title;
+        Origin = ExportOrigin.Of(item);
+        _name = IsDerived ? string.Empty : ExportAllPlan.TableName(item);
+        Mark = IsDerived ? ExportText.DerivedMark(ExportOrigin.Reasons(Origin)) : string.Empty;
+        Columns = IsDerived ? string.Join("\n", ExportOrigin.ColumnLines(Origin, item.Grid.Columns)) : null;
+    }
+
+    public string Title { get; }
+
+    public ResultOrigin Origin { get; }
+
+    /// <summary>집계·여러 테이블 결과(이름을 넣어야 한다).</summary>
+    public bool IsDerived => Origin.IsDerived;
+
+    /// <summary>「⚠ 집계(SUM)·GROUP BY」. 표 하나의 결과면 빈 글.</summary>
+    public string Mark { get; }
+
+    /// <summary>열 목록(도움말, 「결과 열 ← 원본 식」 줄들). 표 하나의 결과면 null.</summary>
+    public string? Columns { get; }
+
+    /// <summary>이름을 넣어야 하는데 비어 있다.</summary>
+    public bool IsMissing => IsDerived && string.IsNullOrWhiteSpace(Name);
 }

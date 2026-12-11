@@ -67,7 +67,7 @@ public class AppToolContract2Tests
     [Theory]
     [InlineData(AppToolNames.SetBinds, new[] { "tab", "binds" }, new[] { "tab", "binds", "base_version" })]
     [InlineData(AppToolNames.RunTab, new[] { "tab" }, new[] { "tab", "base_version", "range", "timeout_s", "binds" })]
-    [InlineData(AppToolNames.ExportResult, new[] { "tab", "format", "out" }, new[] { "tab", "format", "out", "index", "sheet", "all" })]
+    [InlineData(AppToolNames.ExportResult, new[] { "tab", "format", "out" }, new[] { "tab", "format", "out", "index", "sheet", "all", "table", "tables" })]
     [InlineData(AppToolNames.TuneStart, new[] { "tab" }, new[] { "tab", "range" })]
     [InlineData(AppToolNames.ListCommands, new string[0], new[] { "category", "grade" })]
     [InlineData(AppToolNames.RunCommand, new[] { "id" }, new[] { "id", "tab" })]
@@ -144,6 +144,7 @@ public class AppToolContract2Tests
     [InlineData("command_disabled", AgentCliExit.Denied)]
     [InlineData("tab_busy", AgentCliExit.ToolFailed)]
     [InlineData("bind_invalid", AgentCliExit.Usage)] // agent-cli-set-binds: path_invalid 처럼 보낸 값이 틀렸다
+    [InlineData("table_required", AgentCliExit.Usage)] // 2026-12-11: 집계·여러 테이블 결과의 INSERT 대상 표를 사용자에게 물어 table 로 다시 부른다
     public void Phase_two_error_codes_are_listed_and_map_to_exit_codes(string code, int exit)
     {
         Assert.Contains(code, AgentErrorCodes.All);

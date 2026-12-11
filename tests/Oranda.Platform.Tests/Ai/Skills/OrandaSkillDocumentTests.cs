@@ -167,7 +167,7 @@ public sealed class OrandaSkillDocumentTests
 
         foreach (var phrase in new[] { "`orandactl tab run --tab <id> --base-version <version>`", "`stale`", "--range statement", "`canceled`", "`tab_busy`",
                      "No rows come back", "`fetched`", "`orandactl result export", "`file_exists`", "never delete the user's files", "`path_invalid`",
-                     "`connection` (exit 4)", "saving a file", "`sql_unsafe`" })
+                     "`connection` (exit 4)", "saving a file", "`sql_unsafe`", "`table_required`", "`--table <name>`", "never invent one" })
         {
             Assert.Contains(phrase, run, StringComparison.Ordinal);
         }

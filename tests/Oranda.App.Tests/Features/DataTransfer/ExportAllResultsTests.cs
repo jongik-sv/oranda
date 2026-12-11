@@ -175,9 +175,8 @@ public sealed class ExportAllResultsTests : IDisposable
         vm.IsAllResults = true;
         Assert.False(vm.ShowInsertTableBox);
         Assert.True(vm.ShowInsertTables);
-        Assert.Contains("결과 1 → EMP", vm.InsertTables, StringComparison.Ordinal);
-        Assert.Contains("결과 2 → DEPT", vm.InsertTables, StringComparison.Ordinal);
-        Assert.Contains("결과 3 → TABLE_NAME", vm.InsertTables, StringComparison.Ordinal);
+        Assert.Equal(["결과 1", "결과 2", "결과 3"], vm.InsertTargets.Select(t => t.Title));
+        Assert.Equal(["EMP", "DEPT", ""], vm.InsertTargets.Select(t => t.Name)); // 결과 3(SELECT 1 n FROM dual)은 계산식 열 → 비워 둔다
 
         vm.Format = TransferFormat.Json;
         Assert.True(vm.IsFolderTarget);
@@ -278,6 +277,7 @@ public sealed class ExportAllResultsTests : IDisposable
         using var vm = Dialog(RealTransfer(), results, TransferFormat.Insert);
         vm.IsAllResults = true;
         vm.IsLoadedRows = true;
+        Confirm(vm);
 
         await vm.StartAsync();
 
@@ -287,8 +287,8 @@ public sealed class ExportAllResultsTests : IDisposable
         var i1 = text.IndexOf("INSERT INTO EMP (", StringComparison.Ordinal);
         var c2 = text.IndexOf("-- 결과 2: SELECT * FROM dept\n", StringComparison.Ordinal);
         var i2 = text.IndexOf("INSERT INTO DEPT (", StringComparison.Ordinal);
-        var c3 = text.IndexOf("-- 결과 3: SELECT 1 n FROM dual\n", StringComparison.Ordinal);
-        var i3 = text.IndexOf("INSERT INTO TABLE_NAME (", StringComparison.Ordinal);
+        var c3 = text.IndexOf("-- 결과 3: SELECT 1 n FROM dual\n-- 원본: 계산식 결과(계산식 열) — 대상 테이블은 사용자가 지정함\n", StringComparison.Ordinal);
+        var i3 = text.IndexOf("INSERT INTO EMP_SUM (", StringComparison.Ordinal);
         Assert.True(c1 == 0 && c1 < i1 && i1 < c2 && c2 < i2 && i2 < c3 && c3 < i3, text);
         Assert.Equal(3, CountOf(text, "INSERT INTO EMP ("));
         Assert.Equal(2, CountOf(text, "INSERT INTO DEPT ("));
@@ -350,6 +350,7 @@ public sealed class ExportAllResultsTests : IDisposable
         using var vm = Dialog(new FailingTransfer(RealTransfer(), "DEPT"), results, format);
         vm.IsAllResults = true;
         vm.IsLoadedRows = true;
+        Confirm(vm);
         var finished = 0;
         vm.Finished += (_, _) => finished++;
 
@@ -367,7 +368,7 @@ public sealed class ExportAllResultsTests : IDisposable
                 Assert.Equal(0, CountOf(text, "DEPT ("));
                 Assert.DoesNotContain("PARTIAL", text, StringComparison.Ordinal); // 쓰다 만 줄은 잘라 낸다
                 Assert.Contains("-- 결과 2: SELECT * FROM dept\n-- 내보내지 못함: ORA-00942", text, StringComparison.Ordinal);
-                Assert.Equal(1, CountOf(text, "INSERT INTO TABLE_NAME ("));
+                Assert.Equal(1, CountOf(text, "INSERT INTO EMP_SUM ("));
                 break;
             case TransferFormat.Xlsx:
                 Assert.Equal(["결과 1", "결과 3"], ReadSheets(vm.FilePath).Select(s => s.Name));
@@ -385,6 +386,7 @@ public sealed class ExportAllResultsTests : IDisposable
         var service = new ExportDialogTests.RecordingTransfer { Throw = new InvalidOperationException("ORA-01031: 권한이 불충분합니다") };
         using var vm = Dialog(service, results, TransferFormat.Insert);
         vm.IsAllResults = true;
+        Confirm(vm);
 
         await vm.StartAsync();
 
@@ -394,7 +396,92 @@ public sealed class ExportAllResultsTests : IDisposable
         Assert.Null(ExcelExportPlan.LastFormat);
     }
 
+    // ---- 집계·여러 테이블 결과의 INSERT 확인(2026-12-11) ----
+
+    [Fact]
+    public async Task All_results_insert_marks_derived_results_and_waits_for_names_and_the_check()
+    {
+        var results = await ThreeAsync();
+        results[1] = results[1] with { Source = Source("SELECT deptno, SUM(sal) total_sal FROM emp GROUP BY deptno") };
+        using var vm = Dialog(RealTransfer(), results, TransferFormat.Insert);
+        vm.IsAllResults = true;
+
+        Assert.True(vm.ShowInsertTables);
+        Assert.True(vm.ShowAllDerivedConfirm);
+        Assert.Equal([false, true, true], vm.InsertTargets.Select(t => t.IsDerived));
+        Assert.Equal(["EMP", "", ""], vm.InsertTargets.Select(t => t.Name)); // 표 하나의 결과는 지금처럼 기본 이름(고칠 수 있다)
+        Assert.Equal("⚠ 집계(SUM)·GROUP BY", vm.InsertTargets[1].Mark);
+        Assert.Contains("DNAME ← SUM(sal)", vm.InsertTargets[1].Columns, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, vm.InsertTargets[0].Mark);
+        Assert.False(vm.Confirmed);
+        Assert.False(vm.StartCommand.CanExecute(null));
+
+        vm.InsertTargets[1].Name = "DEPT_SUM";
+        vm.InsertTargets[2].Name = "EMP_SUM";
+        Assert.False(vm.StartCommand.CanExecute(null)); // 이름만으로는 안 된다
+        vm.Confirmed = true;
+        Assert.True(vm.StartCommand.CanExecute(null));
+        vm.InsertTargets[2].Name = " ";
+        Assert.False(vm.StartCommand.CanExecute(null)); // ⚠ 결과 이름은 비울 수 없다
+        vm.InsertTargets[2].Name = "EMP_SUM";
+        vm.InsertTargets[0].Name = "EMP_COPY";
+        vm.IsLoadedRows = true;
+
+        await vm.StartAsync();
+
+        Assert.False(vm.StatusIsError, vm.Status);
+        var text = await File.ReadAllTextAsync(vm.FilePath);
+        Assert.Equal(3, CountOf(text, "INSERT INTO EMP_COPY ("));
+        Assert.Equal(2, CountOf(text, "INSERT INTO DEPT_SUM ("));
+        Assert.Contains("-- 결과 2: SELECT deptno, SUM(sal) total_sal FROM emp GROUP BY deptno\n-- 원본: 합계 결과(SUM, GROUP BY) — 대상 테이블은 사용자가 지정함\nINSERT INTO DEPT_SUM (", text, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(text, "-- 원본: ")); // 표 하나의 결과에는 붙이지 않는다
+
+        // 이 결과로 돌아가면 다시 체크해야 한다(확인한 대상이 바뀌었다).
+        vm.IsThisResult = true;
+        Assert.False(vm.Confirmed);
+    }
+
+    [Fact]
+    public async Task All_results_insert_without_derived_results_needs_no_check()
+    {
+        var results = (await ThreeAsync()).Take(2).ToList();
+        using var vm = Dialog(RealTransfer(), results, TransferFormat.Insert);
+        vm.IsAllResults = true;
+
+        Assert.False(vm.ShowAllDerivedConfirm);
+        Assert.True(vm.StartCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Chat_export_prefill_does_not_tick_the_confirm_box()
+    {
+        var results = await ThreeAsync();
+        using var vm = DataTransferCommands.CreateDialog(new ExportDialogTests.RecordingTransfer(), results[2].Source, results[2].Grid, TransferFormat.Insert, results, all: true);
+
+        Assert.True(vm.IsAllResults);
+        Assert.False(vm.Confirmed);
+        Assert.True(vm.ShowAllDerivedConfirm);
+        Assert.False(vm.StartCommand.CanExecute(null));
+
+        using var single = DataTransferCommands.CreateDialog(new ExportDialogTests.RecordingTransfer(), results[2].Source, results[2].Grid, TransferFormat.Insert, results, all: false);
+        Assert.True(single.ShowDerivedWarning);
+        Assert.False(single.Confirmed);
+        Assert.Equal(string.Empty, single.InsertTableName);
+        Assert.False(single.StartCommand.CanExecute(null));
+    }
+
     // ---- 도우미 ----
+
+    /// <summary>INSERT 모든 결과: ⚠ 결과(결과 3 = 계산식 열)에 이름을 넣고 「확인했습니다」 를 체크한다.</summary>
+    private static void Confirm(ExportDialogViewModel vm)
+    {
+        foreach (var target in vm.InsertTargets.Where(t => t.IsDerived))
+        {
+            target.Name = "EMP_SUM";
+        }
+
+        vm.Confirmed = true;
+    }
 
     private static int CountOf(string text, string part)
     {
@@ -430,7 +517,7 @@ public sealed class ExportAllResultsTests : IDisposable
     }
 
     /// <summary>실제 쓰기기를 쓰는 내보내기 서비스(그리드 행 쓰기는 DB 를 부르지 않는다).</summary>
-    private static DataTransferService RealTransfer() =>
+    internal static DataTransferService RealTransfer() =>
         new(new FakeExecutionService(), new FakeMetadataProvider(), new Dialect(), new Converter());
 
     /// <summary>열의 기준 표가 <paramref name="table"/> 인 결과에서 조금 쓰다가 실패한다.</summary>
@@ -454,7 +541,7 @@ public sealed class ExportAllResultsTests : IDisposable
             throw new NotSupportedException();
     }
 
-    private sealed class Dialect : IDataTransferDialect
+    internal sealed class Dialect : IDataTransferDialect
     {
         public string SelectRow(IReadOnlyList<string> literals) => string.Join(", ", literals);
 
@@ -463,7 +550,7 @@ public sealed class ExportAllResultsTests : IDisposable
         public string RollbackToSavepointStatement(string name) => "ROLLBACK TO " + name;
     }
 
-    private sealed class Converter : IImportValueConverter
+    internal sealed class Converter : IImportValueConverter
     {
         public ColumnDataKind KindOf(string dataType) => ColumnDataKind.Text;
 

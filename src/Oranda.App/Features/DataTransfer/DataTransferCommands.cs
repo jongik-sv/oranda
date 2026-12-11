@@ -114,8 +114,9 @@ public static class DataTransferCommands
     {
         ArgumentNullException.ThrowIfNull(results);
         var items = new List<ExportResultItem>();
-        foreach (var item in results.Tabs)
+        for (var index = 0; index < results.Tabs.Count; index++)
         {
+            var item = results.Tabs[index];
             if (item is not { IsClosable: false, Pane: { Model: { HasResult: true } model } pane })
             {
                 continue;
@@ -134,7 +135,7 @@ public static class DataTransferCommands
                 };
             }
 
-            items.Add(new ExportResultItem(item.Title, source, model) { StatementText = item.Statement?.Text });
+            items.Add(new ExportResultItem(item.Title, source, model) { StatementText = item.Statement?.Text, Index = index });
         }
 
         return items;
@@ -178,14 +179,25 @@ public static class DataTransferCommands
         }
 
         ct.ThrowIfCancellationRequested();
+        var vm = CreateDialog(transfer, source, grid, format, results, all);
+        var window = new ExportDialogWindow { DataContext = vm };
+        await TransferServices.ShowAsync(services, window).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 내보내기 대화상자의 뷰모델(결과 내보내기·AI 대화의 「내보내기 창 열기」 공통). <paramref name="all"/> 이면 「모든 결과」 를 골라 둔다.
+    /// 집계·여러 테이블 결과의 「확인했습니다」 는 미리 체크하지 않는다 — 사람이 대상 표를 보고 체크한다.
+    /// </summary>
+    internal static ExportDialogViewModel CreateDialog(Oranda.Core.Transfer.IDataTransferService transfer, ExportSource? source, ResultGrid.ResultGridModel? grid,
+        Oranda.Core.Transfer.TransferFormat format, IReadOnlyList<ExportResultItem>? results, bool all)
+    {
         var vm = new ExportDialogViewModel(transfer, source, grid, format, results: results);
         if (all)
         {
             vm.IsAllResults = true; // 결과가 하나뿐이면 대화상자가 받지 않는다(이 결과 그대로)
         }
 
-        var window = new ExportDialogWindow { DataContext = vm };
-        await TransferServices.ShowAsync(services, window).ConfigureAwait(true);
+        return vm;
     }
 
     /// <summary>

@@ -65,7 +65,10 @@ public static class OrandaSkillGuides
             + "`path_invalid` (exit 2) means a relative path, a missing folder or an extension that does not match `--format`. "
             + "`--format sql` writes INSERT statements (`.sql`). When the user asks to save all results (several statements run with F5, one result tab each), add `--all`: "
             + "xlsx = one workbook with a sheet per result, sql = one file, csv = one file per result in the folder `--out` (a new folder, or one without files of those names). "
-            + "The answer lists each result (`results`: title, sheet/table/file, rows, status); report failed or skipped ones to the user.",
+            + "The answer lists each result (`results`: index, title, sheet/table/file, rows, status); report failed or skipped ones to the user. "
+            + "With `--format sql` the INSERT target is the result's table. If the result is aggregated (SUM, COUNT, GROUP BY, DISTINCT), comes from several tables (join, subquery, WITH, UNION) "
+            + "or has computed columns, Oranda does not guess: `table_required` (exit 2; with `--all` that result is `skipped` with code `table_required`). "
+            + "Ask the user which table the INSERT statements are for (never invent one), then call again with `--table <name>` or, with `--all`, `--tables-json '{\"<index>\":\"<name>\"}'`.",
         "- Typical flow for a new query: `orandactl tab new` → `orandactl tab run` → `orandactl result get` (check a few rows) → `orandactl result export`, then report the file path and row count.",
     ];
 

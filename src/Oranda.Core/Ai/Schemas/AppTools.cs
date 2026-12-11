@@ -123,6 +123,12 @@ public static class AppFields
     /// <summary><c>export_result</c>: 탭의 질의 결과 전부를 내보낸다(xlsx 한 통합 문서·sql 한 파일·csv 결과마다 파일).</summary>
     public const string All = "all";
 
+    /// <summary><c>export_result</c>(sql) 의 INSERT 대상 표 이름. 집계·여러 테이블 결과는 이것이 없으면 <c>table_required</c>.</summary>
+    public const string Table = "table";
+
+    /// <summary><c>export_result</c>(sql, all) 의 결과별 INSERT 대상 표 이름(결과 번호 또는 결과 탭 제목 → 표 이름).</summary>
+    public const string Tables = "tables";
+
     /// <summary><c>run_command</c> 의 명령 id(예 <c>oranda.view.toggleResults</c>).</summary>
     public const string Id = "id";
 
@@ -584,8 +590,11 @@ public static class AppTools
             "Writes all rows of a tab's SELECT result to a new xlsx, csv or sql (INSERT statements) file; Oranda reads the rows again from the database and writes the file itself, so no row values come back. "
             + "Returns path, rows (a count), bytes, elapsed_ms and status (written or canceled). out must be an absolute path to a file that does not exist yet, with the extension of format. "
             + "all=true saves every query result of the tab (for example after the user ran several statements with F5): xlsx = one workbook with one sheet per result, sql = one file with a block per result, "
-            + "csv = one file per result in the folder out (a new folder, or an existing one without files of those names). It then also returns results [{title, sheet|table|file, rows, status written|failed|skipped, code, error}] and written/failed/skipped counts; "
-            + "results that failed are reported, the others are still written.",
+            + "csv = one file per result in the folder out (a new folder, or an existing one without files of those names). It then also returns results [{index, title, sheet|table|file, rows, status written|failed|skipped, code, error}] and written/failed/skipped counts; "
+            + "results that failed are reported, the others are still written. "
+            + "sql: the INSERT target is the result's table. When a result is aggregated (SUM, COUNT, GROUP BY, DISTINCT) or comes from several tables (joins, subqueries, WITH, UNION) or has computed columns, "
+            + "Oranda does not guess the table: without table (or tables[index] with all) it fails with table_required (with all, only that result is skipped). "
+            + "Then ask the user which table the INSERT statements are for and call again with table or tables; do not invent a table name.",
             AiAccessLevel.Off,
             $$"""
             { "type": "object", "additionalProperties": false, "required": ["tab", "format", "out"], "properties": {
@@ -594,7 +603,9 @@ public static class AppTools
               "out": { "type": "string", "description": "Absolute path of the new file (all=true with csv: of the folder). An existing file is never overwritten." },
               "index": { "type": "integer", "minimum": 0, "description": "Result index. Omit for the last result. Ignored with all." },
               "sheet": { "type": "string", "description": "Sheet name for xlsx. Ignored with all (sheets take the result tab titles)." },
-              "all": { "type": "boolean", "default": false, "description": "Save every query result of the tab, not one. Use when the user asks to save all results." }
+              "all": { "type": "boolean", "default": false, "description": "Save every query result of the tab, not one. Use when the user asks to save all results." },
+              "table": { "type": "string", "description": "sql only: INSERT target table for the result (optionally OWNER.TABLE). Required when the result is aggregated or comes from several tables (table_required); ask the user for it." },
+              "tables": { "type": "object", "additionalProperties": { "type": "string" }, "description": "sql with all only: INSERT target table per result, keyed by result index (as in results[].index) or result title. Required for aggregated or multi-table results." }
             } }
             """,
             Host: AgentToolHost.App,

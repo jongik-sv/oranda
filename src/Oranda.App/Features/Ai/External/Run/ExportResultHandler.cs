@@ -31,6 +31,8 @@ namespace Oranda.App.Features.Ai.External.Run;
 /// <item><c>all</c>: 탭의 질의 결과 전부(내보내기 대화상자의 「모든 결과」 와 같은 규칙, <see cref="ExportAllWriter"/>) — xlsx 는 결과마다 시트 하나인 한 통합 문서, sql 은 한 파일,
 /// csv 는 결과마다 파일 하나(<c>out</c> = 새 폴더이거나 그 이름의 파일이 없는 폴더). 쓰기 전에 결과마다 다시 실행할 수 있는지·바인드·문장 가드를 보고, 걸린 결과는 건너뛴다(<c>skipped</c>).
 /// 쓰다 실패한 결과는 <c>failed</c> 로 알리고 나머지는 쓴다. 그리드 행으로 대신 쓰지 않는다(다시 실행과 가드를 지나는 행만).</item>
+/// <item>sql(INSERT) 대상 표: 결과의 표. 집계·여러 테이블 결과(<see cref="ExportOrigin"/>)는 짐작하지 않는다 — <c>table</c>(all 이면 <c>tables</c>, 결과 번호·제목 → 이름)이 없으면
+/// <c>table_required</c>(한 결과면 쓰기 전에 실패, all 이면 그 결과만 <c>skipped</c>). 에이전트는 사용자에게 대상 표를 묻는다(2026-12-11).</item>
 /// </list>
 /// </summary>
 [OrandaService(typeof(IAppToolHandler))]
@@ -61,6 +63,8 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
         var index = AppToolArgs.Number(args, AppFields.Index, -1, 0);
         var sheet = AppToolArgs.Text(args, AppFields.Sheet);
         var all = AppToolArgs.Flag(args, AppFields.All, false);
+        var table = AppToolArgs.Text(args, AppFields.Table) is { } t && !string.IsNullOrWhiteSpace(t) ? t.Trim() : null;
+        var tables = TablesOf(args);
         if ((all && format == AppToolValues.ExportFormats.Csv ? CheckFolder(output) : CheckPath(output, format)) is { } bad)
         {
             return bad;
@@ -71,12 +75,60 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             return AppToolOutputs.Deny(AgentErrorCodes.NotImplemented, ExternalRunText.NoTransfer);
         }
 
-        var request = new Request(invocation, tabId, format, Path.GetFullPath(output), index, sheet, all, Results ?? DefaultResults);
+        var request = new Request(invocation, tabId, format, Path.GetFullPath(output), index, sheet, all, Results ?? DefaultResults) { Table = table, Tables = tables };
         return await ExternalRunSupport.OnUiAsync(() => ExportAsync(parts, request, ct)).ConfigureAwait(false);
     });
 
     private sealed record Request(AppToolInvocation Invocation, string TabId, string Format, string Out, int Index, string? Sheet, bool All,
-        Func<SqlEditorViewModel, ISession, IReadOnlyList<ExportResultItem>> Results);
+        Func<SqlEditorViewModel, ISession, IReadOnlyList<ExportResultItem>> Results)
+    {
+        /// <summary>sql: 한 결과의 INSERT 대상 표(<c>table</c>). 없으면 null.</summary>
+        public string? Table { get; init; }
+
+        /// <summary>sql + all: 결과 번호·제목 → 표 이름(<c>tables</c>).</summary>
+        public Dictionary<string, string> Tables { get; init; } = [];
+
+        /// <summary>all 의 결과 하나에 정한 표 이름: 결과 번호, 없으면 결과 탭 제목(대소문자 무시)으로 찾는다. 없으면 null.</summary>
+        public string? TableFor(ExportResultItem item) =>
+            (item.Index >= 0 && Tables.TryGetValue(item.Index.ToString(System.Globalization.CultureInfo.InvariantCulture), out var byIndex) ? byIndex : null)
+            ?? Tables.FirstOrDefault(kv => string.Equals(kv.Key, item.Title, StringComparison.OrdinalIgnoreCase)).Value;
+    }
+
+    /// <summary><c>tables</c> 인자: 결과 번호·제목 → 표 이름(빈 이름은 뺀다). 객체가 아니거나 값이 글이 아니면 인자 오류.</summary>
+    private static Dictionary<string, string> TablesOf(JsonObject args)
+    {
+        if (!args.TryGetPropertyValue(AppFields.Tables, out var node) || node is null)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        if (node is not JsonObject map)
+        {
+            throw new AppToolArgumentException(AppFields.Tables, "must be an object of result index (or title) to table name");
+        }
+
+        var tables = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in map)
+        {
+            if (value is not JsonValue v || !v.TryGetValue<string>(out var name))
+            {
+                throw new AppToolArgumentException(AppFields.Tables, "must map each result to a table name string");
+            }
+
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                tables[key.Trim()] = name.Trim();
+            }
+        }
+
+        return tables;
+    }
+
+    /// <summary>집계·여러 테이블 결과인데 표 이름이 없으면 <c>table_required</c> 거부, 아니면 null.</summary>
+    private static AgentToolOutput? TableRequired(Oranda.Language.Editing.ResultOrigin origin, string? table, bool all) =>
+        origin.IsDerived && table is null
+            ? AppToolOutputs.Deny(AgentErrorCodes.TableRequired, ExternalRunText.TableRequired(ExternalRunText.OriginReasons(origin), all))
+            : null;
 
     private static IReadOnlyList<ExportResultItem> DefaultResults(SqlEditorViewModel tab, ISession session) =>
         tab.ResultPane is ResultTabsViewModel pane ? DataTransferCommands.ResultsOf(pane, tab.Binds, session) : [];
@@ -176,6 +228,19 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             return AppToolOutputs.Deny(AgentErrorCodes.InvalidArguments, ExternalRunText.MissingBinds);
         }
 
+        // sql: 집계·여러 테이블 결과는 대상 표를 짐작하지 않는다(원래 문장 글로 판정 — 열 순서로 감싼 글은 늘 인라인 뷰다). 쓰기 전에 실패.
+        string? insertComment = null;
+        if (FormatOf(request.Format) == TransferFormat.Insert)
+        {
+            var origin = ExportOrigin.Of(source.Query.Text, source.Columns);
+            if (TableRequired(origin, request.Table, all: false) is { } required)
+            {
+                return required;
+            }
+
+            insertComment = ExportOrigin.Comment(origin);
+        }
+
         // 서버에 보낼 글 그대로(그리드 열 순서로 감싼 글이면 그것) 다시 본다: 사람이 실행한 결과일 수도 있다.
         var query = source.QueryInColumnOrder();
         var check = await parts.Guard.CheckAsync(session, query.Text, ExternalRunSupport.GuardOptions, ct).ConfigureAwait(true);
@@ -184,11 +249,11 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             return ExternalRunSupport.Refusal(check);
         }
 
-        return await WriteAsync(parts, request, tab, session, query, source, ct).ConfigureAwait(true);
+        return await WriteAsync(parts, request, tab, session, query, source, insertComment, ct).ConfigureAwait(true);
     }
 
     private static async Task<AgentToolOutput> WriteAsync(
-        ExternalRunParts parts, Request request, SqlEditorViewModel tab, ISession session, SqlStatement query, ExportSource source, CancellationToken ct)
+        ExternalRunParts parts, Request request, SqlEditorViewModel tab, ISession session, SqlStatement query, ExportSource source, string? insertComment, CancellationToken ct)
     {
         var client = ExternalRunSupport.ClientName(request.Invocation.Client);
         using var human = new CancellationTokenSource();
@@ -199,7 +264,8 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
         var options = new ExportOptions(format)
         {
             SheetName = string.IsNullOrWhiteSpace(request.Sheet) ? null : request.Sheet.Trim(),
-            InsertTableName = format == TransferFormat.Insert ? source.SuggestedTableName ?? "TABLE_NAME" : null,
+            InsertTableName = format == TransferFormat.Insert ? request.Table ?? source.SuggestedTableName ?? "TABLE_NAME" : null,
+            InsertComment = format == TransferFormat.Insert ? insertComment : null,
         };
         var folder = Path.GetDirectoryName(request.Out)!;
         var temp = TempPath(request.Out);
@@ -295,9 +361,11 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
 
         var ready = new List<ExportResultItem>();
         var skipped = new Dictionary<ExportResultItem, AgentToolOutput>(ReferenceEqualityComparer.Instance);
+        var insert = FormatOf(request.Format) == TransferFormat.Insert;
         foreach (var item in items)
         {
             AgentToolOutput? refusal = null;
+            var named = insert ? request.TableFor(item) : null;
             if (item.Source is not { } source || source.Query.Kind != StatementKind.Query)
             {
                 refusal = AppToolOutputs.Deny(AgentErrorCodes.SqlNotSingleQuery, ExternalRunText.ResultNotSelect);
@@ -305,6 +373,10 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             else if (source.BindProblem is not null)
             {
                 refusal = AppToolOutputs.Deny(AgentErrorCodes.InvalidArguments, ExternalRunText.MissingBinds);
+            }
+            else if (insert && TableRequired(ExportOrigin.Of(item), named, all: true) is { } required)
+            {
+                refusal = required; // 그 결과만 건너뛴다(다른 결과는 쓴다)
             }
             else
             {
@@ -314,7 +386,8 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
 
             if (refusal is null)
             {
-                ready.Add(item);
+                // 정한 이름은 쓰기 사본에만 싣는다(건너뛴 결과의 표는 원래 항목으로 찾는다).
+                ready.Add(named is null ? item : item with { InsertTableName = named });
             }
             else
             {
@@ -506,6 +579,7 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
                 notRun++;
                 lines.Add(new JsonObject
                 {
+                    ["index"] = item.Index >= 0 ? item.Index : null,
                     ["title"] = item.Title,
                     ["rows"] = 0,
                     ["status"] = AppToolValues.ExportPartStatus.Skipped,
@@ -518,6 +592,7 @@ public sealed class ExportResultHandler(IServiceProvider services) : IAppToolHan
             var part = writer.Parts[next++];
             var line = new JsonObject
             {
+                ["index"] = item.Index >= 0 ? item.Index : null,
                 ["title"] = part.Title,
                 [nameField] = format == TransferFormat.Csv ? Path.Combine(request.Out, part.Name) : part.Name,
             };

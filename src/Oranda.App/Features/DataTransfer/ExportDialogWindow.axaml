@@ -98,11 +98,47 @@
             <ColumnDefinition Width="Auto" SharedSizeGroup="Label" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBlock Text="테이블 이름" VerticalAlignment="Center" Margin="0,0,12,0" />
-          <TextBox x:Name="InsertTableBox" Grid.Column="1" Text="{Binding InsertTableName}" IsVisible="{Binding ShowInsertTableBox}"
-                   AutomationProperties.Name="INSERT 대상 테이블 이름" />
-          <TextBlock x:Name="InsertTablesText" Grid.Column="1" Classes="dim" Text="{Binding InsertTables}" IsVisible="{Binding ShowInsertTables}"
-                     TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBlock Text="테이블 이름" VerticalAlignment="Top" Margin="0,6,12,0" />
+          <!-- 이 결과: 이름 칸. 집계·여러 테이블 결과면 경고·열 목록·「확인했습니다」(이름과 체크가 있어야 내보낸다, 2026-12-11). -->
+          <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding ShowInsertTableBox}">
+            <TextBox x:Name="InsertTableBox" Text="{Binding InsertTableName}"
+                     PlaceholderText="필수" AutomationProperties.Name="INSERT 대상 테이블 이름" />
+            <StackPanel x:Name="DerivedPanel" Spacing="4" IsVisible="{Binding ShowDerivedWarning}">
+              <TextBlock x:Name="DerivedWarningText" Classes="warning-text" Text="{Binding DerivedWarning}" TextWrapping="Wrap" />
+              <ScrollViewer MaxHeight="96" IsVisible="{Binding HasDerivedColumns}" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="DerivedColumnsList" ItemsSource="{Binding DerivedColumns}"
+                              ToolTip.Tip="결과 열 ← 원본 식" AutomationProperties.Name="결과 열 출처">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                      <TextBlock Classes="dim" Text="{Binding}" TextWrapping="Wrap" FontFamily="{DynamicResource OrandaMonoFont}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <CheckBox x:Name="DerivedConfirmBox" Content="확인했습니다" IsChecked="{Binding Confirmed}"
+                        ToolTip.Tip="대상 테이블 이름과 열이 맞는지 확인했으면 체크합니다. 테이블 이름을 넣고 체크해야 내보낼 수 있습니다."
+                        AutomationProperties.Name="대상 테이블 확인" />
+            </StackPanel>
+          </StackPanel>
+          <!-- 모든 결과: 결과마다 이름 칸. ⚠ 결과(집계·여러 테이블)는 이름을 넣고 아래 「확인했습니다」 를 체크해야 한다. -->
+          <StackPanel Grid.Column="1" Spacing="4" IsVisible="{Binding ShowInsertTables}">
+            <ItemsControl x:Name="InsertTargetsList" ItemsSource="{Binding InsertTargets}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="dt:ExportInsertTarget">
+                  <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="0,0,0,4">
+                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" MinWidth="72" />
+                    <TextBox Grid.Column="1" Text="{Binding Name}" PlaceholderText="필수"
+                             ToolTip.Tip="{Binding Columns}" AutomationProperties.Name="INSERT 대상 테이블 이름" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="warning-text" Text="{Binding Mark}" IsVisible="{Binding IsDerived}"
+                               TextWrapping="Wrap" ToolTip.Tip="{Binding Columns}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <CheckBox x:Name="AllDerivedConfirmBox" Content="확인했습니다" IsChecked="{Binding Confirmed}" IsVisible="{Binding ShowAllDerivedConfirm}"
+                      ToolTip.Tip="⚠ 표시한 결과는 집계·여러 테이블 결과입니다. 대상 테이블 이름과 열이 맞는지 확인했으면 체크합니다."
+                      AutomationProperties.Name="대상 테이블 확인" />
+          </StackPanel>
         </Grid>
 
         <Grid>

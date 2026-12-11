@@ -62,6 +62,12 @@ public static class AgentErrorCodes
     public const string PathInvalid = "path_invalid";
 
     /// <summary>
+    /// <c>export_result</c>(sql): 집계·여러 테이블 결과라 INSERT 대상 표를 짐작하지 않는다 — <c>table</c>(all 이면 <c>tables</c>)로 정해야 한다.
+    /// 에이전트는 사용자에게 대상 표를 묻는다(2026-12-11).
+    /// </summary>
+    public const string TableRequired = "table_required";
+
+    /// <summary>
     /// <c>set_binds</c>·<c>run_tab</c> 의 <c>binds</c> 가 탭의 바인드 목록과 맞지 않는다: 탭에 없는 이름, 목록 형식(VARCHAR2·NUMBER·DATE …)에 맞지 않는 값,
     /// 값을 받지 않는 OUT·REF CURSOR 바인드, 대소문자만 다른 같은 이름. 이때 목록의 값은 하나도 바뀌지 않는다(agent-cli-set-binds 2026-11-23).
     /// </summary>
@@ -157,7 +163,7 @@ public static class AgentErrorCodes
     [
         NotRunning, NoEndpoint, RunInvalid, GrantExpired, RunRevoked, RunRequired, HelloRequired, ShuttingDown, UnsupportedProtocol, BridgeError, SandboxBlocked,
         MultipleInstances, InstanceNotFound,
-        Usage, UnknownTool, InvalidArguments, PathInvalid, BindInvalid,
+        Usage, UnknownTool, InvalidArguments, PathInvalid, BindInvalid, TableRequired,
         Connection, ConnectionRequired, Level, Environment, Scope, SqlIdScope, SqlNotSingleQuery, SqlSchemaUnresolved, SqlUnsafe, NoStatement,
         ExplainPlanDisabled, LiteralMaskUnavailable, SessionMismatch, UnsafeResult, Locked, ReadOnly, NotAllowed, RateLimited,
         FileExists, CommandDenied, CommandDisabled,
@@ -194,7 +200,7 @@ public static class AgentCliExit
             or AgentErrorCodes.UnsupportedProtocol or AgentErrorCodes.BridgeError or AgentErrorCodes.SandboxBlocked => Unreachable,
         AgentErrorCodes.MultipleInstances or AgentErrorCodes.InstanceNotFound => InstanceChoice,
         AgentErrorCodes.Usage or AgentErrorCodes.UnknownTool or AgentErrorCodes.InvalidArguments or AgentErrorCodes.PathInvalid
-            or AgentErrorCodes.BindInvalid => Usage,
+            or AgentErrorCodes.BindInvalid or AgentErrorCodes.TableRequired => Usage,
         AgentErrorCodes.Connection or AgentErrorCodes.ConnectionRequired or AgentErrorCodes.Level or AgentErrorCodes.Environment
             or AgentErrorCodes.Scope or AgentErrorCodes.SqlIdScope or AgentErrorCodes.SqlNotSingleQuery or AgentErrorCodes.SqlSchemaUnresolved
             or AgentErrorCodes.SqlUnsafe or AgentErrorCodes.NoStatement or AgentErrorCodes.ExplainPlanDisabled

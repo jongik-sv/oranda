@@ -85,8 +85,6 @@ internal static class ExportText
     /// <summary>제목이 빈 결과의 파일 이름(확장자 제외).</summary>
     public static string ResultFileFallback(int ordinal) => F("all.resultFile", "결과_{0}", ordinal.ToString(CultureInfo.InvariantCulture));
 
-    public static string InsertTables(string list) => F("all.insertTables", "결과마다 그 결과의 테이블 이름을 씁니다: {0}", list);
-
     public static string DoneAll(int results, long rows, double seconds, string target) =>
         F("all.done", "결과 {0}개, {1}행을 내보냈습니다({2}초): {3}", N(results), N(rows), seconds.ToString("0.0", CultureInfo.CurrentCulture), target);
 
@@ -96,6 +94,51 @@ internal static class ExportText
 
     /// <summary>INSERT 파일에 실패한 결과 대신 남기는 주석 글.</summary>
     public static string InsertFailedComment(string reason) => F("all.insertFailed", "내보내지 못함: {0}", reason);
+
+    // ---- 집계·여러 테이블 결과의 INSERT 확인(2026-12-11) ----
+
+    /// <summary>대화상자 경고: 「이 결과는 집계(SUM)·GROUP BY 결과입니다. …」.</summary>
+    public static string DerivedWarning(string reasons) => F("derived.warning", "이 결과는 {0} 결과입니다. INSERT 대상 테이블과 컬럼이 맞는지 확인하세요.", reasons);
+
+    /// <summary>모든 결과의 표 이름 목록에서 확인이 필요한 결과 표시(「⚠ 집계(SUM)·GROUP BY」).</summary>
+    public static string DerivedMark(string reasons) => "⚠ " + reasons;
+
+    /// <summary>이유 사이 구분(한국어 「·」, 영어 「, 」).</summary>
+    public static string ReasonSeparator => UiText.Current?.Language == "en" ? ", " : "·";
+
+    public static string ReasonAggregate(string functions) => F("derived.aggregate", "집계({0})", functions);
+
+    public static string ReasonJoin => T("derived.join", "여러 테이블(조인)");
+
+    public static string ReasonSubquery => T("derived.subquery", "하위 질의");
+
+    public static string ReasonWith => T("derived.with", "WITH 절");
+
+    public static string ReasonSetOperation(string op) => F("derived.setOperation", "집합 연산({0})", op);
+
+    public static string ReasonComputed => T("derived.computed", "계산식 열");
+
+    public static string ReasonUnknown => T("derived.unknown", "구조를 알 수 없는");
+
+    /// <summary>INSERT 파일 주석: 「원본: 합계·여러 테이블 결과(SUM, GROUP BY, 조인) — 대상 테이블은 사용자가 지정함」.</summary>
+    public static string DerivedComment(string kinds, string codes) =>
+        codes.Length == 0
+            ? F("derived.commentNoCodes", "원본: {0} 결과 — 대상 테이블은 사용자가 지정함", kinds)
+            : F("derived.comment", "원본: {0} 결과({1}) — 대상 테이블은 사용자가 지정함", kinds, codes);
+
+    public static string KindSummary => T("derived.kindSummary", "합계");
+
+    public static string KindDistinct => T("derived.kindDistinct", "중복 제거");
+
+    public static string KindTables => T("derived.kindTables", "여러 테이블");
+
+    public static string KindSetOperation => T("derived.kindSetOperation", "집합 연산");
+
+    public static string KindComputed => T("derived.kindComputed", "계산식");
+
+    public static string KindUnknown => T("derived.kindUnknown", "확인 필요");
+
+    public static string CodeJoin => T("derived.codeJoin", "조인");
 
     private static string N(long value) => value.ToString("N0", CultureInfo.CurrentCulture);
 

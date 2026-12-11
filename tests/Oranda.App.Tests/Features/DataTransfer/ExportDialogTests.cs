@@ -293,6 +293,84 @@ public sealed class ExportDialogTests : IDisposable
 
         Assert.Equal("SCOTT.EMP", service.ServerOptions!.InsertTableName);
         Assert.Null(service.ServerOptions.SheetName);
+        Assert.Null(service.ServerOptions.InsertComment); // 표 하나의 결과는 지금과 같다
+        Assert.False(vm.IsDerived);
+        Assert.False(vm.ShowDerivedWarning);
+    }
+
+    private static ExportSource Query(string sql) =>
+        new(new StubSession(), new SqlStatement(sql, default, StatementKind.Query), new Dictionary<string, BindValue>());
+
+    [Fact]
+    public async Task Derived_insert_starts_with_an_empty_name_and_waits_for_the_name_and_the_check()
+    {
+        var service = new RecordingTransfer();
+        using var vm = new ExportDialogViewModel(service, Query("SELECT d.deptno, SUM(d.sal) AS total_sal FROM emp d JOIN dept t ON t.deptno = d.deptno GROUP BY d.deptno"))
+        {
+            Format = TransferFormat.Insert,
+            FilePath = Path.Combine(_dir, "d.sql"),
+        };
+
+        Assert.True(vm.IsDerived);
+        Assert.True(vm.ShowDerivedWarning);
+        Assert.Equal(string.Empty, vm.InsertTableName);
+        Assert.Equal("이 결과는 집계(SUM)·GROUP BY·여러 테이블(조인) 결과입니다. INSERT 대상 테이블과 컬럼이 맞는지 확인하세요.", vm.DerivedWarning);
+        Assert.Equal(["DEPTNO ← d.deptno", "TOTAL_SAL ← SUM(d.sal)"], vm.DerivedColumns);
+        Assert.False(vm.Confirmed);
+        Assert.False(vm.StartCommand.CanExecute(null));
+
+        vm.InsertTableName = "DEPT_SAL";
+        Assert.False(vm.StartCommand.CanExecute(null)); // 이름만으로는 안 된다
+        vm.InsertTableName = string.Empty;
+        vm.Confirmed = true;
+        Assert.False(vm.StartCommand.CanExecute(null)); // 체크만으로도 안 된다
+        vm.InsertTableName = "DEPT_SAL";
+        Assert.True(vm.StartCommand.CanExecute(null));
+
+        vm.Format = TransferFormat.Csv; // INSERT 가 아니면 묻지 않는다
+        Assert.False(vm.ShowDerivedWarning);
+        vm.Confirmed = false;
+        Assert.True(vm.StartCommand.CanExecute(null));
+        vm.Format = TransferFormat.Insert;
+        vm.FilePath = Path.Combine(_dir, "d.sql");
+        vm.Confirmed = true;
+
+        await vm.StartAsync();
+
+        Assert.Equal("DEPT_SAL", service.ServerOptions!.InsertTableName);
+        Assert.Equal("원본: 합계·여러 테이블 결과(SUM, GROUP BY, 조인) — 대상 테이블은 사용자가 지정함", service.ServerOptions.InsertComment);
+    }
+
+    [Fact]
+    public async Task Derived_insert_file_starts_with_the_origin_comment_line()
+    {
+        var grid = await GridAsync(2);
+        using var vm = new ExportDialogViewModel(ExportAllResultsTests.RealTransfer(),
+            Query("SELECT DISTINCT empno, ename, sal FROM emp"), grid, TransferFormat.Insert)
+        {
+            FilePath = Path.Combine(_dir, "distinct.sql"),
+            IsLoadedRows = true,
+            InsertTableName = "EMP_COPY",
+            Confirmed = true,
+        };
+
+        await vm.StartAsync();
+
+        Assert.False(vm.StatusIsError, vm.Status);
+        var text = await File.ReadAllTextAsync(vm.FilePath);
+        Assert.StartsWith("-- 원본: 중복 제거 결과(DISTINCT) — 대상 테이블은 사용자가 지정함\nINSERT INTO EMP_COPY (", text, StringComparison.Ordinal);
+        Assert.Equal(2, text.Split("INSERT INTO EMP_COPY (").Length - 1);
+    }
+
+    [Fact]
+    public async Task A_grid_without_a_statement_is_treated_as_needing_a_check()
+    {
+        var grid = await GridAsync(1);
+        using var vm = new ExportDialogViewModel(new RecordingTransfer(), null, grid, TransferFormat.Insert);
+
+        Assert.True(vm.IsDerived);
+        Assert.Contains("구조를 알 수 없는", vm.DerivedWarning, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, vm.InsertTableName);
     }
 
     [Fact]

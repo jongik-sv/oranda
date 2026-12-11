@@ -42,7 +42,7 @@ public static class OrandaSkillCommands
         new("orandactl obj reveal <name> [--conn A] [--open]", "select the object in the schema browser"),
         new("orandactl query [--conn A] [--max-rows 50] [--timeout 30] [--binds-json J] (--file F | -)", "run one SELECT (max 200 rows, 60 s)"),
         new("orandactl result get --tab ID [--index 0] [--offset 0] [--limit 50]", "rows already fetched in a tab's result grid"),
-        new("orandactl result export --tab ID --format xlsx|csv|sql --out PATH [--index N] [--sheet S] [--all]", "Oranda writes all rows of a tab's result to a new file (absolute path, never overwrites; sql = INSERT statements; --all = every result of the tab); no rows come back"),
+        new("orandactl result export --tab ID --format xlsx|csv|sql --out PATH [--index N] [--sheet S] [--all] [--table T] [--tables-json J]", "Oranda writes all rows of a tab's result to a new file (absolute path, never overwrites; sql = INSERT statements; --all = every result of the tab; --table/--tables-json = INSERT target the user named, required for aggregated or multi-table results); no rows come back"),
         new("orandactl error [--tab ID]", "last error of a tab or the window (code, message, line, col)"),
         new("orandactl history [--conn A] [--limit 20] [--source editor|agent|...] [--since ISO8601]", "recent executions"),
         new("orandactl tune context [--conn A] [--sql-id ID] [--budget N] [--file F | -]", "tuning context of a statement"),

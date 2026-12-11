@@ -80,7 +80,7 @@ public sealed record SelectShape
 /// </summary>
 public static class SelectAnalyzer
 {
-    private static readonly FrozenSet<string> Aggregates = new[]
+    internal static readonly FrozenSet<string> Aggregates = new[]
     {
         "COUNT", "SUM", "AVG", "MIN", "MAX", "LISTAGG", "STDDEV", "STDDEV_POP", "STDDEV_SAMP", "VARIANCE", "VAR_POP",
         "VAR_SAMP", "MEDIAN", "COLLECT", "XMLAGG", "JSON_ARRAYAGG", "JSON_OBJECTAGG", "APPROX_COUNT_DISTINCT",
@@ -91,7 +91,7 @@ public static class SelectAnalyzer
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>FROM 절을 끝내는 바깥 깊이 낱말.</summary>
-    private static readonly FrozenSet<string> FromEnd = new[]
+    internal static readonly FrozenSet<string> FromEnd = new[]
     {
         "WHERE", "GROUP", "HAVING", "ORDER", "CONNECT", "START", "UNION", "INTERSECT", "MINUS", "EXCEPT", "FETCH",
         "OFFSET", "FOR", "MODEL", "WINDOW", "QUALIFY",
@@ -284,23 +284,23 @@ public static class SelectAnalyzer
 
     private static SelectShape Blocked(EditBlockReason reason, string message) => new() { Block = reason, BlockMessage = message };
 
-    private static string? Word(string text, Token t) => t.Kind switch
+    internal static string? Word(string text, Token t) => t.Kind switch
     {
         TokenKind.Identifier or TokenKind.Keyword => text.Substring(t.Start, t.Length).ToUpperInvariant(),
         _ => null,
     };
 
     /// <summary>이름 토큰(식별자·키워드·따옴표 식별자)의 정규화 이름.</summary>
-    private static string? Name(string text, Token t) => t.Kind switch
+    internal static string? Name(string text, Token t) => t.Kind switch
     {
         TokenKind.Identifier or TokenKind.Keyword or TokenKind.QuotedIdent => NormalizeIdentifier(text.Substring(t.Start, t.Length)),
         _ => null,
     };
 
-    private static bool IsPunct(string text, Token t, char c) =>
+    internal static bool IsPunct(string text, Token t, char c) =>
         (t.Kind is TokenKind.Punct or TokenKind.Operator) && t.Length == 1 && text[t.Start] == c;
 
-    private static IEnumerable<(int Start, int End)> SplitTopLevel(string text, List<Token> toks, int start, int end)
+    internal static IEnumerable<(int Start, int End)> SplitTopLevel(string text, List<Token> toks, int start, int end)
     {
         int depth = 0, s = start;
         for (var i = start; i < end; i++)
@@ -331,7 +331,10 @@ public static class SelectAnalyzer
     }
 
     /// <summary>항목 안에 바깥 질의의 집계 함수가 있나(분석 함수 OVER·하위 질의 안은 제외).</summary>
-    private static bool HasAggregate(string text, List<Token> toks, int a, int b)
+    private static bool HasAggregate(string text, List<Token> toks, int a, int b) => AggregateIn(text, toks, a, b) is not null;
+
+    /// <summary>항목 안 바깥 질의의 첫 집계 함수 이름(분석 함수 OVER·하위 질의 안은 제외). 없으면 null.</summary>
+    internal static string? AggregateIn(string text, List<Token> toks, int a, int b)
     {
         // 괄호마다 하위 질의 여부를 쌓는다.
         var stack = new Stack<bool>();
@@ -380,13 +383,13 @@ public static class SelectAnalyzer
                 continue;
             }
 
-            return true;
+            return w;
         }
 
-        return false;
+        return null;
     }
 
-    private static int MatchParen(string text, List<Token> toks, int open, int end)
+    internal static int MatchParen(string text, List<Token> toks, int open, int end)
     {
         var depth = 0;
         for (var i = open; i < end; i++)
@@ -404,7 +407,7 @@ public static class SelectAnalyzer
         return end - 1;
     }
 
-    private static SelectItem ReadItem(string text, List<Token> toks, int a, int b)
+    internal static SelectItem ReadItem(string text, List<Token> toks, int a, int b)
     {
         // 별칭 떼기: "... AS x" 또는 "expr x"(x 앞이 '.'·연산자가 아님)
         var end = b;
@@ -462,7 +465,7 @@ public static class SelectAnalyzer
         return new SelectItem(null, null, false);
     }
 
-    private static List<SelectTableRef> ReadTables(string text, List<Token> toks, int start, int end)
+    internal static List<SelectTableRef> ReadTables(string text, List<Token> toks, int start, int end)
     {
         var tables = new List<SelectTableRef>();
         var i = start;

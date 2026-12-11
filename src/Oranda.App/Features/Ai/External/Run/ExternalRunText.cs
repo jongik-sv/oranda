@@ -114,6 +114,66 @@ internal static class ExternalRunText
 
     public const string ResultNotSelect = "That result is not from a SELECT statement, so it cannot be exported.";
 
+    /// <summary><c>table_required</c>: 집계·여러 테이블 결과의 INSERT 대상 표를 사용자에게 물으라는 글.</summary>
+    public static string TableRequired(string reasons, bool all) =>
+        $"This result is not plain rows of one table ({reasons}), so Oranda does not guess the INSERT target table. "
+        + "Ask the user which table the INSERT statements are for (it may be a summary or new table), then call again with "
+        + (all ? "tables {\"<result index>\": \"<table>\"} (orandactl result export --all --tables-json)." : "table (orandactl result export --table <table>).")
+        + " Do not invent a table name.";
+
+    /// <summary>결과 출처 이유(영어, 에이전트용): 「aggregate (SUM), GROUP BY, join」.</summary>
+    public static string OriginReasons(Oranda.Language.Editing.ResultOrigin origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        var parts = new List<string>();
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.Aggregate))
+        {
+            parts.Add("aggregate (" + string.Join(", ", origin.Aggregates) + ")");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.GroupBy))
+        {
+            parts.Add("GROUP BY");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.Distinct))
+        {
+            parts.Add("DISTINCT");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.Join))
+        {
+            parts.Add("join of several tables");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.Subquery))
+        {
+            parts.Add("subquery");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.With))
+        {
+            parts.Add("WITH");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.SetOperation))
+        {
+            parts.Add(origin.SetOperator ?? "UNION");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.Computed))
+        {
+            parts.Add("computed columns");
+        }
+
+        if (origin.Has(Oranda.Language.Editing.ResultOriginReasons.Unknown))
+        {
+            parts.Add("statement not recognized");
+        }
+
+        return string.Join(", ", parts);
+    }
+
     public const string RelativePath = "out must be an absolute path.";
 
     public const string NoFolder = "The folder of out does not exist.";

@@ -142,16 +142,19 @@ public sealed class ExportResultAllTests : IDisposable
     }
 
     /// <summary>탭 하나와 그 결과들(제목, 질의 — null 이면 다시 실행할 수 없는 결과, 열).</summary>
-    private async Task<Setup> SetupAsync(params (string Title, string? Sql, ResultColumn[] Cols)[] results)
+    private Task<Setup> SetupAsync(params (string Title, string? Sql, ResultColumn[] Cols)[] results) => SetupAsync("SELECT n FROM sample_orders", results);
+
+    /// <summary>탭 글이 <paramref name="text"/> 인 탭 하나와 그 결과들. 결과 번호는 목록 순서.</summary>
+    private async Task<Setup> SetupAsync(string text, params (string Title, string? Sql, ResultColumn[] Cols)[] results)
     {
-        var env = new RunTabHandlerTests.Env();
+        var env = new RunTabHandlerTests.Env(text);
         var transfer = new QueryTransfer();
         var guard = new SelectiveGuard();
         var items = new List<ExportResultItem>();
         foreach (var (title, sql, cols) in results)
         {
             var source = sql is null ? null : new ExportSource(env.Rig.Session, new SqlStatement(sql, default, StatementKind.Query), new Dictionary<string, BindValue>());
-            items.Add(new ExportResultItem(title, source, await GridAsync(cols)));
+            items.Add(new ExportResultItem(title, source, await GridAsync(cols)) { Index = items.Count });
         }
 
         var parts = new ExternalRunParts
@@ -216,6 +219,106 @@ public sealed class ExportResultAllTests : IDisposable
         Assert.Contains("INSERT INTO TABLE_NAME", await File.ReadAllTextAsync(path), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("path_invalid", (await s.Export.ExecuteAsync(s.Env.Call(Args(s, "sql", Path.Combine(_dir, "one.csv"), all: false)), CancellationToken.None)).ErrorCode);
         Assert.Empty(Leftovers());
+    });
+
+    [Fact]
+    public Task Sql_single_of_an_aggregated_result_needs_a_table_and_writes_it_with_an_origin_comment() => Ui.Run(async () =>
+    {
+        using var s = await SetupAsync("SELECT deptno, SUM(sal) total_sal FROM emp GROUP BY deptno");
+        Assert.False((await s.Env.RunAsync()).IsError);
+        var path = Path.Combine(_dir, "sum.sql");
+
+        var refused = await s.Export.ExecuteAsync(s.Env.Call(Args(s, "sql", path, all: false)), CancellationToken.None);
+
+        Assert.Equal("table_required", refused.ErrorCode);
+        Assert.Contains("aggregate (SUM), GROUP BY", refused.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("Ask the user", refused.ErrorMessage, StringComparison.Ordinal);
+        Assert.Empty(s.Transfer.Exports); // 쓰기 전에 실패
+        Assert.False(File.Exists(path));
+
+        var args = Args(s, "sql", path, all: false);
+        args["table"] = "DEPT_SAL";
+        var output = await s.Export.ExecuteAsync(s.Env.Call(args), CancellationToken.None);
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        var (_, options) = Assert.Single(s.Transfer.Exports);
+        Assert.Equal("DEPT_SAL", options.InsertTableName);
+        Assert.StartsWith("-- 원본: 합계 결과(SUM, GROUP BY) — 대상 테이블은 사용자가 지정함\nINSERT INTO DEPT_SAL (", await File.ReadAllTextAsync(path), StringComparison.Ordinal);
+        Assert.Empty(Leftovers());
+    });
+
+    [Fact]
+    public Task Sql_single_of_a_plain_result_keeps_the_table_and_accepts_another() => Ui.Run(async () =>
+    {
+        using var s = await SetupAsync();
+        Assert.False((await s.Env.RunAsync()).IsError);
+        var path = Path.Combine(_dir, "named.sql");
+        var args = Args(s, "sql", path, all: false);
+        args["table"] = "EMP_COPY";
+
+        var output = await s.Export.ExecuteAsync(s.Env.Call(args), CancellationToken.None);
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Equal("EMP_COPY", Assert.Single(s.Transfer.Exports).Options.InsertTableName);
+        Assert.StartsWith("INSERT INTO EMP_COPY (", await File.ReadAllTextAsync(path), StringComparison.Ordinal); // 표 하나의 결과에는 주석이 없다
+    });
+
+    [Fact]
+    public Task Sql_all_skips_a_derived_result_without_a_table_and_writes_it_with_tables() => Ui.Run(async () =>
+    {
+        using var s = await SetupAsync(("EMP", "SELECT * FROM emp", EmpCols), ("CNT", "SELECT deptno, COUNT(*) FROM dept GROUP BY deptno", DeptCols));
+        var path = Path.Combine(_dir, "mixed.sql");
+
+        var output = await s.Export.ExecuteAsync(s.Env.Call(Args(s, "sql", path)), CancellationToken.None);
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Equal(1, output.Result!["written"]!.GetValue<int>());
+        Assert.Equal(1, output.Result["skipped"]!.GetValue<int>());
+        var line = output.Result["results"]!.AsArray()[1]!;
+        Assert.Equal(1, line["index"]!.GetValue<int>());
+        Assert.Equal("skipped", line["status"]!.GetValue<string>());
+        Assert.Equal("table_required", line["code"]!.GetValue<string>());
+        Assert.Contains("tables", line["error"]!.GetValue<string>(), StringComparison.Ordinal);
+        var text = await File.ReadAllTextAsync(path);
+        Assert.Contains("INSERT INTO EMP", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("CNT", text, StringComparison.Ordinal);
+
+        var byIndex = Path.Combine(_dir, "mixed2.sql");
+        var args = Args(s, "sql", byIndex);
+        args["tables"] = new JsonObject { ["1"] = "DEPT_CNT" };
+        var named = await s.Export.ExecuteAsync(s.Env.Call(args), CancellationToken.None);
+
+        Assert.False(named.IsError, named.ErrorMessage);
+        Assert.Equal(2, named.Result!["written"]!.GetValue<int>());
+        Assert.Equal(["EMP", "DEPT_CNT"], named.Result["results"]!.AsArray().Select(l => l!["table"]!.GetValue<string>()));
+        Assert.Contains("-- CNT: SELECT deptno, COUNT(*) FROM dept GROUP BY deptno\n-- 원본: 합계 결과(COUNT, GROUP BY) — 대상 테이블은 사용자가 지정함\nINSERT INTO DEPT_CNT (",
+            await File.ReadAllTextAsync(byIndex), StringComparison.Ordinal);
+
+        var byTitle = Path.Combine(_dir, "mixed3.sql");
+        args = Args(s, "sql", byTitle);
+        args["tables"] = new JsonObject { ["cnt"] = "DEPT_CNT2" };
+        Assert.Equal(2, (await s.Export.ExecuteAsync(s.Env.Call(args), CancellationToken.None)).Result!["written"]!.GetValue<int>());
+        Assert.Contains("INSERT INTO DEPT_CNT2 (", await File.ReadAllTextAsync(byTitle), StringComparison.Ordinal);
+
+        args = Args(s, "sql", Path.Combine(_dir, "bad-tables.sql"));
+        args["tables"] = new JsonArray("DEPT_CNT");
+        Assert.Equal("invalid_arguments", (await s.Export.ExecuteAsync(s.Env.Call(args), CancellationToken.None)).ErrorCode);
+        Assert.Empty(Leftovers());
+    });
+
+    [Fact]
+    public Task Sql_all_of_only_derived_results_without_tables_fails_with_table_required() => Ui.Run(async () =>
+    {
+        using var s = await SetupAsync(("U", "SELECT empno FROM emp UNION SELECT deptno FROM dept", EmpCols));
+        var path = Path.Combine(_dir, "u.sql");
+
+        var output = await s.Export.ExecuteAsync(s.Env.Call(Args(s, "sql", path)), CancellationToken.None);
+
+        Assert.Equal("table_required", output.ErrorCode);
+        Assert.False(File.Exists(path));
+
+        var xlsx = await s.Export.ExecuteAsync(s.Env.Call(Args(s, "xlsx", Path.Combine(_dir, "u.xlsx"))), CancellationToken.None);
+        Assert.False(xlsx.IsError, xlsx.ErrorMessage); // 표 이름이 필요 없는 형식은 그대로
     });
 
     [Fact]
