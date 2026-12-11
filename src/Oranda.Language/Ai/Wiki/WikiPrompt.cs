@@ -10,7 +10,9 @@ namespace Oranda.Language.Ai.Wiki;
 /// <param name="Question">사용자 질문.</param>
 /// <param name="DatabaseKind">DB 종류(<c>Oracle</c>·<c>Tibero</c>). 모르면 null.</param>
 /// <param name="Schema">접속 스키마. 모르면 null.</param>
-/// <param name="EditorSql">지금 편집기의 문장. 마스킹 대상 접속이거나 문장이 없으면 null(「없음」 으로 적는다, 설계 결정 1).</param>
+/// <param name="EditorSql">
+/// 지금 편집기의 문장. 문장이 없거나 보내면 안 되는 대화(닫힌 접속에 묶인 탭 등)면 null(「없음」 으로 적는다). 가리는 대화면 값을 가린 글이다(<paramref name="Masked"/>, 설계 결정 1).
+/// </param>
 /// <param name="IndexPath">
 /// ② 일 때 시작할 index 파일(위키 폴더 기준 상대 경로). null 이거나 맨 위의 것이면 지금까지의 지시문 그대로(index.md 에서 시작). ① 이면 보지 않는다.
 /// </param>
@@ -19,6 +21,10 @@ namespace Oranda.Language.Ai.Wiki;
 /// <paramref name="EditorSql"/> 이 캐럿의 문장이 아니라 활성 탭 글 전체다(캐럿에 문장이 없을 때, 설계 결정 13). 「지금 편집기 SQL(문서 전체)」 로 적는다.
 /// </param>
 /// <param name="LastWikiTab">이 대화에서 위키가 마지막으로 연 탭(아직 열려 있고 보내도 되는 접속일 때만, 설계 결정 13). 없으면 null.</param>
+/// <param name="Masked">
+/// 가리는 대화(설계 결정 1, 사용자 문제 제보 2026-12-11): 편집기·직전 위키 탭 SQL 은 이미 값을 가린 글이다. SQL 줄에 「값은 가림」 을 붙이고 자리표시를 그대로 두라고 적으며,
+/// 직전 위키 탭의 바인드 값은 이름만 적는다. 가리지 않으면 null.
+/// </param>
 public sealed record WikiPromptInput(
     WikiMode Mode,
     string? SkillName,
@@ -29,7 +35,13 @@ public sealed record WikiPromptInput(
     string? IndexPath = null,
     DateOnly? Today = null,
     bool EditorWholeDocument = false,
-    WikiPromptTab? LastWikiTab = null);
+    WikiPromptTab? LastWikiTab = null,
+    WikiPromptMask? Masked = null);
+
+/// <summary>가린 SQL 의 자리표시 모양(값은 싣지 않는다).</summary>
+/// <param name="Placeholder">값 자리표시 보기(예 <c>:v1</c>).</param>
+/// <param name="CommentPlaceholders">주석도 가렸으면 주석 자리표시 보기(예 <c>/*c1*/·--c1</c>). 가린 주석이 없으면 null.</param>
+public sealed record WikiPromptMask(string Placeholder, string? CommentPlaceholders = null);
 
 /// <summary>프롬프트에 싣는 직전 위키 탭(설계 결정 13): 사용자가 고쳤을 수 있으므로 지금 글과 지금 바인드 값.</summary>
 /// <param name="Title">탭 제목.</param>
@@ -63,6 +75,9 @@ public static class WikiPrompt
     public const string FollowUpInstruction =
         "질문이 위 「직전 위키 SQL」 의 바인드 값만 바꾸라는 것이면 SQL 블록 없이 ```" + BindsFenceInfo + " 블록만 적는다. "
         + "SQL 을 바꿀 때만(편집기 SQL 을 고치거나 주석을 붙일 때 포함) ```" + SqlFenceInfo + " 블록을 적는다.\n";
+
+    /// <summary>가린 SQL 줄에 붙이는 말(「지금 편집기 SQL(값은 가림: …)」, 사용자 문제 제보 2026-12-11).</summary>
+    public const string MaskedNote = "값은 가림: 따옴표 값·숫자는 자리표시로 바뀜";
 
     /// <summary>프롬프트에 싣는 편집기·탭 SQL 의 최대 글자 수(넘으면 앞부분만 싣고 「(앞 N자만)」 으로 적는다).</summary>
     public const int EditorSqlLimit = 20_000;
@@ -189,6 +204,11 @@ public static class WikiPrompt
                 notes.Add("문서 전체");
             }
 
+            if (input.Masked is not null)
+            {
+                notes.Add(MaskedNote);
+            }
+
             if (cut)
             {
                 notes.Add(string.Create(CultureInfo.InvariantCulture, $"앞 {EditorSqlLimit}자만"));
@@ -203,11 +223,23 @@ public static class WikiPrompt
             var (sql, cut) = Cap(tab.Sql.Trim());
             text.Append("- 직전 위키 SQL(새 탭 「").Append(tab.Title).Append('」');
             text.Append(tab.IsEditor ? " · 지금 편집기 탭" : string.Empty);
+            text.Append(input.Masked is not null ? ", " + MaskedNote : string.Empty);
             text.Append(cut ? string.Create(CultureInfo.InvariantCulture, $", 앞 {EditorSqlLimit}자만") : string.Empty).Append("):\n");
             text.Append("```sql\n").Append(sql).Append("\n```\n");
+
+            // 가리는 대화: 바인드 값도 값이다. 일반 대화가 바인드 값을 싣지 않는 것과 같이 이름만 적는다.
             text.Append("- 그 탭의 바인드 값: ")
-                .Append(tab.Binds.Count == 0 ? "없음" : string.Join(", ", tab.Binds.Select(b => b.Key + "=" + (b.Value.Length == 0 ? "NULL" : b.Value))))
+                .Append(tab.Binds.Count == 0 ? "없음"
+                    : input.Masked is not null ? "가림(" + string.Join(", ", tab.Binds.Select(b => b.Key)) + ")"
+                    : string.Join(", ", tab.Binds.Select(b => b.Key + "=" + (b.Value.Length == 0 ? "NULL" : b.Value))))
                 .Append('\n');
+        }
+
+        if (input.Masked is { } mask && (editor is not null || tab is not null))
+        {
+            text.Append("- 위 SQL 의 따옴표 값·숫자는 ").Append(mask.Placeholder).Append(" 꼴 자리표시로 바뀌었다");
+            text.Append(mask.CommentPlaceholders is { Length: > 0 } comments ? ", 주석은 " + comments + " 꼴 자리표시로 바뀌었다" : string.Empty);
+            text.Append(". 답의 SQL 에도 자리표시를 바꾸지 말고 그대로 쓰고(주석 자리표시는 같은 자리에), 원래 값을 짐작하지 않는다. Oranda 가 새 탭에 넣을 때 원래 값으로 되돌린다.\n");
         }
 
         if (editor is null && tab is null)

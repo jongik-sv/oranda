@@ -58,7 +58,13 @@ public sealed record WikiAnswerResult(WikiAnswerKind Kind, string? Sql)
 /// </summary>
 public static partial class WikiAnswer
 {
-    public static WikiAnswerResult Read(string? answer)
+    /// <summary>답을 읽는다.</summary>
+    /// <param name="answer">위키 답 전체 글.</param>
+    /// <param name="restoreSql">
+    /// 고른 SQL 블록 글을 문장으로 나누기 전에 바꾸는 함수(가린 대화: 자리표시 → 원래 값, 사용자 문제 제보 2026-12-11). 자리표시(<c>:v1</c>)는 바인드처럼 읽히므로
+    /// 나누기 전에 되돌려야 바인드 이름·값 없는 바인드·같은 SQL 비교가 진짜 SQL 을 본다. 바인드 블록의 값은 바꾸지 않는다(질문에서 온 값이다). null 이면 그대로.
+    /// </param>
+    public static WikiAnswerResult Read(string? answer, Func<string, string>? restoreSql = null)
     {
         var text = answer ?? string.Empty;
         string? oranda = null;
@@ -89,6 +95,11 @@ public static partial class WikiAnswer
         }
 
         var block = oranda ?? lastSql;
+        if (block is not null && restoreSql is not null)
+        {
+            block = restoreSql(block);
+        }
+
         if (block is null)
         {
             // 바인드 블록만 있다: 앞 SQL 의 값만 바꾼 이어 묻기의 답(이름은 넣을 탭이 거른다).

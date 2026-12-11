@@ -138,10 +138,12 @@ public partial class AiChatView : UserControl
     }
 
     private Oranda.App.Features.Execution.ExecutionState? _wikiState;
+    private Oranda.App.Features.ConnectionManager.SessionRouter? _wikiRouter;
 
     /// <summary>
     /// 위키 칩이 보이는 세션의 접속을 따르게 한다(위키는 접속마다 고른다). 일반 대화가 쓰는 접속(<c>ExecutionState.ShownProfile</c>)과 같은 값을 쓰고,
-    /// 보이는 세션이 바뀌면(<c>Shown*</c> 알림) 칩을 다시 그린다.
+    /// 보이는 세션이 없으면 활성 SQL 탭이 묶인 접속하지 않은 접속(<c>SessionRouter.ShownMissing</c>, 위키로 보내기가 쓰는 접속과 같다, 사용자 문제 제보 2026-12-11)을 쓴다.
+    /// 보이는 세션이나 묶인 접속이 바뀌면(<c>Shown*</c>·라우터 알림) 칩을 다시 그린다.
     /// </summary>
     private void ConnectWikiConnection(AiChatViewModel vm, IServiceProvider services)
     {
@@ -151,7 +153,22 @@ public partial class AiChatView : UserControl
         }
 
         var state = Oranda.App.Features.Execution.ExecutionState.For(bus);
-        vm.ConnectionIdProvider = () => state.ShownProfile?.Id;
+        var router = Oranda.App.Features.ConnectionManager.SessionRouter.Find(services);
+        vm.ConnectionIdProvider = () => state.ShownProfile?.Id ?? router?.ShownMissing;
+        if (!ReferenceEquals(_wikiRouter, router))
+        {
+            if (_wikiRouter is not null)
+            {
+                _wikiRouter.Changed -= OnRouterChanged;
+            }
+
+            _wikiRouter = router;
+            if (router is not null)
+            {
+                router.Changed += OnRouterChanged;
+            }
+        }
+
         if (!ReferenceEquals(_wikiState, state))
         {
             if (_wikiState is not null)
@@ -167,6 +184,9 @@ public partial class AiChatView : UserControl
     }
 
     private void OnExecutionStateChanged(object? sender, PropertyChangedEventArgs e) =>
+        Dispatcher.UIThread.Post(() => Vm?.OnConnectionMaybeChanged());
+
+    private void OnRouterChanged(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() => Vm?.OnConnectionMaybeChanged());
 
     /// <summary>위키 붙이기 흐름을 앱 서비스에서 꺼낸다. 위키 폴더 살피기(<see cref="IWikiFolderScanner"/>)가 없는 빌드면 null(칩이 꺼진다).</summary>

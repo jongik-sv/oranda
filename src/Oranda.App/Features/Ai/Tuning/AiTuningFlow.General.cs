@@ -31,7 +31,21 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// </param>
 /// <param name="Dbms">접속 대상 DBMS 종류(위키 실행 프롬프트의 「DB」). 모르면 null.</param>
 /// <param name="Schema">접속 스키마(위키 실행 프롬프트의 「접속 스키마」, 접속 사용자를 대문자로). 모르면 null.</param>
-public sealed record AiGeneralScope(AiContext? Context, bool Masking, Guid? ConnectionId = null, bool? SqlDocumentActive = null, bool UnsafeBinding = false, Dbms? Dbms = null, string? Schema = null);
+/// <param name="Bound">
+/// 보이는 접속은 없지만(<paramref name="Context"/> 가 null) 활성 SQL 탭이 접속하지 않은 접속에 묶여 있을 때 그 접속(앱을 다시 연 직후 등, 사용자 문제 제보 2026-12-11).
+/// 위키로 보내기만 본다(위키 고르기·DB·스키마·가림·새 탭의 접속, 위키 칩도 같은 접속을 따른다). 일반 대화·도구는 보지 않는다(세션이 없어 DB 도구는 그대로 닫힌다).
+/// 운영이거나 저장소에서 찾을 수 없으면 id 만 싣고(<see cref="AiBoundConnection.Context"/> null) <paramref name="UnsafeBinding"/> 이 참이다. 묶인 접속이 없으면 null.
+/// </param>
+public sealed record AiGeneralScope(
+    AiContext? Context, bool Masking, Guid? ConnectionId = null, bool? SqlDocumentActive = null, bool UnsafeBinding = false, Dbms? Dbms = null, string? Schema = null, AiBoundConnection? Bound = null);
+
+/// <summary>활성 SQL 탭이 묶인, 지금 접속하지 않은 접속(<see cref="AiGeneralScope.Bound"/>).</summary>
+/// <param name="Id">접속 id(위키는 이 접속의 것을 쓴다).</param>
+/// <param name="Context">접속 이름·환경(허용 수준 끔: 세션이 없어 DB 도구를 열지 않는다). 닫아야 하는 접속(운영·찾을 수 없음)이면 null 이고 나머지 값도 쓰지 않는다.</param>
+/// <param name="Masking">이 접속의 가림(<c>AiAccessPolicy.MaskLiterals(접속, 전역 설정, false)</c>).</param>
+/// <param name="Dbms">접속 대상 DBMS 종류. 모르면 null.</param>
+/// <param name="Schema">접속 스키마(접속 사용자를 대문자로). 모르면 null.</param>
+public sealed record AiBoundConnection(Guid Id, AiContext? Context, bool Masking, Dbms? Dbms, string? Schema);
 
 /// <summary>
 /// 일반 대화: 튜닝을 시작하지 않고 대화 창에 쓴 글(과 이미지)을 그대로 AI 에게 보낸다. 튜닝과 같은 드라이버 경로·프로필 선택·이미지 확인·감사를 쓰되,

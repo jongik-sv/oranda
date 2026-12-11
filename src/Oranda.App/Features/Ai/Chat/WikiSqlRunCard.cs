@@ -84,11 +84,18 @@ public static class WikiChatText
     /// <summary>프롬프트에 실은 편집기 탭은 그대로 두고 새 탭에 열었다.</summary>
     public const string BasedOn = "「{0}」 탭의 SQL 은 그대로 두고 새 탭에 열었습니다.";
 
+    /// <summary>가린 대화: 답의 SQL 에 이 대화가 만들지 않은 자리표시가 있어 그대로 두었다({0} = 자리표시들, 사용자 문제 제보 2026-12-11).</summary>
+    public const string UnknownPlaceholders = "답의 SQL 에 모르는 자리표시 {0} 가 있어 그대로 두었습니다. 탭에서 알맞은 값으로 바꾸세요.";
+
+    /// <summary>가린 대화: 답의 SQL 의 자리표시를 되돌리지 못해 받은 그대로 넣었다.</summary>
+    public const string RestoreFailed = "답의 SQL 의 자리표시를 원래 값으로 되돌리지 못해 받은 그대로 넣었습니다. 탭에서 값을 확인하세요.";
+
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         CardTitle, CardRan, CardNotRun, CardTabClosed, BindsUsed, BindsMissing,
         LastTabBindsChanged, LastTabNoMatchingBinds, LastTabClosed, NoLastTab, LastTabRan, LastTabRunStopped, LastTabSameSql, BasedOn,
+        UnknownPlaceholders, RestoreFailed,
     ];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>

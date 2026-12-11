@@ -9,7 +9,9 @@ using Oranda.App.Shell.Settings;
 using Oranda.App.Tests.Features.ConnectionManager;
 using Oranda.App.Tests.Features.SqlEditor;
 using Oranda.App.Tests.Shell.Headless;
+using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Connection;
 using Oranda.Core.Extensibility;
 using Oranda.Core.Sessions;
@@ -276,5 +278,125 @@ public sealed class AiCustomCliClosedBindingTests
         var scope = await rig.Launcher.GeneralContextAsync(CancellationToken.None);
 
         Assert.True(scope.UnsafeBinding);
+    });
+
+    // ---- 사용자 문제 제보 2026-12-11: 앱을 다시 연 직후(탭은 접속에 묶였지만 접속하지 않음) 위키 프롬프트가 「DB: 모름 · 접속 스키마: 모름」 이었다 ----
+
+    private sealed class WikiRunner : IWikiAgentRunner
+    {
+        public List<WikiRunRequest> Requests { get; } = [];
+
+        public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
+        {
+            Requests.Add(request);
+            await Task.Yield();
+            const string answer = "```sql oranda\nSELECT ename FROM EMP\n```";
+            yield return new AiStarted("wiki-s");
+            yield return new AiFinal(answer, null, "wiki-s");
+        }
+    }
+
+    private sealed class YesConsent : IWikiConsentGate
+    {
+        public Task<bool> EnsureConsentAsync(AiWikiEntry entry, CancellationToken ct) => Task.FromResult(true);
+    }
+
+    private static readonly AiWikiEntry BoundWiki = new(
+        Guid.Parse("aaaaaaaa-0000-0000-0000-0000000000b1"), "업무 위키", "/tmp/example-wiki", WikiMode.Index, null, WikiAgentKind.ClaudeCode, "hash-b");
+
+    /// <summary>이 접속에 위키를 켜고(Claude Code 기본 설정) 가짜 실행기·확인을 붙인다.</summary>
+    private static async Task<WikiRunner> UseWikiAsync(Rig rig, Guid connectionId)
+    {
+        var runner = new WikiRunner();
+        rig.Fx.Container.AddInstance<IWikiAgentRunner>(runner);
+        rig.Fx.Container.AddInstance<IWikiConsentGate>(new YesConsent());
+        await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = new AiWikiSettings { Entries = [BoundWiki] }.WithActive(connectionId, BoundWiki.Id) } }); // 그 접속에만(접속 없음 자리는 비움)
+        return runner;
+    }
+
+    private static async Task SendWikiAsync(Rig rig, WikiRunner runner, string text)
+    {
+        rig.Launcher.EnsureChat(rig.Chat);
+        rig.Chat.Draft = text;
+        rig.Chat.SendCommand.Execute(null);
+        await HeadlessHost.WaitUntil(() => runner.Requests.Count > 0 || rig.Driver.Last is not null);
+        await HeadlessHost.WaitUntil(() => !rig.Chat.IsBusy && !rig.Chat.IsRunning);
+        await Task.Delay(30);
+    }
+
+    [Fact]
+    public Task A_closed_development_tab_is_carried_as_the_bound_connection_without_changing_the_general_scope() => Ui.Run(async () =>
+    {
+        using var rig = new Rig();
+        var session = await rig.TabOnAsync("dev", ConnectionEnvironment.Development);
+        await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
+        HeadlessHost.PumpIfOnUiThread();
+
+        var scope = await rig.Launcher.GeneralContextAsync(CancellationToken.None);
+
+        // 일반 대화가 보는 값은 「연결 없음」 그대로
+        Assert.Null(scope.Context);
+        Assert.Null(scope.ConnectionId);
+        Assert.False(scope.Masking);
+        Assert.False(scope.UnsafeBinding);
+        var bound = Assert.IsType<AiBoundConnection>(scope.Bound);
+        Assert.Equal(session.Profile.Id, bound.Id);
+        Assert.Equal(Dbms.Oracle, bound.Dbms);
+        Assert.Equal("SCOTT", bound.Schema);
+        Assert.False(bound.Masking);
+        Assert.Equal(AiAccessLevel.Off, bound.Context!.AccessLevel); // 세션이 없다: DB 도구는 닫힌다
+    });
+
+    [Fact]
+    public Task A_closed_production_tab_is_carried_by_id_only() => Ui.Run(async () =>
+    {
+        using var rig = new Rig();
+        var session = await rig.TabOnAsync("prod", ConnectionEnvironment.Production);
+        await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
+        HeadlessHost.PumpIfOnUiThread();
+
+        var scope = await rig.Launcher.GeneralContextAsync(CancellationToken.None);
+
+        Assert.True(scope.UnsafeBinding);
+        Assert.Null(scope.Context);
+        var bound = Assert.IsType<AiBoundConnection>(scope.Bound);
+        Assert.Equal(session.Profile.Id, bound.Id); // 위키 고르기에만
+        Assert.Null(bound.Context);
+        Assert.Null(bound.Schema);
+    });
+
+    [Fact]
+    public Task A_wiki_question_on_a_closed_development_tab_carries_its_db_schema_and_sql() => Ui.Run(async () =>
+    {
+        using var rig = new Rig();
+        var session = await rig.TabOnAsync("dev", ConnectionEnvironment.Development);
+        var runner = await UseWikiAsync(rig, session.Profile.Id);
+        await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
+        HeadlessHost.PumpIfOnUiThread();
+
+        await SendWikiAsync(rig, runner, "쿼리에 비즈니스 설명을 붙여줘");
+
+        var prompt = Assert.Single(runner.Requests).Prompt;
+        Assert.Null(rig.Driver.Last);
+        Assert.Contains("- DB: Oracle · 접속 스키마: SCOTT", prompt, StringComparison.Ordinal);
+        Assert.Contains("select 1 from dual", prompt, StringComparison.Ordinal);
+        Assert.Contains(rig.Host.Tabs, t => t.Document.Text.Contains("SELECT ename FROM EMP", StringComparison.Ordinal) && t.ConnectionProfileId == session.Profile.Id);
+    });
+
+    [Fact]
+    public Task A_wiki_question_on_a_closed_production_tab_sends_no_sql() => Ui.Run(async () =>
+    {
+        using var rig = new Rig();
+        var session = await rig.TabOnAsync("prod", ConnectionEnvironment.Production);
+        var runner = await UseWikiAsync(rig, session.Profile.Id);
+        await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
+        HeadlessHost.PumpIfOnUiThread();
+
+        await SendWikiAsync(rig, runner, "쿼리에 비즈니스 설명을 붙여줘");
+
+        var prompt = Assert.Single(runner.Requests).Prompt; // 그 접속의 위키(위키 칩이 보이는 것과 같다)
+        Assert.Contains("- DB: 모름 · 접속 스키마: 모름", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("select 1 from dual", prompt, StringComparison.Ordinal);
     });
 }

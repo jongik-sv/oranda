@@ -286,4 +286,53 @@ public sealed class WikiPromptAnswerTests
         Assert.Equal(WikiAnswerKind.Write, result.Kind);
         Assert.Equal(StatementKind.Ddl, result.StatementKind);
     }
+
+    // ---- 사용자 문제 제보 2026-12-11: 가리는 대화는 값을 가린 SQL 을 싣는다 ----
+
+    [Fact]
+    public void A_masked_prompt_labels_the_sql_lists_bind_names_only_and_asks_to_keep_placeholders()
+    {
+        var prompt = WikiPrompt.Build(new WikiPromptInput(
+            WikiMode.Skill, "nl2sql", "q", "Oracle", "SCOTT", "SELECT * FROM EMP WHERE ename = :v1", EditorWholeDocument: true, LastWikiTab: EmpTab,
+            Masked: new WikiPromptMask(":v1", "/*c1*/·--c1")));
+
+        Assert.Contains("- 지금 편집기 SQL(문서 전체, 값은 가림: 따옴표 값·숫자는 자리표시로 바뀜):\n```sql\nSELECT * FROM EMP WHERE ename = :v1\n```", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 직전 위키 SQL(새 탭 「입사자」, 값은 가림: 따옴표 값·숫자는 자리표시로 바뀜):", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 그 탭의 바인드 값: 가림(FR_DD, TO_DD)", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("FR_DD=20261201", prompt, StringComparison.Ordinal); // 지시문의 보기 JSON 이 아니라 탭의 값
+        Assert.Contains("- 위 SQL 의 따옴표 값·숫자는 :v1 꼴 자리표시로 바뀌었다, 주석은 /*c1*/·--c1 꼴 자리표시로 바뀌었다.", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_masked_editor_label_without_other_notes_is_exactly_as_specified()
+    {
+        var prompt = WikiPrompt.BuildFollowUp(new WikiPromptInput(
+            WikiMode.Skill, "nl2sql", "q", null, null, "SELECT :v1 FROM dual", Masked: new WikiPromptMask(":v1")));
+
+        Assert.Contains("- 지금 편집기 SQL(값은 가림: 따옴표 값·숫자는 자리표시로 바뀜):\n", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("주석은", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_masked_prompt_without_any_sql_says_none_and_adds_no_placeholder_line()
+    {
+        var prompt = WikiPrompt.Build(new WikiPromptInput(WikiMode.Skill, "nl2sql", "q", null, null, null, Masked: new WikiPromptMask(":v1")));
+
+        Assert.Contains("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("자리표시로 바뀌었다", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Read_restores_the_sql_block_before_splitting_so_placeholders_are_not_binds()
+    {
+        var answer = "```sql oranda\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :DEPTNO\n```\n```binds oranda\n{\"DEPTNO\":\"10\",\"v1\":\"x\"}\n```";
+
+        var result = WikiAnswer.Read(answer, sql => sql.Replace(":v1", "'EMP'", StringComparison.Ordinal));
+
+        Assert.Equal(WikiAnswerKind.Query, result.Kind);
+        Assert.Equal("SELECT * FROM EMP WHERE ename = 'EMP' AND deptno = :DEPTNO", result.Sql);
+        Assert.Equal(["DEPTNO"], result.BindNames);
+        Assert.Equal("10", result.Binds["DEPTNO"]); // 바인드 블록의 값은 그대로(질문에서 온 값)
+        Assert.False(result.Binds.ContainsKey("v1"));
+    }
 }

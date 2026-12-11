@@ -4,6 +4,7 @@ using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Localization;
 using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Connection;
@@ -11,6 +12,7 @@ using Oranda.Core.Execution;
 using Oranda.Core.Extensibility;
 using Oranda.Core.Settings;
 using Oranda.Core.Text;
+using Oranda.Language.Ai.Literals;
 using Oranda.Language.Ai.Wiki;
 
 namespace Oranda.App.Tests.Features.Ai;
@@ -224,15 +226,20 @@ public class AiWikiChatTests
 
         public List<AiImageSendNotice> TextConfirmed { get; } = [];
 
+        /// <summary>정해 두면 접속 정보로 이 값을 그대로 준다(접속하지 않은 접속에 묶인 탭·닫힌 묶임 등).</summary>
+        public AiGeneralScope? Scope { get; set; }
+
         public AiTuningFlow Flow { get; }
 
-        public Harness()
+        /// <param name="masker">가림 구현(가리는 대화의 편집기 SQL 을 가려 보낸다). null 이면 가림 기능이 없는 흐름.</param>
+        public Harness(ISqlLiteralMasker? masker = null)
         {
             Flow = new AiTuningFlow(
                 Editor, Driver, Chat, (_, _, _) => { },
+                masker: masker,
                 maskRequired: _ => Mask,
                 settings: () => Settings,
-                generalContext: _ => Task.FromResult(new AiGeneralScope(Connection, Mask, ConnectionId, SqlDocumentActive, Dbms: Dbms.Tibero, Schema: "APP_USER")),
+                generalContext: _ => Task.FromResult(Scope ?? new AiGeneralScope(Connection, Mask, ConnectionId, SqlDocumentActive, Dbms: Dbms.Tibero, Schema: "APP_USER")),
                 confirmText: (notice, _) =>
                 {
                     TextConfirmed.Add(notice);
@@ -422,9 +429,9 @@ public class AiWikiChatTests
     }
 
     [Fact]
-    public async Task A_masking_connection_leaves_the_editor_sql_out_and_confirms_the_text()
+    public async Task A_masking_connection_without_a_masker_leaves_the_editor_sql_out_and_confirms_the_text()
     {
-        var h = new Harness { Mask = true };
+        var h = new Harness { Mask = true }; // 가림 기능이 없다: 원래 글을 보내지 않는다(닫힌 쪽)
 
         await h.SendAsync("공장별 반품");
 
@@ -694,7 +701,8 @@ public class AiWikiChatTests
             AiTuningFlow.WikiNotClaudeCodeText, AiTuningFlow.WikiUnavailableText, AiTuningFlow.WikiImagesText, AiTuningFlow.WikiSkillMissingText,
             AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiOpenedText, AiTuningFlow.WikiRanText, AiTuningFlow.WikiRunStoppedText,
             AiTuningFlow.WikiNoConnectionText, AiTuningFlow.WikiWriteOpenedText, AiTuningFlow.WikiMultipleOpenedText, AiTuningFlow.WikiNoSqlText,
-            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, .. WikiChatText.All,
+            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, AiTuningFlow.WikiNotConnectedText, AiTuningFlow.WikiMaskFailedText,
+            .. WikiChatText.All,
             "새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)", // 「실행」 카드 단추 툴팁(AXAML)
         ];
         foreach (var text in texts)
@@ -812,9 +820,9 @@ public class AiWikiChatTests
     }
 
     [Fact]
-    public async Task A_masking_connection_sends_neither_the_last_wiki_tab_nor_its_binds()
+    public async Task A_masking_connection_without_a_masker_sends_neither_the_last_wiki_tab_nor_its_binds()
     {
-        var h = new Harness { Mask = true };
+        var h = new Harness { Mask = true }; // 가림 기능이 없다
         h.Runner.Events = _ => EmpAnswer();
 
         await h.SendAsync("이번 달 입사자");
@@ -988,7 +996,7 @@ public class AiWikiChatTests
         System.Diagnostics.Trace.Listeners.Add(listener);
         try
         {
-            var h = new Harness { Mask = true };
+            var h = new Harness { Mask = true }; // 가리는 대화인데 가림 기능이 없다
             await h.SendAsync("공장별 반품");
 
             var h2 = new Harness { SqlDocumentActive = false };
@@ -1000,7 +1008,7 @@ public class AiWikiChatTests
         }
 
         var wiki = listener.Lines.Where(l => l.Contains("[wiki] editor SQL:", StringComparison.Ordinal)).ToList();
-        Assert.Contains(wiki, l => l.Contains("[wiki] editor SQL: masking", StringComparison.Ordinal));
+        Assert.Contains(wiki, l => l.Contains("[wiki] editor SQL: masker-missing", StringComparison.Ordinal));
         Assert.Contains(wiki, l => l.Contains("[wiki] editor SQL: other-document", StringComparison.Ordinal));
         Assert.DoesNotContain(wiki, l => l.Contains("SELECT", StringComparison.OrdinalIgnoreCase));
     }
@@ -1083,5 +1091,212 @@ public class AiWikiChatTests
         Assert.Empty(h.Tabs.Runs);
         Assert.Empty(h.RunCards);
         Assert.Contains(AiTuningFlow.WikiMultipleOpenedText, h.Texts);
+    }
+
+    // ---- 사용자 문제 제보 2026-12-11: 가리는 대화는 값을 가린 편집기 SQL 을 보내고 답에서 되돌린다 · 접속하지 않은 접속에 묶인 탭 ----
+
+    private const string MaskedSql = "SELECT * FROM EMP WHERE ename = 'EMP' AND deptno = 10";
+
+    private static Harness MaskingHarness()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true };
+        h.Editor.Text = MaskedSql;
+        return h;
+    }
+
+    [Fact]
+    public async Task A_masking_connection_sends_the_editor_sql_masked_and_the_new_tab_gets_the_real_values()
+    {
+        var h = MaskingHarness();
+        h.Runner.Events = _ => FakeRunner.Answer("설명을 붙였습니다.\n```sql oranda\n/* 사원 조회 */\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :v2\n```");
+
+        await h.SendAsync("쿼리에 비즈니스 설명을 붙여줘");
+
+        var prompt = h.Runner.Requests.Single().Prompt;
+        Assert.Contains("- 지금 편집기 SQL(값은 가림: 따옴표 값·숫자는 자리표시로 바뀜):\n```sql\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :v2\n```", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("'EMP'", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("= 10", prompt, StringComparison.Ordinal);
+        Assert.Contains("답의 SQL 에도 자리표시를 바꾸지 말고 그대로 쓰고", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+        Assert.Single(h.TextConfirmed); // 입력 글 확인은 그대로 대화당 한 번
+
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal("/* 사원 조회 */\nSELECT * FROM EMP WHERE ename = 'EMP' AND deptno = 10", opened.Sql);
+        Assert.DoesNotContain(h.Texts, t => t.StartsWith("값이 없는 바인드", StringComparison.Ordinal)); // 자리표시를 바인드로 보지 않았다
+        Assert.Contains(WikiChatText.F(WikiChatText.BasedOn, "SQL 1"), h.Texts);
+    }
+
+    [Fact]
+    public async Task A_follow_up_reuses_the_vault_of_the_wiki_session()
+    {
+        var h = MaskingHarness();
+        h.Runner.Events = request => request.ResumeId is null
+            ? FakeRunner.Answer("```sql oranda\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :v2\n```\n```binds oranda\n{}\n```", "wiki-1")
+            : FakeRunner.Answer("```sql oranda\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :v2 AND job = :v3\n```", "wiki-2");
+
+        await h.SendAsync("이 쿼리 정리해줘");
+
+        // 다른 SQL 탭으로 옮겨 묻는다: 직전 위키 탭은 따로 실리고, 편집기의 새 값은 같은 사전에서 다음 번호를 받는다.
+        h.Editor.TabId = Guid.NewGuid();
+        h.Editor.Title = "SQL 2";
+        h.Editor.Text = "SELECT * FROM EMP WHERE job = 'CLERK'";
+        h.Editor.ConnectionProfileId = ConnectionA;
+        await h.SendAsync("직무 조건도 넣어줘");
+
+        var second = h.Runner.Requests[1];
+        Assert.Equal("wiki-1", second.ResumeId);
+        Assert.Contains("SELECT * FROM EMP WHERE job = :v3", second.Prompt, StringComparison.Ordinal); // 새 사전이면 :v1 이었을 것
+        Assert.Contains("ename = :v1 AND deptno = :v2", second.Prompt, StringComparison.Ordinal); // 직전 위키 SQL 도 같은 자리표시
+        Assert.Contains(", 값은 가림: 따옴표 값·숫자는 자리표시로 바뀜):", second.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("CLERK", second.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("'EMP'", second.Prompt, StringComparison.Ordinal);
+        Assert.Equal("SELECT * FROM EMP WHERE ename = 'EMP' AND deptno = 10 AND job = 'CLERK'", h.Tabs.Opened[1].Sql);
+        Assert.Single(h.TextConfirmed);
+    }
+
+    [Fact]
+    public async Task The_last_wiki_tab_binds_are_sent_by_name_only_in_a_masking_conversation()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true };
+        h.Editor.Text = "SELECT * FROM EMP"; // 값이 없는 글: 탭 SQL 의 첫 값이 :v1 이 된다
+        h.Runner.Events = _ => EmpAnswer();
+
+        await h.SendAsync("이번 달 입사자");
+        await h.SendAsync("다음 달로 바꿔줘");
+
+        var prompt = h.Runner.Requests[1].Prompt;
+        Assert.Contains("- 그 탭의 바인드 값: 가림(FR_DD, TO_DD)", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("20261201", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("'YYYYMMDD'", prompt, StringComparison.Ordinal); // 탭 SQL 의 값도 가렸다
+        Assert.Contains("TO_DATE(:FR_DD, :v1)", prompt, StringComparison.Ordinal); // 진짜 바인드는 그대로
+
+        // 같은 SQL(가린 모양 그대로)에 값만 바꾼 답: 되돌린 SQL 이 직전 탭과 같아 새 탭을 열지 않고 그 탭에 넣는다(위키가 준 값은 그대로).
+        Assert.Equal(EmpSql, Assert.Single(h.Tabs.Opened).Sql);
+        Assert.Equal("20261201", h.Tabs.State[h.Tabs.Opened[0].Id].Binds["FR_DD"]);
+    }
+
+    [Fact]
+    public async Task A_masked_answer_that_keeps_the_masked_sql_with_new_binds_goes_to_the_last_tab()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true };
+        h.Editor.Text = "SELECT * FROM EMP";
+        h.Runner.Events = request => request.ResumeId is null
+            ? EmpAnswer()
+            : FakeRunner.Answer(
+                "```sql oranda\nSELECT ename FROM EMP WHERE hiredate BETWEEN TO_DATE(:FR_DD, :v1) AND TO_DATE(:TO_DD, :v1)\n```\n```binds oranda\n{\"FR_DD\":\"20260101\",\"TO_DD\":\"20260131\"}\n```",
+                "wiki-2");
+
+        await h.SendAsync("이번 달 입사자");
+        await h.SendAsync("올해 1월로 바꿔줘");
+
+        Assert.Single(h.Tabs.Opened); // 되돌리면 직전 탭과 같은 SQL
+        var binds = h.Tabs.State[h.Tabs.Opened[0].Id].Binds;
+        Assert.Equal("20260101", binds["FR_DD"]);
+        Assert.Equal("20260131", binds["TO_DD"]);
+    }
+
+    [Fact]
+    public async Task An_unknown_placeholder_in_the_answer_is_left_as_is_with_a_note()
+    {
+        var h = MaskingHarness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT * FROM EMP WHERE ename = :v1 AND deptno = :v9\n```");
+
+        await h.SendAsync("부서 조건을 바꿔줘");
+
+        Assert.Equal("SELECT * FROM EMP WHERE ename = 'EMP' AND deptno = :v9", Assert.Single(h.Tabs.Opened).Sql);
+        Assert.Contains(WikiChatText.F(WikiChatText.UnknownPlaceholders, ":v9"), h.Texts);
+    }
+
+    [Fact]
+    public async Task An_unclosed_string_is_not_sent_and_says_so()
+    {
+        var h = new Harness(new SqlLiteralMasker()) { Mask = true };
+        h.Editor.Text = "SELECT * FROM EMP WHERE ename = 'EMP";
+
+        await h.SendAsync("이 쿼리 고쳐줘");
+
+        var prompt = h.Runner.Requests.Single().Prompt;
+        Assert.DoesNotContain("ename = ", prompt, StringComparison.Ordinal);
+        Assert.Contains("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+        Assert.Contains(AiTuningFlow.WikiMaskFailedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task A_closed_production_binding_still_sends_no_sql_even_with_a_masker()
+    {
+        var h = new Harness(new SqlLiteralMasker());
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(null, SkillWiki.Id) }; // 접속 없음 자리의 위키
+        h.Scope = new AiGeneralScope(null, Masking: false, UnsafeBinding: true);
+
+        await h.SendAsync("공장별 반품");
+
+        var prompt = h.Runner.Requests.Single().Prompt;
+        Assert.Contains("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("tb_sample", prompt, StringComparison.Ordinal);
+        Assert.Contains("- DB: 모름 · 접속 스키마: 모름", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_closed_binding_with_an_id_uses_that_connections_wiki_but_still_sends_no_sql()
+    {
+        var h = new Harness(new SqlLiteralMasker());
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionB, IndexWiki.Id) };
+        h.Scope = new AiGeneralScope(null, Masking: false, UnsafeBinding: true, Bound: new AiBoundConnection(ConnectionB, null, false, null, null));
+        h.Editor.ConnectionProfileId = ConnectionB;
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT ename FROM EMP\n```");
+
+        await h.SendAsync("사원 이름 조회해줘");
+
+        var request = h.Runner.Requests.Single();
+        Assert.Equal(IndexWiki.Folder, request.Folder);
+        Assert.Contains("- 지금 편집기 SQL: 없음", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("- DB: 모름 · 접속 스키마: 모름", request.Prompt, StringComparison.Ordinal);
+        Assert.Equal(ConnectionB, Assert.Single(h.Tabs.Opened).Connection);
+        Assert.Empty(h.Tabs.Runs);
+    }
+
+    private static AiGeneralScope BoundScope(bool masking) => new(
+        null, Masking: false,
+        Bound: new AiBoundConnection(ConnectionB, new AiContext("DEV-B", ConnectionEnvironment.Development, AiAccessLevel.Off), masking, Dbms.Oracle, "SCOTT"));
+
+    [Fact]
+    public async Task A_tab_bound_to_a_development_connection_that_is_not_connected_uses_that_connection()
+    {
+        var h = new Harness();
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionB, IndexWiki.Id) }; // 접속 A = 스킬 위키, 접속 B = 색인 위키
+        h.Scope = BoundScope(masking: false);
+        h.Editor.ConnectionProfileId = ConnectionB;
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT ename FROM EMP\n```");
+
+        await h.SendAsync("사원 이름 조회해줘");
+
+        var request = h.Runner.Requests.Single();
+        Assert.Equal(IndexWiki.Folder, request.Folder); // 그 접속의 위키
+        Assert.Contains("- DB: Oracle · 접속 스키마: SCOTT", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains(FakeEditor.DefaultSql, request.Prompt, StringComparison.Ordinal);
+        Assert.Empty(h.TextConfirmed);
+
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal(ConnectionB, opened.Connection); // 새 탭은 그 접속으로
+        Assert.Empty(h.Tabs.Runs); // 접속하지 않았다: 스스로 실행하지 않는다(접속 창이 저절로 뜨지 않게)
+        Assert.Contains(AiTuningFlow.WikiNotConnectedText, h.Texts);
+        Assert.Single(h.RunCards);
+    }
+
+    [Fact]
+    public async Task A_masking_tab_bound_to_a_connection_that_is_not_connected_masks_and_confirms_with_its_name()
+    {
+        var h = new Harness(new SqlLiteralMasker());
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionB, SkillWiki.Id) };
+        h.Scope = BoundScope(masking: true);
+        h.Editor.ConnectionProfileId = ConnectionB;
+        h.Editor.Text = MaskedSql;
+
+        await h.SendAsync("쿼리에 비즈니스 설명을 붙여줘");
+
+        var prompt = h.Runner.Requests.Single().Prompt;
+        Assert.Contains("ename = :v1 AND deptno = :v2", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("'EMP'", prompt, StringComparison.Ordinal);
+        Assert.Equal("DEV-B", Assert.Single(h.TextConfirmed).ConnectionName);
     }
 }

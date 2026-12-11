@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Extensibility;
@@ -24,6 +25,8 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// 일반 대화의 드라이버·도구·이어받기 id(<see cref="AiChatViewModel.ResumeId"/>)는 쓰지 않는다: 위키 세션 id 는 이 흐름이 따로 기억한다.
 /// 같은 대화·같은 접속·같은 위키(방식·스킬·index 파일까지)면 답을 받을 때마다 세션을 남겨 다음 보내기가 그 세션을 잇는다(설계 결정 13).
 /// 프롬프트에는 지금 편집기 SQL 과 이 대화에서 위키가 마지막으로 연 탭(지금 글·바인드 값)을 싣고, 바인드 값만 바꾼 답은 그 탭에 넣는다.
+/// 가리는 대화면 그 SQL 의 값을 가려 싣고(바인드 값은 이름만), 답의 SQL 은 같은 사전으로 되돌려 탭에 넣는다(설계 결정 1, 사용자 문제 제보 2026-12-11).
+/// 보이는 접속이 없어도 활성 SQL 탭이 접속하지 않은 운영 아닌 접속에 묶여 있으면 그 접속(<see cref="AiGeneralScope.Bound"/>)의 위키·DB·스키마·가림을 쓴다.
 /// </summary>
 public sealed partial class AiTuningFlow
 {
@@ -75,6 +78,12 @@ public sealed partial class AiTuningFlow
     /// <summary>위키가 되물었다.</summary>
     public const string WikiQuestionText = "위키가 되물었습니다. 답을 보내면 같은 위키 세션에서 이어 갑니다.";
 
+    /// <summary>실행을 바랐지만 탭의 접속이 접속되어 있지 않아 열기만 했다(접속 창이 저절로 뜨지 않게).</summary>
+    public const string WikiNotConnectedText = "접속되어 있지 않아 새 탭에 열기만 했습니다(실행하지 않음). 접속한 뒤 실행하세요.";
+
+    /// <summary>가리는 대화인데 편집기·직전 위키 탭 SQL 의 값을 가리지 못했다(닫히지 않은 문자열 등): 그 SQL 은 빼고 보낸다.</summary>
+    public const string WikiMaskFailedText = "SQL 의 값을 가리지 못해(닫히지 않은 문자열 등) 그 SQL 은 빼고 보냈습니다.";
+
     private WikiSession? _wikiSession; // 이어 갈 위키 세션(설계 결정 13)
     private WikiLastTab? _wikiLastTab; // 이 대화에서 위키가 마지막으로 연 탭(세션이 끊겨도 남는다: 다음 프롬프트에 싣는다)
     private int? _wikiNoticeShown; // 「Claude Code 만」 안내를 보인 대화
@@ -84,7 +93,8 @@ public sealed partial class AiTuningFlow
     /// (<c>Signature</c> 가 접속 id 를 담는다)일 때만 잇는다. 새 대화·접속·위키·방식이 바뀌거나 오류·시간 초과·위키를 끄면 버린다.
     /// </summary>
     /// <param name="AskedQuestion">마지막 답이 되물음이었으면 그 전까지의 질문(실행 의도·탭 제목에 쓴다). 아니면 null.</param>
-    private sealed record WikiSession(AiWikiEntry Wiki, string SessionId, int Generation, string Signature, string? AskedQuestion);
+    /// <param name="Vault">가리는 대화의 리터럴 사전(세션을 이으면 같은 사전을 써 앞 차례의 자리표시도 되돌린다, 세션과 함께 버린다). 가리지 않으면 null.</param>
+    private sealed record WikiSession(AiWikiEntry Wiki, string SessionId, int Generation, string Signature, string? AskedQuestion, LiteralVault? Vault = null);
 
     /// <summary>이 대화(<c>Generation</c>)·접속(<c>Signature</c>)에서 위키가 마지막으로 연 탭.</summary>
     private sealed record WikiLastTab(Guid TabId, string Title, int Generation, string Signature);
@@ -103,6 +113,15 @@ public sealed partial class AiTuningFlow
 
         /// <summary>프롬프트에 SQL 을 실은 편집기 탭의 제목(새 탭을 열면 「그 탭은 그대로 두었다」 고 알린다). 없으면 null.</summary>
         public string? BasedOn { get; init; }
+
+        /// <summary>
+        /// <see cref="ConnectionId"/> 가 지금 접속된 접속이다. 탭이 묶인 접속을 쓰지만 접속하지 않았으면(<see cref="AiGeneralScope.Bound"/>) 거짓:
+        /// 스스로 실행하지 않는다(접속·비밀번호 창이 저절로 뜨지 않게).
+        /// </summary>
+        public bool Connected { get; init; }
+
+        /// <summary>가리는 대화의 리터럴 사전(답의 SQL 을 되돌린다). 가리지 않으면 null.</summary>
+        public LiteralVault? Vault { get; init; }
     }
 
     /// <summary>프롬프트에 실을 편집기 SQL(<see cref="WikiEditorSqlFor"/>).</summary>
@@ -173,7 +192,9 @@ public sealed partial class AiTuningFlow
             try
             {
                 var generation = chat.ConversationGeneration;
-                var scope = generalContext is null ? new AiGeneralScope(null, false) : await generalContext(ct).ConfigureAwait(true);
+                var read = generalContext is null ? new AiGeneralScope(null, false) : await generalContext(ct).ConfigureAwait(true);
+                var connected = read.ConnectionId is not null;
+                var scope = WikiScope(read);
                 if (generation != chat.ConversationGeneration)
                 {
                     turn = null; // 읽는 사이 대화가 바뀌었다
@@ -186,6 +207,7 @@ public sealed partial class AiTuningFlow
                 {
                     _command = null; // 튜닝 없이 보내는 대화다: 앞 명령 대화의 종류가 남지 않게
                     turn = await PrepareWikiAsync(followUp, wiki, scope, generation, ct).ConfigureAwait(true);
+                    turn = turn is null ? null : turn with { Connected = connected };
                 }
             }
             catch
@@ -214,8 +236,22 @@ public sealed partial class AiTuningFlow
     }
 
     /// <summary>
+    /// 위키가 쓸 접속 정보: 보이는 접속이 없고 활성 SQL 탭이 접속하지 않은 운영 아닌 접속에 묶여 있으면(<see cref="AiGeneralScope.Bound"/>) 그 접속의 id·이름·환경·가림·DB·스키마를 쓴다
+    /// (사용자 문제 제보 2026-12-11: 앱을 다시 연 직후 「DB: 모름 · 접속 스키마: 모름」). 묶인 접속은 SQL 탭에서만 나오므로 활성 문서는 SQL 탭이다.
+    /// 닫아야 하는 묶임(운영·찾을 수 없음)은 위키 고르기·새 탭의 접속에만 그 id 를 쓴다(위키 칩이 보이는 위키와 같게): SQL·DB·스키마는 지금처럼 싣지 않는다. 그 밖에는 그대로.
+    /// </summary>
+    private static AiGeneralScope WikiScope(AiGeneralScope scope) => scope switch
+    {
+        { ConnectionId: null, UnsafeBinding: false, Bound: { Context: { } context } bound } =>
+            scope with { Context = context, Masking = bound.Masking, ConnectionId = bound.Id, SqlDocumentActive = true, Dbms = bound.Dbms, Schema = bound.Schema },
+        { ConnectionId: null, UnsafeBinding: true, Bound: { } closed } => scope with { ConnectionId = closed.Id },
+        _ => scope,
+    };
+
+    /// <summary>
     /// 위키 한 차례를 보내도 되는지 확인하고 요청을 만든다. 보내면 안 되면 사유를 남기고 null.
-    /// 가리는 대화(운영·가림 설정, 접속을 알 수 없음)에서는 편집기 문장을 넣지 않는다(설계 결정 1). 같은 대화·접속·위키의 다음 보내기는 앞 세션을 이어 이어 묻기 틀로 보낸다(설계 결정 13).
+    /// 가리는 대화(운영·가림 설정)에서는 편집기 문장을 값을 가려 넣고(설계 결정 1, 사용자 문제 제보 2026-12-11), 닫힌 대화(닫힌 운영 접속에 묶인 탭·접속을 알 수 없음)에서는 넣지 않는다.
+    /// 같은 대화·접속·위키의 다음 보내기는 앞 세션을 이어 이어 묻기 틀로 보낸다(설계 결정 13).
     /// </summary>
     private async Task<WikiTurn?> PrepareWikiAsync(ChatFollowUp followUp, AiWikiEntry wiki, AiGeneralScope scope, int generation, CancellationToken ct)
     {
@@ -243,7 +279,7 @@ public sealed partial class AiTuningFlow
         }
 
         var signature = SignatureOf(scope);
-        var masking = scope.Masking || scope.UnsafeBinding || generalContext is null; // 알 수 없으면 가리는 대화로(닫힌 쪽)
+        var closed = scope.UnsafeBinding || generalContext is null; // 알 수 없으면 아무 SQL 도 싣지 않는다(닫힌 쪽)
 
         // 입력한 글은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다.
         var context = scope.Context ?? new AiContext(null, null, AiAccessLevel.Off);
@@ -281,9 +317,22 @@ public sealed partial class AiTuningFlow
         }
 
         var lastTab = _wikiLastTab is { } last && last.Generation == generation && last.Signature == signature ? last : null;
-        var sent = WikiEditorSqlFor(scope, masking, lastTab);
+        var sent = WikiEditorSqlFor(scope, closed, lastTab);
+        LiteralVault? vault = null;
+        WikiPromptMask? mask = null;
+        if (!closed && scope.Masking)
+        {
+            (sent, vault, mask, var fresh) = MaskWikiSql(sent, session?.Vault);
+            if (fresh && session is not null)
+            {
+                session = null; // 사전을 새로 만들었다(새 SQL 의 진짜 바인드가 앞 사전의 자리표시와 겹침 등): 앞 자리표시와 헷갈리지 않게 새 세션으로
+                _wikiSession = null;
+            }
+        }
+
         var input = new WikiPromptInput(
-            wiki.Mode, wiki.SkillName, followUp.Text, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab);
+            wiki.Mode, wiki.SkillName, followUp.Text, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
+            Masked: mask);
         var prompt = session is null ? WikiPrompt.Build(input) : WikiPrompt.BuildFollowUp(input);
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
@@ -294,22 +343,91 @@ public sealed partial class AiTuningFlow
             AskedQuestion = session?.AskedQuestion,
             LastTab = lastTab,
             BasedOn = sent.BasedOn,
+            Vault = vault,
         };
     }
 
     /// <summary>
-    /// 프롬프트에 실을 편집기 SQL(설계 결정 1·13). 가리는 대화(가림·접속을 알 수 없음·닫힌 접속에 묶인 탭)면 아무것도 싣지 않는다.
+    /// 가리는 대화: 실을 SQL(편집기·직전 위키 탭)의 값과 주석을 일반 대화·튜닝과 같은 가림(<see cref="ISqlLiteralMasker"/>)으로 바꾼다.
+    /// 사전은 이어 가는 세션의 것을 다시 쓰고(앞 차례 답의 자리표시도 되돌리게), 없거나 새 SQL 의 진짜 바인드가 그 접두와 겹치면 새로 만든다(<c>Fresh</c> 참).
+    /// 가림 기능이 없으면 아무 SQL 도 싣지 않고, 가리지 못한 블록은 빼고 알린다(원래 글을 싣지 않는다). 실은 SQL 이 있으면 프롬프트의 자리표시 안내도 돌려준다.
+    /// </summary>
+    private (WikiEditorSql Sent, LiteralVault? Vault, WikiPromptMask? Mask, bool Fresh) MaskWikiSql(WikiEditorSql sent, LiteralVault? kept)
+    {
+        if (masker is null)
+        {
+            TraceWikiSql("masker-missing");
+            return (default, kept, null, false);
+        }
+
+        var texts = string.Join("\n", new[] { sent.EditorSql, sent.LastTab?.Sql }.Where(t => !string.IsNullOrEmpty(t)));
+        var fresh = kept is null || CollidesWithPrefix(texts, kept);
+        LiteralVault vault;
+        try
+        {
+            vault = fresh ? masker.CreateVault(texts) : kept!;
+        }
+#pragma warning disable CA1031 // 사전을 못 만들면 값을 가릴 수 없다: SQL 을 싣지 않는다.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            TraceWikiSql("mask-failed");
+            return (default, null, null, true);
+        }
+
+        var failed = false;
+        var editorSql = sent.EditorSql is { } raw ? MaskOne(raw) : null;
+        var tab = sent.LastTab is { } last && MaskOne(last.Sql) is { } maskedTab ? last with { Sql = maskedTab } : null;
+        if (failed)
+        {
+            TraceWikiSql("mask-failed");
+            chat.AddAssistantText(WikiMaskFailedText);
+        }
+
+        var masked = new WikiEditorSql(editorSql, editorSql is not null && sent.Whole, tab, editorSql is not null ? sent.BasedOn : tab?.Title);
+        var mask = editorSql is null && tab is null
+            ? null
+            : new WikiPromptMask(
+                vault.Placeholder(1),
+                vault.CommentCount > 0 ? LiteralVault.CommentPlaceholder(1, lineComment: false) + "·" + LiteralVault.CommentPlaceholder(1, lineComment: true) : null);
+        return (masked, vault, mask, fresh);
+
+        string? MaskOne(string sql)
+        {
+            try
+            {
+                var result = masker.Mask(sql, vault);
+                if (result.Succeeded)
+                {
+                    vault.RememberStatement(result.Text, sql);
+                    return result.Text;
+                }
+            }
+#pragma warning disable CA1031 // 가림 구현의 어떤 실패든 원래 글을 보내는 쪽으로 이어지면 안 된다: 그 블록을 뺀다.
+            catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+            }
+
+            failed = true;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 프롬프트에 실을 편집기 SQL(설계 결정 1·13, 가리기 전 원래 글). 닫힌 대화(접속을 알 수 없음·닫힌 운영 접속에 묶인 탭)면 아무것도 싣지 않는다.
+    /// 가리는 대화면 부른 쪽이 이 글을 가린다(<see cref="MaskWikiSql"/>).
     /// <list type="bullet">
     /// <item>직전 위키 탭: 이 대화에서 위키가 연 탭이 아직 열려 있고 그 탭의 접속이 지금 접속과 같으면 지금 글과 값을 정한 바인드.</item>
     /// <item>지금 편집기: 활성 문서가 이 접속의 SQL 탭이면 캐럿의 문장, 캐럿에 문장이 없으면 글 전체(「문서 전체」). 활성 탭이 직전 위키 탭이면 한 번만 싣는다.</item>
     /// </list>
     /// 빠뜨린 까닭은 추적 기록에 남긴다(SQL 글은 남기지 않는다): 다음 제보에서 어느 관문이 막았는지 보게.
     /// </summary>
-    private WikiEditorSql WikiEditorSqlFor(AiGeneralScope scope, bool masking, WikiLastTab? lastTab)
+    private WikiEditorSql WikiEditorSqlFor(AiGeneralScope scope, bool closed, WikiLastTab? lastTab)
     {
-        if (masking)
+        if (closed)
         {
-            TraceWikiSql(scope.UnsafeBinding ? "unsafe-binding" : scope.Masking ? "masking" : "no-scope");
+            TraceWikiSql(scope.UnsafeBinding ? "unsafe-binding" : "no-scope");
             return default;
         }
 
@@ -394,7 +512,7 @@ public sealed partial class AiTuningFlow
         _running = cts;
         try
         {
-            var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(turn.Request, cts.Token), question, turn.Wiki, turn.Request, turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록
+            var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(turn.Request, cts.Token), question, turn.Wiki, turn.Request, turn.Vault is not null || turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록(가린 차례: 값 가림)
             await chat.RunAsync(Relay(events, capture, cts.Token), cts.Token).ConfigureAwait(true);
         }
         finally
@@ -408,12 +526,93 @@ public sealed partial class AiTuningFlow
             return;
         }
 
-        var result = WikiAnswer.Read(answer);
+        // 가린 대화: SQL 블록의 자리표시를 나누기 전에 되돌린다(자리표시는 바인드처럼 읽힌다). 바인드 블록의 값은 질문에서 온 값이라 그대로 둔다.
+        var restore = new WikiRestore();
+        var result = WikiAnswer.Read(answer, turn.Vault is { } vault ? sql => RestoreWikiSql(sql, vault, restore) : null);
         _wikiSession = capture.SessionId is { Length: > 0 } session
-            ? new WikiSession(turn.Wiki, session, turn.Generation, turn.Signature, result.Kind == WikiAnswerKind.Question ? question : null)
+            ? new WikiSession(turn.Wiki, session, turn.Generation, turn.Signature, result.Kind == WikiAnswerKind.Question ? question : null, turn.Vault)
             : null;
         await ApplyWikiAnswerAsync(result, turn, question, ct).ConfigureAwait(true);
         chat.ProblemLog.FinishWiki(result.Kind.ToString()); // 문제 보고서 기록: 답 종류와 Oranda 가 한 일
+        if (restore.Unknown.Count > 0)
+        {
+            chat.AddAssistantText(WikiChatText.F(WikiChatText.UnknownPlaceholders, string.Join(", ", restore.Unknown.Distinct(StringComparer.OrdinalIgnoreCase))));
+        }
+        else if (restore.Failed)
+        {
+            chat.AddAssistantText(WikiChatText.L(WikiChatText.RestoreFailed));
+        }
+    }
+
+    /// <summary>답의 SQL 을 되돌린 결과: 사전에 없는 자리표시와 되돌리지 못했는지.</summary>
+    private sealed class WikiRestore
+    {
+        public List<string> Unknown { get; } = [];
+
+        public bool Failed { get; set; }
+    }
+
+    /// <summary>되돌리지 못한 자리표시를 잠시 바꿔 둘 바인드 이름의 머리(끝에 번호와 <c>_</c> 가 붙어 사전의 자리표시 모양이 아니다).</summary>
+    private const string UnknownSentinel = ":oranda_unknown_";
+
+    /// <summary>
+    /// 답의 SQL 블록에서 이 대화의 사전이 만든 자리표시를 원래 값·주석으로 되돌린다(일반 대화·튜닝과 같은 <see cref="ISqlLiteralMasker.Restore"/>).
+    /// 사전에 없는 자리표시(위키가 지어냈다)는 그대로 두고 모은다: 되돌림은 첫 모르는 자리표시에서 멈추므로
+    /// 그 자리표시를 사전 모양이 아닌 이름으로 잠시 바꿔 다시 되돌리고, 끝나면 원래 글로 돌려놓는다. 되돌리다 실패하면 받은 글 그대로(가린 글이라 값이 새지 않는다).
+    /// </summary>
+    private string RestoreWikiSql(string sql, LiteralVault vault, WikiRestore outcome)
+    {
+        if (masker is null)
+        {
+            outcome.Failed = true;
+            return sql;
+        }
+
+        var text = sql;
+        var parked = new List<(string Sentinel, string Original)>();
+        try
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                var restored = masker.Restore(text, vault);
+                if (restored.Succeeded)
+                {
+                    text = restored.Text;
+                    foreach (var (sentinel, original) in parked)
+                    {
+                        text = text.Replace(sentinel, original, StringComparison.Ordinal);
+                    }
+
+                    return text;
+                }
+
+                var placeholder = restored.UnknownPlaceholder!;
+                outcome.Unknown.Add(placeholder);
+                var pattern = new System.Text.RegularExpressions.Regex(
+                    @"(?<![A-Za-z0-9_$#])" + System.Text.RegularExpressions.Regex.Escape(placeholder) + @"(?![A-Za-z0-9_$#])",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                var replaced = pattern.Replace(text, match =>
+                {
+                    var sentinel = UnknownSentinel + parked.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "_";
+                    parked.Add((sentinel, match.Value));
+                    return sentinel;
+                });
+                if (string.Equals(replaced, text, StringComparison.Ordinal))
+                {
+                    break; // 바꿀 곳을 찾지 못했다: 같은 자리에서 다시 멈추지 않게 끝낸다
+                }
+
+                text = replaced;
+            }
+        }
+#pragma warning disable CA1031 // 되돌림이 어떤 이유로 실패해도 받은 글(가린 글) 그대로 넣고 알리기만 한다.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+        }
+
+        outcome.Failed = true;
+        return sql;
     }
 
     /// <summary>차례 머리 한 줄: 「위키 「이름」 · ① /스킬 로 찾는 중…」.</summary>
@@ -536,7 +735,7 @@ public sealed partial class AiTuningFlow
             return; // 쓰기·여러 문장은 실행하지 않는다
         }
 
-        if (!WikiRunIntent.AsksToRun(question) || turn.ConnectionId is null)
+        if (!WikiRunIntent.AsksToRun(question) || turn.ConnectionId is null || !turn.Connected)
         {
             chat.AddCard(RunCard(tabs, last.TabId, last.Title));
             return;
@@ -586,9 +785,10 @@ public sealed partial class AiTuningFlow
         }
 
         var asks = WikiRunIntent.AsksToRun(question);
-        if (!asks || turn.ConnectionId is null)
+        if (!asks || turn.ConnectionId is null || !turn.Connected)
         {
-            chat.AddAssistantText(asks ? WikiNoConnectionText : WikiOpenedText); // 접속 없는 탭은 스스로 실행하지 않는다(접속 고르기 창이 저절로 뜨지 않게)
+            // 접속 없는 탭·접속하지 않은 접속의 탭은 스스로 실행하지 않는다(접속 고르기·비밀번호 창이 저절로 뜨지 않게)
+            chat.AddAssistantText(!asks ? WikiOpenedText : turn.ConnectionId is null ? WikiNoConnectionText : WikiNotConnectedText);
             AddWikiBindNotes(result);
             chat.AddCard(RunCard(tabs, tabId, title));
             return;
