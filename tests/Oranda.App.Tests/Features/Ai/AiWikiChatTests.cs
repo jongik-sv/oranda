@@ -1097,6 +1097,12 @@ public class AiWikiChatTests
 
     private const string MaskedSql = "SELECT * FROM EMP WHERE ename = 'EMP' AND deptno = 10";
 
+    // 서식 인자(TO_DATE 의 둘째 인자 등)·주석은 가림 설정에 따라 가리지 않을 수 있다: 가림을 보는 시험은 보통 값(숫자)만 쓴다.
+    private const string DeptSql = "SELECT ename FROM EMP WHERE deptno = 10 AND hiredate BETWEEN :FR_DD AND :TO_DD";
+
+    private static IReadOnlyList<AiEvent> DeptAnswer(string sql = DeptSql, string from = "20261201", string to = "20261210", string session = "wiki-1") => FakeRunner.Answer(
+        "```sql oranda\n" + sql + "\n```\n```binds oranda\n{\"FR_DD\":\"" + from + "\",\"TO_DD\":\"" + to + "\"}\n```", session);
+
     private static Harness MaskingHarness()
     {
         var h = new Harness(new SqlLiteralMasker()) { Mask = true };
@@ -1159,7 +1165,7 @@ public class AiWikiChatTests
     {
         var h = new Harness(new SqlLiteralMasker()) { Mask = true };
         h.Editor.Text = "SELECT * FROM EMP"; // 값이 없는 글: 탭 SQL 의 첫 값이 :v1 이 된다
-        h.Runner.Events = _ => EmpAnswer();
+        h.Runner.Events = _ => DeptAnswer();
 
         await h.SendAsync("이번 달 입사자");
         await h.SendAsync("다음 달로 바꿔줘");
@@ -1167,11 +1173,11 @@ public class AiWikiChatTests
         var prompt = h.Runner.Requests[1].Prompt;
         Assert.Contains("- 그 탭의 바인드 값: 가림(FR_DD, TO_DD)", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("20261201", prompt, StringComparison.Ordinal);
-        Assert.DoesNotContain("'YYYYMMDD'", prompt, StringComparison.Ordinal); // 탭 SQL 의 값도 가렸다
-        Assert.Contains("TO_DATE(:FR_DD, :v1)", prompt, StringComparison.Ordinal); // 진짜 바인드는 그대로
+        Assert.DoesNotContain("deptno = 10", prompt, StringComparison.Ordinal); // 탭 SQL 의 값도 가렸다
+        Assert.Contains("deptno = :v1 AND hiredate BETWEEN :FR_DD AND :TO_DD", prompt, StringComparison.Ordinal); // 진짜 바인드는 그대로
 
-        // 같은 SQL(가린 모양 그대로)에 값만 바꾼 답: 되돌린 SQL 이 직전 탭과 같아 새 탭을 열지 않고 그 탭에 넣는다(위키가 준 값은 그대로).
-        Assert.Equal(EmpSql, Assert.Single(h.Tabs.Opened).Sql);
+        // 같은 SQL 에 값만 바꾼 답: 직전 탭과 같아 새 탭을 열지 않고 그 탭에 넣는다(위키가 준 값은 그대로).
+        Assert.Equal(DeptSql, Assert.Single(h.Tabs.Opened).Sql);
         Assert.Equal("20261201", h.Tabs.State[h.Tabs.Opened[0].Id].Binds["FR_DD"]);
     }
 
@@ -1181,10 +1187,8 @@ public class AiWikiChatTests
         var h = new Harness(new SqlLiteralMasker()) { Mask = true };
         h.Editor.Text = "SELECT * FROM EMP";
         h.Runner.Events = request => request.ResumeId is null
-            ? EmpAnswer()
-            : FakeRunner.Answer(
-                "```sql oranda\nSELECT ename FROM EMP WHERE hiredate BETWEEN TO_DATE(:FR_DD, :v1) AND TO_DATE(:TO_DD, :v1)\n```\n```binds oranda\n{\"FR_DD\":\"20260101\",\"TO_DD\":\"20260131\"}\n```",
-                "wiki-2");
+            ? DeptAnswer()
+            : DeptAnswer("SELECT ename FROM EMP WHERE deptno = :v1 AND hiredate BETWEEN :FR_DD AND :TO_DD", "20260101", "20260131", "wiki-2");
 
         await h.SendAsync("이번 달 입사자");
         await h.SendAsync("올해 1월로 바꿔줘");
