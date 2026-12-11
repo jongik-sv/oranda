@@ -23,6 +23,9 @@ public enum WikiMenuAction
 
     /// <summary>켜진 위키 지우기.</summary>
     Remove,
+
+    /// <summary>시간 제한…(위키 시간 제한 창, 모든 위키에 같이 적용. 사용자 제보 2026-12-11).</summary>
+    Timeout,
 }
 
 /// <summary>위키 칩 메뉴의 한 줄. 화면은 이 목록을 메뉴 항목으로 옮기기만 한다.</summary>

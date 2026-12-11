@@ -5,7 +5,7 @@ using Oranda.Core.Ai.Wiki;
 namespace Oranda.App.Features.Ai.Chat;
 
 /// <summary>
-/// 입력칸의 위키 칩(설계 2026-12-10-llm-wiki-connection §4): 켜진 위키 이름 또는 「위키 ▾」, 누르면 메뉴(등록한 위키 · 위키 없이 · 위키 붙이기… · 방식 바꾸기 · 이름 바꾸기 · 지우기).
+/// 입력칸의 위키 칩(설계 2026-12-10-llm-wiki-connection §4): 켜진 위키 이름 또는 「위키 ▾」, 누르면 메뉴(등록한 위키 · 위키 없이 · 위키 붙이기… · 방식 바꾸기 · 이름 바꾸기 · 지우기 · 시간 제한).
 /// 위키는 접속마다 고른다(<see cref="AiWikiSettings.ByConnection"/>): 칩은 지금 보이는 접속(<see cref="ConnectionIdProvider"/>)의 위키를 보이고 바꾼다.
 /// 위키 상태는 <see cref="SettingsProvider"/> 의 <c>ai.wiki</c> 를 읽고, 바꾸는 일은 <see cref="Wiki"/>(<see cref="WikiAttachFlow"/>)가 설정에 저장한다.
 /// 위키 실행은 시스템 CLI 의 Claude Code 에서만 되므로 다른 대상이면 칩을 끄고 까닭을 툴팁에 보인다.
@@ -85,6 +85,7 @@ public sealed partial class AiChatViewModel
     /// 칩 메뉴: 등록한 위키(이름, 켜진 것에 체크) · 위키 없이 · 구분선 · 위키 붙이기… · (켜진 위키가 있으면) 방식 바꾸기… · 이름 바꾸기… · 이 위키 지우기.
     /// 방식 바꾸기…는 방식 고르기 창을 다시 여는 것이라 늘 보인다(메뉴를 열 때 폴더를 살피지 않는다; 쓸 수 없는 방식은 창에서 꺼져 보인다).
     /// 같은 폴더를 쓰는 위키가 둘 이상이면 그 줄들에 방식을 작게 덧붙인다(<see cref="WikiMenuChoice.Hint"/>, 설계 결정 16).
+    /// 맨 끝에 구분선과 「시간 제한: N분…」(모든 위키에 같이 적용, 사용자 제보 2026-12-11)이 늘 있다.
     /// </summary>
     public IReadOnlyList<WikiMenuChoice> BuildWikiMenu()
     {
@@ -108,6 +109,8 @@ public sealed partial class AiChatViewModel
             items.Add(new WikiMenuChoice(WikiMenuAction.Remove, WikiText.L(WikiText.MenuRemove), active.Id));
         }
 
+        items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
+        items.Add(new WikiMenuChoice(WikiMenuAction.Timeout, WikiText.F(WikiText.MenuTimeout, WikiText.Timeout(wiki.TimeoutSeconds)), Tip: WikiText.L(WikiText.TimeoutHint)));
         return items;
     }
 
@@ -143,6 +146,9 @@ public sealed partial class AiChatViewModel
                 case WikiMenuAction.Remove when choice.Id is { } id:
                     await flow.RemoveAsync(id, ct).ConfigureAwait(true);
                     break;
+                case WikiMenuAction.Timeout:
+                    await flow.ChooseTimeoutAsync(ct).ConfigureAwait(true);
+                    break;
             }
         }).ConfigureAwait(true);
     }
@@ -158,6 +164,51 @@ public sealed partial class AiChatViewModel
 
         var connection = ConnectionIdProvider();
         await RunWikiAsync(async ct => ShowAttachResult(await flow.AttachAsync(folder, connection, ct).ConfigureAwait(true))).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 진단 카드의 「시간 늘려 다시 보내기」(사용자 제보 2026-12-11): 끊긴 실행의 제한(<paramref name="timedOutSeconds"/>)을 두 배로(10분 이상, 30분까지,
+    /// <see cref="AiWikiSettings.Doubled"/>, 그사이 더 길게 바꿨으면 그 값) 늘려 설정에 저장하고, 같은 질문·이미지·파일을 보내기와 같은 길로 다시 보낸다.
+    /// 끊긴 세션은 쓸 수 없어 흐름이 세션을 버렸으므로 새 위키 세션으로 간다. 지금 접속에 켜진 위키가 없거나 실행 중이면 보내지 않고 알린다(일반 대화로 새지 않게).
+    /// 보냈으면 true.
+    /// </summary>
+    public async Task<bool> RetryWikiAfterTimeoutAsync(ChatFollowUp followUp, int timedOutSeconds)
+    {
+        ArgumentNullException.ThrowIfNull(followUp);
+        if (IsRunning || IsBusy || _wikiBusy)
+        {
+            AddAssistantText(WikiText.L(WikiText.RetryBusy));
+            return false;
+        }
+
+        if (_wiki is not { } flow)
+        {
+            AddAssistantText(WikiText.L(WikiText.NotInstalled));
+            return false;
+        }
+
+        if (!HasActiveWiki)
+        {
+            AddAssistantText(WikiText.L(WikiText.RetryNoWiki));
+            return false;
+        }
+
+        // 그사이 칩·설정에서 더 길게 바꿨으면 그 값을 줄이지 않는다.
+        var seconds = Math.Max(AiWikiSettings.Doubled(timedOutSeconds), WikiSettings.TimeoutSeconds);
+        var saved = false;
+        await RunWikiAsync(async ct =>
+        {
+            await flow.SetTimeoutAsync(seconds, ct).ConfigureAwait(true);
+            saved = true;
+        }).ConfigureAwait(true);
+        if (!saved)
+        {
+            return false; // 저장하지 못했다(RunWikiAsync 가 까닭을 남겼다)
+        }
+
+        AddAssistantText(WikiText.F(WikiText.TimeoutRaised, WikiText.Timeout(seconds)));
+        SubmitFollowUp(followUp);
+        return true;
     }
 
     private void ShowAttachResult(WikiAttachResult result)

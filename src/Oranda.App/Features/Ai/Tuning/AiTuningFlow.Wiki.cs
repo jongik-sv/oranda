@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Oranda.App.Features.Ai.Chat;
+using Oranda.App.Features.Ai.Wiki;
 using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
@@ -571,7 +572,7 @@ public sealed partial class AiTuningFlow
         {
             var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(turn.Request, cts.Token), question, turn.Wiki, turn.Request, turn.Vault is not null || turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록(가린 차례: 값 가림)
             chat.DisplayVault = turn.Vault; // 위키 답 글도 이 세션의 사전이 발급한 자리표시만 되돌려 보인다(화면·복사 전용)
-            await chat.RunAsync(Relay(events, capture, cts.Token), cts.Token).ConfigureAwait(true);
+            await chat.RunAsync(Relay(events, capture, turn.Request.Timeout, cts.Token), cts.Token).ConfigureAwait(true);
         }
         finally
         {
@@ -586,7 +587,17 @@ public sealed partial class AiTuningFlow
             if (capture.Error is { } error && turn.Generation == chat.ConversationGeneration)
             {
                 // 오류·시간 초과: 무엇이 왜 실패했는지 진단 카드로 알린다(사용자 요청 2026-12-11). 멈춤(취소)은 오류가 없어 카드를 남기지 않는다.
-                AddWikiDiagnosis(WikiDiagnosisFor(capture, null, error, turn));
+                // 시간 초과면 카드에 「시간 늘려 다시 보내기」 를 단다(사용자 제보 2026-12-11): 제한을 두 배로 저장하고 같은 질문·첨부를 새 세션으로 다시 보낸다.
+                // 되물음에 답하던 차례면 새 세션에는 앞 질문이 없으므로 처음 질문까지 이은 글로 보낸다.
+                Func<Task<bool>>? retry = null;
+                if (error.Code == WikiTimeoutCode)
+                {
+                    var again = turn.AskedQuestion is null ? followUp : followUp with { Text = question };
+                    var limit = (int)Math.Round(turn.Request.Timeout.TotalSeconds);
+                    retry = () => chat.RetryWikiAfterTimeoutAsync(again, limit);
+                }
+
+                AddWikiDiagnosis(WikiDiagnosisFor(capture, null, error, turn, retry));
             }
 
             return;
@@ -690,7 +701,11 @@ public sealed partial class AiTuningFlow
     /// 실행기의 사건을 대화 창에 넘기면서 세션 id 와 답 전체 글을 따로 받아 둔다. 세션 id 는 대화 창에 넘기지 않는다:
     /// 대화 창의 이어받기 id 는 일반 대화의 것이라, 위키 세션이 들어가면 칩을 끈 뒤 일반 대화가 위키 세션을 이어 받는다.
     /// </summary>
-    private static async IAsyncEnumerable<AiEvent> Relay(IAsyncEnumerable<AiEvent> events, WikiCapture capture, [EnumeratorCancellation] CancellationToken ct = default)
+    /// <remarks>
+    /// 시간 초과 오류(<c>wiki_timeout</c>)는 대화 창에 보일 글만 바꾼다(사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」): 제한을 분으로 적고 늘리는 곳
+    /// (위키 칩 ▾ > 시간 제한 · 설정 > AI > 위키 시간 제한)을 그대로 적는다. 진단·문제 보고서는 실행기가 낸 원래 오류를 쓴다(<see cref="WikiCapture.Error"/>).
+    /// </remarks>
+    private static async IAsyncEnumerable<AiEvent> Relay(IAsyncEnumerable<AiEvent> events, WikiCapture capture, TimeSpan timeout, [EnumeratorCancellation] CancellationToken ct = default)
     {
         await foreach (var e in events.WithCancellation(ct).ConfigureAwait(true))
         {
@@ -725,6 +740,10 @@ public sealed partial class AiTuningFlow
                     }
 
                     yield return e;
+                    break;
+                case AiError { Code: WikiTimeoutCode } timedOut:
+                    capture.Error = timedOut;
+                    yield return timedOut with { Message = WikiText.F(WikiText.TimeoutStopped, WikiText.Timeout((int)Math.Round(timeout.TotalSeconds))) };
                     break;
                 case AiError error:
                     capture.Error = error;
@@ -788,11 +807,14 @@ public sealed partial class AiTuningFlow
     /// 이 차례의 도구 발췌·답·오류에서 실행 문제를 찾아 진단 카드를 만든다(<see cref="WikiRunDiagnosis"/>). 찾은 문제가 없으면 null.
     /// 카드의 화면 글은 이 차례의 사전으로 자리표시를 되돌려 보인다(가리는 대화, 화면 전용).
     /// </summary>
-    private WikiDiagnosisCard? WikiDiagnosisFor(WikiCapture capture, string? answer, AiError? error, WikiTurn turn)
+    private WikiDiagnosisCard? WikiDiagnosisFor(WikiCapture capture, string? answer, AiError? error, WikiTurn turn, Func<Task<bool>>? retry = null)
     {
         var problems = WikiRunDiagnosis.Diagnose(capture.Tools, answer, error);
-        return problems.Count == 0 ? null : new WikiDiagnosisCard(problems, turn.Vault, chat.RequestProblemReport);
+        return problems.Count == 0 ? null : new WikiDiagnosisCard(problems, turn.Vault, chat.RequestProblemReport, retry);
     }
+
+    /// <summary>위키 실행기의 시간 초과 오류 코드.</summary>
+    private const string WikiTimeoutCode = "wiki_timeout";
 
     /// <summary>진단 카드를 대화 창에 남기고 문제 보고서 기록(이 차례의 진단 줄)에도 적는다.</summary>
     private void AddWikiDiagnosis(WikiDiagnosisCard? card)

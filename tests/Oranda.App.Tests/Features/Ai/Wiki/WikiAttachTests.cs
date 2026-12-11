@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Localization;
@@ -76,6 +77,17 @@ public class WikiAttachTests
             RenameRequests.Add(request);
             return Task.FromResult(Rename(request));
         }
+
+        /// <summary>시간 제한 창의 답(지금 값(초) → 고른 값(초), null = 취소).</summary>
+        public Func<int, int?> Timeout { get; set; } = _ => null;
+
+        public List<int> TimeoutRequests { get; } = [];
+
+        public Task<int?> ChooseTimeoutAsync(int currentSeconds, CancellationToken ct)
+        {
+            TimeoutRequests.Add(currentSeconds);
+            return Task.FromResult(Timeout(currentSeconds));
+        }
     }
 
     private sealed record Rig(WikiAttachFlow Flow, FakeScanner Scanner, FakeDialogs Dialogs, SettingsService Settings, AiChatViewModel Vm)
@@ -129,7 +141,8 @@ public class WikiAttachTests
         Assert.True(rig.Vm.HasActiveWiki);
         var menu = rig.Vm.BuildWikiMenu();
         Assert.Equal(
-            [WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove],
+            [WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove,
+             WikiMenuAction.Separator, WikiMenuAction.Timeout],
             menu.Select(c => c.Action));
         Assert.True(menu[0].IsChecked);
         Assert.Equal("sample-wiki · sql", menu[0].Header);
@@ -149,6 +162,97 @@ public class WikiAttachTests
         await rig.Vm.RunWikiMenuAsync(menu[0]);
         Assert.Equal(rig.Wiki.Entries[0].Id, rig.Wiki.ActiveId);
     }
+
+    // ---- 시간 제한(사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」) ----------------------------------
+
+    [Fact]
+    public void The_menu_always_ends_with_the_time_limit_showing_the_current_value()
+    {
+        var rig = Make();
+        var menu = rig.Vm.BuildWikiMenu();
+        Assert.Equal([WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.Separator, WikiMenuAction.Timeout], menu.Select(c => c.Action));
+        Assert.Equal("시간 제한: 10분…", menu[^1].Header); // 새 기본값 600초
+
+        var odd = Make(new AiSettings { Wiki = new AiWikiSettings { TimeoutSeconds = 90 } });
+        Assert.Equal("시간 제한: 1분 30초…", odd.Vm.BuildWikiMenu()[^1].Header);
+    }
+
+    [Fact]
+    public async Task The_time_limit_item_opens_the_dialog_with_the_current_value_and_saves_the_choice()
+    {
+        var rig = Make();
+        rig.Dialogs.Timeout = _ => 1200;
+
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Timeout));
+
+        Assert.Equal([600], rig.Dialogs.TimeoutRequests);
+        Assert.Equal(1200, rig.Wiki.TimeoutSeconds);
+        Assert.Equal("시간 제한: 20분…", rig.Vm.BuildWikiMenu()[^1].Header);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_time_limit_dialog_keeps_the_value()
+    {
+        var rig = Make(new AiSettings { Wiki = new AiWikiSettings { TimeoutSeconds = 300 } });
+
+        await rig.Vm.RunWikiMenuAsync(rig.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.Timeout));
+
+        Assert.Equal([300], rig.Dialogs.TimeoutRequests);
+        Assert.Equal(300, rig.Wiki.TimeoutSeconds);
+    }
+
+    [Fact]
+    public void The_time_limit_dialog_has_presets_and_accepts_whole_minutes_from_1_to_30()
+    {
+        var vm = new WikiTimeoutDialogViewModel(600);
+        Assert.Equal(10m, vm.Minutes);
+        Assert.Equal(["3분", "5분", "10분", "20분", "30분"], vm.Presets.Select(p => p.Label));
+
+        vm.Presets[0].Pick.Execute(null);
+        Assert.Equal(3m, vm.Minutes);
+        Assert.Equal(180, vm.Seconds);
+
+        int? closed = -1;
+        vm.CloseRequested += (_, seconds) => closed = seconds;
+        foreach (var bad in new decimal?[] { null, 0m, 31m, 2.5m })
+        {
+            vm.Minutes = bad;
+            Assert.Null(vm.Seconds);
+            Assert.True(vm.HasError);
+            Assert.False(vm.ConfirmCommand.CanExecute(null));
+        }
+
+        vm.Minutes = 30m;
+        Assert.False(vm.HasError);
+        vm.ConfirmCommand.Execute(null);
+        Assert.Equal(1800, closed);
+
+        vm.CancelCommand.Execute(null);
+        Assert.Null(closed);
+
+        Assert.Equal(2m, new WikiTimeoutDialogViewModel(90).Minutes); // 분으로 나누어떨어지지 않으면 올린다
+        Assert.Equal(1m, new WikiTimeoutDialogViewModel(30).Minutes);
+    }
+
+    [Fact]
+    public Task The_time_limit_dialog_renders_its_presets_and_minutes_box() => HeadlessHost.Run(async () =>
+    {
+        var model = new WikiTimeoutDialogViewModel(600);
+        var dialog = new WikiTimeoutDialog { DataContext = model };
+        dialog.Show();
+        await Task.Yield();
+        HeadlessHost.Settle(dialog);
+
+        var box = dialog.FindControl<NumericUpDown>("MinutesBox")!;
+        Assert.Equal(10m, box.Value);
+        var presets = dialog.GetVisualDescendants().OfType<Button>().Where(b => b.Content is string text && text.EndsWith('분')).ToList();
+        Assert.Equal(["3분", "5분", "10분", "20분", "30분"], presets.Select(b => (string)b.Content!));
+
+        presets[3].Command!.Execute(null); // 20분
+        await HeadlessHost.WaitUntil(() => box.Value == 20m);
+        Assert.Equal(1200, model.Seconds);
+        dialog.Close();
+    });
 
     [Fact]
     public async Task Switch_mode_is_offered_for_the_active_wiki_without_scanning_and_remove_turns_the_chip_off()

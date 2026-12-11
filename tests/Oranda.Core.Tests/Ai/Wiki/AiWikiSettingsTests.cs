@@ -112,6 +112,70 @@ public class AiWikiSettingsTests
         Assert.Equal(expected, wiki.TimeoutSeconds);
     }
 
+    // ---- 사용자 제보 2026-12-11: 기본값 180 → 600초, 옛 판이 적은 180 은 새 기본값으로 ----
+
+    [Fact]
+    public void The_default_is_ten_minutes()
+    {
+        Assert.Equal(600, AiWikiSettings.DefaultTimeoutSeconds);
+        Assert.Equal(600, new AiWikiSettings().TimeoutSeconds);
+    }
+
+    [Fact]
+    public void An_old_file_with_the_old_default_180_reads_as_the_new_default()
+    {
+        // 옛 판은 이 섹션을 쓸 때마다 timeoutSeconds 를 적었다(표시 없음): 180 은 옛 기본값이다.
+        Assert.Equal(600, Read(Wrap("""{ "timeoutSeconds": 180 }""")).Ai.Wiki.TimeoutSeconds);
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(300)]
+    [InlineData(1200)]
+    [InlineData(1800)]
+    public void An_old_file_keeps_values_other_than_180(int seconds)
+    {
+        Assert.Equal(seconds, Read(Wrap($$"""{ "timeoutSeconds": {{seconds}} }""")).Ai.Wiki.TimeoutSeconds);
+    }
+
+    [Theory]
+    [InlineData("""{ "timeoutSeconds": 180, "timeoutVersion": 2 }""")]
+    [InlineData("""{ "timeoutVersion": 2, "timeoutSeconds": 180 }""")]
+    public void A_new_file_keeps_a_chosen_three_minutes(string wiki)
+    {
+        Assert.Equal(180, Read(Wrap(wiki)).Ai.Wiki.TimeoutSeconds);
+    }
+
+    [Fact]
+    public void Writing_marks_the_value_so_three_minutes_round_trips()
+    {
+        var json = JsonSerializer.Serialize(new AppSettings { Ai = new AiSettings { Wiki = new AiWikiSettings { TimeoutSeconds = 180 } } }, OrandaJsonContext.Default.AppSettings);
+
+        Assert.Contains("\"timeoutSeconds\": 180", json, StringComparison.Ordinal);
+        Assert.Contains("\"timeoutVersion\": 2", json, StringComparison.Ordinal);
+        Assert.Equal(180, Read(json).Ai.Wiki.TimeoutSeconds);
+    }
+
+    [Theory]
+    [InlineData("""{ "timeoutSeconds": 5, "timeoutVersion": 2 }""", 30)]
+    [InlineData("""{ "timeoutSeconds": 99999, "timeoutVersion": 2 }""", 1800)]
+    [InlineData("""{ "timeoutSeconds": 180, "timeoutVersion": "x" }""", 600)]
+    public void The_marker_does_not_change_the_clamp(string wiki, int expected)
+    {
+        Assert.Equal(expected, Read(Wrap(wiki)).Ai.Wiki.TimeoutSeconds);
+    }
+
+    [Theory]
+    [InlineData(30, 600)]
+    [InlineData(180, 600)]
+    [InlineData(600, 1200)]
+    [InlineData(1200, 1800)]
+    [InlineData(1800, 1800)]
+    public void Doubling_is_at_least_ten_minutes_and_at_most_thirty(int seconds, int expected)
+    {
+        Assert.Equal(expected, AiWikiSettings.Doubled(seconds));
+    }
+
     [Fact]
     public void Settings_with_different_wiki_values_are_not_equal()
     {

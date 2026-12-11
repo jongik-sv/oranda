@@ -41,4 +41,10 @@ public sealed class WikiDialogs(IServiceProvider services) : IWikiDialogs
         ct.ThrowIfCancellationRequested();
         return Owner is { } owner ? await WikiNameDialog.ShowAsync(owner, request).ConfigureAwait(true) : null;
     }
+
+    public async Task<int?> ChooseTimeoutAsync(int currentSeconds, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Owner is { } owner ? await WikiTimeoutDialog.ShowAsync(owner, currentSeconds).ConfigureAwait(true) : null;
+    }
 }

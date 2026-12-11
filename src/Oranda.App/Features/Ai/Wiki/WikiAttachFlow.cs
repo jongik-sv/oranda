@@ -246,6 +246,31 @@ public sealed class WikiAttachFlow
         return string.Equals(name, entry.Name, StringComparison.Ordinal) || await SaveNameAsync(id, name, ct).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// 「시간 제한: N분…」(사용자 제보 2026-12-11): 위키 시간 제한 창을 지금 값으로 띄워 고른 값을 저장한다. 저장했으면(같은 값이면 그대로) true, 취소면 false.
+    /// </summary>
+    public async Task<bool> ChooseTimeoutAsync(CancellationToken ct)
+    {
+        if (await _dialogs.ChooseTimeoutAsync(Current.TimeoutSeconds, ct).ConfigureAwait(true) is not { } seconds)
+        {
+            return false;
+        }
+
+        if (seconds != Current.TimeoutSeconds)
+        {
+            await SetTimeoutAsync(seconds, ct).ConfigureAwait(true);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 위키 시간 제한(초)을 저장한다. <see cref="AiWikiSettings.MinTimeoutSeconds"/>..<see cref="AiWikiSettings.MaxTimeoutSeconds"/> 로 자른다.
+    /// 칩 메뉴의 시간 제한 창과 진단 카드의 「시간 늘려 다시 보내기」 가 쓴다(설정 창은 자기 저장 길로 같은 칸을 쓴다).
+    /// </summary>
+    public Task SetTimeoutAsync(int seconds, CancellationToken ct) =>
+        UpdateWikiAsync(wiki => wiki with { TimeoutSeconds = Math.Clamp(seconds, AiWikiSettings.MinTimeoutSeconds, AiWikiSettings.MaxTimeoutSeconds) }, ct);
+
     private async Task<bool> SaveNameAsync(Guid id, string name, CancellationToken ct)
     {
         var found = false;

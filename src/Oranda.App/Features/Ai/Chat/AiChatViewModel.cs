@@ -898,6 +898,28 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
         FollowUpRequested?.Invoke(this, followUp);
     }
 
+    /// <summary>
+    /// 입력칸을 거치지 않고 이어 말하기 하나를 보내기와 같은 길로 넘긴다(대화를 가진 흐름 또는 <see cref="FollowUpRequested"/>).
+    /// 진단 카드의 「시간 늘려 다시 보내기」 가 같은 질문을 다시 보낼 때 쓴다. 입력칸·첨부는 건드리지 않는다.
+    /// </summary>
+    internal void SubmitFollowUp(ChatFollowUp followUp)
+    {
+        ArgumentNullException.ThrowIfNull(followUp);
+        if (Owner is { } owner)
+        {
+            _ = SendToOwnerAsync(owner, followUp);
+            return;
+        }
+
+        if (FollowUpRequested is null)
+        {
+            AddAssistantText("AI 연결이 아직 준비되지 않아 보내지 못했습니다. 잠시 뒤 다시 보내세요.");
+            return;
+        }
+
+        FollowUpRequested.Invoke(this, followUp);
+    }
+
     /// <summary>대화를 가진 흐름에 이어 말하기를 넘긴다. 예외는 밖으로 내지 않고 대화 창에 고정 글로 알린다(이벤트 처리기와 같은 규칙).</summary>
     private async Task SendToOwnerAsync(IAiChatConversation owner, ChatFollowUp followUp)
     {

@@ -216,6 +216,11 @@ public class AiWikiChatTests
 
         public AiSettings Settings { get; set; } = ClaudeCode(SkillWiki);
 
+        /// <summary>정해 두면 흐름·대화 창이 이 설정(저장소의 지금 값)을 읽는다. 없으면 <see cref="Settings"/>.</summary>
+        public Func<AiSettings>? Live { get; set; }
+
+        private AiSettings Current => Live?.Invoke() ?? Settings;
+
         public bool Mask { get; set; }
 
         public bool? SqlDocumentActive { get; set; } = true;
@@ -245,7 +250,7 @@ public class AiWikiChatTests
                 Editor, Driver, Chat, (_, _, _) => { },
                 masker: masker,
                 maskRequired: _ => Mask,
-                settings: () => Settings,
+                settings: () => Current,
                 generalContext: _ => Task.FromResult(Scope ?? new AiGeneralScope(Connection, Mask, ConnectionId, SqlDocumentActive, Dbms: Dbms.Tibero, Schema: "APP_USER")),
                 confirmText: (notice, _) =>
                 {
@@ -265,7 +270,7 @@ public class AiWikiChatTests
                     ImagesAudited.Add(notice);
                     return Task.CompletedTask;
                 });
-            Chat.SettingsProvider = () => Settings;
+            Chat.SettingsProvider = () => Current;
             Flow.Attach();
             Tabs.Opening = (id, title, sql, connection) =>
             {
@@ -744,6 +749,10 @@ public class AiWikiChatTests
             AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, AiTuningFlow.WikiNotConnectedText, AiTuningFlow.WikiMaskFailedText,
             AiTuningFlow.WikiBindsCarriedText,
             .. WikiChatText.All,
+            .. WikiDiagnosisText.All,
+            Oranda.App.Features.Ai.Wiki.WikiText.TimeoutStopped, Oranda.App.Features.Ai.Wiki.WikiText.TimeoutRaised,
+            Oranda.App.Features.Ai.Wiki.WikiText.RetryNoWiki, Oranda.App.Features.Ai.Wiki.WikiText.RetryBusy,
+            "시간 늘려 다시 보내기", "위키 시간 제한(분)", // AXAML
             "새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)", // 「실행」 카드 단추 툴팁(AXAML)
         ];
         foreach (var text in texts)
@@ -1705,5 +1714,190 @@ public class AiWikiChatTests
         var prompt = h.Runner.Requests.Single().Prompt;
         Assert.Contains("값은 가림", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("ename = :v1 AND", prompt, StringComparison.Ordinal); // 편집기 SQL 은 :v 가 아닌 접두로 가렸다
+    }
+
+    // ---- 시간 제한(사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」) ----
+
+    private const string Places = "위키 칩 ▾ > 시간 제한 또는 설정 > AI > 위키 시간 제한";
+
+    private static AiError Timeout(int seconds) => new($"위키 실행이 제한 시간({seconds}초) 안에 끝나지 않아 중단했습니다.", "wiki_timeout");
+
+    private sealed class NoScanner : Oranda.Core.Ai.Wiki.IWikiFolderScanner
+    {
+        public WikiFolderScan Scan(string folder) => new(folder, [], []);
+    }
+
+    private sealed class NoDialogs : Oranda.App.Features.Ai.Wiki.IWikiDialogs
+    {
+        public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<Oranda.App.Features.Ai.Wiki.WikiMethodChoice?> ChooseMethodAsync(Oranda.App.Features.Ai.Wiki.WikiMethodRequest request, CancellationToken ct) =>
+            Task.FromResult<Oranda.App.Features.Ai.Wiki.WikiMethodChoice?>(null);
+
+        public Task<bool> ConfirmAsync(Oranda.App.Features.Ai.Wiki.WikiConsentRequest request, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<string?> RenameAsync(Oranda.App.Features.Ai.Wiki.WikiRenameRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<int?> ChooseTimeoutAsync(int currentSeconds, CancellationToken ct) => Task.FromResult<int?>(null);
+    }
+
+    /// <summary>앱처럼 설정을 저장소(메모리)에 두고, 대화 창에 위키 붙이기 흐름을 잇는다(「시간 늘려 다시 보내기」 가 저장하는 곳).</summary>
+    private static Oranda.App.Shell.Settings.SettingsService UseStore(Harness h)
+    {
+        var store = new Oranda.Testing.InMemorySettingsStore { Current = new AppSettings { Ai = h.Settings } };
+        var settings = new Oranda.App.Shell.Settings.SettingsService(store);
+        settings.LoadAsync().GetAwaiter().GetResult();
+        h.Live = () => settings.Current.Ai;
+        h.Chat.ConnectionIdProvider = () => h.ConnectionId;
+        h.Chat.Wiki = new Oranda.App.Features.Ai.Wiki.WikiAttachFlow(new NoScanner(), settings, new NoDialogs());
+        return settings;
+    }
+
+    private static async Task SettleAsync(Harness h)
+    {
+        await Task.Delay(10);
+        while (h.Chat.IsRunning || h.Flow.IsRunning || h.Chat.IsBusy)
+        {
+            await Task.Delay(5);
+        }
+
+        await Task.Delay(20);
+    }
+
+    private static WikiDiagnosisCard DiagnosisCard(Harness h) =>
+        h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiDiagnosisCard>().Last();
+
+    [Fact]
+    public async Task The_timeout_line_and_card_name_where_to_raise_the_limit()
+    {
+        var h = new Harness { Settings = ClaudeCode(SkillWiki, timeoutSeconds: 600) };
+        h.Runner.Events = _ => [new AiStarted("wiki-e"), Timeout(600)];
+
+        await h.SendAsync("공장별 반품");
+
+        Assert.Contains("오류: 위키 실행이 제한 시간(10분) 안에 끝나지 않아 중단했습니다. " + Places + "에서 늘릴 수 있습니다.", h.Texts);
+        var card = DiagnosisCard(h);
+        var item = Assert.Single(card.Items);
+        Assert.Contains(Places, item.Headline, StringComparison.Ordinal);
+        Assert.Contains("시간 늘려 다시 보내기", item.Headline, StringComparison.Ordinal);
+        Assert.Contains(Places, item.Who, StringComparison.Ordinal);
+        Assert.Contains("위키 실행이 제한 시간(600초)", item.What, StringComparison.Ordinal); // 무엇: 은 실행기가 낸 원래 오류 줄
+        Assert.True(card.CanRetry);
+        Assert.True(card.OpenReportCommand.CanExecute(null)); // 「문제 보고서 저장…」 은 그대로
+    }
+
+    [Fact]
+    public async Task A_non_timeout_error_card_has_no_retry_button()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => [new AiStarted("wiki-e"), new AiError("Not logged in · Please run /login", "cli_not_logged_in")];
+
+        await h.SendAsync("공장별 반품");
+
+        var card = DiagnosisCard(h);
+        Assert.Equal(WikiProblemKind.NotLoggedIn, Assert.Single(card.Problems).Kind);
+        Assert.False(card.CanRetry);
+        Assert.False(card.RetryCommand.CanExecute(null));
+
+        Assert.False(new WikiDiagnosisCard([new WikiProblem(WikiProblemKind.Timeout, "x", "x", "x")], null, () => { }).CanRetry);
+    }
+
+    [Fact]
+    public async Task Retry_doubles_and_saves_the_limit_and_resends_the_same_question_and_files_in_a_new_session()
+    {
+        var h = new Harness { Settings = ClaudeCode(SkillWiki, timeoutSeconds: 600) };
+        var settings = UseStore(h);
+        h.Runner.Events = request => h.Runner.Requests.Count switch
+        {
+            1 => EmpAnswer("wiki-1"),
+            2 => [new AiStarted("wiki-2"), Timeout(600)],
+            _ => EmpAnswer("wiki-3"),
+        };
+
+        await h.SendAsync("이번 달 입사자"); // 새 세션 wiki-1
+        await h.SendWithFilesAsync("다음 달도", SqlFile()); // 그 세션을 이어 가다 시간 초과
+        await SettleAsync(h);
+        Assert.Equal("wiki-1", h.Runner.Requests[1].ResumeId);
+        Assert.DoesNotContain("/nl2sql", h.Runner.Requests[1].Prompt, StringComparison.Ordinal); // 이어 묻기 틀
+
+        var card = DiagnosisCard(h);
+        await card.RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+
+        Assert.Equal(3, h.Runner.Requests.Count);
+        var retry = h.Runner.Requests[2];
+        Assert.Null(retry.ResumeId); // 끊긴 세션은 쓰지 않는다
+        Assert.StartsWith("/nl2sql 다음 달도", retry.Prompt, StringComparison.Ordinal); // 새 세션의 처음 틀
+        Assert.Equal(TimeSpan.FromMinutes(20), retry.Timeout);
+        Assert.Equal("query.sql", Assert.Single(retry.Files!).Name);
+        Assert.Equal(1200, settings.Current.Ai.Wiki.TimeoutSeconds);
+        Assert.Contains("위키 시간 제한을 20분(으)로 늘려 저장하고 같은 질문을 새 위키 세션으로 다시 보냅니다.", h.Texts);
+        Assert.False(card.RetryCommand.CanExecute(null)); // 한 번만
+    }
+
+    [Fact]
+    public async Task Retry_from_a_short_limit_goes_to_at_least_ten_minutes_and_never_past_thirty()
+    {
+        var h = new Harness { Settings = ClaudeCode(SkillWiki, timeoutSeconds: 120) };
+        var settings = UseStore(h);
+        h.Runner.Events = request => request.Timeout.TotalSeconds < 1800 ? [new AiStarted("wiki-e"), Timeout((int)request.Timeout.TotalSeconds)] : EmpAnswer("wiki-ok");
+
+        await h.SendAsync("공장별 반품");
+        await DiagnosisCard(h).RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+        Assert.Equal(600, settings.Current.Ai.Wiki.TimeoutSeconds);
+        Assert.Equal(TimeSpan.FromMinutes(10), h.Runner.Requests[1].Timeout);
+
+        await DiagnosisCard(h).RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+        await DiagnosisCard(h).RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+        Assert.Equal(1800, settings.Current.Ai.Wiki.TimeoutSeconds);
+        Assert.Equal(TimeSpan.FromMinutes(30), h.Runner.Requests[^1].Timeout);
+        Assert.All(h.Runner.Requests.Skip(1), r => Assert.StartsWith("/nl2sql 공장별 반품", r.Prompt, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Retry_does_not_fall_back_to_the_general_chat_when_the_wiki_was_turned_off()
+    {
+        var h = new Harness { Settings = ClaudeCode(SkillWiki, timeoutSeconds: 600) };
+        var settings = UseStore(h);
+        h.Runner.Events = _ => [new AiStarted("wiki-e"), Timeout(600)];
+        await h.SendAsync("공장별 반품");
+
+        await settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki.WithActive(ConnectionA, null) } });
+        await DiagnosisCard(h).RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+
+        Assert.Single(h.Runner.Requests);
+        Assert.Empty(h.Driver.Requests);
+        Assert.Equal(600, settings.Current.Ai.Wiki.TimeoutSeconds);
+        Assert.Contains(Oranda.App.Features.Ai.Wiki.WikiText.RetryNoWiki, h.Texts);
+        Assert.True(DiagnosisCard(h).RetryCommand.CanExecute(null)); // 보내지 않았으니 다시 누를 수 있다
+
+        // 위키를 다시 켜면 누를 수 있고, 보낸 뒤에는 꺼진다.
+        await settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki.WithActive(ConnectionA, SkillWiki.Id) } });
+        var card = DiagnosisCard(h);
+        await card.RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+        Assert.Equal(2, h.Runner.Requests.Count);
+        Assert.Null(h.Runner.Requests[1].ResumeId);
+        Assert.False(card.RetryCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Retry_never_lowers_a_limit_raised_in_the_meantime()
+    {
+        var h = new Harness { Settings = ClaudeCode(SkillWiki, timeoutSeconds: 600) };
+        var settings = UseStore(h);
+        h.Runner.Events = request => h.Runner.Requests.Count == 1 ? [new AiStarted("wiki-e"), Timeout(600)] : EmpAnswer("wiki-ok");
+        await h.SendAsync("공장별 반품");
+
+        await settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki with { TimeoutSeconds = 1800 } } }); // 칩에서 30분으로
+        await DiagnosisCard(h).RetryCommand.ExecuteAsync(null);
+        await SettleAsync(h);
+
+        Assert.Equal(1800, settings.Current.Ai.Wiki.TimeoutSeconds); // 두 배(20분)로 줄이지 않는다
+        Assert.Equal(TimeSpan.FromMinutes(30), h.Runner.Requests[1].Timeout);
     }
 }

@@ -168,8 +168,25 @@ public sealed record AiWikiEntry(Guid Id, string Name, string Folder, WikiMode M
 /// <summary>위키 연결 설정(<c>ai.wiki</c>). 키가 없는 옛 파일 = 기본값.</summary>
 public sealed record AiWikiSettings
 {
-    /// <summary>시간 제한 기본값(초, 설계 결정 4).</summary>
-    public const int DefaultTimeoutSeconds = 180;
+    /// <summary>
+    /// 시간 제한 기본값(초, 설계 결정 4). 3분(180초)이던 것을 사용자 제보(2026-12-11: nl2sql DML 실행이 180초에 끊김)로 10분(600초)으로 올렸다.
+    /// 옛 기본값 180 이 적힌 파일은 새 기본값으로 읽는다(<see cref="TolerantAiWikiSettingsConverter"/> 의 옮기기).
+    /// </summary>
+    public const int DefaultTimeoutSeconds = 600;
+
+    /// <summary>옛 기본값(초). 판독기가 옮기기 표시가 없는 파일의 이 값을 <see cref="DefaultTimeoutSeconds"/> 로 읽는다.</summary>
+    public const int LegacyDefaultTimeoutSeconds = 180;
+
+    /// <summary>시간 제한 하한(초).</summary>
+    public const int MinTimeoutSeconds = 30;
+
+    /// <summary>시간 제한 상한(초, 30분).</summary>
+    public const int MaxTimeoutSeconds = 1800;
+
+    /// <summary>
+    /// 「시간 늘려 다시 보내기」 가 쓸 새 제한(초): 지금 값의 두 배, 적어도 10분, 많아야 30분(<see cref="MaxTimeoutSeconds"/>).
+    /// </summary>
+    public static int Doubled(int seconds) => Math.Clamp(Math.Max(seconds * 2, DefaultTimeoutSeconds), MinTimeoutSeconds, MaxTimeoutSeconds);
 
     /// <summary>등록한 위키.</summary>
     public IReadOnlyList<AiWikiEntry> Entries { get => _entries; init => _entries = value is null ? [] : [.. value.Where(e => e is not null)]; }

@@ -132,13 +132,13 @@ public static partial class OrandaManual
         },
         new("AI 모델 설정", "AI 튜닝과 대화에 쓸 주 모델과 가벼운 일 모델을 고르고, LLM 프로필, 시스템 CLI, 기타 CLI를 설정하는 방법을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/models/", "ai")
         {
-            Headings = ["설정 창의 AI 탭", "고급 설정", "주 모델과 가벼운 일 모델", "LLM 프로필", "시스템 CLI", "기타 CLI", "조인 문법", "운영 벤치마크 제한 시간", "문제가 생길 때"],
+            Headings = ["설정 창의 AI 탭", "고급 설정", "주 모델과 가벼운 일 모델", "LLM 프로필", "시스템 CLI", "기타 CLI", "조인 문법", "운영 벤치마크 제한 시간", "위키 시간 제한", "문제가 생길 때"],
         },
         new("외부 에이전트", "Claude Code, Codex, Antigravity, opencode 같은 LLM CLI가 실행 중인 Oranda를 orandactl 명령과 스킬로 다루는 방법과 상태 표시줄 띠를 안내합니다.", "https://jongik-sv.github.io/oranda/ai/external-agents/", "ai")
         {
             Headings = ["외부 에이전트가 할 수 있는 일", "외부 에이전트 연결 켜기", "CLI에서 쓰기", "oranda 스킬", "탭 실행과 파일 저장", "자동 튜닝", "메뉴 명령", "기능 질문과 매뉴얼 링크", "운영 접속에서 쓸 때", "상태 표시줄의 외부 에이전트 띠"],
         },
-        new("AI 대화", "AI 대화 창에서 묻고 요청하는 방법, 화면에서 바로 쓰는 AI 띠, 이미지 첨부, 도구 카드와 제안 카드, 글 선택과 복사, 튜닝 결과 레포트 저장, 문제 보고서 저장을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/chat/", "ai")
+        new("AI 대화", "AI 대화 창에서 묻고 요청하는 방법, 화면에서 바로 쓰는 AI 띠, 이미지·파일 첨부, 도구 카드와 제안 카드, 글 선택과 복사, 튜닝 결과 레포트 저장, 문제 보고서 저장을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/chat/", "ai")
         {
             Headings = ["대화 창 열기", "대화 창의 구성", "묻고 요청하기", "대화 창으로 가는 일과 화면에서 바로 하는 일", "이미지·파일 첨부", "대화 창에 보이는 카드", "글 선택과 복사", "튜닝 결과 레포트 저장", "문제 보고서 저장", "값 가리기의 범위", "가려지지 않는 글과 이미지", "문제가 생길 때"],
         },

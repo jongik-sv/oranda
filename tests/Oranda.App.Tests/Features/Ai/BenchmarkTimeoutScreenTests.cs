@@ -409,4 +409,70 @@ public class BenchmarkTimeoutScreenTests
         Render(window, "ai-settings-timeout-zero");
         window.Close();
     });
+
+    // ── 위키 시간 제한(분) — 설정 > AI(사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」) ──
+
+    private static AiSettings WithWikiTimeout(int seconds) =>
+        new() { Driver = AiDriverKind.ClaudeCode, Model = "sonnet", Wiki = new Oranda.Core.Ai.Wiki.AiWikiSettings { TimeoutSeconds = seconds } };
+
+    [Fact]
+    public void Settings_page_shows_the_wiki_limit_in_minutes_and_saves_an_edit_as_seconds()
+    {
+        var page = new AiModelSettingsPage(WithWikiTimeout(600));
+        Assert.Equal("10", page.WikiTimeoutText);
+        Assert.False(page.ShowWikiTimeoutError);
+
+        page.WikiTimeoutText = "25";
+        var saved = page.ToSettings(WithWikiTimeout(600));
+        Assert.Equal(1500, saved.Wiki.TimeoutSeconds);
+    }
+
+    [Fact]
+    public void Settings_page_keeps_the_current_wiki_limit_when_the_field_is_untouched_or_invalid()
+    {
+        // 고치지 않았으면 저장소의 지금 값(그사이 칩 메뉴에서 바꾼 값)을 덮지 않는다.
+        var page = new AiModelSettingsPage(WithWikiTimeout(600));
+        Assert.Equal(1200, page.ToSettings(WithWikiTimeout(1200)).Wiki.TimeoutSeconds);
+
+        // 분으로 나누어떨어지지 않는 값은 소수로 보이고, 고치지 않으면 그대로 둔다.
+        var odd = new AiModelSettingsPage(WithWikiTimeout(90));
+        Assert.Equal("1.5", odd.WikiTimeoutText);
+        Assert.False(odd.ShowWikiTimeoutError);
+        Assert.Equal(90, odd.ToSettings(WithWikiTimeout(90)).Wiki.TimeoutSeconds);
+
+        foreach (var bad in new[] { "0", "31", "2.5", "abc", "" })
+        {
+            page.WikiTimeoutText = bad;
+            Assert.Null(page.ParsedWikiTimeoutMinutes);
+            Assert.True(page.ShowWikiTimeoutError, bad);
+            Assert.Equal(1200, page.ToSettings(WithWikiTimeout(1200)).Wiki.TimeoutSeconds);
+        }
+
+        page.WikiTimeoutText = "1";
+        Assert.Equal(60, page.ToSettings(WithWikiTimeout(1200)).Wiki.TimeoutSeconds);
+        page.WikiTimeoutText = "30";
+        Assert.Equal(1800, page.ToSettings(WithWikiTimeout(1200)).Wiki.TimeoutSeconds);
+    }
+
+    [Fact]
+    public Task Settings_view_binds_the_wiki_limit_field() => HeadlessHost.Run(() =>
+    {
+        var page = new AiModelSettingsPage(WithWikiTimeout(600));
+        var view = new AiModelSettingsView { DataContext = page };
+        var window = new Window { Width = 640, Height = 900, Content = view };
+        window.Show();
+
+        var box = view.FindControl<TextBox>("WikiTimeoutBox")!;
+        Assert.Equal("10", box.Text);
+        Assert.False(view.FindControl<TextBlock>("WikiTimeoutError")!.IsVisible);
+
+        box.Text = "20";
+        Assert.Equal("20", page.WikiTimeoutText);
+        Assert.Equal(1200, page.ToSettings(WithWikiTimeout(600)).Wiki.TimeoutSeconds);
+
+        box.Text = "99";
+        Assert.True(view.FindControl<TextBlock>("WikiTimeoutError")!.IsVisible);
+        Render(window, "ai-settings-wiki-timeout-error");
+        window.Close();
+    });
 }

@@ -309,3 +309,67 @@ public sealed partial class WikiConsentViewModel(WikiConsentRequest request)
     [RelayCommand]
     private void Cancel() => CloseRequested?.Invoke(this, false);
 }
+
+/// <summary>위키 시간 제한 창의 미리 정한 값 단추 하나(「10분」).</summary>
+/// <param name="Minutes">분.</param>
+/// <param name="Label">단추 글.</param>
+/// <param name="Pick">누르면 입력 칸에 이 값을 넣는다.</param>
+public sealed record WikiTimeoutPreset(int Minutes, string Label, IRelayCommand Pick);
+
+/// <summary>
+/// 위키 시간 제한 창 모델(칩 메뉴의 「시간 제한: N분…」, 사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」).
+/// 3·5·10·20·30분 단추는 입력 칸에 값을 넣고, 입력 칸은 분(1~30, 정수)이다. 확인하면 초로 돌려준다.
+/// 지금 값이 분으로 나누어떨어지지 않으면(설정 파일에서 고친 90초 등) 올려 1~30분 안으로 보인다.
+/// </summary>
+public sealed partial class WikiTimeoutDialogViewModel : ObservableObject
+{
+    /// <summary>미리 정한 값(분).</summary>
+    public static readonly IReadOnlyList<int> PresetMinutes = [3, 5, 10, 20, 30];
+
+    /// <summary>입력 칸의 하한(분).</summary>
+    public const int MinMinutes = 1;
+
+    /// <summary>입력 칸의 상한(분) = 설정 상한 1800초.</summary>
+    public const int MaxMinutes = AiWikiSettings.MaxTimeoutSeconds / 60;
+
+    public WikiTimeoutDialogViewModel(int currentSeconds)
+    {
+        CurrentSeconds = currentSeconds;
+        _minutes = Math.Clamp((currentSeconds + 59) / 60, MinMinutes, MaxMinutes);
+        Presets = [.. PresetMinutes.Select(m => new WikiTimeoutPreset(m, WikiText.Timeout(m * 60), new RelayCommand(() => Minutes = m)))];
+    }
+
+    /// <summary>창을 열 때의 제한(초).</summary>
+    public int CurrentSeconds { get; }
+
+    /// <summary>미리 정한 값 단추들.</summary>
+    public IReadOnlyList<WikiTimeoutPreset> Presets { get; }
+
+    /// <summary>창 위의 안내 한 줄.</summary>
+    public string Hint { get; } = WikiText.L(WikiText.TimeoutHint);
+
+    /// <summary>입력 칸의 분. 비우면 null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Seconds), nameof(Error), nameof(HasError))]
+    [NotifyCanExecuteChangedFor(nameof(ConfirmCommand))]
+    private decimal? _minutes;
+
+    /// <summary>입력한 값(초). 정수가 아니거나 1~30분 밖이면 null.</summary>
+    public int? Seconds => Minutes is { } m && m == decimal.Truncate(m) && m >= MinMinutes && m <= MaxMinutes ? (int)m * 60 : null;
+
+    /// <summary>입력이 쓸 수 없는 까닭. 쓸 수 있으면 빈 글.</summary>
+    public string Error => Seconds is null ? WikiText.L(WikiText.TimeoutRange) : string.Empty;
+
+    public bool HasError => Error.Length > 0;
+
+    /// <summary>창이 닫을 때 쓰는 결과(초, 취소면 null).</summary>
+    public event EventHandler<int?>? CloseRequested;
+
+    private bool CanConfirm() => Seconds is not null;
+
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
+    private void Confirm() => CloseRequested?.Invoke(this, Seconds);
+
+    [RelayCommand]
+    private void Cancel() => CloseRequested?.Invoke(this, null);
+}

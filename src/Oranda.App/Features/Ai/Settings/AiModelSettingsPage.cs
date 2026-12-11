@@ -197,6 +197,35 @@ public sealed partial class AiModelSettingsPage : ObservableObject
     }
 
     /// <summary>저장된 프로필 목록(설정 파일의 사본). 관리 창이 기록한 뒤 <see cref="ApplyStoreChange"/> 로 갱신된다.</summary>
+    /// <summary>
+    /// 위키 시간 제한(분) 입력 글(사용자 제보 2026-12-11: 설정 > AI > 위키 시간 제한). 칩 메뉴의 「시간 제한: N분…」 과 같은 칸(<c>ai.wiki.timeoutSeconds</c>)이다.
+    /// 고치지 않았거나 올바르지 않으면 <see cref="ToSettings(AiSettings)"/> 가 설정의 지금 값을 그대로 둔다(칩에서 바꾼 값·분으로 나누어떨어지지 않는 값을 덮지 않게).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ParsedWikiTimeoutMinutes), nameof(ShowWikiTimeoutError))]
+    private string _wikiTimeoutText;
+
+    private readonly string _wikiTimeoutInitial;
+
+    /// <summary>입력한 글에서 읽은 위키 시간 제한(분). 정수가 아니거나 1~30 밖이면 null.</summary>
+    public int? ParsedWikiTimeoutMinutes =>
+        int.TryParse(WikiTimeoutText?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var minutes)
+        && minutes is >= 1 and <= Oranda.Core.Ai.Wiki.AiWikiSettings.MaxTimeoutSeconds / 60 ? minutes : null;
+
+    public bool ShowWikiTimeoutError => ParsedWikiTimeoutMinutes is null && !string.Equals(WikiTimeoutText, _wikiTimeoutInitial, StringComparison.Ordinal);
+
+    public string WikiTimeoutErrorText => _t.T("1~30분으로 입력하세요.", "Enter 1-30 minutes.");
+
+    /// <summary>저장할 위키 시간 제한(초): 입력을 고쳤고 올바를 때만, 아니면 null(지금 값 그대로).</summary>
+    private int? EditedWikiTimeoutSeconds =>
+        !string.Equals(WikiTimeoutText?.Trim(), _wikiTimeoutInitial, StringComparison.Ordinal) && ParsedWikiTimeoutMinutes is { } minutes ? minutes * 60 : null;
+
+    /// <summary>설정 값(초)을 입력 칸 글(분)로: 나누어떨어지면 정수, 아니면 소수 한 자리(고치지 않으면 그대로 둔다).</summary>
+    private static string WikiTimeoutMinutesText(int seconds) =>
+        seconds % 60 == 0
+            ? (seconds / 60).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : Math.Round(seconds / 60.0, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
     private IReadOnlyList<AiLlmProfile> _profiles;
 
     /// <summary>드롭다운 아래에 보이는 한 줄 안내(활성 프로필을 지워 Claude Code 로 되돌렸을 때 등). 비어 있으면 숨김.</summary>
@@ -224,6 +253,8 @@ public sealed partial class AiModelSettingsPage : ObservableObject
         _maskLiterals = _source.MaskLiterals;
         _maskComments = _source.MaskComments;
         _benchmarkTimeoutText = _source.BenchmarkTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _wikiTimeoutInitial = WikiTimeoutMinutesText(_source.Wiki.TimeoutSeconds);
+        _wikiTimeoutText = _wikiTimeoutInitial;
         _joinSyntax = _source.JoinSyntax;
         _light = _source.Light;
         _model = string.IsNullOrWhiteSpace(_source.Model) ? KnownModels[0] : _source.Model;
@@ -449,6 +480,7 @@ public sealed partial class AiModelSettingsPage : ObservableObject
             MaskLiterals = MaskLiterals,
             MaskComments = MaskComments,
             BenchmarkTimeoutSeconds = ParsedBenchmarkTimeout ?? current.BenchmarkTimeoutSeconds, // 올바르지 않은 글은 저장하지 않는다
+            Wiki = EditedWikiTimeoutSeconds is { } wikiSeconds ? current.Wiki with { TimeoutSeconds = wikiSeconds } : current.Wiki, // 위키의 다른 칸은 지금 값 그대로
             JoinSyntax = JoinSyntax,
             Light = _light,
         };

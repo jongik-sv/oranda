@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki"
+        x:Class="Oranda.App.Features.Ai.Wiki.WikiTimeoutDialog"
+        x:DataType="vm:WikiTimeoutDialogViewModel"
+        Title="위키 시간 제한"
+        Width="420" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 칩 메뉴의 「시간 제한: N분…」(사용자 제보 2026-12-11). 단추는 입력 칸에 값을 넣고, 입력 칸은 1~30분. 설정 > AI 의 「위키 시간 제한(분)」 과 같은 칸이다. -->
+  <StackPanel Margin="20" Spacing="10">
+    <TextBlock x:Name="TimeoutHint" Text="{Binding Hint}" TextWrapping="Wrap" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    <ItemsControl x:Name="TimeoutPresets" ItemsSource="{Binding Presets}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="6" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:WikiTimeoutPreset">
+          <Button Content="{Binding Label}" Command="{Binding Pick}" MinWidth="56" HorizontalContentAlignment="Center" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <NumericUpDown x:Name="MinutesBox" Value="{Binding Minutes, Mode=TwoWay}" Minimum="1" Maximum="30" Increment="1" FormatString="0" Width="120"
+                     AutomationProperties.Name="위키 시간 제한(분)" />
+      <TextBlock Text="분" VerticalAlignment="Center" />
+    </StackPanel>
+    <TextBlock x:Name="TimeoutErrorText" Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap"
+               Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" Command="{Binding CancelCommand}" />
+      <Button x:Name="ConfirmButton" Classes="accent" Content="확인" IsDefault="True" Command="{Binding ConfirmCommand}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

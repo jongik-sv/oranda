@@ -19,6 +19,12 @@ public interface IWikiDialogs
 
     /// <summary>이름 바꾸기 창(칩 메뉴의 「이름 바꾸기…」, 설계 결정 16). 새 이름(앞뒤 공백 자름), 취소하면 null.</summary>
     Task<string?> RenameAsync(WikiRenameRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// 위키 시간 제한 창(칩 메뉴의 「시간 제한: N분…」, 사용자 제보 2026-12-11): 3·5·10·20·30분 단추와 분 입력 칸(1~30).
+    /// 고른 제한(초), 취소하면 null. <paramref name="currentSeconds"/> 는 지금 제한(초).
+    /// </summary>
+    Task<int?> ChooseTimeoutAsync(int currentSeconds, CancellationToken ct);
 }
 
 /// <summary>방식 고르기 창에 넘기는 것.</summary>

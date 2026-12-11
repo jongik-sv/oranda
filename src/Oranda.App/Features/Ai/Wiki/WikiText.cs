@@ -42,12 +42,40 @@ public static class WikiText
     public const string NameTooLong = "이름은 {0}자까지 적을 수 있습니다.";
     public const string NameTaken = "같은 이름의 위키가 이미 있습니다. 다른 이름을 적으세요.";
 
+    // ---- 시간 제한(사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」 — 칩 메뉴·설정 > AI 두 곳에서 바꾼다) ----
+
+    /// <summary>칩 메뉴 줄: 「시간 제한: 10분…」.</summary>
+    public const string MenuTimeout = "시간 제한: {0}…";
+    public const string Minutes = "{0}분";
+    public const string MinutesSeconds = "{0}분 {1}초";
+    public const string Seconds = "{0}초";
+    public const string TimeoutHint = "위키 한 번 실행을 기다리는 시간입니다. 넘으면 실행을 멈춥니다. 모든 위키에 같이 적용됩니다.";
+    public const string TimeoutRange = "1~30분으로 적으세요.";
+
+    /// <summary>대화 창의 시간 초과 줄({0} = 「10분」). 늘리는 곳 두 군데를 그대로 적는다.</summary>
+    public const string TimeoutStopped = "위키 실행이 제한 시간({0}) 안에 끝나지 않아 중단했습니다. 위키 칩 ▾ > 시간 제한 또는 설정 > AI > 위키 시간 제한에서 늘릴 수 있습니다.";
+
+    /// <summary>「시간 늘려 다시 보내기」 를 눌러 저장했다({0} = 새 제한).</summary>
+    public const string TimeoutRaised = "위키 시간 제한을 {0}(으)로 늘려 저장하고 같은 질문을 새 위키 세션으로 다시 보냅니다.";
+
+    /// <summary>다시 보내려 했지만 지금 접속에 켜진 위키가 없다.</summary>
+    public const string RetryNoWiki = "지금 접속에 켜진 위키가 없어 다시 보내지 않았습니다. 위키 칩에서 위키를 고른 뒤 다시 보내세요.";
+
+    /// <summary>다시 보내려 했지만 실행 중이다.</summary>
+    public const string RetryBusy = "실행 중이라 다시 보내지 않았습니다. 끝난 뒤 다시 누르세요.";
+
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
 
     /// <summary>틀(<c>{0}</c>…)을 언어에 맞게 고른 뒤 값을 채운다.</summary>
     public static string F(string template, params object?[] args) => string.Format(CultureInfo.CurrentCulture, L(template), args);
+
+    /// <summary>시간 제한 글: 분으로 나누어떨어지면 「10분」, 아니면 「1분 30초」, 1분이 안 되면 「45초」.</summary>
+    public static string Timeout(int seconds) =>
+        seconds % 60 == 0 ? F(Minutes, seconds / 60)
+        : seconds < 60 ? F(Seconds, seconds)
+        : F(MinutesSeconds, seconds / 60, seconds % 60);
 
     /// <summary>방식 한 줄: 「① 스킬 /sql」, 「② index.md」, 하위 폴더의 index 면 「② modules/a/index.md」.</summary>
     public static string Mode(WikiMode mode, string? skillName, string? indexPath = null)

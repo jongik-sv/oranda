@@ -379,6 +379,7 @@
     {"id": "WikiConsentDialog", "page": "ai/wiki"},
     {"id": "WikiMethodDialog", "page": "ai/wiki"},
     {"id": "WikiNameDialog", "page": "ai/wiki"},
+    {"id": "WikiTimeoutDialog", "page": "ai/wiki"},
     {"id": "ColumnConversionWindow", "page": "schema/browser"},
     {"id": "ColumnReorderWindow", "page": "schema/browser"},
     {"id": "PointCompareWindow", "page": "run/rollback"},

@@ -251,6 +251,17 @@
       </StackPanel>
     </StackPanel>
 
+    <!-- 위키 시간 제한(사용자 제보 2026-12-11): 대화 창 위키 칩 ▾ > 시간 제한 과 같은 칸(ai.wiki.timeoutSeconds). 1~30분, 기본 10분. -->
+    <StackPanel x:Name="WikiTimeoutPanel" Spacing="4">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="위키 시간 제한(분)" VerticalAlignment="Center" />
+        <TextBox x:Name="WikiTimeoutBox" Width="80" Text="{Binding WikiTimeoutText, Mode=TwoWay}" AutomationProperties.Name="위키 시간 제한(분)"
+                 ToolTip.Tip="AI 대화에서 위키로 보낸 질문 한 번을 기다리는 시간입니다. 넘으면 실행을 멈춥니다. 기본 10분, 1~30분입니다. 대화 창의 위키 칩 메뉴 「시간 제한」 과 같은 값입니다." />
+      </StackPanel>
+      <TextBlock x:Name="WikiTimeoutError" Text="{Binding WikiTimeoutErrorText}" IsVisible="{Binding ShowWikiTimeoutError}"
+                 Classes="warning-text" TextWrapping="Wrap" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    </StackPanel>
+
     <!-- 기타 CLI 등록: 이름과 실행 명령을 줄마다 입력한다. 경고 세 줄은 등록 줄이 있든 없든 항상 보인다. -->
     <Border x:Name="CustomCliPanel" IsVisible="{Binding ShowSelection}" BorderBrush="{DynamicResource OrandaSeparatorBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
       <StackPanel Spacing="10">

@@ -8,15 +8,23 @@ namespace Oranda.Core.Ai.Wiki;
 /// <c>mode</c>(이 빌드가 아는 이름)가 다 있어야 읽고, <c>agent</c> 는 없으면 Claude Code, 모르는 이름이면 그 항목을 건너뛴다. 같은 id 는 처음 것만 둔다.
 /// <c>indexPath</c> 는 없거나 상대 경로가 아니면(절대 경로·<c>..</c> 마디) null(맨 위 index.md)로 읽는다 — 항목은 버리지 않는다(<see cref="WikiIndexPath.Normalize"/>).
 /// <c>timeoutSeconds</c> 는 정수가 아니면 기본값, 정수면 <see cref="MinTimeoutSeconds"/>..<see cref="MaxTimeoutSeconds"/> 로 자른다.
+/// 옮기기(사용자 제보 2026-12-11, 기본값 180 → 600초): 옛 판은 이 섹션을 쓸 때마다 <c>timeoutSeconds</c> 를 늘 적어 거의 모든 파일에 옛 기본값 180 이 들어 있다.
+/// 그래서 <c>timeoutVersion</c> 표시가 없는 파일의 180 은 사용자가 고른 값이 아니라 옛 기본값으로 보고 새 기본값 600 으로 읽는다(다른 값은 그대로).
+/// 이 판은 쓸 때 <c>timeoutVersion: 2</c> 를 함께 적으므로, 새 판에서 고른 3분(180)은 다시 읽어도 180 이다. 옛 판은 모르는 키라 건너뛴다.
 /// 설정 파일 전체가 손상으로 취급되어 초기화되지 않게 한다(<c>TolerantAiSetupSettingsConverter</c> 와 같은 원칙).
 /// </summary>
 internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSettings>
 {
     /// <summary>시간 제한 하한(초).</summary>
-    public const int MinTimeoutSeconds = 30;
+    public const int MinTimeoutSeconds = AiWikiSettings.MinTimeoutSeconds;
 
     /// <summary>시간 제한 상한(초).</summary>
-    public const int MaxTimeoutSeconds = 1800;
+    public const int MaxTimeoutSeconds = AiWikiSettings.MaxTimeoutSeconds;
+
+    /// <summary>
+    /// 이 판이 적는 시간 제한 표시(<c>timeoutVersion</c>). 이 표시가 있으면 <c>timeoutSeconds</c> 를 옮기지 않는다(180 도 사용자가 고른 값이다).
+    /// </summary>
+    public const int TimeoutVersion = 2;
 
     public override bool HandleNull => true;
 
@@ -32,6 +40,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         Guid? activeId = null;
         var byConnection = new Dictionary<Guid, Guid>();
         var timeout = AiWikiSettings.DefaultTimeoutSeconds;
+        var versioned = false;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             var property = reader.GetString();
@@ -58,11 +67,20 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
                     ? Math.Clamp(seconds, MinTimeoutSeconds, MaxTimeoutSeconds)
                     : AiWikiSettings.DefaultTimeoutSeconds;
             }
+            else if (string.Equals(property, "timeoutVersion", StringComparison.OrdinalIgnoreCase))
+            {
+                versioned = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var version) && version >= TimeoutVersion;
+            }
 
             if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
             {
                 reader.Skip();
             }
+        }
+
+        if (!versioned && timeout == AiWikiSettings.LegacyDefaultTimeoutSeconds)
+        {
+            timeout = AiWikiSettings.DefaultTimeoutSeconds; // 옛 판이 적은 옛 기본값(위 옮기기 설명)
         }
 
         return new AiWikiSettings { Entries = entries, ActiveId = activeId, ByConnection = byConnection, TimeoutSeconds = timeout };
@@ -243,6 +261,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         }
 
         writer.WriteNumber("timeoutSeconds", value.TimeoutSeconds);
+        writer.WriteNumber("timeoutVersion", TimeoutVersion); // 이 값은 옮기지 않는다는 표시(180 = 사용자가 고른 3분)
         writer.WriteEndObject();
     }
 
