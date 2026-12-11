@@ -19,7 +19,7 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:WikiTimeoutPreset">
-          <Button Content="{Binding Label}" Command="{Binding Pick}" MinWidth="56" HorizontalContentAlignment="Center" />
+          <Button Content="{Binding Label}" Command="{Binding Pick}" HorizontalContentAlignment="Center" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
