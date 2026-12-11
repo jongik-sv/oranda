@@ -25,6 +25,7 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// 일반 대화의 드라이버·도구·이어받기 id(<see cref="AiChatViewModel.ResumeId"/>)는 쓰지 않는다: 위키 세션 id 는 이 흐름이 따로 기억한다.
 /// 같은 대화·같은 접속·같은 위키(방식·스킬·index 파일까지)면 답을 받을 때마다 세션을 남겨 다음 보내기가 그 세션을 잇는다(설계 결정 13).
 /// 프롬프트에는 지금 편집기 SQL 과 이 대화에서 위키가 마지막으로 연 탭(지금 글·바인드 값)을 싣고, 바인드 값만 바꾼 답은 그 탭에 넣는다.
+/// 고친 SQL 을 새 탭에 열 때는 원래 탭의 바인드 값을 이어받는다(설계 결정 15).
 /// 가리는 대화면 그 SQL 의 값을 가려 싣고(바인드 값은 이름만), 답의 SQL 은 같은 사전으로 되돌려 탭에 넣는다(설계 결정 1, 사용자 문제 제보 2026-12-11).
 /// 보이는 접속이 없어도 활성 SQL 탭이 접속하지 않은 운영 아닌 접속에 묶여 있으면 그 접속(<see cref="AiGeneralScope.Bound"/>)의 위키·DB·스키마·가림을 쓴다.
 /// </summary>
@@ -84,6 +85,11 @@ public sealed partial class AiTuningFlow
     /// <summary>가리는 대화인데 편집기·직전 위키 탭 SQL 의 값을 가리지 못했다(닫히지 않은 문자열 등): 그 SQL 은 빼고 보낸다.</summary>
     public const string WikiMaskFailedText = "SQL 의 값을 가리지 못해(닫히지 않은 문자열 등) 그 SQL 은 빼고 보냈습니다.";
 
+    /// <summary>
+    /// 새 탭의 바인드 값을 원래 탭(프롬프트에 SQL 을 실은 편집기 탭·직전 위키 탭)에서 가져왔다(설계 결정 15): {0} = 「이름=값, …」, {1} = 그 탭 제목.
+    /// </summary>
+    public const string WikiBindsCarriedText = "바인드: {0} (「{1}」 탭에서 가져옴)";
+
     private WikiSession? _wikiSession; // 이어 갈 위키 세션(설계 결정 13)
     private WikiLastTab? _wikiLastTab; // 이 대화에서 위키가 마지막으로 연 탭(세션이 끊겨도 남는다: 다음 프롬프트에 싣는다)
     private int? _wikiNoticeShown; // 「Claude Code 만」 안내를 보인 대화
@@ -122,10 +128,19 @@ public sealed partial class AiTuningFlow
 
         /// <summary>가리는 대화의 리터럴 사전(답의 SQL 을 되돌린다). 가리지 않으면 null.</summary>
         public LiteralVault? Vault { get; init; }
+
+        /// <summary>
+        /// 프롬프트에 SQL 을 실은 편집기 탭의 id(보낼 때 잡아 둔다: 실행 중에 다른 탭으로 옮겨도 이 탭이 원래 탭이다, 설계 결정 15).
+        /// 고친 SQL 을 새 탭에 열 때 이 탭의 지금 바인드 값을 먼저 이어받는다. 편집기 SQL 을 싣지 않았으면 null.
+        /// </summary>
+        public Guid? SourceTabId { get; init; }
     }
 
     /// <summary>프롬프트에 실을 편집기 SQL(<see cref="WikiEditorSqlFor"/>).</summary>
-    private readonly record struct WikiEditorSql(string? EditorSql, bool Whole, WikiPromptTab? LastTab, string? BasedOn);
+    private readonly record struct WikiEditorSql(string? EditorSql, bool Whole, WikiPromptTab? LastTab, string? BasedOn, Guid? SourceTabId = null);
+
+    /// <summary>원래 탭 하나에서 이어받은 바인드 값(설계 결정 15).</summary>
+    private sealed record WikiCarriedBinds(string Title, IReadOnlyList<KeyValuePair<string, string>> Binds);
 
     /// <summary>위키 실행의 사건에서 이 흐름이 따로 받아 두는 값(세션 id·답 전체 글).</summary>
     private sealed class WikiCapture
@@ -344,6 +359,7 @@ public sealed partial class AiTuningFlow
             LastTab = lastTab,
             BasedOn = sent.BasedOn,
             Vault = vault,
+            SourceTabId = sent.SourceTabId,
         };
     }
 
@@ -384,7 +400,8 @@ public sealed partial class AiTuningFlow
             chat.AddAssistantText(WikiMaskFailedText);
         }
 
-        var masked = new WikiEditorSql(editorSql, editorSql is not null && sent.Whole, tab, editorSql is not null ? sent.BasedOn : tab?.Title);
+        var source = editorSql is not null || tab is { IsEditor: true } ? sent.SourceTabId : null; // 싣지 못한 편집기 탭은 원래 탭이 아니다
+        var masked = new WikiEditorSql(editorSql, editorSql is not null && sent.Whole, tab, editorSql is not null ? sent.BasedOn : tab?.Title, source);
         var mask = editorSql is null && tab is null
             ? null
             : new WikiPromptMask(
@@ -452,6 +469,7 @@ public sealed partial class AiTuningFlow
         string? reason = null;
         string? sql = null;
         var whole = false;
+        var sent = false; // 활성 편집기 탭이 직전 위키 탭이라 그 탭으로 실었다(그 탭이 원래 탭이다, 설계 결정 15)
         if (scope.SqlDocumentActive != true)
         {
             reason = scope.SqlDocumentActive is null ? "sql-document-unknown" : "other-document";
@@ -467,6 +485,7 @@ public sealed partial class AiTuningFlow
         else if (tab is not null && lastTab is not null && document.TabId == lastTab.TabId)
         {
             tab = tab with { IsEditor = true }; // 활성 탭이 직전 위키 탭: 한 번만 싣는다
+            sent = true;
         }
         else if (editor.GetCurrentStatement() is { } statement && !string.IsNullOrWhiteSpace(statement.Text))
         {
@@ -488,7 +507,8 @@ public sealed partial class AiTuningFlow
             TraceWikiSql(reason);
         }
 
-        return new WikiEditorSql(sql, whole, tab, sql is not null ? (document?.Title is { Length: > 0 } title ? title : "SQL") : tab?.Title);
+        var source = (sent || sql is not null) && document is { TabId: var id } && id != Guid.Empty ? id : (Guid?)null;
+        return new WikiEditorSql(sql, whole, tab, sql is not null ? (document?.Title is { Length: > 0 } title ? title : "SQL") : tab?.Title, source);
     }
 
     /// <summary>위키 프롬프트의 편집기 SQL 판단을 추적 기록(<c>logs/oranda-*.log</c>)에 남긴다(SQL 글 없이 까닭만).</summary>
@@ -754,13 +774,15 @@ public sealed partial class AiTuningFlow
         StatementSplitter.Split(text, SplitOptions.Default).Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList() is [{ Kind: StatementKind.Query }];
 
     /// <summary>
-    /// 새 SQL 탭(활성)에 답의 SQL 을 넣고 답이 준 바인드 값을 그 탭의 「바인드 변수」 목록에 넣는다(SQL 의 바인드 변수는 그대로 둔다).
+    /// 새 SQL 탭(활성)에 답의 SQL 을 넣고 바인드 값을 그 탭의 「바인드 변수」 목록에 넣는다(SQL 의 바인드 변수는 그대로 둔다).
+    /// 값은 답이 준 것, 없으면 원래 탭(프롬프트에 SQL 을 실은 편집기 탭 → 직전 위키 탭)의 지금 값을 이어받는다(설계 결정 15, <see cref="WikiTabBinds"/>).
     /// 실행은 조회 한 문장·실행을 바란 질문·접속이 있을 때만, 사용자가 「문장 실행」 을 누른 것과 같은 길로 한다(바인드 확인·운영 안전장치를 건너뛰지 않는다).
     /// </summary>
     private async Task OpenWikiSqlAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct)
     {
         var title = WikiTabTitle(question);
-        if (wikiTabs is not { } tabs || tabs.Open(title, result.Sql!, turn.ConnectionId, result.Binds) is not { } tabId)
+        var (binds, carried) = WikiTabBinds(result, turn);
+        if (wikiTabs is not { } tabs || tabs.Open(title, result.Sql!, turn.ConnectionId, binds) is not { } tabId)
         {
             chat.AddAssistantText(WikiNoTabText);
             return;
@@ -780,7 +802,7 @@ public sealed partial class AiTuningFlow
                 WikiAnswerKind.Write => WikiWriteOpenedText,
                 _ => WikiMultipleOpenedText,
             });
-            AddWikiBindNotes(result);
+            AddWikiBindNotes(result, binds, carried);
             return;
         }
 
@@ -789,14 +811,14 @@ public sealed partial class AiTuningFlow
         {
             // 접속 없는 탭·접속하지 않은 접속의 탭은 스스로 실행하지 않는다(접속 고르기·비밀번호 창이 저절로 뜨지 않게)
             chat.AddAssistantText(!asks ? WikiOpenedText : turn.ConnectionId is null ? WikiNoConnectionText : WikiNotConnectedText);
-            AddWikiBindNotes(result);
+            AddWikiBindNotes(result, binds, carried);
             chat.AddCard(RunCard(tabs, tabId, title));
             return;
         }
 
         var ran = await tabs.RunAsync(tabId, ct).ConfigureAwait(true);
         chat.AddAssistantText(ran ? WikiRanText : WikiRunStoppedText);
-        AddWikiBindNotes(result);
+        AddWikiBindNotes(result, binds, carried);
         if (!ran)
         {
             chat.AddCard(RunCard(tabs, tabId, title)); // 값을 넣거나 접속한 뒤 한 번에 다시 실행하게
@@ -807,8 +829,68 @@ public sealed partial class AiTuningFlow
     private static WikiSqlRunCard RunCard(IWikiSqlTabs tabs, Guid tabId, string title) =>
         new(title, async token => await tabs.RunAsync(tabId, token).ConfigureAwait(true) ? true : tabs.IsOpen(tabId) ? false : null);
 
-    /// <summary>답이 준 바인드 값과 값을 받지 못한 바인드 이름을 한 줄씩 남긴다(없으면 남기지 않는다).</summary>
-    private void AddWikiBindNotes(WikiAnswerResult result)
+    /// <summary>
+    /// 새 탭에 넣을 바인드 값(설계 결정 15, 사용자 제보 2026-12-11: 컬럼 별칭만 고친 SQL 이 빈 바인드로 열렸다).
+    /// 새 SQL 에 나오는 이름마다(대소문자 무시, 앞 <c>:</c> 뗌) 답의 바인드 블록 값 → 프롬프트에 SQL 을 실은 편집기 탭(보낼 때 잡아 둔 탭)의 지금 값
+    /// → 직전 위키 탭의 지금 값 차례로 고른다. 닫힌 탭·다른 접속에 묶인 탭은 건너뛴다. 바인드 값은 이 PC 안에서만 옮기므로(위키로 보내지 않는다) 가리는 대화에서도 그대로 옮긴다.
+    /// 넣을 값 전체와 원래 탭마다 이어받은 값을 돌려준다.
+    /// </summary>
+    private (IReadOnlyDictionary<string, string> Binds, IReadOnlyList<WikiCarriedBinds> Carried) WikiTabBinds(WikiAnswerResult result, WikiTurn turn)
+    {
+        var binds = new Dictionary<string, string>(result.Binds, StringComparer.OrdinalIgnoreCase);
+        var carried = new List<WikiCarriedBinds>();
+        if (wikiTabs is not { } tabs || result.BindNames.Count == 0)
+        {
+            return (binds, carried);
+        }
+
+        var sources = new List<Guid>();
+        if (turn.SourceTabId is { } source)
+        {
+            sources.Add(source);
+        }
+
+        if (turn.LastTab is { } last && !sources.Contains(last.TabId))
+        {
+            sources.Add(last.TabId);
+        }
+
+        foreach (var id in sources)
+        {
+            if (tabs.Snapshot(id) is not { } snapshot || (snapshot.ConnectionProfileId is { } connection && connection != turn.ConnectionId))
+            {
+                continue; // 닫혔거나 다른 접속으로 바뀐 탭
+            }
+
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (name, value) in snapshot.Binds)
+            {
+                values[name.TrimStart(':')] = value;
+            }
+
+            var taken = new List<KeyValuePair<string, string>>();
+            foreach (var name in result.BindNames.Select(n => n.TrimStart(':')))
+            {
+                if (!binds.ContainsKey(name) && values.TryGetValue(name, out var value))
+                {
+                    binds[name] = value;
+                    taken.Add(new KeyValuePair<string, string>(name, value));
+                }
+            }
+
+            if (taken.Count > 0)
+            {
+                carried.Add(new WikiCarriedBinds(snapshot.Title, taken));
+            }
+        }
+
+        return (binds, carried);
+    }
+
+    /// <summary>
+    /// 답이 준 바인드 값, 원래 탭에서 이어받은 값(탭마다 한 줄), 그래도 값이 없는 바인드 이름을 한 줄씩 남긴다(없으면 남기지 않는다).
+    /// </summary>
+    private void AddWikiBindNotes(WikiAnswerResult result, IReadOnlyDictionary<string, string> binds, IReadOnlyList<WikiCarriedBinds> carried)
     {
         if (result.Binds.Count > 0)
         {
@@ -816,9 +898,16 @@ public sealed partial class AiTuningFlow
             chat.AddAssistantText(WikiChatText.F(WikiChatText.BindsUsed, string.Join(", ", used)));
         }
 
-        if (result.MissingBinds.Count > 0)
+        foreach (var from in carried)
         {
-            chat.AddAssistantText(WikiChatText.F(WikiChatText.BindsMissing, string.Join(", ", result.MissingBinds)));
+            var pairs = string.Join(", ", from.Binds.Select(b => b.Key + "=" + (b.Value.Length == 0 ? "NULL" : b.Value)));
+            chat.AddAssistantText(WikiChatText.F(WikiBindsCarriedText, pairs, from.Title));
+        }
+
+        var missing = result.BindNames.Select(n => n.TrimStart(':')).Where(n => !binds.ContainsKey(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (missing.Count > 0)
+        {
+            chat.AddAssistantText(WikiChatText.F(WikiChatText.BindsMissing, string.Join(", ", missing)));
         }
     }
 

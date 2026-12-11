@@ -71,10 +71,12 @@ public static class WikiPrompt
     /// <summary>
     /// [답 형식] 의 이어 묻기 지시(두 방식·이어 보내기 같다, 설계 결정 13): 직전 위키 SQL 의 값만 바꾸는 질문이면 바인드 블록만 답한다.
     /// Oranda 는 바인드 블록만 온 답(또는 같은 SQL)을 직전 위키 탭의 바인드 목록에 넣고 새 탭을 열지 않는다.
+    /// SQL 을 고쳐 새 탭에 열 때는 원래 탭(편집기·직전 위키 탭)의 바인드 값을 이어 넣으므로(설계 결정 15) 값이 그대로면 바인드 블록을 빼도 된다.
     /// </summary>
     public const string FollowUpInstruction =
         "질문이 위 「직전 위키 SQL」 의 바인드 값만 바꾸라는 것이면 SQL 블록 없이 ```" + BindsFenceInfo + " 블록만 적는다. "
-        + "SQL 을 바꿀 때만(편집기 SQL 을 고치거나 주석을 붙일 때 포함) ```" + SqlFenceInfo + " 블록을 적는다.\n";
+        + "SQL 을 바꿀 때만(편집기 SQL 을 고치거나 주석을 붙일 때 포함) ```" + SqlFenceInfo + " 블록을 적는다. "
+        + "SQL 을 고쳐도 바인드 값이 그대로면 ```" + BindsFenceInfo + " 블록은 적지 않아도 된다: Oranda 가 원래 탭(지금 편집기·직전 위키 탭)의 바인드 값을 새 탭에 이어 넣는다. 바뀐 값만 적는다.\n";
 
     /// <summary>가린 SQL 줄에 붙이는 말(「지금 편집기 SQL(값은 가림: …)」, 사용자 문제 제보 2026-12-11).</summary>
     public const string MaskedNote = "값은 가림: 따옴표 값·숫자는 자리표시로 바뀜";

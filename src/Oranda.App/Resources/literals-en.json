@@ -2297,6 +2297,7 @@
   "탭이 닫혀 실행할 수 없습니다.": "The tab is closed, so it cannot be run.",
   "바인드: {0}": "Binds: {0}",
   "값이 없는 바인드: {0} — 「바인드 변수」 창에 값을 넣은 뒤 실행하세요.": "Binds without a value: {0} — enter values in the \"Bind Variables\" panel, then run.",
+  "바인드: {0} (「{1}」 탭에서 가져옴)": "Binds: {0} (taken from tab \"{1}\")",
   "새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)": "Runs this SQL in the new tab (same as Run Statement)",
   "위키가 되물었습니다. 답을 보내면 같은 위키 세션에서 이어 갑니다.": "The wiki asked a question back. Send your reply to continue in the same wiki session.",
   "DDL·PL/SQL 문장이라 새 탭에 열기만 했습니다(실행하지 않음).": "It is a DDL or PL/SQL statement, so it was only opened in a new tab (not run).",
