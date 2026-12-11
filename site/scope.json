@@ -376,6 +376,8 @@
     {"id": "AiProfileManagerWindow", "page": "ai/models"},
     {"id": "AiTextWarningDialog", "page": "ai/chat"},
     {"id": "ProblemReportDialog", "page": "ai/chat"},
+    {"id": "WikiConsentDialog", "page": "ai/chat"},
+    {"id": "WikiMethodDialog", "page": "ai/chat"},
     {"id": "ColumnConversionWindow", "page": "schema/browser"},
     {"id": "ColumnReorderWindow", "page": "schema/browser"},
     {"id": "PointCompareWindow", "page": "run/rollback"},
