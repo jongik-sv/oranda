@@ -66,7 +66,7 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// </param>
 /// <param name="wikiRunner">위키 폴더에서 에이전트를 띄우는 실행기(설계 2026-12-10-llm-wiki-connection §6). null 이면 위키 칩이 켜져 있어도 위키로 보내지 않는다.</param>
 /// <param name="wikiConsent">위키로 보내기 전의 확인(<see cref="IWikiConsentGate"/>). null 이면 확인할 길이 없으므로 위키로 보내지 않는다.</param>
-/// <param name="confirmWrite">예·아니오 확인 창(위키 답이 쓰기 문장일 때 편집기에 넣을지 묻는다). null 이면 쓰기 문장은 넣지 않는다.</param>
+/// <param name="wikiTabs">위키 답의 SQL 을 새 SQL 탭으로 열고 실행하는 곳(사용자 결정 2026-12-11). null 이면 열지 않고 답에만 둔다.</param>
 /// <param name="resultExport">
 /// 일반 대화의 결과 저장 요청(「엑셀로 저장해줘」, <see cref="ChatExportRequest"/>)을 내보내기 창으로 넘기는 곳. null 이면 그 글도 AI 에게 그대로 보낸다.
 /// </param>
@@ -92,7 +92,7 @@ public sealed partial class AiTuningFlow(
     IAgentGate? gate = null,
     Oranda.Core.Ai.Wiki.IWikiAgentRunner? wikiRunner = null,
     IWikiConsentGate? wikiConsent = null,
-    Func<string, CancellationToken, Task<bool>>? confirmWrite = null,
+    IWikiSqlTabs? wikiTabs = null,
     IChatResultExport? resultExport = null)
 {
     /// <summary>도구를 부르는 횟수 예산(프롬프트로 알린다).</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Oranda.Core.Ai.Wiki;
 
@@ -13,7 +14,8 @@ namespace Oranda.Language.Ai.Wiki;
 /// <param name="IndexPath">
 /// ② 일 때 시작할 index 파일(위키 폴더 기준 상대 경로). null 이거나 맨 위의 것이면 지금까지의 지시문 그대로(index.md 에서 시작). ① 이면 보지 않는다.
 /// </param>
-public sealed record WikiPromptInput(WikiMode Mode, string? SkillName, string Question, string? DatabaseKind, string? Schema, string? EditorSql, string? IndexPath = null);
+/// <param name="Today">오늘 날짜(「이번 달」·「어제」 같은 말을 바인드 값으로 풀 기준). null 이면 지금 컴퓨터 날짜.</param>
+public sealed record WikiPromptInput(WikiMode Mode, string? SkillName, string Question, string? DatabaseKind, string? Schema, string? EditorSql, string? IndexPath = null, DateOnly? Today = null);
 
 /// <summary>
 /// 위키 실행 프롬프트(설계 §5). ① 은 스킬 호출로 시작하고, ② 는 Karpathy 식 위키를 읽는 절차까지 준다.
@@ -23,6 +25,30 @@ public static class WikiPrompt
 {
     /// <summary>답에서 SQL 을 찾는 코드 블록의 정보 글(<c>```sql oranda</c>).</summary>
     public const string SqlFenceInfo = "sql oranda";
+
+    /// <summary>답에서 바인드 값을 찾는 코드 블록의 정보 글(<c>```binds oranda</c>, 사용자 결정 2026-12-11).</summary>
+    public const string BindsFenceInfo = "binds oranda";
+
+    /// <summary>[답 형식] 의 바인드 값 지시(두 방식 같다). SQL 의 바인드 변수는 그대로 두고 값은 바인드 블록으로만 준다.</summary>
+    public const string BindsInstruction =
+        "SQL 의 바인드 변수(:이름)는 SQL 에 그대로 두고 값으로 바꾸지 않는다. 질문에서 값을 알 수 있으면(날짜·코드·숫자. 이번 달·어제·지난주 같은 말은 위의 오늘 날짜로 계산) "
+        + "SQL 블록 바로 뒤에 ```" + BindsFenceInfo + " 코드 블록 하나로 JSON 객체(이름 → 문자열 값)를 적는다. 값은 컬럼이 받는 형식으로 적는다"
+        + "(예 {\"FR_DD\":\"20261201\",\"TO_DD\":\"20261210\"}). 질문에서 알 수 없는 값은 빼고, 줄 값이 하나도 없으면 이 블록을 적지 않는다.\n";
+
+    /// <summary>
+    /// [답 형식] 의 출처 주석 지시(두 방식 같다, 사용자 결정 2026-12-11). 스킬(nl2sql 등)이 출처 주석을 스스로 만들 수 있으므로 모자랄 때만 채우는 대비책이다:
+    /// 최종 SQL 이 이미 <c>/* 출처</c> 로 시작하면 그대로 두고 둘째 것을 더하지 않게 한다. ② 는 스킬이 없어 늘 이 지시로 만든다.
+    /// 주석은 새 탭에 그대로 들어간다. 스킬이 SELECT 뒤에 넣는 힌트·태그 주석은 건드리지 않게 한다.
+    /// </summary>
+    public const string SourcesInstruction =
+        "최종 SQL(SQL 블록 안)이 /* 출처 주석으로 시작하지 않으면 맨 위(SELECT·WITH 앞)에 아래 꼴의 출처 주석을 붙인다. "
+        + "이미 /* 출처 주석으로 시작하면 그대로 두고 둘째 것을 더하지 않는다. 첫 줄은 정확히 /* 출처 다.\n"
+        + "/* 출처\n"
+        + " - 원본 쿼리: <위키 안 상대 경로> (<화면·서비스 이름>)\n"
+        + " - 테이블 설명: <위키 안 상대 경로>\n"
+        + " - 해석: <용어> = <뜻>\n"
+        + "*/\n"
+        + "경로는 위키 폴더 기준 상대 경로로만 적는다(절대 경로 금지). 스킬이 SELECT 뒤에 넣는 힌트·태그 주석(/*+ … */ 등)은 그대로 둔다.\n";
 
     public static string Build(WikiPromptInput input)
     {
@@ -49,6 +75,8 @@ public static class WikiPrompt
         text.Append('\n');
         text.Append("[답 형식]\n");
         text.Append("스킬 절차를 끝까지 마친 뒤, 최종 SQL 을 맨 끝에 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로 적는다.\n");
+        text.Append(SourcesInstruction);
+        text.Append(BindsInstruction);
         text.Append("되물을 게 있으면 질문만 적고 멈춘다.\n");
         return text.ToString();
     }
@@ -85,7 +113,9 @@ public static class WikiPrompt
         text.Append("[답 형식]\n");
         text.Append("- 근거: 읽은 페이지 경로와, 각 페이지에서 쓴 내용 한 줄\n");
         text.Append("- 가정: 있으면\n");
-        text.Append("- 맨 끝에 최종 SQL 을 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로\n\n");
+        text.Append("- 맨 끝에 최종 SQL 을 ```").Append(SqlFenceInfo).Append(" 코드 블록 하나로\n");
+        text.Append("- ").Append(SourcesInstruction);
+        text.Append("- ").Append(BindsInstruction).Append('\n');
         text.Append("[질문]\n");
         text.Append(question).Append('\n');
         return text.ToString();
@@ -95,6 +125,7 @@ public static class WikiPrompt
     {
         text.Append("[Oranda 에서 온 정보]\n");
         text.Append("- DB: ").Append(Blank(input.DatabaseKind) ?? "모름").Append(" · 접속 스키마: ").Append(Blank(input.Schema) ?? "모름").Append('\n');
+        text.Append("- 오늘: ").Append((input.Today ?? DateOnly.FromDateTime(DateTime.Now)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('\n');
         if (Blank(input.EditorSql) is { } sql)
         {
             text.Append("- 지금 편집기 SQL:\n");

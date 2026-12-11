@@ -15,8 +15,8 @@ using Oranda.Core.Text;
 namespace Oranda.App.Tests.Features.Ai;
 
 /// <summary>
-/// 위키로 보내기(설계 2026-12-10-llm-wiki-connection §5·§6): 위키 칩이 켜지면 일반 대화 대신 위키 실행기로 가고, 답의 SQL 을 편집기 제안으로 넣는다.
-/// 프롬프트(①·②), 가리는 대화의 편집기 문장 빼기, 쓰기 문장 확인, 여러 문장·SQL 없음, 되묻기 이어 가기, 확인 거절, 실행기 오류.
+/// 위키로 보내기(설계 2026-12-10-llm-wiki-connection §5·§6): 위키 칩이 켜지면 일반 대화 대신 위키 실행기로 가고, 답의 SQL 을 새 SQL 탭으로 연다(사용자 결정 2026-12-11).
+/// 프롬프트(①·②), 가리는 대화의 편집기 문장 빼기, 새 탭·실행 의도·바인드 값, 쓰기·여러 문장·SQL 없음, 되묻기 이어 가기, 확인 거절, 실행기 오류.
 /// </summary>
 public class AiWikiChatTests
 {
@@ -118,6 +118,40 @@ public class AiWikiChatTests
         }
     }
 
+    /// <summary>새 탭을 연 기록과 실행 기록을 남기는 가짜(앱에서는 <see cref="HostWikiSqlTabs"/>).</summary>
+    private sealed class FakeTabs : IWikiSqlTabs
+    {
+        public bool Available { get; set; } = true;
+
+        public bool RunResult { get; set; } = true;
+
+        public List<(Guid Id, string Title, string Sql, Guid? Connection, IReadOnlyDictionary<string, string> Binds)> Opened { get; } = [];
+
+        public List<Guid> Runs { get; } = [];
+
+        public HashSet<Guid> Closed { get; } = [];
+
+        public Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds)
+        {
+            if (!Available)
+            {
+                return null;
+            }
+
+            var id = Guid.NewGuid();
+            Opened.Add((id, title, sql, connectionProfileId, binds));
+            return id;
+        }
+
+        public Task<bool> RunAsync(Guid tabId, CancellationToken ct)
+        {
+            Runs.Add(tabId);
+            return Task.FromResult(!Closed.Contains(tabId) && RunResult);
+        }
+
+        public bool IsOpen(Guid tabId) => !Closed.Contains(tabId);
+    }
+
     private sealed class Harness
     {
         public RecordingDriver Driver { get; } = new();
@@ -138,9 +172,7 @@ public class AiWikiChatTests
 
         public Guid? ConnectionId { get; set; } = ConnectionA;
 
-        public bool WriteAnswer { get; set; }
-
-        public List<string> WriteAsked { get; } = [];
+        public FakeTabs Tabs { get; } = new();
 
         public List<AiImageSendNotice> TextConfirmed { get; } = [];
 
@@ -160,11 +192,7 @@ public class AiWikiChatTests
                 },
                 wikiRunner: Runner,
                 wikiConsent: Consent,
-                confirmWrite: (message, _) =>
-                {
-                    WriteAsked.Add(message);
-                    return Task.FromResult(WriteAnswer);
-                });
+                wikiTabs: Tabs);
             Chat.SettingsProvider = () => Settings;
             Flow.Attach();
         }
@@ -183,6 +211,8 @@ public class AiWikiChatTests
         }
 
         public IEnumerable<string> Texts => Chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.Text);
+
+        public IEnumerable<WikiSqlRunCard> RunCards => Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiSqlRunCard>();
     }
 
     [Fact]
@@ -360,79 +390,177 @@ public class AiWikiChatTests
     }
 
     [Fact]
-    public async Task A_query_answer_is_proposed_at_the_caret_and_never_run()
+    public async Task A_query_answer_opens_a_new_tab_on_the_chat_connection_without_a_preview_and_offers_run()
     {
         var h = new Harness();
-        h.Runner.Events = _ => FakeRunner.Answer("근거: 반품.md\n```sql oranda\nSELECT plant, COUNT(*) FROM tb_return GROUP BY plant;\n```");
+        h.Runner.Events = _ => FakeRunner.Answer("근거: 사원.md\n```sql oranda\nSELECT deptno, COUNT(*) FROM EMP GROUP BY deptno;\n```");
 
-        await h.SendAsync("공장별 반품");
+        await h.SendAsync("부서별 사원 수");
 
-        var edit = Assert.Single(h.Editor.Edits);
-        Assert.Equal(new TextRange(5, 0), edit.Range);
-        Assert.Equal("SELECT plant, COUNT(*) FROM tb_return GROUP BY plant", edit.NewText);
-        Assert.Equal(AiTuningFlow.WikiEditTitle, edit.Description);
-        Assert.Contains(AiTuningFlow.WikiInsertedText, h.Texts);
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal("SELECT deptno, COUNT(*) FROM EMP GROUP BY deptno", opened.Sql);
+        Assert.Equal(ConnectionA, opened.Connection);
+        Assert.Equal("부서별 사원 수", opened.Title);
+        Assert.Empty(opened.Binds);
+        Assert.Empty(h.Editor.Edits); // 차이 미리보기 없음
+        Assert.Empty(h.Tabs.Runs); // 실행을 바라지 않았다
+        Assert.Contains(AiTuningFlow.WikiOpenedText, h.Texts);
         Assert.Empty(h.Driver.Requests);
+
+        var card = Assert.Single(h.RunCards); // 한 번에 실행하는 단추
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal([opened.Id], h.Tabs.Runs);
+        Assert.Equal(WikiChatText.CardRan, card.Status);
+
+        h.Tabs.Closed.Add(opened.Id);
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal(WikiChatText.CardTabClosed, card.Status);
     }
 
     [Fact]
-    public async Task A_selection_is_replaced_and_a_rejected_preview_says_so()
+    public async Task Asking_to_run_a_query_runs_it_once_in_the_new_tab()
     {
         var h = new Harness();
-        h.Editor.Selection = new TextRange(2, 6);
-        h.Editor.Accept = false;
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT ename FROM EMP WHERE deptno = 10\n```");
 
-        await h.SendAsync("공장별 반품");
+        await h.SendAsync("10번 부서 사원 조회해줘");
 
-        Assert.Equal(new TextRange(2, 6), Assert.Single(h.Editor.Edits).Range);
-        Assert.Contains(AiTuningFlow.WikiNotInsertedText, h.Texts);
-    }
-
-    [Fact]
-    public async Task A_write_answer_asks_before_inserting()
-    {
-        var h = new Harness();
-        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nDELETE FROM tb_sample WHERE id = 1\n```");
-
-        await h.SendAsync("지워 줘");
-
-        Assert.Equal([AiTuningFlow.WikiWriteConfirmText], h.WriteAsked);
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal([opened.Id], h.Tabs.Runs);
+        Assert.Contains(AiTuningFlow.WikiRanText, h.Texts);
+        Assert.Empty(h.RunCards);
         Assert.Empty(h.Editor.Edits);
-        Assert.Contains(AiTuningFlow.WikiWriteDeclinedText, h.Texts);
-
-        h.WriteAnswer = true;
-        await h.SendAsync("다시 지워 줘");
-
-        Assert.Equal(2, h.WriteAsked.Count);
-        Assert.Equal("DELETE FROM tb_sample WHERE id = 1", Assert.Single(h.Editor.Edits).NewText);
     }
 
-    [Theory]
-    [InlineData("```sql oranda\nSELECT 1 FROM dual;\nSELECT 2 FROM dual;\n```", AiTuningFlow.WikiMultipleText)]
-    [InlineData("위키에서 관련 테이블을 찾지 못했습니다.", AiTuningFlow.WikiNoSqlText)]
-    public async Task Multiple_statements_or_no_sql_are_shown_without_inserting(string answer, string note)
+    [Fact]
+    public async Task A_stopped_run_says_so_and_leaves_the_run_card()
     {
         var h = new Harness();
+        h.Tabs.RunResult = false; // 바인드 값이 모자라거나 취소했다
+
+        await h.SendAsync("DEPT 조회해줘");
+
+        Assert.Single(h.Tabs.Runs);
+        Assert.Contains(AiTuningFlow.WikiRunStoppedText, h.Texts);
+        Assert.DoesNotContain(AiTuningFlow.WikiRanText, h.Texts);
+        Assert.Single(h.RunCards);
+    }
+
+    [Fact]
+    public async Task Asking_to_run_without_a_connection_only_opens_a_tab_without_a_connection()
+    {
+        var h = new Harness { ConnectionId = null };
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(null, SkillWiki.Id) };
+
+        await h.SendAsync("DEPT 조회해줘");
+
+        Assert.Null(Assert.Single(h.Tabs.Opened).Connection);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Contains(AiTuningFlow.WikiNoConnectionText, h.Texts);
+        Assert.Single(h.RunCards);
+    }
+
+    [Fact]
+    public async Task A_write_answer_opens_a_tab_without_asking_and_is_never_run()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nDELETE FROM EMP WHERE empno = :EMPNO\n```\n```binds oranda\n{\"EMPNO\":\"7369\"}\n```");
+
+        await h.SendAsync("7369 사원 지우는 거 실행해줘");
+
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal("DELETE FROM EMP WHERE empno = :EMPNO", opened.Sql);
+        Assert.Equal("7369", opened.Binds["EMPNO"]);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Empty(h.RunCards);
+        Assert.Contains(AiTuningFlow.WikiWriteOpenedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task Multiple_statements_open_a_tab_and_are_never_run()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT 1 FROM dual;\nSELECT 2 FROM dual;\n```");
+
+        await h.SendAsync("둘 다 조회해줘");
+
+        Assert.Contains("SELECT 2 FROM dual", Assert.Single(h.Tabs.Opened).Sql, StringComparison.Ordinal);
+        Assert.Empty(h.Tabs.Runs);
+        Assert.Empty(h.RunCards);
+        Assert.Contains(AiTuningFlow.WikiMultipleOpenedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task No_sql_is_shown_without_opening_a_tab()
+    {
+        var h = new Harness();
+        const string answer = "위키에서 관련 테이블을 찾지 못했습니다.";
         h.Runner.Events = _ => FakeRunner.Answer(answer);
 
-        await h.SendAsync("공장별 반품");
+        await h.SendAsync("DEPT 조회해줘");
 
-        Assert.Empty(h.Editor.Edits);
-        Assert.Contains(note, h.Texts);
+        Assert.Empty(h.Tabs.Opened);
+        Assert.Contains(AiTuningFlow.WikiNoSqlText, h.Texts);
         Assert.Contains(h.Texts, t => t.Contains(answer, StringComparison.Ordinal)); // 답은 보인다
     }
 
     [Fact]
-    public async Task No_sql_tab_keeps_the_sql_in_the_answer_and_says_so()
+    public async Task No_editor_keeps_the_sql_in_the_answer_and_says_so()
     {
         var h = new Harness();
-        h.Editor.HasDocument = false;
+        h.Tabs.Available = false;
 
-        await h.SendAsync("공장별 반품");
+        await h.SendAsync("DEPT 조회해줘");
 
-        Assert.Empty(h.Editor.Edits);
+        Assert.Empty(h.Tabs.Runs);
         Assert.Contains(AiTuningFlow.WikiNoTabText, h.Texts);
         Assert.Contains(h.Texts, t => t.Contains("SELECT 1 FROM dual", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Bind_values_from_the_answer_go_to_the_tab_and_the_chat_lists_them()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer(
+            "```sql oranda\nSELECT ename FROM EMP WHERE hiredate BETWEEN TO_DATE(:FR_DD, 'YYYYMMDD') AND TO_DATE(:TO_DD, 'YYYYMMDD') AND deptno = :DEPTNO\n```\n"
+            + "```binds oranda\n{\":FR_DD\":\"20261201\",\"to_dd\":\"20261210\",\"OTHER\":\"1\"}\n```");
+
+        await h.SendAsync("이번 달 1일부터 10일까지 입사한 사원 조회해줘");
+
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Contains(":FR_DD", opened.Sql, StringComparison.Ordinal); // SQL 의 바인드 변수는 그대로
+        Assert.Equal(2, opened.Binds.Count);
+        Assert.Equal("20261201", opened.Binds["FR_DD"]);
+        Assert.Equal("20261210", opened.Binds["TO_DD"]);
+        Assert.Single(h.Tabs.Runs); // 값이 모자라도 실행 길로 보낸다: 실행은 DEPTNO 에서 멈추고 「바인드 변수」 창이 값을 받는다
+        Assert.Contains("바인드: FR_DD=20261201, TO_DD=20261210", h.Texts);
+        Assert.Contains(h.Texts, t => t.StartsWith("값이 없는 바인드: DEPTNO", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_run_intent_before_a_question_back_still_runs_after_the_reply()
+    {
+        var h = new Harness();
+        h.Runner.Events = request => request.ResumeId is null
+            ? FakeRunner.Answer("어느 부서를 말하나요?", session: "wiki-q1")
+            : FakeRunner.Answer("```sql oranda\nSELECT ename FROM EMP WHERE deptno = 10\n```", session: "wiki-q2");
+
+        await h.SendAsync("사원 조회해줘");
+        await h.SendAsync("10번");
+
+        Assert.Equal("wiki-q1", h.Runner.Requests[1].ResumeId);
+        Assert.Single(h.Tabs.Runs);
+        Assert.Equal("사원 조회해줘", Assert.Single(h.Tabs.Opened).Title);
+    }
+
+    [Theory]
+    [InlineData("부서별 사원 수", "부서별 사원 수")]
+    [InlineData("  \n 첫 줄   제목\n둘째 줄", "첫 줄 제목")]
+    [InlineData("", "SQL")]
+    [InlineData("아주 긴 질문 글은 탭 제목으로 쓸 때 앞부분만 남기고 줄인다", "아주 긴 질문 글은 탭 제목으로 쓸 때 앞부…")]
+    public void The_tab_title_is_the_short_question(string question, string title)
+    {
+        Assert.Equal(title, AiTuningFlow.WikiTabTitle(question));
     }
 
     [Fact]
@@ -496,7 +624,7 @@ public class AiWikiChatTests
 
         await h.SendAsync("공장별 반품");
 
-        Assert.Empty(h.Editor.Edits);
+        Assert.Empty(h.Tabs.Opened);
         Assert.Contains(h.Texts, t => t.StartsWith("오류:", StringComparison.Ordinal));
         Assert.Null(h.Chat.ResumeId);
     }
@@ -507,9 +635,10 @@ public class AiWikiChatTests
         string[] texts =
         [
             AiTuningFlow.WikiNotClaudeCodeText, AiTuningFlow.WikiUnavailableText, AiTuningFlow.WikiImagesText, AiTuningFlow.WikiSkillMissingText,
-            AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiWriteConfirmText, AiTuningFlow.WikiEditTitle, AiTuningFlow.WikiInsertedText,
-            AiTuningFlow.WikiNotInsertedText, AiTuningFlow.WikiWriteDeclinedText, AiTuningFlow.WikiMultipleText, AiTuningFlow.WikiNoSqlText,
-            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText,
+            AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiOpenedText, AiTuningFlow.WikiRanText, AiTuningFlow.WikiRunStoppedText,
+            AiTuningFlow.WikiNoConnectionText, AiTuningFlow.WikiWriteOpenedText, AiTuningFlow.WikiMultipleOpenedText, AiTuningFlow.WikiNoSqlText,
+            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, .. WikiChatText.All,
+            "새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)", // 「실행」 카드 단추 툴팁(AXAML)
         ];
         foreach (var text in texts)
         {

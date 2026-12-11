@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Oranda.Core.Execution;
 using Oranda.Core.Language;
@@ -27,9 +28,25 @@ public enum WikiAnswerKind
 /// <summary>위키 답에서 꺼낸 것.</summary>
 /// <param name="Kind">종류.</param>
 /// <param name="Sql">꺼낸 SQL(끝의 <c>;</c>·<c>/</c> 를 뺀 문장). <see cref="WikiAnswerKind.MultipleStatements"/> 이면 블록 글 전체, 그 밖에 SQL 이 없으면 null.</param>
-public sealed record WikiAnswerResult(WikiAnswerKind Kind, string? Sql);
+public sealed record WikiAnswerResult(WikiAnswerKind Kind, string? Sql)
+{
+    /// <summary>
+    /// 답의 <c>```binds oranda</c> 블록에서 읽은 바인드 값(이름 → 값 글자, 사용자 결정 2026-12-11). 이름은 꺼낸 문장에 쓰인 그대로(<c>:</c> 없이)이고,
+    /// 그 문장에 실제로 나오는 이름만 담는다. 블록이 없거나 읽을 수 없으면 빈 사전. 한 문장(조회·쓰기)일 때만 채운다.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Binds { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-/// <summary>위키 답에서 SQL 을 꺼내고 검사한다(설계 §6). <c>```sql oranda</c> 블록을 먼저, 없으면 마지막 <c>```sql</c> 블록을 쓴다.</summary>
+    /// <summary>꺼낸 문장에 나온 바인드 이름(<c>:</c> 없이, 등장 순서). 한 문장이 아니면 빈 목록.</summary>
+    public IReadOnlyList<string> BindNames { get; init; } = [];
+
+    /// <summary>문장의 바인드 중 답이 값을 주지 않은 이름(등장 순서).</summary>
+    public IReadOnlyList<string> MissingBinds => [.. BindNames.Where(n => !Binds.ContainsKey(n))];
+}
+
+/// <summary>
+/// 위키 답에서 SQL 을 꺼내고 검사한다(설계 §6). <c>```sql oranda</c> 블록을 먼저, 없으면 마지막 <c>```sql</c> 블록을 쓴다.
+/// 바인드 값은 <c>```binds oranda</c> 블록(JSON 객체, 이름 → 문자열 값)에서 읽는다. SQL 글의 바인드 변수는 그대로 두고 값으로 바꾸지 않는다.
+/// </summary>
 public static partial class WikiAnswer
 {
     public static WikiAnswerResult Read(string? answer)
@@ -37,11 +54,19 @@ public static partial class WikiAnswer
         var text = answer ?? string.Empty;
         string? oranda = null;
         string? lastSql = null;
+        string? binds = null;
         foreach (Match match in FenceRegex().Matches(text))
         {
             var info = match.Groups["info"].Value.Trim();
             var body = match.Groups["body"].Value;
             var words = info.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 0 && string.Equals(words[0], "binds", StringComparison.OrdinalIgnoreCase)
+                && words.Skip(1).Any(w => string.Equals(w, "oranda", StringComparison.OrdinalIgnoreCase)))
+            {
+                binds = body; // 여럿이면 마지막 것
+                continue;
+            }
+
             if (words.Length == 0 || !string.Equals(words[0], "sql", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -66,9 +91,72 @@ public static partial class WikiAnswer
         return statements.Count switch
         {
             0 => new WikiAnswerResult(WikiAnswerKind.NoSql, null),
-            1 => new WikiAnswerResult(statements[0].Kind == StatementKind.Query ? WikiAnswerKind.Query : WikiAnswerKind.Write, statements[0].Text.Trim()),
+            1 => new WikiAnswerResult(statements[0].Kind == StatementKind.Query ? WikiAnswerKind.Query : WikiAnswerKind.Write, WithLeadingComments(block, statements[0].Text.Trim()))
+            {
+                BindNames = statements[0].BindNames,
+                Binds = ReadBinds(binds, statements[0].BindNames),
+            },
             _ => new WikiAnswerResult(WikiAnswerKind.MultipleStatements, block.Trim()),
         };
+    }
+
+    /// <summary>
+    /// 문장 앞의 주석(출처 주석 <c>/* 출처 … */</c>, 사용자 결정 2026-12-11)을 문장 글에 붙여 둔다: 문장 나누기는 앞 주석을 문장 글에서 빼지만,
+    /// 새 탭에는 위키가 쓴 그대로 넣는다. 문장 앞에 주석 말고 다른 것이 있으면 문장 글만.
+    /// </summary>
+    private static string WithLeadingComments(string block, string statement)
+    {
+        var at = block.IndexOf(statement, StringComparison.Ordinal);
+        if (at <= 0)
+        {
+            return statement;
+        }
+
+        var prefix = block[..at];
+        var tokens = SqlLexer.Tokenize(prefix);
+        return tokens.Count > 0 && tokens.All(t => t.Kind == TokenKind.Comment)
+            ? prefix.Trim() + "\n" + statement
+            : statement;
+    }
+
+    /// <summary>
+    /// 바인드 블록(JSON 객체)을 읽어 <paramref name="names"/> 에 있는 이름만 남긴다. 이름은 대소문자를 가리지 않고 앞의 <c>:</c> 를 뗀다.
+    /// JSON 이 아니거나 객체가 아니면 블록 전체를, 문자열이 아니거나 빈 값이면 그 항목만 버린다(값을 지어내지 않게 숫자도 받지 않는다).
+    /// </summary>
+    private static Dictionary<string, string> ReadBinds(string? block, IReadOnlyList<string> names)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(block) || names.Count == 0)
+        {
+            return result;
+        }
+
+        try
+        {
+            using var json = JsonDocument.Parse(block);
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return result;
+            }
+
+            foreach (var property in json.RootElement.EnumerateObject())
+            {
+                var key = property.Name.Trim().TrimStart(':').Trim();
+                if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() is not { Length: > 0 } value
+                    || names.FirstOrDefault(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase)) is not { } name)
+                {
+                    continue;
+                }
+
+                result[name] = value;
+            }
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // 읽을 수 없는 블록은 버린다
+        }
+
+        return result;
     }
 
     // 마지막 빈 줄이 아닌 줄이 물음표로 끝나면 되묻기로 본다(한글·영문 물음표 모두).

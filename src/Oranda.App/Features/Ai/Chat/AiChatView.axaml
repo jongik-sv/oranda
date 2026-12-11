@@ -206,6 +206,20 @@
         </StackPanel>
       </Border>
     </DataTemplate>
+    <DataTemplate x:DataType="vm:WikiSqlRunCard">
+      <!-- 위키 답의 조회 SQL 을 새 탭에 열기만 했을 때(사용자 결정 2026-12-11): 탭 제목 · 「실행」(그 탭에서 문장 실행과 같은 길) · 누른 뒤 알림. -->
+      <Border Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock x:Name="WikiRunCardTitle" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button x:Name="WikiRunCardRun" Grid.Column="1" Classes="accent" Content="실행" Command="{Binding RunCommand}"
+                    ToolTip.Tip="새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)" AutomationProperties.Name="실행" />
+          </Grid>
+          <TextBlock x:Name="WikiRunCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
+                     Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
   </UserControl.DataTemplates>
   <DockPanel>
     <!-- 제목 줄: 제목 · 오른쪽 아이콘 단추 「튜닝 결과 레포트 저장」(튜닝 결과가 있고 실행 중이 아닐 때만 켜진다. 툴팁이 단추 이름). -->

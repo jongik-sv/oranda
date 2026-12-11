@@ -722,7 +722,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
             services.GetService(typeof(IAgentGate)) as IAgentGate, // 기타 CLI 명령의 문맥 미리 읽기(도구와 같은 관문)
             services.GetService(typeof(Oranda.Core.Ai.Wiki.IWikiAgentRunner)) as Oranda.Core.Ai.Wiki.IWikiAgentRunner, // 위키 칩이 켜졌을 때의 실행기(등록이 없으면 위키로 보내지 않는다)
             services.GetService(typeof(IWikiConsentGate)) as IWikiConsentGate, // 위키로 보내기 전의 확인
-            (message, token) => SqlEditorHost.Current.Dialogs.ConfirmAsync(message, token), // 위키 답이 쓰기 문장일 때 넣을지 묻는다
+            new HostWikiSqlTabs(services), // 위키 답의 SQL 을 새 탭으로 열고(물었으면) 「문장 실행」 과 같은 길로 실행한다
             new Oranda.App.Features.DataTransfer.ChatResultExport(services)); // 「엑셀로 저장해줘」 → 형식·대상을 골라 둔 내보내기 창
         _flow.Attach(followUps: false); // 이어 말하기는 EnsureChat 이 먼저 받아 넘긴다(사용할 수 없는 원인을 확인하려고)
         return _flow;

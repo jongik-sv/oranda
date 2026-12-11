@@ -10,14 +10,14 @@ using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Extensibility;
-using Oranda.Core.Text;
 using Oranda.Language.Ai.Wiki;
 
 namespace Oranda.App.Features.Ai.Tuning;
 
 /// <summary>
 /// 위키로 보내기(설계 2026-12-10-llm-wiki-connection §5·§6·§8·§9): 입력칸의 위키 칩이 켜져 있고 보낼 곳이 Claude Code 이면 일반 대화 대신 이 길로 간다.
-/// 위키 폴더에서 에이전트(<see cref="IWikiAgentRunner"/>)를 띄우고, 진행을 대화 창에 흘려 보이고, 답의 SQL 을 편집기에 제안으로 넣는다(실행하지 않는다).
+/// 위키 폴더에서 에이전트(<see cref="IWikiAgentRunner"/>)를 띄우고, 진행을 대화 창에 흘려 보이고, 답의 SQL 을 새 SQL 탭으로 연다(사용자 결정 2026-12-11).
+/// 질문이 조회·실행을 바랐고(<see cref="WikiRunIntent"/>) 답이 조회 한 문장이면 그 탭에서 「문장 실행」 과 같은 길로 바로 실행한다.
 /// 일반 대화의 드라이버·도구·이어받기 id(<see cref="AiChatViewModel.ResumeId"/>)는 쓰지 않는다: 위키 세션 id 는 이 흐름이 따로 기억해 되묻기에 답할 때만 쓴다.
 /// </summary>
 public sealed partial class AiTuningFlow
@@ -37,38 +37,45 @@ public sealed partial class AiTuningFlow
     /// <summary>위키 확인을 받지 못했을 때.</summary>
     public const string WikiConsentRefusedText = "위키로 보내도 된다는 확인을 받지 못해 보내지 않았습니다.";
 
-    /// <summary>답이 쓰기 문장일 때 넣기 전에 묻는 글.</summary>
-    public const string WikiWriteConfirmText = "쓰기 문장입니다. 편집기에 넣을까요? (실행하지 않습니다)";
+    /// <summary>조회 SQL 을 새 탭에 열었다(실행은 묻지 않았다: 대화 창의 「실행」 카드로 실행한다).</summary>
+    public const string WikiOpenedText = "새 탭에 SQL 을 열었습니다. 실행하지 않았습니다(아래 「실행」 으로 실행할 수 있습니다).";
 
-    /// <summary>편집기 미리보기 창 제목.</summary>
-    public const string WikiEditTitle = "위키 SQL 넣기";
+    /// <summary>새 탭에 열고 실행했다.</summary>
+    public const string WikiRanText = "새 탭에 SQL 을 열고 실행했습니다.";
 
-    /// <summary>SQL 을 편집기에 넣었다.</summary>
-    public const string WikiInsertedText = "SQL 을 편집기에 넣었습니다. 실행하지 않았습니다.";
+    /// <summary>새 탭에 열고 실행하려 했지만 실행이 멈췄다(취소·접속 안 됨·바인드 값 모자람·오류).</summary>
+    public const string WikiRunStoppedText = "새 탭에 SQL 을 열었지만 실행하지 못했습니다(취소했거나 바인드 값이 모자라거나 실행할 수 없습니다). 그 탭의 메시지를 보세요.";
 
-    /// <summary>미리보기에서 거절했거나 그 탭에는 넣을 수 없다.</summary>
-    public const string WikiNotInsertedText = "SQL 을 편집기에 넣지 않았습니다(미리보기에서 거절했거나 이 탭에는 넣을 수 없습니다).";
+    /// <summary>실행을 바랐지만 접속이 없어 열기만 했다.</summary>
+    public const string WikiNoConnectionText = "접속이 없어 새 탭에 열기만 했습니다(실행하지 않음). 탭의 접속을 정한 뒤 실행하세요.";
 
-    /// <summary>쓰기 문장을 넣지 않기로 했다.</summary>
-    public const string WikiWriteDeclinedText = "쓰기 문장이라 편집기에 넣지 않았습니다.";
+    /// <summary>쓰기 문장은 열기만 한다.</summary>
+    public const string WikiWriteOpenedText = "쓰기 문장이라 새 탭에 열기만 했습니다(실행하지 않음).";
 
-    /// <summary>SQL 블록에 문장이 여럿이다.</summary>
-    public const string WikiMultipleText = "SQL 블록에 문장이 여럿이라 편집기에 넣지 않았습니다. 필요한 문장을 골라 넣으세요.";
+    /// <summary>문장이 여럿이면 열기만 한다.</summary>
+    public const string WikiMultipleOpenedText = "문장이 여럿이라 새 탭에 열기만 했습니다(실행하지 않음).";
 
     /// <summary>답에 SQL 블록이 없다.</summary>
-    public const string WikiNoSqlText = "답에 SQL 블록이 없어 편집기에 넣지 않았습니다.";
+    public const string WikiNoSqlText = "답에 SQL 블록이 없어 새 탭을 열지 않았습니다.";
 
-    /// <summary>넣을 SQL 탭이 없다.</summary>
-    public const string WikiNoTabText = "SQL 을 넣을 편집기 탭이 없어 답에만 보입니다. SQL 탭을 연 뒤 답의 SQL 을 복사해 쓰세요.";
+    /// <summary>새 SQL 탭을 열 수 없다(편집기가 없다).</summary>
+    public const string WikiNoTabText = "SQL 탭을 열 수 없어 답에만 보입니다. 답의 SQL 을 복사해 쓰세요.";
+
+    /// <summary>새 탭 제목으로 쓰는 질문 글의 최대 길이.</summary>
+    public const int WikiTabTitleLength = 24;
 
     /// <summary>위키가 되물었다.</summary>
     public const string WikiQuestionText = "위키가 되물었습니다. 답을 보내면 같은 위키 세션에서 이어 갑니다.";
 
-    private (AiWikiEntry Wiki, string SessionId, int Generation, string Signature)? _wikiResume; // 위키가 되물은 세션(같은 대화·같은 위키·같은 접속·가림 상태일 때만 이어 간다: Signature 가 접속 id 를 담는다)
+    private (AiWikiEntry Wiki, string SessionId, int Generation, string Signature, string Question)? _wikiResume; // 위키가 되물은 세션(같은 대화·같은 위키·같은 접속·가림 상태일 때만 이어 간다: Signature 가 접속 id 를 담는다). Question = 되물음 전까지의 질문(실행 의도·탭 제목)
     private int? _wikiNoticeShown; // 「Claude Code 만」 안내를 보인 대화
 
     /// <summary>준비를 마친 위키 한 차례.</summary>
-    private sealed record WikiTurn(AiWikiEntry Wiki, WikiRunRequest Request, int Generation, string Signature, bool? SqlDocumentActive);
+    private sealed record WikiTurn(AiWikiEntry Wiki, WikiRunRequest Request, int Generation, string Signature, bool? SqlDocumentActive)
+    {
+        /// <summary>대화가 쓴 접속(새 탭을 이 접속으로 연다). 접속이 없으면 null.</summary>
+        public Guid? ConnectionId { get; init; }
+    }
 
     /// <summary>위키 실행의 사건에서 이 흐름이 따로 받아 두는 값(세션 id·답 전체 글).</summary>
     private sealed class WikiCapture
@@ -255,7 +262,7 @@ public sealed partial class AiTuningFlow
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
         var request = new WikiRunRequest(wiki.Folder, wiki.Mode, prompt, resumeId, TimeSpan.FromSeconds(seconds), wiki.Agent);
-        return new WikiTurn(wiki, request, generation, signature, scope.SqlDocumentActive);
+        return new WikiTurn(wiki, request, generation, signature, scope.SqlDocumentActive) { ConnectionId = scope.ConnectionId };
     }
 
     private async Task RunWikiAsync(WikiTurn turn, ChatFollowUp followUp, CancellationToken ct)
@@ -266,6 +273,8 @@ public sealed partial class AiTuningFlow
             return;
         }
 
+        // 되물음에 답한 차례면 처음 질문까지 함께 본다(「반품 조회해줘」 → 「기간은?」 → 「지난달」 도 실행을 바란 것이다).
+        var question = turn.Request.ResumeId is not null && _wikiResume is { } asked ? asked.Question + "\n" + followUp.Text : followUp.Text;
         chat.BeginTurn(followUp.Text);
         chat.Apply(new AiModelChosen(WikiHeader(turn.Wiki), AiTier.Main)); // 차례 머리에 작게: 어느 위키·방식으로 찾는지(글 조각이 이 줄에 붙지 않게 답 줄과 따로)
 
@@ -289,9 +298,9 @@ public sealed partial class AiTuningFlow
 
         var result = WikiAnswer.Read(answer);
         _wikiResume = result.Kind == WikiAnswerKind.Question && capture.SessionId is { Length: > 0 } session
-            ? (turn.Wiki, session, turn.Generation, turn.Signature)
+            ? (turn.Wiki, session, turn.Generation, turn.Signature, question)
             : null;
-        await ApplyWikiAnswerAsync(result, turn, ct).ConfigureAwait(true);
+        await ApplyWikiAnswerAsync(result, turn, question, ct).ConfigureAwait(true);
     }
 
     /// <summary>차례 머리 한 줄: 「위키 「이름」 · ① /스킬 로 찾는 중…」.</summary>
@@ -328,19 +337,18 @@ public sealed partial class AiTuningFlow
         }
     }
 
-    /// <summary>답을 반영한다: 조회 한 문장은 편집기에 제안으로 넣고, 쓰기 한 문장은 묻고 넣고, 그 밖에는 답만 두고 까닭을 한 줄 남긴다. 실행하지 않는다.</summary>
-    private async Task ApplyWikiAnswerAsync(WikiAnswerResult result, WikiTurn turn, CancellationToken ct)
+    /// <summary>
+    /// 답을 반영한다(사용자 결정 2026-12-11): SQL 이 있으면 대화가 쓴 접속으로 새 SQL 탭을 열어 바로 넣는다(차이 미리보기·확인 없음).
+    /// 조회 한 문장이고 질문이 실행을 바랐으면 그 탭에서 실행하고, 그 밖의 조회는 「실행」 카드를 남긴다. 쓰기·여러 문장은 열기만 한다(실행하지 않는다).
+    /// </summary>
+    private async Task ApplyWikiAnswerAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct)
     {
         switch (result.Kind)
         {
             case WikiAnswerKind.Query:
-                await InsertWikiSqlAsync(result.Sql!, turn, write: false, ct).ConfigureAwait(true);
-                break;
             case WikiAnswerKind.Write:
-                await InsertWikiSqlAsync(result.Sql!, turn, write: true, ct).ConfigureAwait(true);
-                break;
             case WikiAnswerKind.MultipleStatements:
-                chat.AddAssistantText(WikiMultipleText);
+                await OpenWikiSqlAsync(result, turn, question, ct).ConfigureAwait(true);
                 break;
             case WikiAnswerKind.Question:
                 chat.AddAssistantText(WikiQuestionText);
@@ -352,32 +360,67 @@ public sealed partial class AiTuningFlow
     }
 
     /// <summary>
-    /// 활성 편집기의 커서 자리(선택이 있으면 그 자리를 바꿔)에 기존 차이 미리보기로 넣는다(설계 결정 2). 넣을 SQL 탭이 없으면 답에만 두고 알린다.
-    /// 쓰기 문장이면 넣기 전에 묻는다.
+    /// 새 SQL 탭(활성)에 답의 SQL 을 넣고 답이 준 바인드 값을 그 탭의 「바인드 변수」 목록에 넣는다(SQL 의 바인드 변수는 그대로 둔다).
+    /// 실행은 조회 한 문장·실행을 바란 질문·접속이 있을 때만, 사용자가 「문장 실행」 을 누른 것과 같은 길로 한다(바인드 확인·운영 안전장치를 건너뛰지 않는다).
     /// </summary>
-    private async Task InsertWikiSqlAsync(string sql, WikiTurn turn, bool write, CancellationToken ct)
+    private async Task OpenWikiSqlAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct)
     {
-        if (turn.SqlDocumentActive == false || editor.GetActiveDocument() is null)
+        var title = WikiTabTitle(question);
+        if (wikiTabs is not { } tabs || tabs.Open(title, result.Sql!, turn.ConnectionId, result.Binds) is not { } tabId)
         {
             chat.AddAssistantText(WikiNoTabText);
             return;
         }
 
-        if (write && (confirmWrite is null || !await confirmWrite(WikiWriteConfirmText, ct).ConfigureAwait(true)))
+        if (result.Kind != WikiAnswerKind.Query)
         {
-            chat.AddAssistantText(WikiWriteDeclinedText);
+            chat.AddAssistantText(result.Kind == WikiAnswerKind.Write ? WikiWriteOpenedText : WikiMultipleOpenedText);
+            AddWikiBindNotes(result);
             return;
         }
 
-        if (turn.Generation != chat.ConversationGeneration || editor.GetActiveDocument() is not { } document)
+        var asks = WikiRunIntent.AsksToRun(question);
+        if (!asks || turn.ConnectionId is null)
         {
-            return; // 묻는 사이 대화가 바뀌었거나 탭이 닫혔다
+            chat.AddAssistantText(asks ? WikiNoConnectionText : WikiOpenedText); // 접속 없는 탭은 스스로 실행하지 않는다(접속 고르기 창이 저절로 뜨지 않게)
+            AddWikiBindNotes(result);
+            chat.AddCard(RunCard(tabs, tabId, title));
+            return;
         }
 
-        var range = document.Selection.Length > 0
-            ? document.Selection
-            : new TextRange(Math.Clamp(document.CaretOffset, 0, document.Text.Length), 0);
-        var accepted = await editor.ProposeEditAsync(new TextEdit(range, sql) { Description = WikiEditTitle }, ct).ConfigureAwait(true);
-        chat.AddAssistantText(accepted ? WikiInsertedText : WikiNotInsertedText);
+        var ran = await tabs.RunAsync(tabId, ct).ConfigureAwait(true);
+        chat.AddAssistantText(ran ? WikiRanText : WikiRunStoppedText);
+        AddWikiBindNotes(result);
+        if (!ran)
+        {
+            chat.AddCard(RunCard(tabs, tabId, title)); // 값을 넣거나 접속한 뒤 한 번에 다시 실행하게
+        }
+    }
+
+    /// <summary>「실행」 카드: 누를 때 탭이 아직 있으면 실행한다(닫혔으면 null).</summary>
+    private static WikiSqlRunCard RunCard(IWikiSqlTabs tabs, Guid tabId, string title) =>
+        new(title, async token => await tabs.RunAsync(tabId, token).ConfigureAwait(true) ? true : tabs.IsOpen(tabId) ? false : null);
+
+    /// <summary>답이 준 바인드 값과 값을 받지 못한 바인드 이름을 한 줄씩 남긴다(없으면 남기지 않는다).</summary>
+    private void AddWikiBindNotes(WikiAnswerResult result)
+    {
+        if (result.Binds.Count > 0)
+        {
+            var used = result.BindNames.Where(result.Binds.ContainsKey).Select(n => n + "=" + result.Binds[n]);
+            chat.AddAssistantText(WikiChatText.F(WikiChatText.BindsUsed, string.Join(", ", used)));
+        }
+
+        if (result.MissingBinds.Count > 0)
+        {
+            chat.AddAssistantText(WikiChatText.F(WikiChatText.BindsMissing, string.Join(", ", result.MissingBinds)));
+        }
+    }
+
+    /// <summary>새 탭 제목: 질문의 첫 줄(공백을 하나로)을 <see cref="WikiTabTitleLength"/> 자까지. 비면 「SQL」.</summary>
+    internal static string WikiTabTitle(string question)
+    {
+        var line = (question ?? string.Empty).Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
+        line = string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length == 0 ? "SQL" : line.Length <= WikiTabTitleLength ? line : line[..WikiTabTitleLength].TrimEnd() + "…";
     }
 }
