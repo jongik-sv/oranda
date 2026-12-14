@@ -195,6 +195,7 @@ public sealed partial class InstallVersionViewModel : ViewModelBase
         InstallVersionOutcome.OtherInstance => _text.Lookup("InstallVersion.state.otherInstance"),
         InstallVersionOutcome.Busy => _text.Lookup("InstallVersion.state.busy"),
         InstallVersionOutcome.Cancelled => _text.Lookup("InstallVersion.state.cancelled"),
+        InstallVersionOutcome.SettingsNotSaved => _text.Lookup("InstallVersion.state.settingsNotSaved"),
         _ => Format("InstallVersion.state.failed", version,
             result.Failure == UpdateFailure.Other ? result.Detail : _text.Lookup(UpdateFailures.TextKey(result.Failure))),
     };

@@ -1030,6 +1030,7 @@
   "InstallVersion.state.otherInstance": "Another Oranda window is running. Close them all and try again.",
   "InstallVersion.state.busy": "Another version is already being installed.",
   "InstallVersion.state.cancelled": "The download was cancelled.",
+  "InstallVersion.state.settingsNotSaved": "The settings file could not be saved, so nothing was installed. Check write access to the settings folder.",
   "InstallVersion.state.failed": "Could not install {0}: {1}",
   "Shell.settings.update.pin": "Pin this version (no updates)",
   "Shell.settings.update.pinHint": "While pinned, Oranda does not check for or download updates and does not apply a downloaded update. Available only in installed Oranda.",

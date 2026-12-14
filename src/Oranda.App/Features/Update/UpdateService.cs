@@ -84,6 +84,9 @@ public enum InstallVersionOutcome
     /// <summary>사용자가 받기를 취소했다.</summary>
     Cancelled,
 
+    /// <summary>받았지만 고정·자동 업데이트 설정을 저장하지 못해 설치하지 않았다.</summary>
+    SettingsNotSaved,
+
     /// <summary>찾기·받기가 실패했다(<see cref="InstallVersionResult.Failure"/>·<see cref="InstallVersionResult.Detail"/>).</summary>
     Failed,
 }
@@ -785,7 +788,7 @@ public sealed class UpdateService : IDisposable
             var before = _settings.Current.Update;
             if (!await SaveUpdateAsync(u => pin ? PinnedForInstall(u, offer.Version) : Unpinned(u)).ConfigureAwait(true))
             {
-                return new InstallVersionResult(InstallVersionOutcome.Failed);
+                return new InstallVersionResult(InstallVersionOutcome.SettingsNotSaved);
             }
 
             _installVersion = offer.Version;
@@ -938,7 +941,12 @@ public sealed class UpdateService : IDisposable
     {
         try
         {
-            return _updater.PendingRestart;
+            // 지금보다 새 버전만 「받아 둔 업데이트」다: 닫기를 취소한 다른 버전 설치가 남긴 낮은 버전 패키지를 종료 때 적용하지 않는다.
+            var pending = _updater.PendingRestart;
+            return pending is not null
+                && ReleaseNotesCatalog.Parse(Strip(pending)) is { } p && ReleaseNotesCatalog.Parse(Strip(_updater.InstalledVersion)) is { } running && p <= running
+                ? null
+                : pending;
         }
         catch (Exception ex)
         {

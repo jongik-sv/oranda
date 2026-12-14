@@ -17,6 +17,7 @@ public sealed class VelopackAppUpdater : IAppUpdater
 {
     private readonly object _gate = new();
     private UpdateManager? _manager;
+    private UpdateManager? _pendingManager;
     private UpdateInfo? _info;
 
     /// <summary>Velopack 이 설치 정보를 읽는 곳. 시험이 가짜 설치본으로 바꾼다(null 이면 실제 설치본).</summary>
@@ -183,12 +184,15 @@ public sealed class VelopackAppUpdater : IAppUpdater
         return false;
     }
 
-    /// <summary>내려받은 업데이트를 알아내거나 적용하는 데는 피드가 필요 없다(로컬 패키지 폴더만 본다).</summary>
+    /// <summary>
+    /// 내려받은 업데이트를 알아내거나 적용하는 데는 피드가 필요 없다(로컬 패키지 폴더만 본다). 낮은 버전을 허용한 「다른 버전 설치」 관리자를
+    /// 쓰지 않도록 기본 설정의 관리자를 따로 둔다: 받아 둔 업데이트는 지금보다 새 버전만이어야 한다.
+    /// </summary>
     private UpdateManager PendingManager()
     {
         lock (_gate)
         {
-            return _manager ??= new UpdateManager(Path.GetTempPath(), null, Locator);
+            return _pendingManager ??= new UpdateManager(Path.GetTempPath(), null, Locator);
         }
     }
 

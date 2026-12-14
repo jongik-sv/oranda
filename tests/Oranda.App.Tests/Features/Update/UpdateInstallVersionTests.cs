@@ -124,6 +124,26 @@ public class UpdateInstallVersionTests
     }
 
     [Fact]
+    public async Task An_older_package_left_by_a_cancelled_install_is_never_applied_as_an_update()
+    {
+        var h = await GitHub("0.1.38");
+        h.Exit.Passes = false;
+        await h.Service.InstallVersionAsync("0.1.38", pin: true); // 받았지만 닫기를 취소 → 받은 0.1.38 패키지가 남는다
+        h.Updater.Offer = null;
+
+        await h.Service.CheckAsync(manual: true);
+        Assert.NotEqual(UpdatePhase.Ready, h.Service.Phase);
+        Assert.NotEqual("0.1.38", h.Service.ReadyVersion);
+
+        await h.Service.RunStartupAsync(TimeSpan.Zero);
+        Assert.NotEqual(UpdatePhase.Ready, h.Service.Phase);
+
+        h.Exit.Quit();
+        h.Service.CompleteExit();
+        Assert.Equal(0, h.Updater.ApplyOnExitCalls + h.Updater.ApplyAndRestartCalls + h.Updater.InstallAndRestartCalls);
+    }
+
+    [Fact]
     public async Task A_found_update_is_reset_after_an_install_that_did_not_restart()
     {
         // 갱신기가 그 버전을 확인한 상태라 앞서 찾은 버전을 그대로 받을 수 없다: 다시 확인하게 한다.

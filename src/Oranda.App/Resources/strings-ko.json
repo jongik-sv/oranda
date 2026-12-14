@@ -1030,6 +1030,7 @@
   "InstallVersion.state.otherInstance": "다른 Oranda 창이 실행 중입니다. 모두 닫은 뒤 다시 하세요.",
   "InstallVersion.state.busy": "이미 다른 버전을 설치하는 중입니다.",
   "InstallVersion.state.cancelled": "받기를 취소했습니다.",
+  "InstallVersion.state.settingsNotSaved": "설정 파일을 저장하지 못해 설치하지 않았습니다. 설정 폴더의 쓰기 권한을 확인하세요.",
   "InstallVersion.state.failed": "{0} 을(를) 설치하지 못했습니다: {1}",
   "Shell.settings.update.pin": "이 버전에 고정(업데이트하지 않음)",
   "Shell.settings.update.pinHint": "고정 중에는 자동 확인·다운로드를 하지 않고 받아 둔 업데이트도 적용하지 않습니다. 설치한 Oranda 에서만 쓸 수 있습니다.",
