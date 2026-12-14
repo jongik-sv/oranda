@@ -397,7 +397,9 @@
                         AutomationProperties.Name="{Binding Strings[update.checkOnStartup]}" />
               <CheckBox x:Name="UpdateAutoDownloadBox" Content="{Binding Strings[update.autoDownload]}" IsChecked="{Binding UpdateAutoDownload}"
                         AutomationProperties.Name="{Binding Strings[update.autoDownload]}" />
-            </StackPanel>
+              <CheckBox x:Name="UpdatePinBox" Content="{Binding Strings[update.pin]}" IsChecked="{Binding UpdatePinned}" IsEnabled="{Binding CanPinUpdate}"
+                        AutomationProperties.Name="{Binding Strings[update.pin]}" />
+              <TextBlock x:Name="UpdatePinHint" Classes="hint" TextAlignment="Left" Text="{Binding Strings[update.pinHint]}" TextWrapping="Wrap" MaxWidth="360" />            </StackPanel>
             <TextBlock Grid.Row="2" Text="{Binding Strings[update.feed]}" />
             <TextBox Grid.Row="2" Grid.Column="1" x:Name="UpdateFeedBox" MinWidth="280" Text="{Binding UpdateFeedUrl}"
                      PlaceholderText="{Binding UpdateFeedPlaceholder}" AutomationProperties.Name="{Binding Strings[update.feed]}" />

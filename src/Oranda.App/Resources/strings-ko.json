@@ -1033,7 +1033,6 @@
   "InstallVersion.state.failed": "{0} 을(를) 설치하지 못했습니다: {1}",
   "Shell.settings.update.pin": "이 버전에 고정(업데이트하지 않음)",
   "Shell.settings.update.pinHint": "고정 중에는 자동 확인·다운로드를 하지 않고 받아 둔 업데이트도 적용하지 않습니다. 설치한 Oranda 에서만 쓸 수 있습니다.",
-  "Shell.settings.update.installVersion": "다른 버전 설치…",
   "Update.banner.ready": "Oranda {0} 이 준비되었습니다",
   "Update.banner.available": "Oranda {0} 을 내려받을 수 있습니다",
   "Update.banner.restart": "다시 시작해 적용",

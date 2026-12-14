@@ -154,6 +154,7 @@
     {"id": "oranda.help.about", "page": "help/troubleshooting"},
     {"id": "oranda.help.checkUpdate", "page": "install/update"},
     {"id": "oranda.help.docs", "page": "start/overview"},
+    {"id": "oranda.help.installVersion", "page": "install/update"},
     {"id": "oranda.help.releaseNotes", "page": "install/update"},
     {"id": "oranda.journal.showForObject", "page": "tools/db-tools"},
     {"id": "oranda.monitor.blockingTree", "page": "tools/monitor"},
@@ -412,6 +413,7 @@
     {"id": "TuningReportDialog", "page": "plan/tuning"},
     {"id": "TuningStartDialog", "page": "plan/tuning"},
     {"id": "UpdateWindow", "page": "install/update"},
+    {"id": "InstallVersionWindow", "page": "install/update"},
     {"id": "ChangeBundleRunWindow", "page": "tools/db-tools"},
     {"id": "ChangeBundleSaveWindow", "page": "tools/db-tools"}
   ],

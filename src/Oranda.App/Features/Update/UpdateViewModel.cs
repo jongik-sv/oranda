@@ -81,6 +81,12 @@ public sealed partial class UpdateViewModel : ViewModelBase, IDisposable
 
     public bool CanRecheck => _service.Phase is UpdatePhase.Error or UpdatePhase.UpToDate or UpdatePhase.Idle;
 
+    /// <summary>「이 버전에 고정」 칸을 보일지(설치본만).</summary>
+    public bool CanPin => _service.CanPin;
+
+    /// <summary>지금 이 버전에 고정되어 있는지. 칸을 누르면 <see cref="TogglePinCommand"/> 가 바꾼다.</summary>
+    public bool IsPinned => _service.IsPinned;
+
     /// <summary>창을 열 때 한 번: 받은 것·받는 중인 것이 없으면 확인한다.</summary>
     public Task StartAsync() =>
         _service.Phase is UpdatePhase.Ready or UpdatePhase.Downloading or UpdatePhase.Available or UpdatePhase.Checking
@@ -115,6 +121,31 @@ public sealed partial class UpdateViewModel : ViewModelBase, IDisposable
 
     [RelayCommand]
     private Task SkipAsync() => _service.SkipVersionAsync();
+
+    /// <summary>고정을 켜거나 끈다. 끄면 곧바로 다시 확인해 새 버전이 있는지 보인다.</summary>
+    [RelayCommand]
+    private async Task TogglePinAsync()
+    {
+        if (_service.IsPinned)
+        {
+            await _service.UnpinAsync().ConfigureAwait(true);
+            await _service.CheckAsync(manual: true).ConfigureAwait(true);
+        }
+        else
+        {
+            await _service.PinAsync().ConfigureAwait(true);
+        }
+
+        OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary>이 창을 닫고 「다른 버전 설치…」 창을 연다(도움말 메뉴와 같은 명령).</summary>
+    [RelayCommand]
+    private async Task InstallVersionAsync()
+    {
+        CloseRequested?.Invoke(this, EventArgs.Empty);
+        await ShellCommandRunner.RunAsync("oranda.help.installVersion").ConfigureAwait(true);
+    }
 
     [RelayCommand]
     private async Task OpenSettingsAsync()

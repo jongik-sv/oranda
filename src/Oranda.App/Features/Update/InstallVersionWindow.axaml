@@ -1,0 +1,53 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:update="using:Oranda.App.Features.Update"
+        x:Class="Oranda.App.Features.Update.InstallVersionWindow"
+        x:DataType="update:InstallVersionViewModel"
+        Title="{Binding TitleText}"
+        Width="560" MinWidth="440"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <Window.Styles>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
+  </Window.Styles>
+
+  <!-- 목록에서 고르거나 직접 적는다. 쓸 수 없는 실행본·피드면 이유만 보이고 설치 단추는 꺼진다. -->
+  <StackPanel Margin="16" Spacing="10">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <TextBlock Classes="hint" Text="{Binding Strings[current]}" />
+      <TextBlock Grid.Column="1" x:Name="CurrentVersionText" Text="{Binding CurrentVersion}" />
+    </Grid>
+
+    <StackPanel Spacing="4" IsEnabled="{Binding !IsBlocked}">
+      <TextBlock Classes="hint" Text="{Binding Strings[list]}" />
+      <ListBox x:Name="VersionList" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}"
+               IsVisible="{Binding HasVersions}" IsEnabled="{Binding IsIdle}" MaxHeight="200"
+               AutomationProperties.Name="{Binding Strings[list]}" />
+      <TextBlock x:Name="ListEmptyText" Classes="hint" Text="{Binding Strings[listEmpty]}" IsVisible="{Binding !HasVersions}" TextWrapping="Wrap" />
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,4,0,0">
+        <TextBlock Classes="hint" Text="{Binding Strings[typed]}" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" x:Name="TypedVersionBox" Text="{Binding TypedVersion}" PlaceholderText="{Binding Strings[typedPlaceholder]}"
+                 IsEnabled="{Binding IsIdle}" AutomationProperties.Name="{Binding Strings[typed]}" />
+      </Grid>
+      <CheckBox x:Name="PinBox" Content="{Binding Strings[pin]}" IsChecked="{Binding Pin}" IsEnabled="{Binding IsIdle}" Margin="0,4,0,0"
+                AutomationProperties.Name="{Binding Strings[pin]}" />
+      <TextBlock x:Name="PinHint" Classes="hint" Text="{Binding Strings[pinHint]}" TextWrapping="Wrap" />
+      <TextBlock x:Name="NoteText" Classes="hint" Text="{Binding Strings[note]}" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <TextBlock x:Name="StatusText" Text="{Binding StatusText}" TextWrapping="Wrap" />
+    <ProgressBar x:Name="DownloadProgress" Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding ShowProgress}"
+                 AutomationProperties.Name="{Binding StatusText}" />
+
+    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="8">
+      <Button x:Name="InstallButton" Content="{Binding Strings[btn.install]}" Command="{Binding InstallCommand}" Classes="accent" IsDefault="True" />
+      <Button x:Name="CancelButton" Content="{Binding Strings[btn.cancel]}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
+      <Button x:Name="CloseButton" Content="{Binding Strings[btn.close]}" Command="{Binding CloseCommand}" IsCancel="True" />
+    </WrapPanel>
+  </StackPanel>
+</Window>

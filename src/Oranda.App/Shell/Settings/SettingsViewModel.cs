@@ -232,6 +232,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     private bool _skippedCleared;
 
+    /// <summary>「이 버전에 고정」(설정 &gt; 업데이트). 지금 실행 중인 설치 버전에 고정되어 있으면 켜져 보인다.</summary>
+    [ObservableProperty]
+    private bool _updatePinned;
+
+    // 이 창에서 고정 칸을 바꿨는지: 바꾸지 않았으면 저장이 업데이트 창에서 바꾼 고정을 덮지 않는다.
+    private bool _pinChanged;
+
+    // 지금 실행 중인 설치 버전(개발 실행본이면 null). 고정 칸은 설치본에서만 켤 수 있다.
+    private readonly string? _installedVersion;
+
     // 프로필 복사본을 만들었지만 설정에 아직 쓰지 못한 그 ID(다시 저장할 때 이어 쓴다).
     private string? _pendingProfileId;
 
@@ -240,10 +250,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <param name="drivers">「드라이버」 탭. null 이면 앱 서비스에서 Tibero 드라이버 상태(로더)·외부 적재 도구 확인을 찾아 만든다(앱 밖이면 둘 다 없음).</param>
     /// <param name="rollback">「되돌리기」 탭. null 이면 앱 서비스에서 원복 저장소·자료 폴더를 찾아 만든다(앱 밖이면 저장소 없음).</param>
     /// <param name="aiHub">「AI」 탭이 쓰는 부품(도우미·접속·외부 에이전트). null 이면 앱 서비스에서 모은다(앱 밖이면 모두 없음).</param>
-    public SettingsViewModel(SettingsService settings, IShellText text, IEnumerable<string>? installedFonts = null, SqlFormatPage? sqlFormat = null, IFeatureGate? featureGate = null, DriverSettingsPage? drivers = null, RollbackSettingsPage? rollback = null, AiSettingsHubServices? aiHub = null)
+    /// <param name="installedVersion">지금 실행 중인 설치 버전을 알려 주는 함수. null 이면 <see cref="AppVersion.Installed"/>(시험이 설치본을 흉내 낸다).</param>
+    public SettingsViewModel(SettingsService settings, IShellText text, IEnumerable<string>? installedFonts = null, SqlFormatPage? sqlFormat = null, IFeatureGate? featureGate = null, DriverSettingsPage? drivers = null, RollbackSettingsPage? rollback = null, AiSettingsHubServices? aiHub = null, Func<string?>? installedVersion = null)
     {
         _settings = settings;
         _text = text;
+        _installedVersion = installedVersion is null ? AppVersion.Installed : installedVersion();
         Drivers = drivers ?? CreateDriverPage(settings, text);
         SqlFormat = sqlFormat ?? CreateSqlFormatPage(settings, text);
         Features = new FeatureSettingsPage(
@@ -331,6 +343,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _updateAutoDownload = s.Update.AutoDownload;
         _updateFeedUrl = s.Update.FeedUrl ?? string.Empty;
         _skippedVersion = s.Update.SkippedVersion;
+        _updatePinned = _installedVersion is not null && s.Update.PinnedVersion is { } pinned
+            && UpdateFeedParser.NormalizeVersion(pinned) is { } p && p == UpdateFeedParser.NormalizeVersion(_installedVersion);
     }
 
     /// <summary>「SQL 포맷」 쪽(Orange SQL Formatter 대응, TSK-13-38).</summary>
@@ -479,6 +493,33 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _settings.Current.Update.LastCheckedUtc is { } at
             ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
             : _text.Lookup("Shell.settings.update.never");
+
+    /// <summary>고정 칸을 켤 수 있는지(설치본만).</summary>
+    public bool CanPinUpdate => _installedVersion is not null;
+
+    partial void OnUpdatePinnedChanged(bool value)
+    {
+        _pinChanged = true;
+        if (!value && _settings.Current.Update.PinBackup is { } backup)
+        {
+            // 고정해 설치하며 꺼 둔 자동 확인·다운로드를 칸에도 바로 되돌려 보인다(저장하면 이 값이 쓰인다).
+            UpdateCheckOnStartup = backup.CheckOnStartup;
+            UpdateAutoDownload = backup.AutoDownload;
+        }
+    }
+
+    // 저장할 고정 값: 칸을 바꾸지 않았으면 지금 설정 그대로, 켰으면 실행 중인 버전, 껐으면 고정과 백업을 지운다.
+    private Oranda.Core.Settings.UpdateSettings ApplyPin(Oranda.Core.Settings.UpdateSettings update)
+    {
+        if (!_pinChanged)
+        {
+            return update;
+        }
+
+        return UpdatePinned && _installedVersion is { } running
+            ? update with { PinnedVersion = running }
+            : update with { PinnedVersion = null, PinBackup = null };
+    }
 
     [RelayCommand]
     private void ClearSkippedVersion()
@@ -675,13 +716,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 SchemaBrowser = s.SchemaBrowser with { SingleClickPreview = SchemaSingleClickPreview },
                 Rollback = Rollback.ToSettings(s.Rollback),
                 // 건너뛴 버전·마지막 확인 시각은 백그라운드 확인이 쓸 수 있어 지운 경우에만 덮어쓴다.
-                Update = s.Update with
+                Update = ApplyPin(s.Update with
                 {
                     CheckOnStartup = UpdateCheckOnStartup,
                     AutoDownload = UpdateAutoDownload,
                     FeedUrl = string.IsNullOrWhiteSpace(UpdateFeedUrl) ? null : UpdateFeedUrl.Trim(),
                     SkippedVersion = _skippedCleared ? null : s.Update.SkippedVersion,
-                },
+                }),
             }).ConfigureAwait(true);
         }
         catch (Exception ex) when (IsSaveError(ex) && profileId is not null)

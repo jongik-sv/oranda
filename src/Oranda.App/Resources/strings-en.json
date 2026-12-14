@@ -1033,7 +1033,6 @@
   "InstallVersion.state.failed": "Could not install {0}: {1}",
   "Shell.settings.update.pin": "Pin this version (no updates)",
   "Shell.settings.update.pinHint": "While pinned, Oranda does not check for or download updates and does not apply a downloaded update. Available only in installed Oranda.",
-  "Shell.settings.update.installVersion": "Install Another Version…",
   "Update.banner.ready": "Oranda {0} is ready",
   "Update.banner.available": "Oranda {0} is available to download",
   "Update.banner.restart": "Restart to apply",

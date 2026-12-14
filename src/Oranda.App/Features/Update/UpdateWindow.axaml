@@ -31,6 +31,13 @@
                  AutomationProperties.Name="{Binding StatusText}" />
     <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" x:Name="BusyBar" />
 
+    <!-- 고정: 칸을 누르면 명령이 서비스 값을 바꾸고, 칸은 서비스의 지금 값을 다시 읽는다. -->
+    <StackPanel Spacing="2" IsVisible="{Binding CanPin}">
+      <CheckBox x:Name="PinBox" Content="{Binding Strings[pin]}" IsChecked="{Binding IsPinned, Mode=OneWay}" Command="{Binding TogglePinCommand}"
+                AutomationProperties.Name="{Binding Strings[pin]}" />
+      <TextBlock x:Name="PinHint" Classes="hint" Text="{Binding Strings[pinHint]}" TextWrapping="Wrap" />
+    </StackPanel>
+
     <StackPanel Spacing="4" IsVisible="{Binding HasNotes}">
       <TextBlock Classes="hint" Text="{Binding Strings[notes]}" />
       <Border BorderThickness="1" BorderBrush="{DynamicResource OrandaSeparatorBrush}" CornerRadius="4" Padding="8,6" MaxHeight="320" MinHeight="80">
@@ -44,6 +51,7 @@
     </StackPanel>
 
     <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="8">
+      <Button x:Name="InstallVersionButton" Content="{Binding Strings[btn.installVersion]}" Command="{Binding InstallVersionCommand}" />
       <Button x:Name="DownloadButton" Content="{Binding Strings[btn.download]}" Command="{Binding DownloadCommand}"
               IsVisible="{Binding CanDownload}" Classes="accent" />
       <Button x:Name="ApplyNowButton" Content="{Binding Strings[btn.applyNow]}" Command="{Binding ApplyNowCommand}"

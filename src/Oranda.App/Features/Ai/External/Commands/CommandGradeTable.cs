@@ -516,6 +516,7 @@ public static class CommandGradeTable
         "oranda.help.about",
         "oranda.help.checkUpdate",
         "oranda.help.docs",
+        "oranda.help.installVersion",
         "oranda.help.releaseNotes",
 
         "oranda.journal.showForObject",

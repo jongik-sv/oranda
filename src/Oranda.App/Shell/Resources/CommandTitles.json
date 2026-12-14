@@ -303,6 +303,7 @@
   "Cmd.oranda.help.shortcuts": "단축키 목록",
   "Cmd.oranda.help.releaseNotes": "새 기능(릴리스 노트)",
   "Cmd.oranda.help.checkUpdate": "업데이트 확인…",
+  "Cmd.oranda.help.installVersion": "다른 버전 설치…",
   "Cmd.oranda.help.crashReport": "오류 보고서",
   "Cmd.oranda.help.openLogs": "로그 폴더 열기",
   "Cmd.oranda.help.about": "Oranda 정보",
