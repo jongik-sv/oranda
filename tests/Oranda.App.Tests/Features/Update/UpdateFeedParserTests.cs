@@ -80,4 +80,44 @@ public class UpdateFeedParserTests
             Assert.True(ko.ContainsKey(key) && en.ContainsKey(key), key);
         }
     }
+
+    // ---- 다른 버전 설치: 그 버전의 릴리스 주소 ----
+
+    [Theory]
+    [InlineData("https://github.com/acme/oranda", "0.1.38", "https://github.com/acme/oranda/releases/download/v0.1.38/")]
+    [InlineData("https://github.com/acme/oranda", " v0.1.20 ", "https://github.com/acme/oranda/releases/download/v0.1.20/")]
+    [InlineData("https://github.com/acme/oranda/releases/latest/download", "0.1.38", "https://github.com/acme/oranda/releases/download/v0.1.38/")]
+    [InlineData("https://github.com/acme/oranda/releases/download/v0.1.39/", "0.1.38", "https://github.com/acme/oranda/releases/download/v0.1.38/")]
+    public void Version_feed_points_at_that_release(string feed, string version, string expected)
+    {
+        var result = UpdateFeedParser.VersionFeed(UpdateFeedParser.Parse(feed).Feed!, version);
+
+        Assert.NotNull(result);
+        Assert.Equal(UpdateFeedKind.Web, result.Kind);
+        Assert.Equal(expected, result.Location);
+    }
+
+    [Theory]
+    [InlineData("https://updates.example.com/oranda")]
+    [InlineData(@"\\fileserver\releases\oranda")]
+    [InlineData("/Users/me/feed")]
+    public void Version_feed_is_not_possible_for_a_plain_server_or_folder(string feed) =>
+        Assert.Null(UpdateFeedParser.VersionFeed(UpdateFeedParser.Parse(feed).Feed!, "0.1.38"));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("0.1.38/../x")]
+    public void Version_feed_rejects_text_that_is_not_a_version(string version) =>
+        Assert.Null(UpdateFeedParser.VersionFeed(UpdateFeedParser.Parse("https://github.com/acme/oranda").Feed!, version));
+
+    [Theory]
+    [InlineData("0.1.38", "0.1.38")]
+    [InlineData(" v0.1.38 ", "0.1.38")]
+    [InlineData("V0.1.38", "0.1.38")]
+    [InlineData("0.1", null)]
+    [InlineData("0.1.38-beta", null)]
+    [InlineData("x", null)]
+    public void Version_text_is_normalized(string text, string? expected) =>
+        Assert.Equal(expected, UpdateFeedParser.NormalizeVersion(text));
 }

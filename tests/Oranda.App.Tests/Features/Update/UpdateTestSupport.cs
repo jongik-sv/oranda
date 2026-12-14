@@ -172,6 +172,38 @@ internal sealed class FakeUpdater : IAppUpdater
     public void ApplyOnExit() => ApplyOnExitCalls++;
 
     public void ApplyAndRestart() => ApplyAndRestartCalls++;
+
+    /// <summary>「다른 버전 설치」가 찾을 수 있는 버전(피드 주소 → 버전). 없으면 404 처럼 실패한다.</summary>
+    public Dictionary<string, string> VersionFeeds { get; } = [];
+
+    public UpdateFeed? LastVersionFeed { get; private set; }
+
+    public int CheckVersionCalls { get; private set; }
+
+    public int InstallAndRestartCalls { get; private set; }
+
+    public bool OtherInstanceRunning { get; set; }
+
+    public Task<UpdateOffer> CheckVersionAsync(UpdateFeed feed, string version, CancellationToken ct)
+    {
+        CheckVersionCalls++;
+        LastVersionFeed = feed;
+        if (CheckFails is { } ex)
+        {
+            throw ex;
+        }
+
+        if (!VersionFeeds.TryGetValue(feed.Location, out var found))
+        {
+            throw new HttpRequestException("Response status code does not indicate success: 404 (Not Found).", null, System.Net.HttpStatusCode.NotFound);
+        }
+
+        return found == version
+            ? Task.FromResult(new UpdateOffer(found, "- 예전 버전", 999))
+            : throw new InvalidOperationException("다른 버전");
+    }
+
+    public void InstallAndRestart() => InstallAndRestartCalls++;
 }
 
 /// <summary>

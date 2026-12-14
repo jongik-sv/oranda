@@ -68,6 +68,58 @@ public sealed class VelopackAppUpdater : IAppUpdater
         await manager.DownloadUpdatesAsync(info, p => progress?.Report(p), ct).ConfigureAwait(false);
     }
 
+    public async Task<UpdateOffer> CheckVersionAsync(UpdateFeed feed, string version, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(feed);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+        ct.ThrowIfCancellationRequested();
+
+        // 낮은 버전도 받도록 허용한 관리자. 피드에는 그 버전 하나만 있으므로 Velopack 이 그 버전을 고른다.
+        var manager = new UpdateManager(SourceLocation(feed), new UpdateOptions { AllowVersionDowngrade = true }, Locator);
+        var info = await manager.CheckForUpdatesAsync().ConfigureAwait(false);
+        var found = info?.TargetFullRelease.Version.ToString();
+        if (info is null || !string.Equals(found, version, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"피드에 {version} 이(가) 없다(찾은 버전: {found ?? "없음"}).");
+        }
+
+        lock (_gate)
+        {
+            _manager = manager;
+            _info = info;
+        }
+
+        var target = info.TargetFullRelease;
+        return new UpdateOffer(target.Version.ToString(), target.NotesMarkdown, target.Size);
+    }
+
+    public void InstallAndRestart()
+    {
+        // 낮은 버전은 UpdatePendingRestart 가 알리지 않는다(지금보다 새 패키지만 본다): 확인한 관리자와 대상을 그대로 넘긴다.
+        UpdateManager manager;
+        VelopackAsset target;
+        lock (_gate)
+        {
+            if (_manager is null || _info is null)
+            {
+                return;
+            }
+
+            manager = _manager;
+            target = _info.TargetFullRelease;
+        }
+
+        if (OtherInstanceRunning)
+        {
+            Trace.TraceWarning("다른 Oranda 가 실행 중이라 다른 버전 설치를 미룬다.");
+            return;
+        }
+
+        manager.WaitExitThenApplyUpdates(target, silent: false, restart: true);
+    }
+
+    public bool OtherInstanceRunning => FindOtherInstance();
+
     public void ApplyOnExit() => Apply(restart: false);
 
     public void ApplyAndRestart() => Apply(restart: true);
@@ -82,7 +134,7 @@ public sealed class VelopackAppUpdater : IAppUpdater
 
         // 갱신기는 설치 폴더의 실행 중인 프로세스를 모두 강제로 끝내고 적용한다. 같은 설치본을 쓰는 다른 Oranda 창(저장 안 한 탭·미커밋 트랜잭션)이
         // 닫기 확인 없이 죽지 않도록, 다른 인스턴스가 있으면 적용하지 않고 둔다(받아 둔 업데이트는 다음 시작 때 「준비됨」으로 남는다).
-        if (OtherInstanceRunning())
+        if (FindOtherInstance())
         {
             Trace.TraceWarning("다른 Oranda 가 실행 중이라 업데이트 적용을 미룬다.");
             return;
@@ -91,7 +143,7 @@ public sealed class VelopackAppUpdater : IAppUpdater
         manager.WaitExitThenApplyUpdates(asset, silent: !restart, restart: restart);
     }
 
-    private static bool OtherInstanceRunning()
+    private static bool FindOtherInstance()
     {
         try
         {

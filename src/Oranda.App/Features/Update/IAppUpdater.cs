@@ -33,4 +33,19 @@ public interface IAppUpdater
 
     /// <summary>내려받은 버전을 앱이 끝난 뒤 적용하고 다시 띄운다. 종료 확인을 모두 통과한 뒤에만 부른다.</summary>
     void ApplyAndRestart();
+
+    /// <summary>
+    /// 「다른 버전 설치」: 그 버전 하나만 담은 피드(<see cref="UpdateFeedParser.VersionFeed"/>)에서 정확히 <paramref name="version"/> 을 찾는다.
+    /// 지금보다 낮은 버전도 받는다(평범한 <see cref="CheckAsync"/> 는 낮은 버전을 알리지 않는다). 피드에 다른 버전이 있으면 <see cref="InvalidOperationException"/>.
+    /// 이어서 <see cref="DownloadAsync"/> 로 받고 <see cref="InstallAndRestart"/> 로 설치한다.
+    /// </summary>
+    Task<UpdateOffer> CheckVersionAsync(UpdateFeed feed, string version, CancellationToken ct);
+
+    /// <summary>
+    /// <see cref="CheckVersionAsync"/> 로 찾아 받은 버전을 앱이 끝난 뒤 설치하고 다시 띄운다(낮은 버전이어도). 종료 확인을 모두 통과한 뒤에만 부른다.
+    /// </summary>
+    void InstallAndRestart();
+
+    /// <summary>같은 설치본의 다른 Oranda 가 떠 있는지. 떠 있으면 갱신기가 적용하지 않으므로 설치를 시작하기 전에 알린다.</summary>
+    bool OtherInstanceRunning { get; }
 }

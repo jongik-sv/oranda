@@ -58,6 +58,49 @@ public sealed class UpdateFeedHttpTests
         Assert.Equal("0.1.3", offer?.Version);
     }
 
+    [Fact]
+    public async Task Version_feed_offers_an_older_version_for_reinstall()
+    {
+        using var server = new FakeReleaseServer();
+        var updater = FakeReleaseServer.Updater("0.1.5");
+        var feed = UpdateFeedParser.VersionFeed(server.GitHubFeed, "0.1.3")!;
+
+        var offer = await updater.CheckVersionAsync(feed, "0.1.3", CancellationToken.None);
+
+        Assert.Equal("0.1.3", offer.Version);
+        Assert.Contains(server.Requests, p => p.StartsWith("/acme/oranda/releases/download/v0.1.3/releases.", StringComparison.Ordinal));
+        Assert.DoesNotContain(server.Requests, p => p.Contains("/latest/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Ordinary_check_never_offers_an_older_version()
+    {
+        using var server = new FakeReleaseServer();
+        var feed = UpdateFeedParser.VersionFeed(server.GitHubFeed, "0.1.3")!;
+
+        Assert.Null(await FakeReleaseServer.Updater("0.1.5").CheckAsync(feed, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Version_feed_with_another_version_is_refused()
+    {
+        using var server = new FakeReleaseServer();
+        var feed = UpdateFeedParser.VersionFeed(server.GitHubFeed, "0.1.3")!;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => FakeReleaseServer.Updater("0.1.5").CheckVersionAsync(feed, "0.1.2", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Missing_release_is_not_found()
+    {
+        using var server = new FakeReleaseServer();
+        var feed = UpdateFeedParser.VersionFeed(server.GitHubFeed, "0.1.1")!;
+
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => FakeReleaseServer.Updater("0.1.5").CheckVersionAsync(feed, "0.1.1", CancellationToken.None));
+
+        Assert.Equal(UpdateFailure.NotFound, UpdateFailures.Classify(ex));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, UpdateFailure.NotFound)]
     [InlineData(HttpStatusCode.Forbidden, UpdateFailure.RateLimited)]
