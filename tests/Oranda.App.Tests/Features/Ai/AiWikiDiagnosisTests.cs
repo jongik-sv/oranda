@@ -267,7 +267,10 @@ public class AiWikiDiagnosisTests
     public async Task The_report_has_scrubbed_tool_outputs_the_diagnosis_and_the_runtime_environment_with_home_as_tilde()
     {
         var h = new Harness();
-        h.Runner.ChildPath = Home + "/.local/bin:/example/brew/bin:/usr/bin";
+        var sep = System.IO.Path.PathSeparator; // Windows 는 ';', 명령 위치는 Path.Combine 으로 만든다
+        var brewPython = System.IO.Path.Combine("/example/brew/bin", "python3");
+        var homeClaude = System.IO.Path.Combine(Home + "/.local/bin", "claude");
+        h.Runner.ChildPath = Home + "/.local/bin" + sep + "/example/brew/bin" + sep + "/usr/bin";
         var output = PythonError + "\nconnect 10.1.2.3 failed for " + Home + "/wiki";
         h.Runner.Events = _ =>
         [
@@ -278,7 +281,7 @@ public class AiWikiDiagnosisTests
         h.Chat.HomeFolderReader = () => Home;
         h.Chat.RuntimeReader = child => ProblemReportRuntime.Capture(
             child,
-            isExecutable: p => p is "/example/brew/bin/python3" or "/usr/bin/python3" or Home + "/.local/bin/claude",
+            isExecutable: p => p == brewPython || p == System.IO.Path.Combine("/usr/bin", "python3") || p == homeClaude,
             directoryExists: p => p != "/example/brew/bin",
             appFolder: "/Applications/Oranda.app/Contents/MacOS/",
             terminal: false);
@@ -302,9 +305,9 @@ public class AiWikiDiagnosisTests
         Assert.Contains(ProblemReportText.RuntimeFromWiki, report, StringComparison.Ordinal);
         Assert.Contains("  - ~/.local/bin\n", report.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.Contains("  - /example/brew/bin " + ProblemReportText.RuntimeMissingFolder, report, StringComparison.Ordinal);
-        Assert.Contains("  - python3: /example/brew/bin/python3", report, StringComparison.Ordinal); // PATH 앞 항목이 이긴다
+        Assert.Contains("  - python3: " + brewPython, report, StringComparison.Ordinal); // PATH 앞 항목이 이긴다
         Assert.Contains("  - graphify: " + ProblemReportText.RuntimeNotFound, report, StringComparison.Ordinal);
-        Assert.Contains("  - claude: ~/.local/bin/claude", report, StringComparison.Ordinal);
+        Assert.Contains("  - claude: ~" + homeClaude[Home.Length..], report, StringComparison.Ordinal);
         Assert.Contains(ProblemReportText.LaunchApplications + " · " + ProblemReportText.LaunchNoTerminal, report, StringComparison.Ordinal);
 
         // json 에도.

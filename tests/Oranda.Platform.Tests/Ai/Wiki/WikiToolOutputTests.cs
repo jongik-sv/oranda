@@ -109,10 +109,15 @@ public sealed class WikiToolOutputTests : IDisposable
     [Fact]
     public void The_child_path_prefers_an_explicit_path_in_the_launch_environment()
     {
-        var launch = new ClaudeLaunch("/example/bin/claude", [], _wiki, string.Empty, new Dictionary<string, string?> { ["PATH"] = "/example/bin:/usr/bin" });
-        Assert.Equal("/example/bin:/usr/bin", WikiClaudeRunner.ChildPath(launch)); // claude 폴더가 이미 있어 붙이지 않는다
-        var based = new ClaudeLaunch("/example/tools/claude", [], _wiki, string.Empty, PathVariable: "/example/login:/usr/bin");
-        Assert.Equal("/example/login:/usr/bin:/example/tools", WikiClaudeRunner.ChildPath(based)); // 로그인 셸 PATH 기준값 + 폴더는 뒤에
+        var sep = Path.PathSeparator; // Windows 는 ';' 이고 폴더 이름도 Path.GetDirectoryName 형태로 비교한다
+        var bin = Path.GetDirectoryName("/example/bin/claude")!;
+        var tools = Path.GetDirectoryName("/example/tools/claude")!;
+        var explicitPath = bin + sep + "/usr/bin";
+        var launch = new ClaudeLaunch("/example/bin/claude", [], _wiki, string.Empty, new Dictionary<string, string?> { ["PATH"] = explicitPath });
+        Assert.Equal(explicitPath, WikiClaudeRunner.ChildPath(launch)); // claude 폴더가 이미 있어 붙이지 않는다
+        var login = "/example/login" + sep + "/usr/bin";
+        var based = new ClaudeLaunch("/example/tools/claude", [], _wiki, string.Empty, PathVariable: login);
+        Assert.Equal(login + sep + tools, WikiClaudeRunner.ChildPath(based)); // 로그인 셸 PATH 기준값 + 폴더는 뒤에
     }
 
     private WikiClaudeRunner NewRunner()
