@@ -26,9 +26,9 @@ public static partial class OrandaManual
         {
             Headings = ["설치하기", "서명 없는 릴리스를 열 때", "제거하기"],
         },
-        new("업데이트와 릴리스 노트", "업데이트를 확인하고 적용하는 방법, 업데이트 설정, 릴리스 노트 창을 안내합니다.", "https://jongik-sv.github.io/oranda/install/update/", "install")
+        new("업데이트와 릴리스 노트", "업데이트를 확인하고 적용하는 방법, 이 버전에 고정, 이전 버전 설치, 업데이트 설정, 릴리스 노트 창을 안내합니다.", "https://jongik-sv.github.io/oranda/install/update/", "install")
         {
-            Headings = ["자동 확인", "직접 확인", "새 버전 적용", "업데이트 설정", "릴리스 노트", "확인에 실패할 때"],
+            Headings = ["자동 확인", "직접 확인", "새 버전 적용", "업데이트 설정", "이 버전에 고정", "다른 버전 설치(이전 버전으로 되돌리기)", "릴리스 노트", "확인에 실패할 때"],
         },
         new("첫 접속", "처음 접속을 만들어 Oracle 데이터베이스에 연결하는 과정을 안내합니다.", "https://jongik-sv.github.io/oranda/connect/first-connection/", "connect")
         {
