@@ -124,6 +124,21 @@ public class UpdateInstallVersionTests
     }
 
     [Fact]
+    public async Task A_found_update_is_reset_after_an_install_that_did_not_restart()
+    {
+        // 갱신기가 그 버전을 확인한 상태라 앞서 찾은 버전을 그대로 받을 수 없다: 다시 확인하게 한다.
+        var h = await GitHub();
+        await h.Configure(u => u with { AutoDownload = false });
+        await h.Service.CheckAsync(manual: true);
+        Assert.Equal(UpdatePhase.Available, h.Service.Phase);
+
+        await h.Service.InstallVersionAsync("0.1.38", pin: true);
+
+        Assert.Equal(UpdatePhase.Idle, h.Service.Phase);
+        Assert.Null(h.Service.Offer);
+    }
+
+    [Fact]
     public async Task Download_failure_is_reported_and_nothing_is_written()
     {
         var h = await GitHub("0.1.38");

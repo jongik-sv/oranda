@@ -825,6 +825,13 @@ public sealed class UpdateService : IDisposable
                 {
                     _installing = false;
                 }
+
+                // 갱신기는 방금 그 버전을 확인한 상태라 앞서 찾은 새 버전을 그대로 받을 수 없다: 「있음」이었으면 다시 확인하게 처음 상태로 둔다.
+                if (Phase is UpdatePhase.Available or UpdatePhase.Error)
+                {
+                    Offer = null;
+                    Set(UpdatePhase.Idle);
+                }
             }
         }
     }
