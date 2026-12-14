@@ -23,6 +23,7 @@ public static class UpdateTexts
             UpdatePhase.NotInstalled => text.Lookup("Update.state.notInstalled"),
             UpdatePhase.NoFeed => text.Lookup("Update.state.noFeed"),
             UpdatePhase.InvalidFeed => Format(text, "Update.state.invalidFeed", text.Lookup(UpdateFeedParser.ErrorKey(service.FeedError))),
+            UpdatePhase.Pinned => Format(text, "Update.state.pinned", service.PinnedVersion),
             _ => string.Empty,
         };
     }

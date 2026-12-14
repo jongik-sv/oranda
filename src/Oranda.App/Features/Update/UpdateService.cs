@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Oranda.App.Shell.Settings;
+using Oranda.Core.Settings;
 using Oranda.Core.Composition;
 
 namespace Oranda.App.Features.Update;
@@ -33,7 +34,62 @@ public enum UpdatePhase
 
     /// <summary>설정의 피드 주소를 해석하지 못했다(<see cref="UpdateService.FeedError"/>).</summary>
     InvalidFeed,
+
+    /// <summary>「이 버전에 고정」 중이라 확인·내려받기·적용을 하지 않는다(<see cref="UpdateService.IsPinned"/>).</summary>
+    Pinned,
 }
+
+/// <summary>「다른 버전 설치」를 쓸 수 없는 이유. 문구는 <c>Update.install.block.*</c> 리소스.</summary>
+public enum InstallBlock
+{
+    None,
+
+    /// <summary>설치하지 않은 실행본(개발 빌드).</summary>
+    NotInstalled,
+
+    /// <summary>피드 주소가 없거나 잘못됐다.</summary>
+    NoFeed,
+
+    /// <summary>GitHub 피드가 아니라 버전 하나를 골라 받을 수 없다(일반 웹 서버·폴더).</summary>
+    FeedNotSupported,
+}
+
+/// <summary>「다른 버전 설치」 결과 종류.</summary>
+public enum InstallVersionOutcome
+{
+    /// <summary>받고 설정을 쓴 뒤 닫기 흐름을 통과했다: 앱이 끝나면 설치하고 다시 띄운다.</summary>
+    Restarting,
+
+    /// <summary>받았지만 사용자가 닫기를 취소했다: 설정을 되돌렸고 설치하지 않는다.</summary>
+    ExitCancelled,
+
+    /// <summary><see cref="UpdateService.InstallBlockReason"/> 가 막았다.</summary>
+    Blocked,
+
+    /// <summary>버전 글이 x.y.z 가 아니다.</summary>
+    InvalidVersion,
+
+    /// <summary>지금 실행 중인 버전이다.</summary>
+    SameVersion,
+
+    /// <summary>설치 패키지가 없는 옛 버전이다(<see cref="UpdateService.OldestInstallableVersion"/> 보다 낮다).</summary>
+    TooOld,
+
+    /// <summary>같은 설치본의 다른 Oranda 가 떠 있다.</summary>
+    OtherInstance,
+
+    /// <summary>이미 다른 버전을 설치하는 중이다.</summary>
+    Busy,
+
+    /// <summary>사용자가 받기를 취소했다.</summary>
+    Cancelled,
+
+    /// <summary>찾기·받기가 실패했다(<see cref="InstallVersionResult.Failure"/>·<see cref="InstallVersionResult.Detail"/>).</summary>
+    Failed,
+}
+
+/// <summary>「다른 버전 설치」 결과. 실패면 종류와 원문을 담는다.</summary>
+public sealed record InstallVersionResult(InstallVersionOutcome Outcome, UpdateFailure Failure = UpdateFailure.Other, string? Detail = null);
 
 /// <summary>내려받은 업데이트를 언제 적용할지.</summary>
 public enum UpdateApplyMode
@@ -79,6 +135,9 @@ public sealed class UpdateService : IDisposable
     /// <summary>응답 없는 서버(UNC 공유·웹)에서 확인이 끝없이 매달리지 않게 하는 상한.</summary>
     public static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(60);
 
+    /// <summary>GitHub 릴리스에 설치 패키지(<c>releases.{win|osx}.json</c>·full nupkg)가 있는 가장 오래된 버전. 그보다 옛 릴리스는 첨부 파일이 없다.</summary>
+    public const string OldestInstallableVersion = "0.1.16";
+
     private readonly IAppUpdater _updater;
     private readonly SettingsService _settings;
     private readonly IExitFlow _exit;
@@ -88,6 +147,8 @@ public sealed class UpdateService : IDisposable
     private Task? _check;
     private bool _manualWanted;
     private Action? _exitAction;
+    private bool _installing;
+    private string? _installVersion;
 
     public UpdateService(IAppUpdater updater, SettingsService settings, IExitFlow exit)
     {
@@ -150,6 +211,64 @@ public sealed class UpdateService : IDisposable
 
     public event EventHandler? Changed;
 
+    /// <summary>설정에 적힌 고정 버전(실행 중인 버전과 다를 수 있다). 없으면 null.</summary>
+    public string? PinnedVersion => _settings.Current.Update.PinnedVersion;
+
+    /// <summary>
+    /// 「이 버전에 고정」 중인지: 설치본이고 고정 버전이 실행 중인 버전과 같다. 고정 중이면 조용한 확인·자동 내려받기·종료 때 적용을 하지 않는다.
+    /// </summary>
+    public bool IsPinned =>
+        _updater.IsInstalled && PinnedVersion is { } pinned && _updater.InstalledVersion is { } running && SameVersion(pinned, running);
+
+    /// <summary>고정할 수 있는지(설치본만).</summary>
+    public bool CanPin => _updater.IsInstalled && _updater.InstalledVersion is not null;
+
+    /// <summary>지금 실행 중인 설치 버전. 설치본이 아니면 null.</summary>
+    public string? InstalledVersion => _updater.InstalledVersion;
+
+    /// <summary>
+    /// 「다른 버전 설치」 목록: 포함된 릴리스 노트의 버전 가운데 실행 중인 버전보다 낮고 <see cref="OldestInstallableVersion"/> 이상인 것, 새 버전부터.
+    /// </summary>
+    public static IReadOnlyList<string> InstallableVersions(IReadOnlyList<ReleaseNoteEntry> entries, string? runningVersion)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var running = ReleaseNotesCatalog.Parse(runningVersion);
+        var oldest = ReleaseNotesCatalog.Parse(OldestInstallableVersion);
+        return [.. entries
+            .Select(e => (e.Version, Parsed: ReleaseNotesCatalog.Parse(e.Version)))
+            .Where(e => e.Parsed is { } v && v >= oldest && (running is null || v < running))
+            .OrderByDescending(e => e.Parsed)
+            .Select(e => e.Version)];
+    }
+
+    /// <summary>
+    /// 고정을 푼 설정: 고정 설치가 꺼 둔 자동 확인·자동 내려받기가 있으면 원래 값으로 되돌린다.
+    /// 설정 화면이 「이 버전에 고정」을 끄고 저장할 때도 같은 규칙을 쓴다.
+    /// </summary>
+    public static UpdateSettings Unpinned(UpdateSettings update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return update.PinBackup is { } backup
+            ? update with { PinnedVersion = null, PinBackup = null, CheckOnStartup = backup.CheckOnStartup, AutoDownload = backup.AutoDownload }
+            : update with { PinnedVersion = null };
+    }
+
+    /// <summary>
+    /// 고정해 다른 버전을 설치할 때의 설정: 고정 버전과 함께 자동 확인·자동 내려받기를 끈다(고정을 모르는 0.1.39 이하가 곧바로 되돌아오지 않게).
+    /// 끄기 전 값은 <see cref="UpdateSettings.PinBackup"/> 에 남겨 고정을 풀 때 되돌린다(이미 남아 있으면 그 값을 지킨다).
+    /// </summary>
+    public static UpdateSettings PinnedForInstall(UpdateSettings update, string version)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return update with
+        {
+            PinnedVersion = version,
+            CheckOnStartup = false,
+            AutoDownload = false,
+            PinBackup = update.PinBackup ?? new UpdatePinBackup(update.CheckOnStartup, update.AutoDownload),
+        };
+    }
+
     /// <summary>설정·빌드 기본값에서 쓸 피드를 정한다. 둘 다 비면 <c>(null, None)</c>, 설정 값이 잘못이면 <c>(null, 이유)</c>.</summary>
     public (UpdateFeed? Feed, UpdateFeedError Error) ResolveFeed()
     {
@@ -179,6 +298,12 @@ public sealed class UpdateService : IDisposable
         if (!_updater.IsInstalled)
         {
             return;
+        }
+
+        await ReleaseStalePinAsync().ConfigureAwait(false);
+        if (IsPinned)
+        {
+            return; // 고정 중: 받아 둔 업데이트도 알리지 않고 확인도 하지 않는다
         }
 
         if (PendingVersion() is { } pending)
@@ -257,11 +382,21 @@ public sealed class UpdateService : IDisposable
     /// </summary>
     public async Task CheckAsync(bool manual, CancellationToken ct = default)
     {
+        if (IsPinned)
+        {
+            if (manual)
+            {
+                Set(UpdatePhase.Pinned);
+            }
+
+            return;
+        }
+
         Task running;
         var announce = false;
         lock (_gate)
         {
-            if (Phase is UpdatePhase.Ready or UpdatePhase.Downloading)
+            if (_installing || Phase is UpdatePhase.Ready or UpdatePhase.Downloading)
             {
                 return; // 이미 받았거나 받는 중이다
             }
@@ -288,7 +423,7 @@ public sealed class UpdateService : IDisposable
         }
 
         await running.ConfigureAwait(false);
-        if (!manual && !_manualWanted && Phase == UpdatePhase.Available && _settings.Current.Update.AutoDownload)
+        if (!manual && !_manualWanted && Phase == UpdatePhase.Available && _settings.Current.Update.AutoDownload && !IsPinned)
         {
             await DownloadAsync(ct).ConfigureAwait(false);
         }
@@ -358,6 +493,17 @@ public sealed class UpdateService : IDisposable
         }
 
         await RecordCheckedAsync().ConfigureAwait(false);
+        if (IsPinned)
+        {
+            // 확인하는 사이 고정했다: 찾은 버전을 알리지 않는다.
+            if (_manualWanted)
+            {
+                Set(UpdatePhase.Pinned);
+            }
+
+            return;
+        }
+
         if (offer is null)
         {
             Offer = null;
@@ -387,7 +533,7 @@ public sealed class UpdateService : IDisposable
         UpdateOffer target;
         lock (_gate)
         {
-            if (Offer is not { } offer || Phase is not (UpdatePhase.Available or UpdatePhase.Error) || _download is not null)
+            if (Offer is not { } offer || Phase is not (UpdatePhase.Available or UpdatePhase.Error) || _download is not null || IsPinned || _installing)
             {
                 return;
             }
@@ -407,7 +553,7 @@ public sealed class UpdateService : IDisposable
         catch (OperationCanceledException)
         {
             Progress = 0;
-            Set(UpdatePhase.Available);
+            Set(IsPinned ? UpdatePhase.Pinned : UpdatePhase.Available);
         }
         catch (Exception ex)
         {
@@ -506,7 +652,181 @@ public sealed class UpdateService : IDisposable
     public void RefreshSettings()
     {
         IsSkipped = Offer is { } offer && string.Equals(_settings.Current.Update.SkippedVersion, offer.Version, StringComparison.Ordinal);
+        if (IsPinned)
+        {
+            EnterPinned();
+            return;
+        }
+
+        if (Phase == UpdatePhase.Pinned)
+        {
+            // 고정을 풀었다: 앞서 받아 둔 업데이트가 있으면 다시 「준비됨」, 아니면 처음 상태.
+            if (PendingVersion() is { } pending)
+            {
+                MarkReady(pending);
+            }
+            else
+            {
+                Set(UpdatePhase.Idle);
+            }
+
+            return;
+        }
+
         RaiseChanged();
+    }
+
+    /// <summary>「이 버전에 고정」: 실행 중인 버전을 고정한다. 받는 중이면 멈추고, 받아 둔 업데이트는 종료 때 적용하지 않는다.</summary>
+    public async Task PinAsync()
+    {
+        if (!CanPin || _updater.InstalledVersion is not { } running)
+        {
+            return;
+        }
+
+        if (!await SaveUpdateAsync(u => u with { PinnedVersion = running }).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        RefreshSettings();
+    }
+
+    /// <summary>고정을 푼다(고정 설치가 꺼 둔 자동 업데이트 설정도 되돌린다). 확인은 하지 않는다: 창이 이어서 직접 확인한다.</summary>
+    public async Task UnpinAsync()
+    {
+        if (!await SaveUpdateAsync(Unpinned).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        RefreshSettings();
+    }
+
+    /// <summary>「다른 버전 설치」를 지금 쓸 수 없는 이유. 쓸 수 있으면 <see cref="InstallBlock.None"/>.</summary>
+    public InstallBlock InstallBlockReason()
+    {
+        if (!_updater.IsInstalled || _updater.InstalledVersion is null)
+        {
+            return InstallBlock.NotInstalled;
+        }
+
+        if (ResolveFeed().Feed is not { } feed)
+        {
+            return InstallBlock.NoFeed;
+        }
+
+        return UpdateFeedParser.VersionFeed(feed, "0.0.0") is null ? InstallBlock.FeedNotSupported : InstallBlock.None;
+    }
+
+    /// <summary>
+    /// 다른 버전(보통 이전 버전)을 설치한다: 그 버전의 릴리스에서 찾아 받고, 설정을 쓰고(<paramref name="pin"/> 이면 <see cref="PinnedForInstall"/>,
+    /// 아니면 <see cref="Unpinned"/>), 메인 창의 닫기 흐름을 돌린다. 통과하면 앱이 끝난 뒤 갱신기가 설치하고 다시 띄운다.
+    /// 사용자가 닫기를 취소하면 설정을 되돌리고 설치하지 않는다. 받기 전에 실패하면 아무것도 쓰지 않는다.
+    /// </summary>
+    public async Task<InstallVersionResult> InstallVersionAsync(string versionText, bool pin, IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        if (InstallBlockReason() != InstallBlock.None || ResolveFeed().Feed is not { } feed)
+        {
+            return new InstallVersionResult(InstallVersionOutcome.Blocked);
+        }
+
+        if (UpdateFeedParser.NormalizeVersion(versionText) is not { } version || UpdateFeedParser.VersionFeed(feed, version) is not { } versionFeed)
+        {
+            return new InstallVersionResult(InstallVersionOutcome.InvalidVersion);
+        }
+
+        if (SameVersion(version, _updater.InstalledVersion))
+        {
+            return new InstallVersionResult(InstallVersionOutcome.SameVersion);
+        }
+
+        if (ReleaseNotesCatalog.Parse(version) < ReleaseNotesCatalog.Parse(OldestInstallableVersion))
+        {
+            return new InstallVersionResult(InstallVersionOutcome.TooOld);
+        }
+
+        if (_updater.OtherInstanceRunning)
+        {
+            return new InstallVersionResult(InstallVersionOutcome.OtherInstance);
+        }
+
+        lock (_gate)
+        {
+            if (_installing)
+            {
+                return new InstallVersionResult(InstallVersionOutcome.Busy);
+            }
+
+            _installing = true;
+        }
+
+        var restarting = false;
+        try
+        {
+            CancelDownload(); // 평범한 업데이트를 받는 중이면 멈춘다(같은 갱신기 상태를 쓴다)
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _life.Token);
+            UpdateOffer offer;
+            try
+            {
+                offer = await _updater.CheckVersionAsync(versionFeed, version, linked.Token).WaitAsync(CheckTimeout, linked.Token).ConfigureAwait(true);
+                await _updater.DownloadAsync(offer, progress, linked.Token).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            {
+                return new InstallVersionResult(InstallVersionOutcome.Cancelled);
+            }
+            catch (Exception ex)
+            {
+                var kind = LogFailure("다른 버전(" + version + ") 설치", versionFeed, ex);
+                return new InstallVersionResult(InstallVersionOutcome.Failed, kind, UpdateFailures.Describe(ex));
+            }
+
+            var before = _settings.Current.Update;
+            if (!await SaveUpdateAsync(u => pin ? PinnedForInstall(u, offer.Version) : Unpinned(u)).ConfigureAwait(true))
+            {
+                return new InstallVersionResult(InstallVersionOutcome.Failed);
+            }
+
+            _installVersion = offer.Version;
+            bool passed;
+            try
+            {
+                passed = await _exit.RequestExitAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceError("닫기 흐름 실패: {0}", ex);
+                passed = false;
+            }
+
+            if (!passed)
+            {
+                _installVersion = null;
+                await SaveUpdateAsync(u => u with
+                {
+                    PinnedVersion = before.PinnedVersion,
+                    PinBackup = before.PinBackup,
+                    CheckOnStartup = before.CheckOnStartup,
+                    AutoDownload = before.AutoDownload,
+                }).ConfigureAwait(true);
+                RefreshSettings();
+                return new InstallVersionResult(InstallVersionOutcome.ExitCancelled);
+            }
+
+            restarting = true;
+            return new InstallVersionResult(InstallVersionOutcome.Restarting);
+        }
+        finally
+        {
+            if (!restarting)
+            {
+                lock (_gate)
+                {
+                    _installing = false;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -535,7 +855,14 @@ public sealed class UpdateService : IDisposable
     private void OnExitConfirmed()
     {
         _life.Cancel();
-        if (Phase != UpdatePhase.Ready)
+        if (_installVersion is not null)
+        {
+            // 사용자가 고른 버전 설치가 받아 둔 평범한 업데이트보다 앞선다.
+            _exitAction = _updater.InstallAndRestart;
+            return;
+        }
+
+        if (Phase != UpdatePhase.Ready || IsPinned)
         {
             return;
         }
@@ -559,7 +886,46 @@ public sealed class UpdateService : IDisposable
     }
 
     // 「자동으로 업데이트 확인」 설정이 켜져 있고 피드가 있을 때만 조용한 확인(시작·주기)을 한다.
-    private bool AutoCheckEnabled() => _settings.Current.Update.CheckOnStartup && ResolveFeed().Feed is not null;
+    private bool AutoCheckEnabled() => _settings.Current.Update.CheckOnStartup && !IsPinned && ResolveFeed().Feed is not null;
+
+    // 고정 중으로 바꾼다: 받는 중이면 멈추고, 받아 둔 업데이트는 종료 때 적용하지 않는다.
+    private void EnterPinned()
+    {
+        CancelDownload();
+        ApplyMode = UpdateApplyMode.None;
+        Set(UpdatePhase.Pinned);
+    }
+
+    /// <summary>다른 버전에 남은 고정(고정해 설치한 뒤 사용자가 직접 다른 버전으로 옮겼다)을 풀고 꺼 둔 자동 업데이트 설정을 되돌린다.</summary>
+    private async Task ReleaseStalePinAsync()
+    {
+        if (PinnedVersion is null || IsPinned || _updater.InstalledVersion is null)
+        {
+            return;
+        }
+
+        await SaveUpdateAsync(Unpinned).ConfigureAwait(false);
+    }
+
+    private async Task<bool> SaveUpdateAsync(Func<UpdateSettings, UpdateSettings> change)
+    {
+        try
+        {
+            await _settings.UpdateAsync(s => s with { Update = change(s.Update) }).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Trace.TraceWarning("업데이트 설정을 저장하지 못했다: {0}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>두 버전 글이 같은 버전인지(<c>0.1.5</c>·<c>v0.1.5</c>·<c>0.1.5.0</c>).</summary>
+    private static bool SameVersion(string? a, string? b) =>
+        ReleaseNotesCatalog.Parse(Strip(a)) is { } x && ReleaseNotesCatalog.Parse(Strip(b)) is { } y && x == y;
+
+    private static string? Strip(string? text) => text?.Trim().TrimStart('v', 'V');
 
     private string? PendingVersion()
     {
@@ -587,6 +953,13 @@ public sealed class UpdateService : IDisposable
     {
         ReadyVersion = version;
         Progress = 100;
+        if (IsPinned)
+        {
+            ApplyMode = UpdateApplyMode.None; // 받는 사이 고정했다: 종료 때 적용하지 않는다
+            Set(UpdatePhase.Pinned);
+            return;
+        }
+
         ApplyMode = UpdateApplyMode.OnExit; // 기본 = 종료할 때 적용
         Set(UpdatePhase.Ready);
     }
