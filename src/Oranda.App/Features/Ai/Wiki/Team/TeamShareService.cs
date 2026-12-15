@@ -76,7 +76,7 @@ public sealed record TeamShareResult(bool Ok, string Message, string? MergeReque
 /// 바뀐 파일이 기여 폴더 밖에 있거나 오류 검사가 있으면 push 하지 않는다. 강제 push 는 하지 않는다.
 /// </summary>
 [OrandaService(typeof(TeamShareService))]
-public sealed partial class TeamShareService(
+public sealed class TeamShareService(
     SettingsService settings,
     ITeamGit git,
     IExternalProcessRunner processes,
@@ -160,12 +160,12 @@ public sealed partial class TeamShareService(
         }
 
         // 사용 확인 창은 UI 스레드에서 떠야 한다: 아래 await 들이 스레드 풀로 넘어가기 전에(호출한 UI 문맥에서) 먼저 묻는다.
-        // 값을 가리는 설정이면 리터럴·값 든 주석이 남은 쿼리가 하나라도 있을 때 AI 에 보내지 않는다(등록의 넣기와 같은 관문).
+        // 리터럴·값 든 주석이 남은 쿼리가 하나라도 있으면 AI 에 보내지 않는다(등록의 넣기와 같은 관문). 쿼리 문서에는 접속이 없으므로
+        // 등록 흐름이 알 수 없는 접속을 가리듯 전역 MaskLiterals 설정과 관계없이 늘 살핀다.
         string? aiFallback = null;
         if (target.Method == TeamShareMethod.AiAdapt)
         {
-            var mask = settings.Current.Ai.MaskLiterals;
-            var (_, left) = Register.WikiRegisterFlow.Ingestable(area, [.. items.Select(i => i.RelativePath)], mask);
+            var (_, left) = Register.WikiRegisterFlow.Ingestable(area, [.. items.Select(i => i.RelativePath)], mask: true);
             aiFallback = left > 0 ? WikiText.L(TeamText.AiValuesLeft) : await AiConsentAsync(target, ct).ConfigureAwait(true);
         }
 
@@ -605,9 +605,15 @@ public sealed partial class TeamShareService(
         {
             var root = json.RootElement;
             ok = root.TryGetProperty("ok", out var okValue) && okValue.ValueKind is JsonValueKind.True or JsonValueKind.False ? okValue.GetBoolean() : null;
-            if (Str(root, "error") is { Length: > 0 } usage)
+            var usage = Str(root, "error");
+            if (usage is { Length: > 0 })
             {
                 checks.Add(Error(WikiText.F(TeamText.RegisterUsage, Scrub(usage))));
+            }
+            else if (!root.TryGetProperty("files", out var none) || none.ValueKind != JsonValueKind.Array)
+            {
+                // 사용 오류가 아닌데 files 가 없다: 어느 쿼리도 바꿨다는 답이 없다.
+                checks.AddRange(items.Select(i => new TeamCheck("warn", WikiText.L(TeamText.RegisterMissingFile), i.RelativePath)));
             }
 
             if (root.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
@@ -685,12 +691,8 @@ public sealed partial class TeamShareService(
         return null;
     }
 
-    /// <summary>화면에 보일 명령 출력에서 주소의 <c>사용자:비밀번호@</c> 를 지운다(<see cref="TeamShareNames.Redact"/> 와 같은 규칙, 글 가운데 주소에도).</summary>
-    private static string? Scrub(string? text) =>
-        text is null ? null : UserInfo().Replace(text, "$1");
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"([A-Za-z][A-Za-z0-9+.\-]*://)[^/@\s]*@")]
-    private static partial System.Text.RegularExpressions.Regex UserInfo();
+    /// <summary>화면에 보일 명령 출력에서 주소의 <c>사용자:비밀번호@</c> 를 지운다(<see cref="TeamShareNames.ScrubText"/>).</summary>
+    private static string? Scrub(string? text) => text is null ? null : TeamShareNames.ScrubText(text);
 
     private static string WithHint(string message) => message + " " + WikiText.L(TeamText.RegisterOtherMethods);
 

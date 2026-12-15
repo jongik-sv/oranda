@@ -751,10 +751,12 @@ public sealed class TeamShareServiceTests : IDisposable
 
     // ---------- 고침 1차 ----------
 
-    [Fact]
-    public async Task Ai_adapt_is_skipped_when_masking_finds_values()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // 쿼리 문서에는 접속이 없다: 등록 흐름이 알 수 없는 접속을 가리듯 설정과 관계없이 늘 살핀다
+    public async Task Ai_adapt_is_skipped_when_the_value_scan_finds_values(bool mask)
     {
-        var rig = Make(mask: true);
+        var rig = Make(mask: mask);
         var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
         var item = Query(rig.Area, sql: "SELECT * FROM TB_RTN_HDR WHERE X = 'A01'");
 
@@ -919,12 +921,13 @@ public sealed class TeamShareServiceTests : IDisposable
     {
         var rig = Make(RegisterConfig);
         var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
-        rig.Process.Reply = _ => new ExternalProcessResult(1, "", "fatal: could not read https://kim:s3cret@gitlab.example.com/team/x.git\n");
+        rig.Process.Reply = _ => new ExternalProcessResult(1, "", "fatal: could not read https://kim:s3@cret@gitlab.example.com/team/x.git\n");
 
         var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
 
         var check = Assert.Single(plan.Checks);
-        Assert.DoesNotContain("s3cret", check.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3", check.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("cret", check.Message, StringComparison.Ordinal);
         Assert.Contains("https://gitlab.example.com/team/x.git", check.Message, StringComparison.Ordinal);
     }
 
@@ -947,6 +950,21 @@ public sealed class TeamShareServiceTests : IDisposable
         Assert.Contains(plan.Checks, c => c.Level == "warn" && c.Source == "queries/m26/a.md" && c.Message.Contains("/elsewhere/a.md", StringComparison.Ordinal));
         Assert.Contains(plan.Checks, c => c is { Level: "warn", Source: "queries/m26/b.md" } && c.Message == TeamText.RegisterMissingFile);
         Assert.Empty(plan.Mapping);
+    }
+
+    [Fact]
+    public async Task Register_ok_without_files_warns_for_every_query()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var a = Query(rig.Area, "가", "a.md");
+        var b = Query(rig.Area, "나", "b.md");
+        rig.Process.Reply = _ => new ExternalProcessResult(0, """{"ok":true}""", "");
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [a, b], "tester", Branch, default);
+
+        Assert.Equal(["queries/m26/a.md", "queries/m26/b.md"],
+            plan.Checks.Where(c => c.Level == "warn" && c.Message == TeamText.RegisterMissingFile).Select(c => c.Source).ToArray());
     }
 
     [Fact]

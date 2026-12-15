@@ -44,6 +44,13 @@ public static class TeamShareNames
     public static string Redact(string remoteUrl) =>
         remoteUrl is null ? "" : Regex.Replace(remoteUrl.Trim(), @"^([A-Za-z][A-Za-z0-9+.\-]*://)[^/]*@", "$1");
 
+    /// <summary>
+    /// 글 가운데 모든 주소의 <c>사용자:비밀번호@</c> 를 지운다(<see cref="Redact"/> 와 같은 규칙: 주소 부분의 마지막 <c>@</c> 까지, 비밀번호에 <c>@</c> 가 있어도 다 지운다).
+    /// 명령 출력·오류 글을 화면에 보일 때 쓴다. 주소(<c>scheme://</c>)가 아닌 <c>kim@example.com</c> 같은 글은 그대로 둔다.
+    /// </summary>
+    public static string ScrubText(string text) =>
+        text is null ? "" : Regex.Replace(text, @"([A-Za-z][A-Za-z0-9+.\-]*://)[^/\s]*@", "$1");
+
     private static string? ProjectUrl(string remote)
     {
         remote = (remote ?? "").Trim();

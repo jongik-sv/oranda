@@ -98,4 +98,14 @@ public class TeamShareNamesTests
     [InlineData("https://gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]
     [InlineData("git@gitlab.example.com:g/p.git", "git@gitlab.example.com:g/p.git")]
     public void Redact(string input, string expected) => Assert.Equal(expected, TeamShareNames.Redact(input));
+
+    [Theory]
+    [InlineData("fatal: https://kim:p@ss@host/x not found", "fatal: https://host/x not found")]
+    [InlineData("a https://u:pw@gitlab.example.com/g/p.git b ssh://git@gitlab.example.com/g/p.git", "a https://gitlab.example.com/g/p.git b ssh://gitlab.example.com/g/p.git")]
+    [InlineData("no url here, mail kim@example.com", "no url here, mail kim@example.com")]
+    [InlineData("https://gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]
+    public void ScrubText(string input, string expected) => Assert.Equal(expected, TeamShareNames.ScrubText(input));
+
+    [Fact]
+    public void Redact_removes_a_password_containing_at() => Assert.Equal("https://host/x", TeamShareNames.Redact("https://kim:p@ss@host/x"));
 }
