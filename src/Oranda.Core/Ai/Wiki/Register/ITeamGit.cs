@@ -37,13 +37,13 @@ public interface ITeamGit
     /// <summary>폴더가 속한 저장소의 뿌리·origin·기본 브랜치. 저장소가 아니거나 origin 이 없으면 null. git 을 띄우지 못하면 <see cref="TeamGitMissingException"/>.</summary>
     Task<TeamRepoInfo?> InspectAsync(string folder, CancellationToken ct);
 
-    /// <summary><c>fetch origin --prune</c>.</summary>
+    /// <summary><c>fetch origin --prune</c>(300초).</summary>
     Task<GitOutcome> FetchAsync(string root, CancellationToken ct);
 
     /// <summary>로컬 <c>refs/heads/&lt;branch&gt;</c> 또는 <c>refs/remotes/origin/&lt;branch&gt;</c> 가 있다.</summary>
     Task<bool> BranchExistsAsync(string root, string branch, CancellationToken ct);
 
-    /// <summary><c>worktree prune</c> 뒤 <c>worktree add -b</c>.</summary>
+    /// <summary><c>worktree prune</c> 뒤 <c>worktree add --no-track -b</c>(추적 설정을 남기지 않는다, 300초).</summary>
     Task<GitOutcome> AddWorktreeAsync(string root, string path, string branch, string startPoint, CancellationToken ct);
 
     /// <summary>worktree 의 모든 변경을 올려 담고(<c>add -A</c>) 담긴 변경 목록(A·M·D)을 돌려준다. 실패하면 빈 목록.</summary>

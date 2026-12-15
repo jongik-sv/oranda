@@ -437,6 +437,7 @@
 | `oranda.txn.toggleAutoCommit` | 자동 커밋 켜기/끄기 (이번 실행) | - | 전역 | `(hasSession \|\| dedicatedSession) && !readOnlySession` | TSK-06-02 |
 | `oranda.ai.wikiAutoRegister` | SQL 파일로 자동 등록… | - | - | 항상(AI 설정이 없거나 접속의 AI 허용이 「끔」 이면 채우기·넣기만 건너뜀) | 위키 쿼리 등록 2026-12-15 (`menu:sql/wikiAutoRegister@127`, 편집기 없이도 엶. 고른 `.sql` 파일·열린 편집기 탭을 문장으로 나눠 「검토 대기」로 업무 SQL 위키에 넣는 비모달 창(하나만), 한 번 최대 50건, 끝에 넣기 한 번. aiTuning 이 꺼지면 숨음. DB 에 아무것도 실행하지 않음) |
 | `oranda.ai.wikiMyQueries` | 내 위키 쿼리… | - | - | 항상 | 위키 쿼리 2d 2026-12-15 (`menu:sql/wikiMyQueries@128`, AI 대화 위키 칩 「업무 추가…」 다음. 업무 개인 SQL 위키의 쿼리·위키 페이지 목록·찾기·거르기, 편집기에서 열기·검토 완료·다시 정리·다른 업무로 옮기기·지우기·폴더 열기를 하는 비모달 창(하나만). aiTuning 이 꺼지면 숨음. DB 에 아무것도 실행하지 않음) |
+| `oranda.ai.wikiAreas` | 업무 관리… | - | - | 항상 | 위키 쿼리 2d 2026-12-15 (`menu:sql/wikiAreas@129`, AI 대화 위키 칩 「내 위키 쿼리…」 다음(칩 줄은 창을 잇는 빌드에서만 켜짐). 업무(개인 SQL 위키)·참고 위키의 이름 바꾸기·홈 바꾸기·목록에서 빼기·폴더 열기를 하는 비모달 창(하나만), 파일은 지우지 않음. aiTuning 이 꺼지면 숨음. DB 에 아무것도 실행하지 않음) |
 | `oranda.ai.wikiRegister` | 위키에 등록… | - | `sqlDocFocus` | 항상(AI 설정이 없으면 채우기·넣기만 건너뜀) | 위키 쿼리 등록 2026-12-15 (`menu:sql/wikiRegister@126`, `context:editor/wikiRegister@1040`, 선택 글 또는 커서 문장을 업무 SQL 위키에 등록하는 모달 창. aiTuning 이 꺼지면 숨음. DB 에 아무것도 실행하지 않음) |
 | `oranda.plan.explain` | 예상 실행 계획 | `Ctrl+E` | `sqlDocFocus` | `(hasSession \|\| dedicatedSession) && !sessionBusy && !mybatisDocActive` | TSK-07-01 |
 | `oranda.plan.actual` | 실제 실행 계획(마지막 실행) | `Ctrl+Shift+E` | `sqlDocFocus` | `(hasSession \|\| dedicatedSession) && hasLastSqlId && !mybatisDocActive` | TSK-07-01 |
