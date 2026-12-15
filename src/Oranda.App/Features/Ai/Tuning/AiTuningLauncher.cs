@@ -485,7 +485,8 @@ public sealed class AiTuningLauncher(IServiceProvider services)
                     new AiContext(bound.Name, bound.Environment, AiAccessLevel.Off),
                     AiAccessPolicy.MaskLiterals(bound, globalMask, localAi: false),
                     bound.Dbms,
-                    SchemaOf(bound)));
+                    SchemaOf(bound),
+                    AiAccessPolicy.Effective(bound))); // Context 의 「끔」 은 도구를 닫는 자리값: 실제 수준은 따로 싣는다
         }
 
         var sqlDocumentActive = SqlDocumentActive();

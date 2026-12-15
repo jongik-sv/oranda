@@ -799,7 +799,7 @@ public class AiWikiChatTests
             AiTuningFlow.WikiNotClaudeCodeText, AiTuningFlow.WikiUnavailableText, AiTuningFlow.WikiImageOnlyQuestion, AiTuningFlow.WikiSkillMissingText,
             AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiOpenedText, AiTuningFlow.WikiRanText, AiTuningFlow.WikiRunStoppedText,
             AiTuningFlow.WikiNoConnectionText, AiTuningFlow.WikiWriteOpenedText, AiTuningFlow.WikiMultipleOpenedText, AiTuningFlow.WikiNoSqlText,
-            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, AiTuningFlow.WikiNotConnectedText, AiTuningFlow.WikiMaskFailedText,
+            AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, AiTuningFlow.WikiNotConnectedText, AiTuningFlow.WikiMaskFailedText, AiTuningFlow.WikiAccessOffText,
             AiTuningFlow.WikiBindsCarriedText,
             .. WikiChatText.All,
             .. WikiDiagnosisText.All,
@@ -1377,6 +1377,80 @@ public class AiWikiChatTests
         Assert.Contains("- DB: 모름 · 접속 스키마: 모름", request.Prompt, StringComparison.Ordinal);
         Assert.Equal(ConnectionB, Assert.Single(h.Tabs.Opened).Connection);
         Assert.Empty(h.Tabs.Runs);
+    }
+
+    // ---- I5: AI 허용 「끔」 접속의 위키 질문은 편집기 SQL 을 싣지 않는다 ----
+
+    [Fact]
+    public async Task An_ai_access_off_connection_sends_the_question_without_editor_sql_or_the_last_wiki_tab()
+    {
+        // 같은 대화에서 두 번: 첫 답이 연 탭이 둘째 차례의 「직전 위키 탭」 이 된다. 허용 「조회」 면 둘째에 그 탭 SQL·바인드가 실린다.
+        static async Task<Harness> TwoSends(AiAccessLevel level)
+        {
+            var h = new Harness
+            {
+                Scope = new AiGeneralScope(new AiContext("DEV-APP", ConnectionEnvironment.Development, level), false, ConnectionA, true, Dbms: Dbms.Tibero, Schema: "APP_USER"),
+            };
+            h.Runner.Events = request => request.ResumeId is null ? EmpAnswer("wiki-1") : BindsOnlyAnswer("wiki-2");
+            await h.SendAsync("이번 달 입사자");
+            await h.SendAsync("올해 1월로");
+            return h;
+        }
+
+        var query = await TwoSends(AiAccessLevel.Query);
+        Assert.Contains(FakeEditor.DefaultSql, query.Runner.Requests[0].Prompt, StringComparison.Ordinal);
+        Assert.Contains("- 직전 위키 SQL", query.Runner.Requests[1].Prompt, StringComparison.Ordinal); // 대조군
+        Assert.Contains(EmpSql, query.Runner.Requests[1].Prompt, StringComparison.Ordinal);
+
+        var off = await TwoSends(AiAccessLevel.Off);
+        Assert.Single(off.Tabs.Opened); // 답은 그대로 새 탭에 열린다
+        foreach (var request in off.Runner.Requests)
+        {
+            Assert.DoesNotContain(FakeEditor.DefaultSql, request.Prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("- 직전 위키 SQL", request.Prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain(EmpSql, request.Prompt, StringComparison.Ordinal); // 직전 탭의 SQL(과 그 바인드 줄)도 싣지 않는다
+        }
+
+        Assert.Contains("이번 달 입사자", off.Runner.Requests[0].Prompt, StringComparison.Ordinal); // 질문은 간다
+        Assert.Contains("올해 1월로", off.Runner.Requests[1].Prompt, StringComparison.Ordinal);
+        Assert.Single(off.Texts, t => t == AiTuningFlow.WikiAccessOffText); // 범위 줄은 바뀔 때만
+        Assert.DoesNotContain(AiTuningFlow.WikiAccessOffText, query.Texts);
+    }
+
+    [Fact]
+    public async Task A_metadata_connection_still_sends_editor_sql()
+    {
+        var h = new Harness
+        {
+            Scope = new AiGeneralScope(new AiContext("DEV-APP", ConnectionEnvironment.Development, AiAccessLevel.Metadata), false, ConnectionA, true),
+        };
+
+        await h.SendAsync("공장별 반품");
+
+        Assert.Contains(FakeEditor.DefaultSql, h.Runner.Requests.Single().Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(AiTuningFlow.WikiAccessOffText, h.Texts);
+    }
+
+    [Theory]
+    [InlineData(AiAccessLevel.Metadata, true)]
+    [InlineData(AiAccessLevel.Query, true)]
+    [InlineData(AiAccessLevel.Off, false)]
+    public async Task A_bound_tab_uses_the_profiles_real_access_level_not_the_placeholder(AiAccessLevel level, bool sendsSql)
+    {
+        // 묶인 접속의 문맥은 도구를 닫는 자리값 「끔」 을 늘 갖는다: 그것이 아니라 접속의 실제 수준으로 판단한다.
+        var h = new Harness();
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionB, IndexWiki.Id) };
+        h.Scope = new AiGeneralScope(
+            null, Masking: false,
+            Bound: new AiBoundConnection(ConnectionB, new AiContext("DEV-B", ConnectionEnvironment.Development, AiAccessLevel.Off), false, Dbms.Oracle, "SCOTT", level));
+        h.Editor.ConnectionProfileId = ConnectionB;
+
+        await h.SendAsync("사원 이름 조회해줘");
+
+        var prompt = h.Runner.Requests.Single().Prompt;
+        Assert.Equal(sendsSql, prompt.Contains(FakeEditor.DefaultSql, StringComparison.Ordinal));
+        Assert.Contains("사원 이름 조회해줘", prompt, StringComparison.Ordinal);
+        Assert.Equal(!sendsSql, h.Texts.Contains(AiTuningFlow.WikiAccessOffText));
     }
 
     private static AiGeneralScope BoundScope(bool masking) => new(

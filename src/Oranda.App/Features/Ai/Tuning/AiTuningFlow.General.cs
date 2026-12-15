@@ -46,7 +46,11 @@ public sealed record AiGeneralScope(
 /// <param name="Masking">이 접속의 가림(<c>AiAccessPolicy.MaskLiterals(접속, 전역 설정, false)</c>).</param>
 /// <param name="Dbms">접속 대상 DBMS 종류. 모르면 null.</param>
 /// <param name="Schema">접속 스키마(접속 사용자를 대문자로). 모르면 null.</param>
-public sealed record AiBoundConnection(Guid Id, AiContext? Context, bool Masking, Dbms? Dbms, string? Schema);
+/// <param name="AccessLevel">
+/// 이 접속의 실제 AI 허용 수준(<c>AiAccessPolicy.Effective</c>). <see cref="Context"/> 의 허용 수준은 DB 도구를 열지 않으려는 자리값 「끔」 이라 이것으로 판단한다
+/// (위키가 편집기 SQL 을 싣는가). 모르면 null(끔으로 보지 않는다).
+/// </param>
+public sealed record AiBoundConnection(Guid Id, AiContext? Context, bool Masking, Dbms? Dbms, string? Schema, AiAccessLevel? AccessLevel = null);
 
 /// <summary>
 /// 일반 대화: 튜닝을 시작하지 않고 대화 창에 쓴 글(과 이미지)을 그대로 AI 에게 보낸다. 튜닝과 같은 드라이버 경로·프로필 선택·이미지 확인·감사를 쓰되,

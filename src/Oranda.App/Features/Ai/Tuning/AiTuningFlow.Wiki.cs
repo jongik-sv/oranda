@@ -85,6 +85,9 @@ public sealed partial class AiTuningFlow
     /// <summary>실행을 바랐지만 탭의 접속이 접속되어 있지 않아 열기만 했다(접속 창이 저절로 뜨지 않게).</summary>
     public const string WikiNotConnectedText = "접속되어 있지 않아 새 탭에 열기만 했습니다(실행하지 않음). 접속한 뒤 실행하세요.";
 
+    /// <summary>AI 허용 「끔」 접속의 위키 질문: 편집기·직전 위키 탭 SQL 을 싣지 않고 질문만 보낸다(일반 대화가 도구를 닫는 판단과 같다).</summary>
+    public const string WikiAccessOffText = "AI 허용 수준이 「끔」 인 접속이라 편집기 SQL 은 보내지 않고 질문만 위키로 보냅니다.";
+
     /// <summary>가리는 대화인데 편집기·직전 위키 탭 SQL 의 값을 가리지 못했다(닫히지 않은 문자열 등): 그 SQL 은 빼고 보낸다.</summary>
     public const string WikiMaskFailedText = "SQL 의 값을 가리지 못해(닫히지 않은 문자열 등) 그 SQL 은 빼고 보냈습니다.";
 
@@ -320,7 +323,8 @@ public sealed partial class AiTuningFlow
         }
 
         var signature = SignatureOf(scope);
-        var closed = scope.UnsafeBinding || generalContext is null; // 알 수 없으면 아무 SQL 도 싣지 않는다(닫힌 쪽)
+        var accessOff = WikiAccessOff(scope);
+        var closed = scope.UnsafeBinding || generalContext is null || accessOff; // 알 수 없거나 AI 허용 「끔」 이면 아무 SQL 도 싣지 않는다(닫힌 쪽, 질문은 간다)
 
         // 입력한 글·붙인 파일은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다(글·파일 없이 이미지만 보내면 묻지 않는다).
         var context = scope.Context ?? new AiContext(null, null, AiAccessLevel.Off);
@@ -367,6 +371,10 @@ public sealed partial class AiTuningFlow
 
         var lastTab = _wikiLastTab is { } last && last.Generation == generation && last.Signature == signature ? last : null;
         var sent = WikiEditorSqlFor(scope, closed, lastTab);
+        if (accessOff)
+        {
+            ShowScopeLine(generation, tools: false, WikiAccessOffText, null); // 일반 대화의 범위 줄과 같은 자리·같은 「바뀔 때만」
+        }
         LiteralVault? vault = null;
         WikiPromptMask? mask = null;
         if (!closed && scope.Masking)
@@ -486,7 +494,7 @@ public sealed partial class AiTuningFlow
     {
         if (closed)
         {
-            TraceWikiSql(scope.UnsafeBinding ? "unsafe-binding" : "no-scope");
+            TraceWikiSql(scope.UnsafeBinding ? "unsafe-binding" : WikiAccessOff(scope) ? "ai-access-off" : "no-scope");
             return default;
         }
 
@@ -552,6 +560,16 @@ public sealed partial class AiTuningFlow
         var source = (sent || sql is not null) && document is { TabId: var id } && id != Guid.Empty ? id : (Guid?)null;
         return new WikiEditorSql(sql, whole, tab, sql is not null ? (document?.Title is { Length: > 0 } title ? title : "SQL") : tab?.Title, source);
     }
+
+    /// <summary>
+    /// 이 위키 차례의 접속이 AI 허용 「끔」 이다(일반 대화가 도구를 닫는 판단과 같다): 편집기 SQL·직전 위키 탭을 싣지 않는다.
+    /// 접속하지 않은 접속에 묶인 탭(<see cref="AiGeneralScope.Bound"/>)이면 문맥의 「끔」 은 도구를 닫는 자리값이라 그 접속의 실제 수준(<see cref="AiBoundConnection.AccessLevel"/>)을 본다.
+    /// 접속이 없으면 거짓.
+    /// </summary>
+    private static bool WikiAccessOff(AiGeneralScope scope) =>
+        scope.Bound is { } bound && bound.Id == scope.ConnectionId
+            ? bound.AccessLevel == AiAccessLevel.Off
+            : scope.Context is { AccessLevel: AiAccessLevel.Off };
 
     /// <summary>위키 프롬프트의 편집기 SQL 판단을 추적 기록(<c>logs/oranda-*.log</c>)에 남긴다(SQL 글 없이 까닭만).</summary>
     private static void TraceWikiSql(string reason) => System.Diagnostics.Trace.TraceInformation("[wiki] editor SQL: {0}", reason);

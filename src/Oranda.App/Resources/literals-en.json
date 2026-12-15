@@ -2290,6 +2290,7 @@
   "오른쪽 ▾ 의 「찾을 곳」 에서 고른 곳(이름·테이블 명·컬럼명·컬럼 comment) 중 하나라도 맞으면 보인다": "Shows objects that match in any place chosen in \"Search in\" from the ▾ on the right (name, table name, column name, column comment)",
   "찾을 곳 고르기 (이름·테이블 명·컬럼명·컬럼 comment)": "Choose where to search (name, table name, column name, column comment)",
   "찾을 곳": "Search in",
+  "AI 허용 수준이 「끔」 인 접속이라 편집기 SQL 은 보내지 않고 질문만 위키로 보냅니다.": "AI access is off for this connection, so only the question is sent to the wiki, without editor SQL.",
   "위키는 Claude Code 로만 실행할 수 있어 위키 없이 답합니다. 위키를 쓰려면 AI 모델을 Claude Code 로 바꾸세요.": "Wikis run only with Claude Code, so this answer is given without the wiki. Switch the AI model to Claude Code to use the wiki.",
   "위키를 실행할 수 없어 보내지 않았습니다. 위키 칩을 끄면 위키 없이 답합니다.": "The wiki cannot be run, so nothing was sent. Turn the wiki chip off to get an answer without the wiki.",
   "첨부한 이미지를 보고 답해 주세요.": "Look at the attached image(s) and answer.",

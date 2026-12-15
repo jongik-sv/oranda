@@ -345,6 +345,8 @@ public sealed class AiCustomCliClosedBindingTests
         Assert.Equal("SCOTT", bound.Schema);
         Assert.False(bound.Masking);
         Assert.Equal(AiAccessLevel.Off, bound.Context!.AccessLevel); // 세션이 없다: DB 도구는 닫힌다
+        Assert.Equal(AiAccessPolicy.Effective(session.Profile), bound.AccessLevel); // 위키가 편집기 SQL 을 싣는가는 실제 수준으로(자리값 「끔」 이 아니다)
+        Assert.NotEqual(AiAccessLevel.Off, bound.AccessLevel);
     });
 
     [Fact]
