@@ -9,6 +9,6 @@ public sealed partial class WikiAreasWindow : Window
     {
         InitializeComponent();
         CloseButton.Click += (_, _) => Close();
-        Activated += (_, _) => (DataContext as WikiAreasViewModel)?.Refresh(); // 칩 메뉴에서 바꾼 것을 따라간다
+        Activated += (_, _) => _ = (DataContext as WikiAreasViewModel)?.Refresh(); // 칩 메뉴에서 바꾼 것을 따라간다
     }
 }

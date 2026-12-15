@@ -62,6 +62,7 @@ public sealed partial class AiChatViewModel
 
     /// <summary>칩 메뉴의 「내 위키 쿼리…」: 개인 SQL 위키 쿼리 창을 연다(앱은 <c>MyWikiQueriesCommands.ShowAsync</c>). 화면이 잇고, 없거나 업무가 없으면 그 줄을 누를 수 없다.</summary>
     internal Func<CancellationToken, Task>? OpenMyQueries { get; set; }
+
     /// <summary>칩 메뉴의 「업무 관리…」: 「업무 관리」 창을 연다(화면이 잇고, 없으면 그 줄을 누를 수 없다).</summary>
     internal Func<CancellationToken, Task>? OpenWikiAreas { get; set; }
 
@@ -182,7 +183,7 @@ public sealed partial class AiChatViewModel
 
         items.Add(new WikiMenuChoice(WikiMenuAction.AreaAdd, WikiText.L(WikiText.MenuAreaAdd), IsEnabled: AddWikiArea is not null));
         items.Add(new WikiMenuChoice(WikiMenuAction.MyQueries, WikiText.L(WikiText.MenuMyQueries), IsEnabled: OpenMyQueries is not null && wiki.Areas.Count > 0));
-        items.Add(new WikiMenuChoice(WikiMenuAction.ManageAreas, WikiText.L(WikiText.MenuManageAreas)));
+        items.Add(new WikiMenuChoice(WikiMenuAction.ManageAreas, WikiText.L(WikiText.MenuManageAreas), IsEnabled: OpenWikiAreas is not null));
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
 
         // 주 위키 절

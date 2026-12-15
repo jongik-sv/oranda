@@ -457,6 +457,7 @@ public class WikiChipScopeMenuTests
         var rig = Make(w => w.WithActive(Conn, Team.Id));
         rig.Vm.AddWikiArea = (_, _) => Task.FromResult<SqlWikiArea?>(null);
         rig.Vm.OpenMyQueries = _ => Task.CompletedTask;
+        rig.Vm.OpenWikiAreas = _ => Task.CompletedTask; // 꺼진 줄은 머리 셋과 폴더 없는 업무뿐이게
         var window = new Window { Width = 440, Height = 600, Content = new AiChatView { DataContext = rig.Vm } };
         window.Show();
         await Task.Yield();

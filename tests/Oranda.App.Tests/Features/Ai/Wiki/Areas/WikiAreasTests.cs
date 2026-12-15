@@ -34,9 +34,9 @@ public sealed class WikiAreasTests : IDisposable
     }
 
     [Fact]
-    public void Lists_areas_with_status_and_default_mark()
+    public async Task Lists_areas_with_status_and_default_mark()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         Assert.Equal(3, rig.Vm.Areas.Count);
         var ready = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
         Assert.Equal("준비됨", ready.Status);
@@ -53,7 +53,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Rename_area_follows_the_wiki_entry_and_rejects_duplicates()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
 
         rig.Vm.AskName = (_, _, _) => Task.FromResult<string?>("  RETURNS  ");
@@ -82,7 +82,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Change_home_rejects_a_folder_without_a_ready_sql_wiki()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Gone.Id);
         var empty = Path.Combine(_root, "empty");
         Directory.CreateDirectory(empty);
@@ -97,7 +97,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Change_home_rejects_a_home_another_area_uses()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Gone.Id);
         rig.Vm.PickHome = _ => Task.FromResult<string?>(rig.Ready.Home);
 
@@ -110,7 +110,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Change_home_rejects_a_home_a_plain_wiki_entry_uses()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         var taken = NewHome("taken");
         var wiki = rig.Settings.Current.Ai.Wiki;
         await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = wiki with { Entries = [.. wiki.Entries, new AiWikiEntry(Guid.NewGuid(), "팀 위키", Path.Combine(taken, "SQL"), WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode, null)] } } });
@@ -126,7 +126,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Change_home_accepts_a_picked_sql_folder_and_normalizes()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         var moved = NewHome("moved2");
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
         rig.Vm.PickHome = _ => Task.FromResult<string?>(Path.Combine(moved, "SQL") + Path.DirectorySeparatorChar);
@@ -139,7 +139,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Save_failure_is_shown_as_a_notice_not_thrown()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         rig.Store.Throw = true;
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
         rig.Vm.Confirm = _ => Task.FromResult(true);
@@ -152,7 +152,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Adding_a_reference_over_the_limit_says_so()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         rig.Vm.AddReference = (_, _) => Task.FromResult<WikiReferenceAdded?>(new WikiReferenceAdded(new ReferenceWiki(Guid.NewGuid(), "x", _root), false));
         await rig.Vm.AddReferenceCommand.ExecuteAsync(null);
         Assert.Equal("참고 위키는 3개까지 켤 수 있습니다", rig.Vm.Notice);
@@ -172,7 +172,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Change_home_moves_the_wiki_entry_folder_and_clears_consent()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         var moved = NewHome("moved");
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
         rig.Vm.PickHome = _ => Task.FromResult<string?>(moved);
@@ -190,7 +190,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Remove_area_asks_first_and_cleans_connection_cells()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
         string? asked = null;
         rig.Vm.Confirm = m => { asked = m; return Task.FromResult(false); };
@@ -214,7 +214,7 @@ public sealed class WikiAreasTests : IDisposable
     [Fact]
     public async Task Reference_rename_and_remove()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         var reference = rig.Settings.Current.Ai.Wiki.References[0];
         rig.Vm.SelectedReference = rig.Vm.References[0];
         rig.Vm.AskName = (_, _, _) => Task.FromResult<string?>("Team");
@@ -233,9 +233,9 @@ public sealed class WikiAreasTests : IDisposable
     }
 
     [Fact]
-    public void Open_folder_uses_the_injected_opener_and_reports_failure()
+    public async Task Open_folder_uses_the_injected_opener_and_reports_failure()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         string? opened = null;
         rig.Vm.OpenFolder = p => { opened = p; return true; };
         rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id);
@@ -248,9 +248,9 @@ public sealed class WikiAreasTests : IDisposable
     }
 
     [Fact]
-    public void Buttons_need_a_selection_and_the_menu_has_a_manage_entry()
+    public async Task Buttons_need_a_selection_and_the_menu_has_a_manage_entry()
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         Assert.False(rig.Vm.RenameAreaCommand.CanExecute(null));
         rig.Vm.SelectedArea = rig.Vm.Areas[0];
         Assert.True(rig.Vm.RenameAreaCommand.CanExecute(null));
@@ -258,15 +258,18 @@ public sealed class WikiAreasTests : IDisposable
         var chat = new AiChatViewModel { SettingsProvider = () => rig.Settings.Current.Ai };
         var choice = chat.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.ManageAreas);
         Assert.Equal("업무 관리…", choice.Header);
-        Assert.True(choice.IsEnabled); // 늘 켜짐
+        Assert.False(choice.IsEnabled); // 창을 잇지 않았다(「업무 추가…」 와 같이)
+
+        chat.OpenWikiAreas = _ => Task.CompletedTask;
+        Assert.True(chat.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.ManageAreas).IsEnabled);
     }
 
     [Fact]
     public Task Window_renders_headless_in_english() => HeadlessHost.Run(async () =>
     {
-        var rig = Make();
+        var rig = await MakeAsync();
         LiteralTranslator.Install(new ShellText(language: "en"));
-        rig.Vm.Refresh();
+        await rig.Vm.Refresh();
         var window = new WikiAreasWindow { DataContext = rig.Vm };
         window.Show();
         await Task.Yield();
@@ -278,12 +281,13 @@ public sealed class WikiAreasTests : IDisposable
         }
 
         Assert.Equal(3, window.FindControl<ListBox>("AreaList")!.ItemCount);
-        Assert.Equal("Manage areas", window.Title);
+        Assert.Equal("Manage Areas", window.Title);
         Assert.Equal("Add area…", window.FindControl<Button>("AddAreaButton")!.Content);
         Assert.Equal("Change home…", window.FindControl<Button>("ChangeHomeButton")!.Content);
         Assert.Equal("Ready", rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id).Status);
         Assert.Equal("Default for this connection", rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id).DefaultText);
-        Assert.Equal("Manage areas…", WikiText.L(WikiText.MenuManageAreas));
+        Assert.Equal("Manage Areas…", WikiText.L(WikiText.MenuManageAreas)); // 명령 제목(CommandTitles-en)과 같다
+        Assert.Equal("Found", rig.Vm.References.First().Status);
         window.Close();
     });
 
@@ -309,7 +313,7 @@ public sealed class WikiAreasTests : IDisposable
 
     private sealed record Rig(WikiAreasViewModel Vm, SettingsService Settings, SqlWikiArea Ready, SqlWikiArea Gone, SqlWikiArea Bare, ThrowingStore Store);
 
-    private Rig Make()
+    private async Task<Rig> MakeAsync()
     {
         var ready = new SqlWikiArea(Guid.NewGuid(), "반품", NewHome("ready"));
         var gone = new SqlWikiArea(Guid.NewGuid(), "Ghost", Path.Combine(_root, "gone"));
@@ -326,9 +330,38 @@ public sealed class WikiAreasTests : IDisposable
         wiki = wiki with { LastAreaId = ready.Id };
         var store = new ThrowingStore { Current = new AppSettings { Ai = new AiSettings { Wiki = wiki } } };
         var settings = new SettingsService(store);
-        settings.LoadAsync().GetAwaiter().GetResult();
+        await settings.LoadAsync();
         var vm = new WikiAreasViewModel(settings) { ConnectionId = () => Conn };
-        vm.Refresh();
+        await vm.Refresh(); // 폴더 살피기(백그라운드)까지
         return new Rig(vm, settings, ready, gone, bare, store);
+    }
+
+    [Fact]
+    public async Task Short_labels_use_prefixed_english_keys_that_do_not_leak_to_other_screens()
+    {
+        Assert.Empty(WikiAreasLabels.Keys.Where(k => !LiteralTranslator.Table.ContainsKey(k)));
+        Assert.Empty(Oranda.App.Features.Ai.Wiki.Library.LibraryLabels.Keys.Where(k => !LiteralTranslator.Table.ContainsKey(k)));
+        foreach (var bare in new[] { "있음", "개인", "올림", "개념", "준비됨", "질문", "등록일" })
+        {
+            Assert.False(LiteralTranslator.Table.ContainsKey(bare), bare); // 전역 번역기가 다른 화면(예: 시점 비교 그리드 「있음」)을 바꾸지 않게
+        }
+
+        var rig = await MakeAsync();
+        Assert.Equal("있음", rig.Vm.References.First().Status);
+        Assert.Equal("준비됨", rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id).Status);
+    }
+
+    [Fact]
+    public async Task Refresh_shows_names_at_once_and_folder_states_after_the_background_probe()
+    {
+        var rig = await MakeAsync();
+        await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki.WithAreaChanged(rig.Ready with { Name = "반품 2" }) } }, default);
+
+        var refresh = rig.Vm.Refresh();
+
+        Assert.Equal("반품 2", rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id).Name); // 이름은 바로
+        await refresh;
+        Assert.Equal("준비됨", rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id).Status);
+        Assert.Same(refresh, rig.Vm.RefreshTask);
     }
 }

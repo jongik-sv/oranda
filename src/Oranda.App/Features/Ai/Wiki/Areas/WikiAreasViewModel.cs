@@ -12,10 +12,8 @@ namespace Oranda.App.Features.Ai.Wiki.Areas;
 /// <summary>「업무 관리」 창의 글(한국어 원문, 영어는 literals-en.json).</summary>
 internal static class WikiAreasText
 {
-    public const string Ready = "준비됨";
     public const string NotFound = "찾을 수 없음";
     public const string NoSqlWiki = "SQL 위키 없음";
-    public const string ReferenceFound = "있음";
     public const string DefaultMark = "이 접속의 기본";
     public const string NameEmpty = "이름을 적으세요.";
     public const string NameTooLong = "이름은 {0}자까지 적을 수 있습니다.";
@@ -31,6 +29,22 @@ internal static class WikiAreasText
     public const string Renamed = "이름을 「{0}」 (으)로 바꿨습니다.";
     public const string Removed = "「{0}」 을(를) 목록에서 뺐습니다. 파일은 그대로 있습니다.";
     public const string PickHomeTitle = "새 업무 홈 폴더";
+}
+
+/// <summary>「업무 관리」 창의 짧은 글. 영어 표 열쇠는 앞머리를 붙인 이 창 전용 글이다(「있음」 같은 짧은 열쇠는 다른 화면의 같은 글까지 바꾼다).</summary>
+public static class WikiAreasLabels
+{
+    /// <summary>영어 표 열쇠(시험이 모두 표에 있는지 본다).</summary>
+    internal static readonly string[] Keys = [ReadyKey, ReferenceFoundKey];
+
+    private const string ReadyKey = "업무 관리 · 준비됨";
+    private const string ReferenceFoundKey = "업무 관리 · 있음";
+
+    /// <summary>업무 상태 「준비됨」.</summary>
+    public static string Ready => WikiText.Pick("준비됨", ReadyKey);
+
+    /// <summary>참고 위키 폴더 「있음」.</summary>
+    public static string ReferenceFound => WikiText.Pick("있음", ReferenceFoundKey);
 }
 
 /// <summary>업무 목록의 한 줄.</summary>
@@ -50,12 +64,22 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
     private readonly SettingsService _settings;
 
+    /// <summary>마지막으로 살핀 폴더 상태(업무 홈 → 상태, 참고 위키 폴더 → 있음). 살피기가 끝나기 전에는 이것으로 그린다.</summary>
+    private Dictionary<string, SqlWikiHomeState> _homes = new(StringComparer.Ordinal);
+
+    private Dictionary<string, bool> _folders = new(StringComparer.Ordinal);
+
+    private int _generation;
+
     public WikiAreasViewModel(SettingsService settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
-        Refresh();
+        _ = Refresh();
     }
+
+    /// <summary>마지막으로 시작한 목록 새로 고침(폴더 살피기까지). 시험이 기다린다.</summary>
+    public Task RefreshTask { get; private set; } = Task.CompletedTask;
 
     /// <summary>새 홈 폴더를 고른다(취소 null).</summary>
     public Func<CancellationToken, Task<string?>> PickHome { get; set; } = _ => Task.FromResult<string?>(null);
@@ -99,11 +123,50 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
     private AiWikiSettings Wiki => _settings.Current.Ai.Wiki;
 
-    /// <summary>설정에서 두 목록을 다시 만든다(선택은 같은 id 로 유지).</summary>
-    public void Refresh()
+    /// <summary>
+    /// 설정에서 두 목록을 다시 만든다(선택은 같은 id 로 유지). 이름·기본 표시는 바로 바꾸고, 폴더 살피기(홈·참고 위키 폴더)는 화면 스레드 밖에서 한 뒤
+    /// 상태 칸을 채운다(그 전에는 마지막으로 살핀 값). 늦게 끝난 앞선 살피기는 버린다. 돌려준 일은 살피기까지 끝나면 끝난다.
+    /// </summary>
+    public Task Refresh()
     {
         var wiki = Wiki;
         var connection = ConnectionId();
+        var generation = ++_generation;
+        Apply(wiki, connection);
+        RefreshTask = ProbeAsync(wiki, connection, generation);
+        return RefreshTask;
+    }
+
+    private async Task ProbeAsync(AiWikiSettings wiki, Guid? connection, int generation)
+    {
+        var (homes, folders) = await Task.Run(() =>
+        {
+            var h = new Dictionary<string, SqlWikiHomeState>(StringComparer.Ordinal);
+            foreach (var area in wiki.Areas)
+            {
+                h[area.Home] = SqlWikiLayout.Probe(area.Home);
+            }
+
+            var f = new Dictionary<string, bool>(StringComparer.Ordinal);
+            foreach (var reference in wiki.References)
+            {
+                f[reference.Folder] = Directory.Exists(reference.Folder);
+            }
+
+            return (h, f);
+        }).ConfigureAwait(true);
+        if (generation != _generation)
+        {
+            return; // 뒤따른 새로 고침이 그린다
+        }
+
+        _homes = homes;
+        _folders = folders;
+        Apply(wiki, connection);
+    }
+
+    private void Apply(AiWikiSettings wiki, Guid? connection)
+    {
         var defaultId = wiki.ExplicitAreaFor(connection)?.Id;
         var keepArea = SelectedArea?.Id;
         var keepReference = SelectedReference?.Id;
@@ -118,19 +181,20 @@ public sealed partial class WikiAreasViewModel : ObservableObject
         foreach (var reference in wiki.References)
         {
             References.Add(new WikiReferenceRow(reference.Id, reference.Name, reference.Folder,
-                WikiText.L(Directory.Exists(reference.Folder) ? WikiAreasText.ReferenceFound : WikiAreasText.NotFound)));
+                _folders.TryGetValue(reference.Folder, out var found) ? (found ? WikiAreasLabels.ReferenceFound : WikiText.L(WikiAreasText.NotFound)) : string.Empty));
         }
 
         SelectedArea = Areas.FirstOrDefault(a => a.Id == keepArea);
         SelectedReference = References.FirstOrDefault(r => r.Id == keepReference);
     }
 
-    private static string StatusOf(SqlWikiArea area) => WikiText.L(SqlWikiLayout.Probe(area.Home) switch
+    /// <summary>업무 상태 칸: 아직 살피지 않은 홈이면 빈 글.</summary>
+    private string StatusOf(SqlWikiArea area) => !_homes.TryGetValue(area.Home, out var state) ? string.Empty : state switch
     {
-        SqlWikiHomeState.Ready => WikiAreasText.Ready,
-        SqlWikiHomeState.Missing => WikiAreasText.NotFound,
-        _ => WikiAreasText.NoSqlWiki,
-    });
+        SqlWikiHomeState.Ready => WikiAreasLabels.Ready,
+        SqlWikiHomeState.Missing => WikiText.L(WikiAreasText.NotFound),
+        _ => WikiText.L(WikiAreasText.NoSqlWiki),
+    };
 
     [RelayCommand]
     private Task AddAreaAsync(CancellationToken ct) => GuardAsync(() => AddAreaCoreAsync(ct));
@@ -183,7 +247,6 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         await UpdateAsync(w => w.WithAreaChanged(w.Areas.FirstOrDefault(a => a.Id == area.Id) is { } cur ? cur with { Name = name } : area with { Name = name }), ct).ConfigureAwait(true);
         Notice = WikiText.F(WikiAreasText.Renamed, name);
-        Refresh();
     }
 
     [RelayCommand(CanExecute = nameof(HasArea))]
@@ -220,7 +283,6 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         await UpdateAsync(w => w.WithAreaChanged((w.Areas.FirstOrDefault(a => a.Id == area.Id) ?? area) with { Home = home }), ct).ConfigureAwait(true);
         Notice = WikiText.F(WikiAreasText.HomeChanged, area.Name);
-        Refresh();
     }
 
     [RelayCommand(CanExecute = nameof(HasArea))]
@@ -241,7 +303,6 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         await UpdateAsync(w => w.WithoutArea(row.Id), ct).ConfigureAwait(true);
         Notice = WikiText.F(WikiAreasText.Removed, row.Name);
-        Refresh();
     }
 
     [RelayCommand(CanExecute = nameof(HasArea))]
@@ -279,7 +340,6 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         await UpdateAsync(w => w with { References = [.. w.References.Select(r => r.Id == row.Id ? r with { Name = name } : r)] }, ct).ConfigureAwait(true);
         Notice = WikiText.F(WikiAreasText.Renamed, name);
-        Refresh();
     }
 
     [RelayCommand(CanExecute = nameof(HasReference))]
@@ -300,7 +360,6 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         await UpdateAsync(w => w.WithoutReference(row.Id), ct).ConfigureAwait(true);
         Notice = WikiText.F(WikiAreasText.Removed, row.Name);
-        Refresh();
     }
 
     [RelayCommand(CanExecute = nameof(HasReference))]
@@ -312,7 +371,7 @@ public sealed partial class WikiAreasViewModel : ObservableObject
         }
     }
 
-    /// <summary>저장·입출력 오류를 창 밖으로 내지 않고 알림 줄에 보인다. 끝나면 목록을 다시 만든다.</summary>
+    /// <summary>저장·입출력 오류를 창 밖으로 내지 않고 알림 줄에 보인다. 끝나면 목록을 다시 만든다(폴더 살피기까지 기다린다).</summary>
     private async Task GuardAsync(Func<Task> body)
     {
         try
@@ -325,7 +384,7 @@ public sealed partial class WikiAreasViewModel : ObservableObject
         }
         finally
         {
-            Refresh();
+            await Refresh().ConfigureAwait(true);
         }
     }
 

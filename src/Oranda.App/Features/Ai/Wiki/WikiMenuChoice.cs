@@ -23,7 +23,8 @@ public enum WikiMenuAction
 
     /// <summary>내 위키 쿼리…(개인 SQL 위키 쿼리·페이지 창). 업무가 하나도 없으면 꺼진다.</summary>
     MyQueries,
-    /// <summary>업무 관리…(「업무 관리」 창을 연다, 늘 켜짐).</summary>
+
+    /// <summary>업무 관리…(「업무 관리」 창을 연다). 창을 잇지 않은 빌드면 꺼진다.</summary>
     ManageAreas,
 
     /// <summary>참고 위키 하나를 이 접속에서 켜거나 끈다(<see cref="WikiMenuChoice.Id"/> = 참고 위키 id, 많아야 3개).</summary>

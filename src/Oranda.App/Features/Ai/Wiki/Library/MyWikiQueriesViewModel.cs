@@ -17,9 +17,7 @@ internal static class LibraryText
     public const string PagesTab = "위키 페이지 {0} (개념 {1} · 테이블 {2})";
     public const string ShareButton = "팀에 올리기 ({0})";
     public const string All = "전체";
-    public const string StatusPersonal = "개인";
     public const string StatusPending = "검토 대기";
-    public const string StatusShared = "올림";
     public const string StatusMerged = "반영됨";
     public const string StatusUnreadable = "읽을 수 없음";
     public const string AreaNotFound = "{0} (찾을 수 없음)";
@@ -27,7 +25,6 @@ internal static class LibraryText
     public const string NoAreas = "SQL 위키가 없습니다. 「위키에 등록…」 이나 「업무 추가…」로 만드세요";
     public const string Counts = "쿼리 {0} · 위키 페이지 {1}";
     public const string TablesMore = "{0} 외 {1}";
-    public const string KindConcept = "개념";
     public const string KindTable = "테이블";
     public const string UnreadableNote = "형식이 틀려 읽을 수 없는 파일입니다. 폴더를 열어 고치거나 지우세요.";
     public const string NoRelatedPages = "관련 위키 페이지가 아직 없습니다";
@@ -43,6 +40,37 @@ internal static class LibraryText
     public const string PageUnreadable = "페이지를 읽지 못했습니다: {0}";
     public const string Loading = "불러오는 중…";
     public const string LoadFailed = "목록을 읽지 못했습니다: {0}";
+}
+
+/// <summary>
+/// 「내 위키 쿼리」 창의 짧은 글. 영어 표 열쇠는 앞머리를 붙인 이 창 전용 글이다(「개인」·「올림」 같은 짧은 열쇠는 다른 화면의 같은 글까지 바꾼다).
+/// axaml 은 <c>{x:Static}</c> 으로 묶는다(창을 만들 때의 언어).
+/// </summary>
+public static class LibraryLabels
+{
+    /// <summary>영어 표 열쇠(시험이 모두 표에 있는지 본다).</summary>
+    internal static readonly string[] Keys = [PersonalKey, SharedKey, ConceptKey, QuestionKey, RegisteredKey];
+
+    private const string PersonalKey = "내 위키 쿼리 · 개인";
+    private const string SharedKey = "내 위키 쿼리 · 올림";
+    private const string ConceptKey = "내 위키 쿼리 · 개념";
+    private const string QuestionKey = "내 위키 쿼리 · 질문";
+    private const string RegisteredKey = "내 위키 쿼리 · 등록일";
+
+    /// <summary>상태 「개인」.</summary>
+    public static string StatusPersonal => WikiText.Pick("개인", PersonalKey);
+
+    /// <summary>상태 「올림」.</summary>
+    public static string StatusShared => WikiText.Pick("올림", SharedKey);
+
+    /// <summary>위키 페이지 종류 「개념」.</summary>
+    public static string KindConcept => WikiText.Pick("개념", ConceptKey);
+
+    /// <summary>목록 머리 「질문」.</summary>
+    public static string Question => WikiText.Pick("질문", QuestionKey);
+
+    /// <summary>목록 머리 「등록일」.</summary>
+    public static string Registered => WikiText.Pick("등록일", RegisteredKey);
 }
 
 /// <summary>상태 거르기.</summary>
@@ -83,14 +111,14 @@ public sealed partial class MyWikiQueryRow : ObservableObject
         CreatedText = doc is not null
             ? doc.Created.ToString("MM-dd", CultureInfo.InvariantCulture)
             : item.Modified == DateTime.MinValue ? "" : item.Modified.ToString("MM-dd", CultureInfo.InvariantCulture);
-        StatusText = WikiText.L(doc?.Status switch
+        StatusText = doc?.Status switch
         {
-            QueryStatus.Personal => LibraryText.StatusPersonal,
-            QueryStatus.PendingReview => LibraryText.StatusPending,
-            QueryStatus.Shared => LibraryText.StatusShared,
-            QueryStatus.Merged => LibraryText.StatusMerged,
-            _ => LibraryText.StatusUnreadable,
-        });
+            QueryStatus.Personal => LibraryLabels.StatusPersonal,
+            QueryStatus.PendingReview => WikiText.L(LibraryText.StatusPending),
+            QueryStatus.Shared => LibraryLabels.StatusShared,
+            QueryStatus.Merged => WikiText.L(LibraryText.StatusMerged),
+            _ => WikiText.L(LibraryText.StatusUnreadable),
+        };
     }
 
     public WikiQueryItem Item { get; }
@@ -163,7 +191,7 @@ public sealed partial class MyWikiQueryRow : ObservableObject
 /// <summary>위키 페이지(개념·테이블) 한 줄.</summary>
 public sealed record MyWikiPageRow(WikiPageItem Item)
 {
-    public string KindText => WikiText.L(Item.Kind == WikiPageKind.Concept ? LibraryText.KindConcept : LibraryText.KindTable);
+    public string KindText => Item.Kind == WikiPageKind.Concept ? LibraryLabels.KindConcept : WikiText.L(LibraryText.KindTable);
 
     public string Name => Item.Name;
 
@@ -203,9 +231,9 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         Statuses =
         [
             new(MyWikiStatusFilter.All, WikiText.L(LibraryText.All)),
-            new(MyWikiStatusFilter.Personal, WikiText.L(LibraryText.StatusPersonal)),
+            new(MyWikiStatusFilter.Personal, LibraryLabels.StatusPersonal),
             new(MyWikiStatusFilter.PendingReview, WikiText.L(LibraryText.StatusPending)),
-            new(MyWikiStatusFilter.Shared, WikiText.L(LibraryText.StatusShared)),
+            new(MyWikiStatusFilter.Shared, LibraryLabels.StatusShared),
             new(MyWikiStatusFilter.Merged, WikiText.L(LibraryText.StatusMerged)),
             new(MyWikiStatusFilter.Unreadable, WikiText.L(LibraryText.StatusUnreadable)),
         ];

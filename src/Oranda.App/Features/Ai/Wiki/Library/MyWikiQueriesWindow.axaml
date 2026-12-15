@@ -134,10 +134,10 @@
                          Text="검토 대기 = 자동 등록 후 사람 확인 전 (팀에 못 올림) · 올림 = 머지 요청 대기 · 반영됨 = 팀 위키 기본 브랜치에 들어감" />
               <Border DockPanel.Dock="Top" Padding="12,4" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource OrandaSeparatorBrush}">
                 <Grid ColumnDefinitions="28,*,84,130,48,86" ColumnSpacing="6">
-                  <TextBlock Grid.Column="1" Classes="head" Text="질문" />
+                  <TextBlock Grid.Column="1" Classes="head" Text="{x:Static vm:LibraryLabels.Question}" />
                   <TextBlock Grid.Column="2" Classes="head" Text="모듈" />
                   <TextBlock Grid.Column="3" Classes="head" Text="테이블" />
-                  <TextBlock Grid.Column="4" Classes="head" Text="등록일" />
+                  <TextBlock Grid.Column="4" Classes="head" Text="{x:Static vm:LibraryLabels.Registered}" />
                   <TextBlock Grid.Column="5" Classes="head" Text="상태" />
                 </Grid>
               </Border>

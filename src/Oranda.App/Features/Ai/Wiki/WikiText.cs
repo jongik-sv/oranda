@@ -106,6 +106,13 @@ public static class WikiText
     public static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
 
+    /// <summary>
+    /// 짧은 화면 글: 영어 화면이면 이 화면에만 쓰는 열쇠 <paramref name="key"/>(예: 「내 위키 쿼리 · 개인」)의 영어, 아니면 <paramref name="korean"/>.
+    /// 「있음」 같은 짧은 글을 그대로 표 열쇠로 두면 번역기가 다른 화면의 같은 글(그리드 칸 등)까지 바꾸므로 앞머리를 붙인 열쇠를 쓴다.
+    /// </summary>
+    public static string Pick(string korean, string key) =>
+        LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(key, out var english) ? english : korean;
+
     /// <summary>틀(<c>{0}</c>…)을 언어에 맞게 고른 뒤 값을 채운다.</summary>
     public static string F(string template, params object?[] args) => string.Format(CultureInfo.CurrentCulture, L(template), args);
 
