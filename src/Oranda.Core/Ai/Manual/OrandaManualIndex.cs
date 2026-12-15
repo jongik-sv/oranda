@@ -152,7 +152,7 @@ public static partial class OrandaManual
         },
         new("위키에 쿼리 등록", "편집기의 쿼리를 업무별 개인 SQL 위키에 등록하고, 처음 쓸 때 SQL 위키를 준비하는 방법을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/wiki-register/", "ai")
         {
-            Headings = ["여는 곳", "업무 홈과 SQL 위키 준비", "등록 창", "AI 채우기", "값 점검", "넣기와 기록", "위키 답에서 등록", "자동 등록"],
+            Headings = ["여는 곳", "업무 홈과 SQL 위키 준비", "등록 창", "AI 채우기", "값 점검", "넣기와 기록", "위키 답에서 등록", "자동 등록", "내 위키 쿼리", "팀에 올리기", "업무 관리"],
         },
         new("AI 명령", "AI 튜닝, 이 문장 튜닝, 실행 계획 해설, SQL 설명, 오류 고치기 명령을 실행하는 방법과 조건, 명령별 모델을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/commands/", "ai")
         {
