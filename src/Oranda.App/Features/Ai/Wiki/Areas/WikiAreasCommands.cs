@@ -55,10 +55,12 @@ public static class WikiAreasCommands
             vm.PickHome = pickCt => dialogs.PickFolderAsync(pickCt, WikiText.L(WikiAreasText.PickHomeTitle));
 
             // 이름 입력은 위키 이름 바꾸기 창을 그대로 쓴다(겹침 검사는 「다른 이름들」 을 위키 항목으로 흉내 내 넘긴다). 길이는 창이 아니라 VM 이 다시 본다.
-            vm.AskName = (current, others) => WikiNameDialog.ShowAsync(window, new WikiRenameRequest(
+            vm.AskName = (title, current, others) => WikiNameDialog.ShowAsync(window, new WikiRenameRequest(
                 Guid.NewGuid(),
                 current,
-                [.. others.Select(o => new AiWikiEntry(Guid.NewGuid(), o, string.Empty, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null))]));
+                [.. others.Select(o => new AiWikiEntry(Guid.NewGuid(), o, string.Empty, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null))],
+                title,
+                WikiAreasViewModel.MaxNameLength));
         }
 
         vm.Confirm = message => ConnectionDialogs.ConfirmAsync(window, message);

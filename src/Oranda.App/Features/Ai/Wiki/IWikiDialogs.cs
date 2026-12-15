@@ -59,7 +59,9 @@ public sealed record WikiMethodChoice(WikiMode Mode, WikiSkill? Skill, string? I
 /// <param name="Id">바꿀 위키 id(겹침 검사에서 뺀다).</param>
 /// <param name="Name">지금 이름.</param>
 /// <param name="Entries">등록한 위키 전부(이름 겹침 검사).</param>
-public sealed record WikiRenameRequest(Guid Id, string Name, IReadOnlyList<AiWikiEntry> Entries);
+/// <param name="Title">창 제목(없으면 「위키 이름 바꾸기」).</param>
+/// <param name="MaxLength">이름 길이 제한(없으면 위키 이름 제한).</param>
+public sealed record WikiRenameRequest(Guid Id, string Name, IReadOnlyList<AiWikiEntry> Entries, string? Title = null, int? MaxLength = null);
 
 /// <summary>확인 창에 보일 내용.</summary>
 /// <param name="Folder">위키 폴더(살핀 결과의 정규화한 경로).</param>

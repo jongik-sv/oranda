@@ -57,6 +57,15 @@ public static class SqlWikiLayout
     /// <summary><c>queries/&lt;모듈&gt;/&lt;파일&gt;</c> 상대 경로(구분자는 항상 <c>/</c>).</summary>
     public static string QueryRelativePath(string module, string fileName) => $"{QueriesFolder}/{module}/{fileName}";
 
+    /// <summary>고른 폴더를 홈으로: 절대 경로로 바꾸고 끝 구분자를 뗀다. 고른 것이 <c>&lt;홈&gt;/SQL</c> 이면 그 윗 폴더를 홈으로 본다.</summary>
+    public static string ResolveHome(string picked)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked));
+        return string.Equals(Path.GetFileName(full), FolderName, StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(full) is { Length: > 0 } parent
+            ? parent
+            : full;
+    }
+
     /// <summary>홈 폴더 상태를 살핀다. 접근 예외는 <see cref="SqlWikiHomeState.Missing"/>.</summary>
     public static SqlWikiHomeState Probe(string home)
     {

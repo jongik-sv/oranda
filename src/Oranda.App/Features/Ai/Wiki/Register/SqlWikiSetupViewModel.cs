@@ -601,13 +601,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         }
     }
 
-    private static string ResolveHome(string picked)
-    {
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(picked));
-        return string.Equals(Path.GetFileName(full), SqlWikiLayout.FolderName, StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(full) is { Length: > 0 } parent
-            ? parent
-            : full;
-    }
+    private static string ResolveHome(string picked) => SqlWikiLayout.ResolveHome(picked);
 
     private static IReadOnlyList<string> SplitModules(string text) =>
         [.. text.Split([',', ';', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal)];

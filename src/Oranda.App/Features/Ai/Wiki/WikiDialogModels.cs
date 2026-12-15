@@ -235,7 +235,7 @@ public sealed partial class WikiMethodDialogViewModel : ObservableObject
 public static class WikiNameRules
 {
     /// <summary>쓸 수 없는 까닭(화면 언어로). 쓸 수 있으면 빈 글. <paramref name="ownId"/> 는 겹침 검사에서 뺄 위키.</summary>
-    public static string Error(string? name, IEnumerable<AiWikiEntry> entries, Guid? ownId)
+    public static string Error(string? name, IEnumerable<AiWikiEntry> entries, Guid? ownId, int? maxLength = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (WikiNames.Clean(name) is not { } clean)
@@ -243,9 +243,10 @@ public static class WikiNameRules
             return WikiText.L(WikiText.NameEmpty);
         }
 
-        if (clean.Length > WikiNames.MaxLength)
+        var max = maxLength ?? WikiNames.MaxLength;
+        if (clean.Length > max)
         {
-            return WikiText.F(WikiText.NameTooLong, WikiNames.MaxLength);
+            return WikiText.F(WikiText.NameTooLong, max);
         }
 
         return WikiNames.IsTaken(clean, entries, ownId) ? WikiText.L(WikiText.NameTaken) : string.Empty;
@@ -269,7 +270,13 @@ public sealed partial class WikiNameDialogViewModel : ObservableObject
     private string _name;
 
     /// <summary>이름이 쓸 수 없는 까닭. 쓸 수 있으면 빈 글.</summary>
-    public string NameError => WikiNameRules.Error(Name, _request.Entries, _request.Id);
+    public string NameError => WikiNameRules.Error(Name, _request.Entries, _request.Id, _request.MaxLength);
+
+    /// <summary>창 제목.</summary>
+    public string Title => _request.Title ?? WikiText.L(WikiText.RenameTitle);
+
+    /// <summary>이름 칸의 길이 제한.</summary>
+    public int MaxLength => _request.MaxLength ?? 60;
 
     public bool HasNameError => NameError.Length > 0;
 

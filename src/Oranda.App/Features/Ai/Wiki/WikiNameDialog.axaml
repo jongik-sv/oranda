@@ -3,7 +3,7 @@
         xmlns:vm="using:Oranda.App.Features.Ai.Wiki"
         x:Class="Oranda.App.Features.Ai.Wiki.WikiNameDialog"
         x:DataType="vm:WikiNameDialogViewModel"
-        Title="위키 이름 바꾸기"
+        Title="{Binding Title}"
         Width="400" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -11,7 +11,7 @@
   <!-- 칩 메뉴의 「이름 바꾸기…」(설계 결정 16). 검사는 방식 고르기 창의 이름 칸과 같다(비지 않음·60자까지·다른 위키와 겹치지 않음). -->
   <StackPanel Margin="20" Spacing="8">
     <TextBlock Text="이름" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
-    <TextBox x:Name="NameBox" Text="{Binding Name, Mode=TwoWay}" MaxLength="60" AutomationProperties.Name="위키 이름" />
+    <TextBox x:Name="NameBox" Text="{Binding Name, Mode=TwoWay}" MaxLength="{Binding MaxLength}" AutomationProperties.Name="위키 이름" />
     <TextBlock x:Name="NameErrorText" Text="{Binding NameError}" IsVisible="{Binding HasNameError}" TextWrapping="Wrap"
                Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">

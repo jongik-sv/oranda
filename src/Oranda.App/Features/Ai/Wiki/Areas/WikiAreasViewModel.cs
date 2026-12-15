@@ -24,6 +24,8 @@ internal static class WikiAreasText
     public const string ConfirmRemoveArea = "업무 「{0}」 을(를) 목록에서 뺄까요? 파일은 지우지 않습니다.";
     public const string ConfirmRemoveReference = "참고 위키 「{0}」 을(를) 목록에서 뺄까요? 파일은 지우지 않습니다.";
     public const string HomeInUse = "다른 업무가 이미 이 홈을 씁니다";
+    public const string RenameAreaTitle = "업무 이름 바꾸기";
+    public const string RenameReferenceTitle = "참고 위키 이름 바꾸기";
     public const string OpenFailed = "폴더를 열 수 없습니다.";
     public const string HomeChanged = "업무 「{0}」 의 홈을 바꿨습니다.";
     public const string Renamed = "이름을 「{0}」 (으)로 바꿨습니다.";
@@ -61,8 +63,8 @@ public sealed partial class WikiAreasViewModel : ObservableObject
     /// <summary>확인 창(글 → 예 면 true).</summary>
     public Func<string, Task<bool>> Confirm { get; set; } = _ => Task.FromResult(false);
 
-    /// <summary>이름 입력 창(지금 이름, 겹치면 안 되는 다른 이름들 → 새 이름, 취소 null).</summary>
-    public Func<string, IReadOnlyList<string>, Task<string?>> AskName { get; set; } = (_, _) => Task.FromResult<string?>(null);
+    /// <summary>이름 입력 창(창 제목, 지금 이름, 겹치면 안 되는 다른 이름들 → 새 이름, 취소 null).</summary>
+    public Func<string, string, IReadOnlyList<string>, Task<string?>> AskName { get; set; } = (_, _, _) => Task.FromResult<string?>(null);
 
     /// <summary>폴더를 운영체제 탐색기로 연다.</summary>
     public Func<string, bool> OpenFolder { get; set; } = FileLauncher.Open;
@@ -131,31 +133,34 @@ public sealed partial class WikiAreasViewModel : ObservableObject
     });
 
     [RelayCommand]
-    private async Task AddAreaAsync(CancellationToken ct)
+    private Task AddAreaAsync(CancellationToken ct) => GuardAsync(() => AddAreaCoreAsync(ct));
+
+    private async Task AddAreaCoreAsync(CancellationToken ct)
     {
         Notice = string.Empty;
         if (AddArea is { } add)
         {
             await add(ConnectionId(), ct).ConfigureAwait(true);
         }
-
-        Refresh();
     }
 
     [RelayCommand]
-    private async Task AddReferenceAsync(CancellationToken ct)
+    private Task AddReferenceAsync(CancellationToken ct) => GuardAsync(() => AddReferenceCoreAsync(ct));
+
+    private async Task AddReferenceCoreAsync(CancellationToken ct)
     {
         Notice = string.Empty;
-        if (AddReference is { } add)
+        if (AddReference is { } add
+            && await add(ConnectionId(), ct).ConfigureAwait(true) is { TurnedOn: false })
         {
-            await add(ConnectionId(), ct).ConfigureAwait(true);
+            Notice = WikiText.L(WikiText.ReferenceLimit); // 더하기만 했다: 켜진 참고 위키가 이미 가득 찼다
         }
-
-        Refresh();
     }
 
     [RelayCommand(CanExecute = nameof(HasArea))]
-    private async Task RenameAreaAsync(CancellationToken ct)
+    private Task RenameAreaAsync(CancellationToken ct) => GuardAsync(() => RenameAreaCoreAsync(ct));
+
+    private async Task RenameAreaCoreAsync(CancellationToken ct)
     {
         if (SelectedArea is not { } row || Wiki.Areas.FirstOrDefault(a => a.Id == row.Id) is not { } area)
         {
@@ -164,7 +169,7 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         Notice = string.Empty;
         var others = Wiki.Areas.Where(a => a.Id != area.Id).Select(a => a.Name).ToList();
-        if (await AskName(area.Name, others).ConfigureAwait(true) is not { } asked)
+        if (await AskName(WikiText.L(WikiAreasText.RenameAreaTitle), area.Name, others).ConfigureAwait(true) is not { } asked)
         {
             return;
         }
@@ -182,7 +187,9 @@ public sealed partial class WikiAreasViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(HasArea))]
-    private async Task ChangeHomeAsync(CancellationToken ct)
+    private Task ChangeHomeAsync(CancellationToken ct) => GuardAsync(() => ChangeHomeCoreAsync(ct));
+
+    private async Task ChangeHomeCoreAsync(CancellationToken ct)
     {
         if (SelectedArea is not { } row || Wiki.Areas.FirstOrDefault(a => a.Id == row.Id) is not { } area)
         {
@@ -195,6 +202,7 @@ public sealed partial class WikiAreasViewModel : ObservableObject
             return;
         }
 
+        home = SqlWikiLayout.ResolveHome(home); // 고른 것이 <홈>/SQL 이어도 홈으로
         if (SqlWikiLayout.Probe(home) != SqlWikiHomeState.Ready)
         {
             Notice = WikiText.L(WikiAreasText.NoSqlAtHome);
@@ -202,7 +210,9 @@ public sealed partial class WikiAreasViewModel : ObservableObject
         }
 
         var newSql = Path.Combine(home, SqlWikiLayout.FolderName);
-        if (Wiki.Areas.Any(a => a.Id != area.Id && WikiNames.SameFolder(a.SqlFolder, newSql)))
+        var ownSql = area.SqlFolder;
+        if (Wiki.Areas.Any(a => a.Id != area.Id && WikiNames.SameFolder(a.SqlFolder, newSql))
+            || Wiki.Entries.Any(e => !WikiNames.SameFolder(e.Folder, ownSql) && WikiNames.SameFolder(e.Folder, newSql)))
         {
             Notice = WikiText.L(WikiAreasText.HomeInUse);
             return;
@@ -214,7 +224,9 @@ public sealed partial class WikiAreasViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(HasArea))]
-    private async Task RemoveAreaAsync(CancellationToken ct)
+    private Task RemoveAreaAsync(CancellationToken ct) => GuardAsync(() => RemoveAreaCoreAsync(ct));
+
+    private async Task RemoveAreaCoreAsync(CancellationToken ct)
     {
         if (SelectedArea is not { } row)
         {
@@ -242,7 +254,9 @@ public sealed partial class WikiAreasViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(HasReference))]
-    private async Task RenameReferenceAsync(CancellationToken ct)
+    private Task RenameReferenceAsync(CancellationToken ct) => GuardAsync(() => RenameReferenceCoreAsync(ct));
+
+    private async Task RenameReferenceCoreAsync(CancellationToken ct)
     {
         if (SelectedReference is not { } row)
         {
@@ -251,7 +265,7 @@ public sealed partial class WikiAreasViewModel : ObservableObject
 
         Notice = string.Empty;
         var others = Wiki.References.Where(r => r.Id != row.Id).Select(r => r.Name).ToList();
-        if (await AskName(row.Name, others).ConfigureAwait(true) is not { } asked)
+        if (await AskName(WikiText.L(WikiAreasText.RenameReferenceTitle), row.Name, others).ConfigureAwait(true) is not { } asked)
         {
             return;
         }
@@ -269,7 +283,9 @@ public sealed partial class WikiAreasViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(HasReference))]
-    private async Task RemoveReferenceAsync(CancellationToken ct)
+    private Task RemoveReferenceAsync(CancellationToken ct) => GuardAsync(() => RemoveReferenceCoreAsync(ct));
+
+    private async Task RemoveReferenceCoreAsync(CancellationToken ct)
     {
         if (SelectedReference is not { } row)
         {
@@ -293,6 +309,23 @@ public sealed partial class WikiAreasViewModel : ObservableObject
         if (SelectedReference is { } row)
         {
             Open(row.Folder);
+        }
+    }
+
+    /// <summary>저장·입출력 오류를 창 밖으로 내지 않고 알림 줄에 보인다. 끝나면 목록을 다시 만든다.</summary>
+    private async Task GuardAsync(Func<Task> body)
+    {
+        try
+        {
+            await body().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Notice = WikiText.F(WikiText.SaveFailed, ex.Message);
+        }
+        finally
+        {
+            Refresh();
         }
     }
 

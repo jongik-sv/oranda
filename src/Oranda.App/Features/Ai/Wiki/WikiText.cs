@@ -38,6 +38,7 @@ public static class WikiText
     public const string SaveFailed = "위키 설정을 저장하지 못했습니다: {0}";
     public const string Attached = "위키 「{0}」 를 붙였습니다({1}). 이제 질문은 이 위키로 갑니다.";
     public const string AttachedUpdated = "같은 폴더·방식의 위키 「{0}」 가 이미 있어 새로 만들지 않고 고쳤습니다({1}). 이제 질문은 이 위키로 갑니다.";
+    public const string RenameTitle = "위키 이름 바꾸기";
     public const string NameEmpty = "이름을 적으세요.";
     public const string NameTooLong = "이름은 {0}자까지 적을 수 있습니다.";
     public const string NameTaken = "같은 이름의 위키가 이미 있습니다. 다른 이름을 적으세요.";
