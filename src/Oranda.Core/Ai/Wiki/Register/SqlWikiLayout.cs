@@ -43,12 +43,16 @@ public static class SqlWikiLayout
     /// <summary>모듈을 정하지 않았을 때 쓰는 이름.</summary>
     public const string DefaultModule = "common";
 
+    /// <summary>모듈 이름의 최대 길이.</summary>
+    public const int MaxModuleNameLength = 40;
+
     /// <summary>
-    /// 모듈 이름으로 쓸 수 있다: 영문자·숫자·<c>-</c>·<c>_</c> 만(<c>^[A-Za-z0-9_-]+$</c>). 모듈은 폴더 이름이 되므로
-    /// <c>../x</c>·<c>a b</c> 같은 이름이 쿼리 폴더 밖으로 나가거나 넣기 인자를 나누지 않게 막는다.
+    /// 모듈 이름으로 쓸 수 있다: 1–40자, 글자·숫자(한글 포함, <see cref="char.IsLetterOrDigit(char)"/>)·<c>-</c>·<c>_</c> 만.
+    /// 모듈은 폴더 이름이 되므로 <c>.</c>·<c>/</c>·<c>\</c>·공백·제어 문자를 막아 <c>..</c>·<c>../x</c>·<c>a b</c> 같은 이름이
+    /// 쿼리 폴더 밖으로 나가거나 넣기 인자를 나누지 않게 한다.
     /// </summary>
     public static bool IsModuleName(string? name) =>
-        !string.IsNullOrEmpty(name) && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+        !string.IsNullOrEmpty(name) && name.Length <= MaxModuleNameLength && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
 
     /// <summary><c>queries/&lt;모듈&gt;/&lt;파일&gt;</c> 상대 경로(구분자는 항상 <c>/</c>).</summary>
     public static string QueryRelativePath(string module, string fileName) => $"{QueriesFolder}/{module}/{fileName}";

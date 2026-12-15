@@ -28,7 +28,7 @@ internal static class SetupText
     public const string NotFound = "이 폴더에서 SQL 위키를 찾지 못했습니다. 업무 홈이나 그 안의 SQL 폴더를 고르거나 「새로 만들기」를 고르세요.";
     public const string Found = "SQL 위키 찾음 · 쿼리 {0} · 개념 {1}";
     public const string FoundPartial = "SQL 폴더 찾음 · 설정 파일이 없어 빠진 설정을 만듭니다";
-    public const string ModuleBad = "모듈 이름에는 영문자·숫자·-·_ 만 쓸 수 있습니다: {0}";
+    public const string ModuleBad = "모듈 이름은 40자까지, 글자·숫자·-·_ 만 쓸 수 있습니다: {0}";
     public const string CreateFailed = "SQL 위키를 만들지 못했습니다: {0}";
     public const string GitFailed = "SQL 위키는 만들었지만 git 기록을 시작하지 못했습니다: {0}";
     public const string TimeoutDefault = "{0} (기본)";

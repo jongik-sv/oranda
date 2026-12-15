@@ -49,8 +49,8 @@ public class SqlWikiConfigTests
     [Fact]
     public void Read_drops_module_names_that_are_not_plain_folder_names_and_keeps_order()
     {
-        var json = "{\"version\":1,\"kind\":\"karpathy\",\"area\":\"a\",\"modules\":[\"m26\",\"../x\",\"a b\",\"common\",\"\",\"x/y\",\"m_2-b\"],\"db\":\"oracle\"}";
-        Assert.Equal(["m26", "common", "m_2-b"], SqlWikiConfig.Read(json)!.Modules);
+        var json = "{\"version\":1,\"kind\":\"karpathy\",\"area\":\"a\",\"modules\":[\"m26\",\"../x\",\"주문\",\"a b\",\"..\",\"order_01\",\"\",\"x/y\",\"m_2-b\"],\"db\":\"oracle\"}";
+        Assert.Equal(["m26", "주문", "order_01", "m_2-b"], SqlWikiConfig.Read(json)!.Modules);
     }
 
     [Theory]
@@ -60,6 +60,15 @@ public class SqlWikiConfigTests
     [InlineData("a b", false)]
     [InlineData("", false)]
     [InlineData("x/y", false)]
-    [InlineData("반품", false)]
+    [InlineData("주문", true)]
+    [InlineData("order_01", true)]
+    [InlineData("반품-m26", true)]
+    [InlineData("..", false)]
+    [InlineData(".", false)]
+    [InlineData("a.b", false)]
+    [InlineData("x\\y", false)]
+    [InlineData("a\tb", false)]
+    [InlineData("1234567890123456789012345678901234567890", true)]
+    [InlineData("12345678901234567890123456789012345678901", false)]
     public void Module_name_rule(string name, bool ok) => Assert.Equal(ok, SqlWikiLayout.IsModuleName(name));
 }
