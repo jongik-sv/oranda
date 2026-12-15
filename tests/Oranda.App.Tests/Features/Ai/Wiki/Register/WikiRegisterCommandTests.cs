@@ -388,6 +388,52 @@ public sealed class WikiRegisterCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task ReIngest_with_no_paths_is_skipped()
+    {
+        var rig = Make(claude: true);
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, [], Conn, null, CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Empty(rig.Runner.Requests);
+    }
+
+    [Fact]
+    public async Task ReIngest_runs_the_ingest_after_consent()
+    {
+        var rig = Make(claude: true, consented: false);
+        rig.Consent.Accept = true;
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md"], Conn, null, CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Done, outcome.State);
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    [Fact]
+    public async Task ReIngest_is_skipped_when_consent_is_refused()
+    {
+        var rig = Make(claude: true, consented: false);
+        rig.Consent.Accept = false;
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md"], Conn, null, CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Empty(rig.Runner.Requests);
+    }
+
+    [Fact]
+    public async Task ReIngest_is_skipped_when_ai_is_off()
+    {
+        var rig = Make(claude: false);
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md"], Conn, null, CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Empty(rig.Runner.Requests);
+    }
+
+    [Fact]
     public async Task Run_without_a_wiki_entry_for_the_area_skips_fill_and_ingest()
     {
         var rig = Make(claude: true, wikiEntry: false);

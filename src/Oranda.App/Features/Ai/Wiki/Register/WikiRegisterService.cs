@@ -36,6 +36,11 @@ internal static class RegisterText
     public const string FillDone = "AI 가 위키를 읽고 채웠습니다. 확인하고 고칠 것만 고치세요.";
     public const string FillFailed = "AI 가 채우지 못했습니다";
     public const string BadBindName = "바인드 이름은 영문자나 _ 로 시작하고 영문자·숫자·_·$·# 만 쓸 수 있습니다";
+    public const string BadQueryPath = "위키 쿼리 파일을 찾을 수 없습니다: {0}";
+    public const string QueryUnreadable = "쿼리 파일의 형식이 틀려 처리하지 못했습니다: {0}";
+    public const string SameArea = "같은 업무입니다";
+    public const string MoveTargetMissing = "옮길 업무의 SQL 위키를 찾을 수 없습니다";
+    public const string FileFailed = "파일을 처리하지 못했습니다: {0}";
     public const string AccessOffSkip = "AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다";
 
     /// <summary>AI 허용이 「끔」 인 접속의 쿼리는 등록하지 않는다(한 건 등록·자동 등록).</summary>
@@ -46,6 +51,12 @@ internal static class RegisterText
 
 /// <summary>등록을 이어 갈 수 없을 때(홈 폴더가 없는 등). 메시지는 사용자에게 그대로 보인다.</summary>
 public sealed class WikiRegisterException(string message) : Exception(message);
+
+/// <summary>쿼리를 다른 업무로 옮긴 결과.</summary>
+/// <param name="Ok">옮기고 기록까지 마쳤다.</param>
+/// <param name="Message">사용자에게 보일 안내(성공이면 빈 글일 수 있다).</param>
+/// <param name="NewRelativePath">대상 업무 SQL 위키 기준 새 상대 경로. 옮기지 못했으면 null.</param>
+public sealed record WikiMoveResult(bool Ok, string Message, string? NewRelativePath);
 
 /// <summary>쿼리 파일을 쓰고 기록한 결과.</summary>
 /// <param name="RelativePath">SQL 위키 폴더 기준 상대 경로(<c>queries/&lt;모듈&gt;/&lt;파일&gt;</c>).</param>
@@ -132,6 +143,204 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
     {
         ArgumentNullException.ThrowIfNull(area);
         return git.IsRepositoryAsync(area.SqlFolder);
+    }
+
+    /// <summary>검토 대기(pending-review) 쿼리를 내 쿼리로 바꾼다. 이미 검토 대기가 아니면 그대로 둔다. 기록 <c>review: &lt;질문 앞 50자&gt;</c>.</summary>
+    public Task<GitOutcome> MarkReviewedAsync(SqlWikiArea area, string relativePath, string author, CancellationToken ct) =>
+        InGateAsync(area, async () =>
+        {
+            if (!TryRead(area, relativePath, out var full, out var doc, out var fail)) return fail!;
+            if (doc!.Status != QueryStatus.PendingReview) return new GitOutcome(true, "");
+            if (!TryWrite(full!, doc with { Status = QueryStatus.Personal }, out fail)) return fail!;
+            return await CommitAsync(area, "review: " + Head(doc.Question, 50), author, ct).ConfigureAwait(false);
+        }, ct);
+
+    /// <summary>쿼리 파일을 지운다(형식이 틀린 파일도). 기록 <c>delete: &lt;…&gt;</c>.</summary>
+    public Task<GitOutcome> DeleteAsync(SqlWikiArea area, string relativePath, string author, CancellationToken ct) =>
+        InGateAsync(area, async () =>
+        {
+            if (!TryResolve(area, relativePath, out var full)) return new GitOutcome(false, WikiText.F(RegisterText.BadQueryPath, relativePath));
+            var head = TryParse(full, out var doc) ? Head(doc!.Question, 50) : Path.GetFileNameWithoutExtension(full);
+            try { File.Delete(full); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
+            return await CommitAsync(area, "delete: " + head, author, ct).ConfigureAwait(false);
+        }, ct);
+
+    /// <summary>
+    /// 쿼리를 다른 업무로 옮긴다. 두 업무의 잠금을 번호(Guid) 순으로 잡는다. 대상 쓰기가 실패하면 원래 파일은 그대로다.
+    /// 올림·합침 상태는 내 쿼리로 돌리고 팀 경로를 지운다.
+    /// </summary>
+    public async Task<WikiMoveResult> MoveAsync(SqlWikiArea from, SqlWikiArea to, string relativePath, string author, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        if (from.Id == to.Id) return new WikiMoveResult(false, WikiText.L(RegisterText.SameArea), null);
+        var (first, second) = from.Id.CompareTo(to.Id) < 0 ? (from, to) : (to, from);
+        var g1 = GateOf(first);
+        var g2 = GateOf(second);
+        await g1.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await g2.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                return await MoveLockedAsync(from, to, relativePath, author, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                g2.Release();
+            }
+        }
+        finally
+        {
+            g1.Release();
+        }
+    }
+
+    private async Task<WikiMoveResult> MoveLockedAsync(SqlWikiArea from, SqlWikiArea to, string relativePath, string author, CancellationToken ct)
+    {
+        if (SqlWikiLayout.Probe(to.Home) != SqlWikiHomeState.Ready)
+            return new WikiMoveResult(false, WikiText.L(RegisterText.MoveTargetMissing), null);
+        if (!TryResolve(from, relativePath, out var full))
+            return new WikiMoveResult(false, WikiText.F(RegisterText.BadQueryPath, relativePath), null);
+        string text;
+        try { text = File.ReadAllText(full); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new WikiMoveResult(false, WikiText.F(RegisterText.FileFailed, ex.Message), null); }
+        var doc = QueryDocumentFormat.Read(text);
+        if (doc is null) return new WikiMoveResult(false, WikiText.F(RegisterText.QueryUnreadable, relativePath), null);
+
+        var module = relativePath.Split('/') is { Length: >= 3 } parts && SqlWikiLayout.IsModuleName(parts[1]) ? parts[1] : SqlWikiLayout.DefaultModule;
+        var content = doc.Status is QueryStatus.Shared or QueryStatus.Merged
+            ? QueryDocumentFormat.Write(doc with { Status = QueryStatus.Personal, TeamPath = null })
+            : text;
+        string newFull;
+        string fileName;
+        try
+        {
+            var folder = Path.Combine(to.SqlFolder, SqlWikiLayout.QueriesFolder, module);
+            Directory.CreateDirectory(folder);
+            fileName = QuerySlug.UniqueFileName(folder, QuerySlug.Make(doc.Question));
+            newFull = Path.Combine(folder, fileName);
+            File.WriteAllText(newFull, content, new UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new WikiMoveResult(false, WikiText.F(RegisterText.FileFailed, ex.Message), null);
+        }
+
+        try { File.Delete(full); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(newFull); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { /* 되돌리지 못해도 원래 파일은 그대로다 */ }
+            return new WikiMoveResult(false, WikiText.F(RegisterText.FileFailed, ex.Message), null);
+        }
+
+        var head = Head(doc.Question, 50);
+        var toCommit = await CommitAsync(to, $"move: {head} from {from.Name}", author, ct).ConfigureAwait(false);
+        var fromCommit = await CommitAsync(from, $"move: {head} to {to.Name}", author, ct).ConfigureAwait(false);
+        var message = !toCommit.Ok ? toCommit.Message : !fromCommit.Ok ? fromCommit.Message : "";
+        return new WikiMoveResult(toCommit.Ok && fromCommit.Ok, message, SqlWikiLayout.QueryRelativePath(module, fileName));
+    }
+
+    /// <summary>팀에 올린 쿼리를 「올림」(shared) 과 팀 경로로 표시한다. 기록 <c>share: N queries</c>.</summary>
+    public Task<GitOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return MarkAsync(area, items.Select(i => i.RelativePath).ToList(), (doc, i) => doc with { Status = QueryStatus.Shared, TeamPath = items[i].TeamPath }, $"share: {items.Count} queries", author, ct);
+    }
+
+    /// <summary>팀 저장소에 합쳐진 쿼리를 「합침」(merged) 으로 표시한다. 기록 <c>merged: N queries</c>.</summary>
+    public Task<GitOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(relativePaths);
+        return MarkAsync(area, relativePaths, (doc, _) => doc with { Status = QueryStatus.Merged }, $"merged: {relativePaths.Count} queries", author, ct);
+    }
+
+    private Task<GitOutcome> MarkAsync(SqlWikiArea area, IReadOnlyList<string> paths, Func<QueryDocument, int, QueryDocument> change, string message, string author, CancellationToken ct) =>
+        InGateAsync(area, async () =>
+        {
+            var staged = new List<(string Full, QueryDocument Doc)>();
+            for (var i = 0; i < paths.Count; i++)
+            {
+                if (!TryRead(area, paths[i], out var full, out var doc, out var fail)) return fail!;
+                staged.Add((full!, change(doc!, i)));
+            }
+
+            foreach (var (full, doc) in staged)
+            {
+                if (!TryWrite(full, doc, out var fail)) return fail!;
+            }
+
+            return await CommitAsync(area, message, author, ct).ConfigureAwait(false);
+        }, ct);
+
+    private async Task<GitOutcome> InGateAsync(SqlWikiArea area, Func<Task<GitOutcome>> work, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        var gate = GateOf(area);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await work().ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<GitOutcome> CommitAsync(SqlWikiArea area, string message, string author, CancellationToken ct) =>
+        await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false)
+            ? await git.CommitAllAsync(area.SqlFolder, message, author, ct).ConfigureAwait(false)
+            : new GitOutcome(false, WikiText.L(RegisterText.NoRepository));
+
+    /// <summary><c>queries/…</c> 상대 경로를 SQL 위키 폴더 안의 실제 파일 경로로 푼다. 틀린 모양·밖을 가리키는 경로·없는 파일은 false.</summary>
+    private static bool TryResolve(SqlWikiArea area, string relativePath, out string full)
+    {
+        full = "";
+        if (string.IsNullOrEmpty(relativePath) || !relativePath.StartsWith(SqlWikiLayout.QueriesFolder + "/", StringComparison.Ordinal)
+            || relativePath.Contains("..", StringComparison.Ordinal) || relativePath.Contains('\\') || Path.IsPathRooted(relativePath))
+            return false;
+        var root = Path.GetFullPath(Path.Combine(area.SqlFolder, SqlWikiLayout.QueriesFolder)) + Path.DirectorySeparatorChar;
+        var candidate = Path.GetFullPath(Path.Combine(area.SqlFolder, relativePath));
+        if (!candidate.StartsWith(root, StringComparison.Ordinal) || !File.Exists(candidate)) return false;
+        full = candidate;
+        return true;
+    }
+
+    private static bool TryParse(string full, out QueryDocument? doc)
+    {
+        try { doc = QueryDocumentFormat.Read(File.ReadAllText(full)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { doc = null; }
+        return doc is not null;
+    }
+
+    private static bool TryRead(SqlWikiArea area, string relativePath, out string? full, out QueryDocument? doc, out GitOutcome? fail)
+    {
+        doc = null;
+        fail = null;
+        if (!TryResolve(area, relativePath, out var resolved))
+        {
+            full = null;
+            fail = new GitOutcome(false, WikiText.F(RegisterText.BadQueryPath, relativePath));
+            return false;
+        }
+
+        full = resolved;
+        if (TryParse(resolved, out doc)) return true;
+        fail = new GitOutcome(false, WikiText.F(RegisterText.QueryUnreadable, relativePath));
+        return false;
+    }
+
+    private static bool TryWrite(string full, QueryDocument doc, out GitOutcome? fail)
+    {
+        fail = null;
+        try { File.WriteAllText(full, QueryDocumentFormat.Write(doc), new UTF8Encoding(false)); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            fail = new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message));
+            return false;
+        }
     }
 
     private SemaphoreSlim GateOf(SqlWikiArea area) => _gates.GetOrAdd(area.SqlFolder, _ => new SemaphoreSlim(1, 1));

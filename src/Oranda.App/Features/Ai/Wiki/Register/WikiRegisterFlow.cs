@@ -325,6 +325,39 @@ public sealed class WikiRegisterFlow
             : new AutoWork(this, _service, area, config, profile, known);
     }
 
+    /// <summary>
+    /// 개인 위키의 쿼리를 다시 정리한다(넣기). 자동 등록과 같은 관문을 거친다: 접속의 AI 허용 「끔」·AI 설정 없음·위키 사용 확인 거절이면 건너뛰고(<see cref="WikiIngestState.Skipped"/>),
+    /// 값을 가리는 접속이면 값이 남은 파일은 뺀다. <paramref name="relativePaths"/> 가 비면 건너뛴다.
+    /// </summary>
+    public async Task<WikiIngestOutcome> ReIngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, Guid? connectionId, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(relativePaths);
+        if (relativePaths.Count == 0)
+        {
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, ""));
+        }
+
+        var (profile, known) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
+        var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
+        var config = SqlWikiConfigFile.Read(area)
+            ?? new SqlWikiConfig(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
+        var work = CreateAutoWork(area, config, profile, known);
+        if (await work.BeginAsync(ct).ConfigureAwait(true) is { } refused)
+        {
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, refused));
+        }
+
+        progress?.Report(new WikiIngestOutcome(WikiIngestState.Running, ""));
+        return Report(progress, await work.IngestAsync(relativePaths, ct).ConfigureAwait(true));
+    }
+
+    private static WikiIngestOutcome Report(IProgress<WikiIngestOutcome>? progress, WikiIngestOutcome outcome)
+    {
+        progress?.Report(outcome);
+        return outcome;
+    }
+
     private sealed class AutoWork(WikiRegisterFlow flow, WikiRegisterService service, SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known)
         : IWikiAutoRegisterWork
     {
