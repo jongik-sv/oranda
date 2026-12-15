@@ -2734,5 +2734,16 @@
   "열린 탭 더하기": "Add Open Tabs",
   "SQL 파일": "SQL Files",
   "쿼리 아님": "Not a query",
-  "다른 접속의 탭 {0}개는 뺐습니다": "Left out {0} tab(s) of other connections"
+  "다른 접속의 탭 {0}개는 뺐습니다": "Left out {0} tab(s) of other connections",
+  "위키: {0} · 업무: {1} ▾": "Wiki: {0} · Areas: {1} ▾",
+  "업무: {0} ▾": "Areas: {0} ▾",
+  "업무 (내 SQL 위키 · 쓰기는 기본 업무에만)": "Areas (my SQL wikis · saving goes to the default area only)",
+  "주 위키 · SQL 생성 기준": "Main wiki · basis for generated SQL",
+  "참고 위키 (읽기만)": "Reference wikis (read only)",
+  "참고 위키 추가…": "Add reference wiki…",
+  "내 SQL 위키만": "My SQL wikis only",
+  "기본": "Default",
+  "찾을 수 없음": "Not found",
+  "참고 위키 폴더 고르기…": "Choose reference wiki folder…",
+  "참고 위키는 3개까지 켤 수 있습니다": "You can turn on up to 3 reference wikis"
 }

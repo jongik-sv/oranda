@@ -1,6 +1,7 @@
 using System.IO;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
 
 namespace Oranda.App.Features.Ai.Chat;
 
@@ -51,8 +52,19 @@ public sealed partial class AiChatViewModel
     /// <summary>지금 설정의 위키 섹션(설정을 모르면 빈 기본값).</summary>
     private AiWikiSettings WikiSettings => SettingsProvider()?.Wiki ?? new AiWikiSettings();
 
-    /// <summary>지금 접속에서 켜진 위키. 없으면 null.</summary>
-    public AiWikiEntry? ActiveWiki => WikiSettings.ActiveFor(ConnectionIdProvider());
+    /// <summary>업무·참고 위키 폴더가 있는가(앱은 <see cref="Directory.Exists(string)"/>, 시험은 가짜). 칩 글·메뉴의 「찾을 수 없음」 이 쓴다.</summary>
+    internal Func<string, bool> WikiDirectoryExists { get; set; } = Directory.Exists;
+
+    /// <summary>
+    /// 칩 메뉴의 「업무 추가…」: 레벨 1 준비 창을 열어 업무를 더하고 이 접속에서 켠다(앱은 <c>WikiRegisterFlow.AddAreaAsync</c>). 화면이 잇고, 없으면 그 줄을 누를 수 없다.
+    /// </summary>
+    internal Func<Guid?, CancellationToken, Task<SqlWikiArea?>>? AddWikiArea { get; set; }
+
+    /// <summary>지금 접속의 위키 실행 범위(<see cref="WikiScopePlanner"/>: 주 위키 또는 「내 SQL 위키만」). 위키 없이면 null.</summary>
+    private WikiScopePlan? WikiPlan => WikiScopePlanner.Plan(WikiSettings, ConnectionIdProvider(), WikiDirectoryExists);
+
+    /// <summary>지금 접속에서 질문이 갈 위키(주 위키, 또는 「내 SQL 위키만」 이면 기본 업무의 SQL 위키). 없으면 null.</summary>
+    public AiWikiEntry? ActiveWiki => WikiPlan?.Run;
 
     /// <summary>위키를 쓸 수 없는 까닭(대상이 Claude Code 가 아님·흐름 없음). 쓸 수 있으면 null.</summary>
     public string? WikiBlockedReason => _wiki is null ? WikiText.L(WikiText.NotInstalled) : WikiAttachFlow.BlockedReason(SettingsProvider(), ModelLabel);
@@ -63,8 +75,28 @@ public sealed partial class AiChatViewModel
     /// <summary>칩을 누를 수 있다: 쓸 수 있고, 실행 중이 아니며, 붙이는 중도 아니다.</summary>
     public bool WikiChipEnabled => WikiAvailable && CanType && !_wikiBusy;
 
-    /// <summary>칩 글: 「위키: 업무 위키 ▾」 또는 「위키 ▾」.</summary>
-    public string WikiChipText => ActiveWiki is { } active ? WikiText.F(WikiText.ChipActive, active.Name) : WikiText.L(WikiText.ChipNone);
+    /// <summary>
+    /// 칩 글: 「위키 ▾」(위키 없이), 「위키: 팀 위키 ▾」, 켠 업무가 있으면 「위키: 팀 위키 · 업무: 원자재 + 설비 ▾」(기본 업무 먼저),
+    /// 「내 SQL 위키만」 이면 「업무: 원자재 + 설비 ▾」.
+    /// </summary>
+    public string WikiChipText
+    {
+        get
+        {
+            if (WikiPlan is not { } plan)
+            {
+                return WikiText.L(WikiText.ChipNone);
+            }
+
+            var areas = string.Join(" + ", plan.Personal.Select(p => p.Name));
+            if (WikiScopePlanner.IsAreaEntry(WikiSettings, plan.Run))
+            {
+                return WikiText.F(WikiText.ChipAreasOnly, areas);
+            }
+
+            return plan.Personal.Count > 0 ? WikiText.F(WikiText.ChipActiveWithAreas, plan.Run.Name, areas) : WikiText.F(WikiText.ChipActive, plan.Run.Name);
+        }
+    }
 
     /// <summary>칩 툴팁: 쓸 수 없으면 까닭, 켜진 위키가 있으면 그 폴더, 아니면 안내.</summary>
     public string WikiChipTip => WikiBlockedReason ?? (ActiveWiki is { } active ? active.Folder : WikiText.L(WikiText.ChipTip));
@@ -85,8 +117,16 @@ public sealed partial class AiChatViewModel
     }
 
     /// <summary>
-    /// 칩 메뉴: 등록한 위키(이름, 켜진 것에 체크) · 위키 없이 · 구분선 · 위키 붙이기… · (켜진 위키가 있으면) 방식 바꾸기… · 이름 바꾸기… · 이 위키 지우기.
-    /// 방식 바꾸기…는 방식 고르기 창을 다시 여는 것이라 늘 보인다(메뉴를 열 때 폴더를 살피지 않는다; 쓸 수 없는 방식은 창에서 꺼져 보인다).
+    /// 칩 메뉴(시안 ④): 세 절과 시간 제한.
+    /// <list type="number">
+    /// <item>업무 절: 머리 · 업무마다 체크 줄(기본 업무 먼저, 「기본」 힌트·체크 고정; 폴더가 없으면 「찾을 수 없음」·누를 수 없음; 툴팁 = SQL 폴더) · 「업무 추가…」.</item>
+    /// <item>
+    /// 주 위키 절: 머리 · 등록한 위키(업무 SQL 위키는 빼고, 켜진 것에 체크) · 위키 없이 · 「내 SQL 위키만」(접속의 기본 업무 SQL 위키로 켬) · 구분선 · 위키 붙이기… ·
+    /// (주 위키가 켜져 있으면) 방식 바꾸기… · 이름 바꾸기… · 이 위키 지우기.
+    /// </item>
+    /// <item>참고 위키 절: 머리 · 참고 위키마다 체크 줄(폴더 없음 처리 같음) · 「참고 위키 추가…」.</item>
+    /// </list>
+    /// 방식 바꾸기…는 방식 고르기 창을 다시 여는 것이라 늘 보인다(메뉴를 열 때 위키 폴더를 살피지 않는다; 쓸 수 없는 방식은 창에서 꺼져 보인다).
     /// 같은 폴더를 쓰는 위키가 둘 이상이면 그 줄들에 방식을 작게 덧붙인다(<see cref="WikiMenuChoice.Hint"/>, 설계 결정 16).
     /// 맨 끝에 구분선과 「시간 제한: N분…」(모든 위키에 같이 적용, 사용자 제보 2026-12-11)이 늘 있다.
     /// 위키 점검 흐름(<see cref="WikiLint"/>)이 있으면 그 사이(구분선 뒤, 시간 제한 앞)에 「위키 점검」 이 있고, 이 접속의 기본 업무 SQL 위키를 점검할 수 있을 때만 켜진다.
@@ -94,9 +134,35 @@ public sealed partial class AiChatViewModel
     public IReadOnlyList<WikiMenuChoice> BuildWikiMenu()
     {
         var wiki = WikiSettings;
-        var active = wiki.ActiveFor(ConnectionIdProvider());
+        var connection = ConnectionIdProvider();
+        var active = wiki.ActiveFor(connection);
+        var activeIsArea = active is not null && WikiScopePlanner.IsAreaEntry(wiki, active);
         var items = new List<WikiMenuChoice>();
-        items.AddRange(wiki.Entries.Select(e => new WikiMenuChoice(
+
+        // 업무 절
+        items.Add(Header(WikiText.MenuAreasHeader));
+        var defaultArea = wiki.AreaFor(connection);
+        var areasOn = wiki.AreasOnFor(connection);
+        foreach (var area in wiki.Areas.OrderBy(a => a.Id == defaultArea?.Id ? 0 : 1))
+        {
+            var isDefault = area.Id == defaultArea?.Id;
+            var exists = WikiDirectoryExists(area.SqlFolder);
+            items.Add(new WikiMenuChoice(
+                WikiMenuAction.AreaToggle,
+                area.Name,
+                area.Id,
+                areasOn.Any(a => a.Id == area.Id),
+                area.SqlFolder,
+                AreaHint(isDefault, exists),
+                exists && !isDefault));
+        }
+
+        items.Add(new WikiMenuChoice(WikiMenuAction.AreaAdd, WikiText.L(WikiText.MenuAreaAdd), IsEnabled: AddWikiArea is not null));
+        items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
+
+        // 주 위키 절
+        items.Add(Header(WikiText.MenuMainHeader));
+        items.AddRange(wiki.Entries.Where(e => !WikiScopePlanner.IsAreaEntry(wiki, e)).Select(e => new WikiMenuChoice(
             WikiMenuAction.Select,
             e.Name,
             e.Id,
@@ -104,14 +170,38 @@ public sealed partial class AiChatViewModel
             e.Folder,
             wiki.Entries.Count(o => WikiAttachFlow.SameFolder(o.Folder, e.Folder)) > 1 ? WikiText.Mode(e.Mode, e.SkillName, e.IndexPath) : null)));
         items.Add(new WikiMenuChoice(WikiMenuAction.None, WikiText.L(WikiText.MenuNone), IsChecked: active is null));
+        var mine = defaultArea is not null && WikiDirectoryExists(defaultArea.SqlFolder)
+            ? wiki.Entries.FirstOrDefault(e => WikiNames.SameFolder(e.Folder, defaultArea.SqlFolder))
+            : null;
+        items.Add(new WikiMenuChoice(WikiMenuAction.Select, WikiText.L(WikiText.MenuMySqlOnly), mine?.Id, activeIsArea, defaultArea?.SqlFolder, IsEnabled: mine is not null));
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
         items.Add(new WikiMenuChoice(WikiMenuAction.Attach, WikiText.L(WikiText.MenuAttach)));
-        if (active is not null)
+        if (active is not null && !activeIsArea)
         {
             items.Add(new WikiMenuChoice(WikiMenuAction.SwitchMode, WikiText.L(WikiText.MenuSwitchMode), active.Id));
             items.Add(new WikiMenuChoice(WikiMenuAction.Rename, WikiText.L(WikiText.MenuRename), active.Id));
             items.Add(new WikiMenuChoice(WikiMenuAction.Remove, WikiText.L(WikiText.MenuRemove), active.Id));
         }
+
+        // 참고 위키 절
+        items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
+        items.Add(Header(WikiText.MenuReferencesHeader));
+        var referencesOn = wiki.ReferencesOnFor(connection);
+        foreach (var reference in wiki.References)
+        {
+            var exists = WikiDirectoryExists(reference.Folder);
+            var on = referencesOn.Any(r => r.Id == reference.Id);
+            items.Add(new WikiMenuChoice(
+                WikiMenuAction.ReferenceToggle,
+                reference.Name,
+                reference.Id,
+                on,
+                reference.Folder,
+                exists ? null : WikiText.L(WikiText.HintNotFound),
+                exists || on)); // 폴더가 없어도 켜져 있으면 끌 수는 있다(켬 자리를 비우게)
+        }
+
+        items.Add(new WikiMenuChoice(WikiMenuAction.ReferenceAdd, WikiText.L(WikiText.MenuReferenceAdd)));
 
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
         if (WikiLint is { } lint)
@@ -121,6 +211,16 @@ public sealed partial class AiChatViewModel
 
         items.Add(new WikiMenuChoice(WikiMenuAction.Timeout, WikiText.F(WikiText.MenuTimeout, WikiText.Timeout(wiki.TimeoutSeconds)), Tip: WikiText.L(WikiText.TimeoutHint)));
         return items;
+
+        static WikiMenuChoice Header(string text) => new(WikiMenuAction.Header, WikiText.L(text), IsEnabled: false);
+
+        static string? AreaHint(bool isDefault, bool exists) => (isDefault, exists) switch
+        {
+            (true, true) => WikiText.L(WikiText.HintDefaultArea),
+            (true, false) => WikiText.L(WikiText.HintDefaultArea) + " · " + WikiText.L(WikiText.HintNotFound),
+            (false, false) => WikiText.L(WikiText.HintNotFound),
+            _ => null,
+        };
     }
 
     /// <summary>칩 메뉴 한 줄을 실행한다. 예외는 밖으로 내지 않고 대화 창에 알린다.</summary>
@@ -137,18 +237,43 @@ public sealed partial class AiChatViewModel
         {
             if (WikiLint is { } lint)
             {
-                await RunLintAsync(lint, connection).ConfigureAwait(true);
+                await RunLintAsync(lint, connection).ConfigureAwait(true); // 꺼진 줄이어도 점검이 까닭을 대화에 남긴다
             }
 
             return;
+        }
+
+        if (!choice.IsEnabled)
+        {
+            return; // 머리·기본 업무·찾을 수 없는 폴더·쓸 수 없는 「내 SQL 위키만」
         }
 
         await RunWikiAsync(async ct =>
         {
             switch (choice.Action)
             {
-                case WikiMenuAction.Select:
-                    await flow.SetActiveAsync(connection, choice.Id, ct).ConfigureAwait(true);
+                case WikiMenuAction.Select when choice.Id is { } id:
+                    await flow.SetActiveAsync(connection, id, ct).ConfigureAwait(true);
+                    break;
+                case WikiMenuAction.AreaToggle when choice.Id is { } id:
+                    await flow.SetAreaOnAsync(connection, id, !choice.IsChecked, ct).ConfigureAwait(true);
+                    break;
+                case WikiMenuAction.AreaAdd when AddWikiArea is { } addArea:
+                    await addArea(connection, ct).ConfigureAwait(true);
+                    break;
+                case WikiMenuAction.ReferenceToggle when choice.Id is { } id:
+                    if (!await flow.SetReferenceOnAsync(connection, id, !choice.IsChecked, ct).ConfigureAwait(true))
+                    {
+                        AddAssistantText(WikiText.L(WikiText.ReferenceLimit));
+                    }
+
+                    break;
+                case WikiMenuAction.ReferenceAdd:
+                    if (await flow.AddReferenceAsync(connection, ct).ConfigureAwait(true) is { TurnedOn: false })
+                    {
+                        AddAssistantText(WikiText.L(WikiText.ReferenceLimit));
+                    }
+
                     break;
                 case WikiMenuAction.None:
                     await flow.SetActiveAsync(connection, null, ct).ConfigureAwait(true);

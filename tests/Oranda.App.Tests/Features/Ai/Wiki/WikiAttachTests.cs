@@ -141,17 +141,22 @@ public class WikiAttachTests
         Assert.True(rig.Vm.HasActiveWiki);
         var menu = rig.Vm.BuildWikiMenu();
         Assert.Equal(
-            [WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove,
+            [WikiMenuAction.Header, WikiMenuAction.AreaAdd, WikiMenuAction.Separator,
+             WikiMenuAction.Header, WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Select, WikiMenuAction.Separator,
+             WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove,
+             WikiMenuAction.Separator, WikiMenuAction.Header, WikiMenuAction.ReferenceAdd,
              WikiMenuAction.Separator, WikiMenuAction.Timeout],
             menu.Select(c => c.Action));
-        Assert.True(menu[0].IsChecked);
-        Assert.Equal("sample-wiki · sql", menu[0].Header);
-        Assert.Null(menu[0].Hint); // 폴더를 함께 쓰는 위키가 없으면 방식을 덧붙이지 않는다
-        Assert.False(menu[1].IsChecked);
-        Assert.Equal("방식 바꾸기…", menu[4].Header);
+        Assert.True(menu[4].IsChecked);
+        Assert.Equal("sample-wiki · sql", menu[4].Header);
+        Assert.Null(menu[4].Hint); // 폴더를 함께 쓰는 위키가 없으면 방식을 덧붙이지 않는다
+        Assert.False(menu[5].IsChecked);
+        Assert.Equal("내 SQL 위키만", menu[6].Header);
+        Assert.False(menu[6].IsEnabled); // 업무가 없다
+        Assert.Equal("방식 바꾸기…", menu[9].Header);
 
         // 위키 없이 → 칩이 「위키 ▾」 로, 「위키 없이」 에 체크.
-        await rig.Vm.RunWikiMenuAsync(menu[1]);
+        await rig.Vm.RunWikiMenuAsync(menu[5]);
         Assert.Null(rig.Wiki.ActiveId);
         Assert.Equal("위키 ▾", rig.Vm.WikiChipText);
         menu = rig.Vm.BuildWikiMenu();
@@ -159,7 +164,7 @@ public class WikiAttachTests
         Assert.DoesNotContain(menu, c => c.Action is WikiMenuAction.Remove or WikiMenuAction.SwitchMode or WikiMenuAction.Rename);
 
         // 다시 켠다.
-        await rig.Vm.RunWikiMenuAsync(menu[0]);
+        await rig.Vm.RunWikiMenuAsync(menu[4]);
         Assert.Equal(rig.Wiki.Entries[0].Id, rig.Wiki.ActiveId);
     }
 
@@ -170,7 +175,12 @@ public class WikiAttachTests
     {
         var rig = Make();
         var menu = rig.Vm.BuildWikiMenu();
-        Assert.Equal([WikiMenuAction.None, WikiMenuAction.Separator, WikiMenuAction.Attach, WikiMenuAction.Separator, WikiMenuAction.Timeout], menu.Select(c => c.Action));
+        Assert.Equal(
+            [WikiMenuAction.Header, WikiMenuAction.AreaAdd, WikiMenuAction.Separator,
+             WikiMenuAction.Header, WikiMenuAction.None, WikiMenuAction.Select, WikiMenuAction.Separator, WikiMenuAction.Attach,
+             WikiMenuAction.Separator, WikiMenuAction.Header, WikiMenuAction.ReferenceAdd,
+             WikiMenuAction.Separator, WikiMenuAction.Timeout],
+            menu.Select(c => c.Action));
         Assert.Equal("시간 제한: 10분…", menu[^1].Header); // 새 기본값 600초
 
         var odd = Make(new AiSettings { Wiki = new AiWikiSettings { TimeoutSeconds = 90 } });
@@ -646,14 +656,14 @@ public class WikiAttachTests
         Assert.Equal(second.Entry.Id, rig.Wiki.ActiveId);
 
         // 같은 폴더를 쓰는 위키 줄에만 방식을 작게 덧붙인다.
-        var rows = rig.Vm.BuildWikiMenu().Where(c => c.Action == WikiMenuAction.Select).ToList();
+        var rows = rig.Vm.BuildWikiMenu().Where(c => c.Action == WikiMenuAction.Select && c.Header != WikiText.MenuMySqlOnly).ToList();
         Assert.Equal(["① 스킬 /sql", null, "② modules/m47/index.md"], rows.Select(r => r.Hint));
         Assert.True(rows[2].IsChecked);
 
         // 하나를 지우면 다른 하나는 남고 방식 덧붙임도 사라진다.
         await rig.Flow.RemoveAsync(second.Entry.Id, CancellationToken.None);
         Assert.Equal(first.Entry.Id, rig.Wiki.Entries[0].Id);
-        Assert.All(rig.Vm.BuildWikiMenu().Where(c => c.Action == WikiMenuAction.Select), r => Assert.Null(r.Hint));
+        Assert.All(rig.Vm.BuildWikiMenu().Where(c => c.Action == WikiMenuAction.Select && c.Header != WikiText.MenuMySqlOnly), r => Assert.Null(r.Hint));
     }
 
     [Fact]

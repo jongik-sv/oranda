@@ -42,6 +42,24 @@ public static class WikiText
     public const string NameTooLong = "이름은 {0}자까지 적을 수 있습니다.";
     public const string NameTaken = "같은 이름의 위키가 이미 있습니다. 다른 이름을 적으세요.";
 
+    // ---- 칩 메뉴의 업무·참고 위키 절(설계 2026-12-15-wiki-query-register 시안 ④) ----
+
+    /// <summary>칩 글: 주 위키 + 켠 업무({0} = 주 위키 이름, {1} = 「원자재 + 설비」).</summary>
+    public const string ChipActiveWithAreas = "위키: {0} · 업무: {1} ▾";
+
+    /// <summary>칩 글: 「내 SQL 위키만」({0} = 「원자재 + 설비」).</summary>
+    public const string ChipAreasOnly = "업무: {0} ▾";
+    public const string MenuAreasHeader = "업무 (내 SQL 위키 · 쓰기는 기본 업무에만)";
+    public const string MenuMainHeader = "주 위키 · SQL 생성 기준";
+    public const string MenuReferencesHeader = "참고 위키 (읽기만)";
+    public const string MenuAreaAdd = "업무 추가…";
+    public const string MenuReferenceAdd = "참고 위키 추가…";
+    public const string MenuMySqlOnly = "내 SQL 위키만";
+    public const string HintDefaultArea = "기본";
+    public const string HintNotFound = "찾을 수 없음";
+    public const string ReferencePickTitle = "참고 위키 폴더 고르기…";
+    public const string ReferenceLimit = "참고 위키는 3개까지 켤 수 있습니다";
+
     // ---- 시간 제한(사용자 제보 2026-12-11: 「180초 어디에 설정된거야?」 — 칩 메뉴·설정 > AI 두 곳에서 바꾼다) ----
 
     /// <summary>칩 메뉴 줄: 「시간 제한: 10분…」.</summary>

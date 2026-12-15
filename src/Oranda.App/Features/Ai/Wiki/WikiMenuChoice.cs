@@ -12,6 +12,21 @@ public enum WikiMenuAction
     /// <summary>구분선.</summary>
     Separator,
 
+    /// <summary>절 머리(누를 수 없다): 「업무 …」·「주 위키 …」·「참고 위키 …」(시안 ④).</summary>
+    Header,
+
+    /// <summary>업무(개인 SQL 위키) 하나를 이 접속에서 켜거나 끈다(<see cref="WikiMenuChoice.Id"/> = 업무 id). 기본 업무는 끌 수 없다.</summary>
+    AreaToggle,
+
+    /// <summary>업무 추가…(레벨 1 SQL 위키 준비 창).</summary>
+    AreaAdd,
+
+    /// <summary>참고 위키 하나를 이 접속에서 켜거나 끈다(<see cref="WikiMenuChoice.Id"/> = 참고 위키 id, 많아야 3개).</summary>
+    ReferenceToggle,
+
+    /// <summary>참고 위키 추가…(폴더 고르기).</summary>
+    ReferenceAdd,
+
     /// <summary>위키 붙이기…(폴더 고르기).</summary>
     Attach,
 
@@ -37,9 +52,11 @@ public enum WikiMenuAction
 /// <param name="Id">대상 위키 id(켜기·방식 바꾸기·지우기).</param>
 /// <param name="IsChecked">지금 켜진 줄(체크 표시).</param>
 /// <param name="Tip">툴팁(위키 폴더 경로). 없으면 null.</param>
-/// <param name="Hint">이름 옆에 작게 보일 방식(「① 스킬 /sql」 등). 같은 폴더를 쓰는 위키가 둘 이상일 때만, 아니면 null.</param>
-/// <param name="IsEnabled">누를 수 있다. 거짓이면 화면이 흐리게 보인다(위키 점검: 기본 업무의 SQL 위키가 없을 때).</param>
+/// <param name="Hint">
+/// 이름 옆에 작게 보일 글: 같은 폴더를 쓰는 위키의 방식(「① 스킬 /sql」 등), 업무의 「기본」, 폴더가 없는 업무·참고 위키의 「찾을 수 없음」. 없으면 null.
+/// </param>
+/// <param name="IsEnabled">누를 수 있다. 머리·기본 업무·폴더가 없는 업무·참고 위키, 쓸 수 없는 「내 SQL 위키만」, 기본 업무의 SQL 위키가 없을 때의 위키 점검은 false.</param>
 public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null, string? Hint = null, bool IsEnabled = true)
 {
-    public bool IsCheckable => Action is WikiMenuAction.Select or WikiMenuAction.None;
+    public bool IsCheckable => Action is WikiMenuAction.Select or WikiMenuAction.None or WikiMenuAction.AreaToggle or WikiMenuAction.ReferenceToggle;
 }

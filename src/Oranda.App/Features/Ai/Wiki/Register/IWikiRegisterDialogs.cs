@@ -18,7 +18,10 @@ public enum SqlWikiSetupMode
 /// <param name="ConnectionId">지금 접속 id. 접속이 없으면 null.</param>
 /// <param name="ConnectionName">창에 보일 접속 이름. 없으면 null.</param>
 /// <param name="Db">DB 종류(<c>oracle</c> 또는 <c>tibero</c>). 2쪽 DB 의 기본값.</param>
-public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionName, string Db);
+/// <param name="DefaultForConnection">
+/// 「이 접속의 기본 업무로 쓰기」 의 처음 값. 위키 칩의 「업무 추가…」 는 접속에 기본 업무가 이미 있으면 false 로 연다(사용자가 켜면 그대로 따른다).
+/// </param>
+public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionName, string Db, bool DefaultForConnection = true);
 
 /// <summary>준비 창의 결과(파일은 이미 만들었다). 설정 저장은 <see cref="WikiRegisterFlow"/> 가 한다.</summary>
 /// <param name="Area">준비한 업무. 있던 업무 홈을 다시 연결했으면 그 업무의 id·이름.</param>

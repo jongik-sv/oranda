@@ -73,6 +73,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(folders);
         ArgumentNullException.ThrowIfNull(git);
         _request = request;
+        _defaultForConnection = request.DefaultForConnection;
         _wiki = wiki;
         _folders = folders;
         _git = git;

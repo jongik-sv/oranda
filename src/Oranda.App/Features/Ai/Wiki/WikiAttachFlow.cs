@@ -2,6 +2,7 @@ using System.IO;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Composition;
 using Oranda.Core.Settings;
 
@@ -15,6 +16,11 @@ public sealed record WikiAttachResult(AiWikiEntry? Entry, string? Message, bool 
 {
     public static readonly WikiAttachResult Cancelled = new(null, null);
 }
+
+/// <summary>「참고 위키 추가…」 한 번의 결과.</summary>
+/// <param name="Reference">더했거나(같은 폴더면 있던) 참고 위키.</param>
+/// <param name="TurnedOn">이 접속에서 켰다. 이미 <see cref="AiWikiSettings.MaxReferencesOn"/> 개가 켜져 있어 더하기만 했으면 false.</param>
+public sealed record WikiReferenceAdded(ReferenceWiki Reference, bool TurnedOn);
 
 /// <summary>
 /// AI 대화의 위키 칩 뒤의 일(설계 2026-12-10-llm-wiki-connection §4): 폴더 고르기 → 살피기 → 방식 고르기(① 스킬 · ② index.md) → 확인 창 → 설정 <c>ai.wiki</c> 에 저장.
@@ -184,6 +190,62 @@ public sealed class WikiAttachFlow
     /// <summary>이 접속(null = 접속 없음)에서 켤 위키를 바꾼다. <paramref name="wikiId"/> 가 null 이면 위키 없이(일반 대화). 다른 접속의 선택은 그대로다.</summary>
     public Task SetActiveAsync(Guid? connectionId, Guid? wikiId, CancellationToken ct) =>
         UpdateWikiAsync(wiki => wiki.WithActive(connectionId, wikiId is { } value && wiki.Entries.Any(e => e.Id == value) ? wikiId : null), ct);
+
+    /// <summary>이 접속(null = 접속 없음)에서 업무 하나를 켜거나 끈다(칩 메뉴의 업무 절). 기본 업무를 끄는 일은 하지 않는다(<see cref="AiWikiSettings.WithAreaOn"/>).</summary>
+    public Task SetAreaOnAsync(Guid? connectionId, Guid areaId, bool on, CancellationToken ct) =>
+        UpdateWikiAsync(wiki => wiki.WithAreaOn(connectionId, areaId, on), ct);
+
+    /// <summary>
+    /// 이 접속(null = 접속 없음)에서 참고 위키 하나를 켜거나 끈다(칩 메뉴의 참고 위키 절).
+    /// 이미 <see cref="AiWikiSettings.MaxReferencesOn"/> 개가 켜져 있어 켜지 못했으면 false(그 밖에는 true).
+    /// </summary>
+    public async Task<bool> SetReferenceOnAsync(Guid? connectionId, Guid referenceId, bool on, CancellationToken ct)
+    {
+        var applied = true;
+        await UpdateWikiAsync(wiki =>
+        {
+            var next = wiki.WithReferenceOn(connectionId, referenceId, on);
+            applied = !BlockedByLimit(wiki, next, connectionId, referenceId, on);
+            return next;
+        }, ct).ConfigureAwait(true);
+        return applied;
+    }
+
+    /// <summary>
+    /// 「참고 위키 추가…」: 폴더를 골라(창 제목 「참고 위키 폴더 고르기…」) 이름을 폴더 이름으로 참고 위키를 더하고 이 접속에서 켠다.
+    /// 같은 폴더의 참고 위키가 이미 있으면 새로 만들지 않고 그것을 켠다. 이미 <see cref="AiWikiSettings.MaxReferencesOn"/> 개가 켜져 있으면 더하기만 한다.
+    /// 취소하면 null.
+    /// </summary>
+    public async Task<WikiReferenceAdded?> AddReferenceAsync(Guid? connectionId, CancellationToken ct)
+    {
+        var folder = await _dialogs.PickFolderAsync(ct, WikiText.L(WikiText.ReferencePickTitle)).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return null;
+        }
+
+        WikiReferenceAdded? added = null;
+        await UpdateWikiAsync(wiki =>
+        {
+            var reference = wiki.References.FirstOrDefault(r => SameFolder(r.Folder, folder)) ?? new ReferenceWiki(Guid.NewGuid(), FolderName(folder), folder);
+            var withReference = wiki.WithReference(reference);
+            var next = withReference.WithReferenceOn(connectionId, reference.Id, true);
+            added = new WikiReferenceAdded(reference, !BlockedByLimit(withReference, next, connectionId, reference.Id, true));
+            return next;
+        }, ct).ConfigureAwait(true);
+        return added;
+    }
+
+    /// <summary>켜려 했는데 켜진 참고 위키가 이미 가득 차 그대로다.</summary>
+    private static bool BlockedByLimit(AiWikiSettings before, AiWikiSettings after, Guid? connectionId, Guid referenceId, bool on) =>
+        on && ReferenceEquals(before, after) && before.References.Any(r => r.Id == referenceId) && before.ReferencesOnFor(connectionId).All(r => r.Id != referenceId);
+
+    /// <summary>폴더 이름(끝 구분자 무시). 이름이 없으면(드라이브 맨 위 등) 경로 그대로.</summary>
+    private static string FolderName(string folder)
+    {
+        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return string.IsNullOrWhiteSpace(name) ? folder : name;
+    }
 
     /// <summary>등록을 지운다. 이 위키를 고른 모든 접속(과 접속 없음)은 위키 없이로 돌아간다.</summary>
     public Task RemoveAsync(Guid id, CancellationToken ct) => UpdateWikiAsync(wiki => wiki.WithoutEntry(id), ct);

@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -150,6 +152,7 @@ public partial class AiChatView : UserControl
             Oranda.App.Features.Ai.Tuning.AiTuningLauncher.For(services).EnsureChat(vm);
             vm.Wiki ??= ResolveWiki(services);
             vm.WikiLint ??= ResolveWikiLint(services);
+            vm.AddWikiArea ??= ResolveAddArea(services);
             ConnectWikiConnection(vm, services);
         }
     }
@@ -234,6 +237,24 @@ public partial class AiChatView : UserControl
         }
     }
 
+    /// <summary>
+    /// 칩 메뉴의 「업무 추가…」 가 쓸 레벨 1 업무 준비(<see cref="Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow.AddAreaAsync"/>). 없는 빌드면 null(그 줄을 누를 수 없다).
+    /// </summary>
+    private static Func<Guid?, CancellationToken, Task<Oranda.Core.Ai.Wiki.Register.SqlWikiArea?>>? ResolveAddArea(IServiceProvider services)
+    {
+        try
+        {
+            return services.GetService(typeof(Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow)) is Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow register
+                ? register.AddAreaAsync
+                : null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("업무 준비를 만들지 못했습니다: {0}", ex.Message);
+            return null;
+        }
+    }
+
     /// <summary>위키 칩 메뉴를 연다: 모델이 만든 줄을 메뉴 항목으로 옮긴다.</summary>
     private void OpenWikiMenu()
     {
@@ -242,6 +263,16 @@ public partial class AiChatView : UserControl
             return;
         }
 
+        BuildWikiFlyout(vm).ShowAt(WikiChip);
+    }
+
+    /// <summary>
+    /// 칩 메뉴: 모델의 줄(<see cref="AiChatViewModel.BuildWikiMenu"/>)을 메뉴 항목으로 옮긴다. 절 머리는 누를 수 없는 줄로,
+    /// 누를 수 없는 줄(기본 업무·찾을 수 없는 폴더)도 툴팁(폴더)은 보인다.
+    /// </summary>
+    internal static MenuFlyout BuildWikiFlyout(AiChatViewModel vm)
+    {
+        ArgumentNullException.ThrowIfNull(vm);
         var flyout = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
         foreach (var choice in vm.BuildWikiMenu())
         {
@@ -258,16 +289,25 @@ public partial class AiChatView : UserControl
                 IsChecked = choice.IsChecked,
                 IsEnabled = choice.IsEnabled,
             };
+            if (choice.Action == WikiMenuAction.Header)
+            {
+                item.FontWeight = FontWeight.SemiBold;
+                item.Focusable = false;
+                flyout.Items.Add(item);
+                continue;
+            }
+
             if (choice.Tip is { } tip)
             {
                 ToolTip.SetTip(item, tip);
+                ToolTip.SetShowOnDisabled(item, true);
             }
 
             item.Click += async (_, _) => await vm.RunWikiMenuAsync(choice);
             flyout.Items.Add(item);
         }
 
-        flyout.ShowAt(WikiChip);
+        return flyout;
     }
 
     /// <summary>메뉴 줄 머리: 이름, 같은 폴더를 쓰는 위키면 그 옆에 방식을 작게(설계 결정 16).</summary>
