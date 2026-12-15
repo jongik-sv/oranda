@@ -394,6 +394,14 @@ public class WikiChipScopeMenuTests
         Assert.Equal(added.Id, first.Wiki.AreaFor(Conn)?.Id);
         Assert.Equal([added.Id], first.Wiki.AreasOnFor(Conn).Select(a => a.Id));
 
+        // 마지막 업무만 있고 이 접속에 정해 둔 업무가 없으면(칩에 「기본」 줄이 없다) 처음부터 켜져 있다.
+        var lastOnly = Make(w => new AiWikiSettings { Entries = [Team], Areas = [Raw], LastAreaId = Raw.Id });
+        var lastOnlySetup = new FakeSetup(request => new SqlWikiSetupResult(added, request.DefaultForConnection, []));
+        lastOnly.Vm.AddWikiArea = new WikiRegisterFlow(lastOnly.Settings, lastOnlySetup, new FakeScanner()).AddAreaAsync;
+        await lastOnly.Vm.RunWikiMenuAsync(lastOnly.Vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.AreaAdd));
+        Assert.True(Assert.Single(lastOnlySetup.Requests).DefaultForConnection);
+        Assert.Equal(added.Id, lastOnly.Wiki.ExplicitAreaFor(Conn)?.Id);
+
         // 준비 창의 「기본 업무로 쓰기」 처음 값은 요청을 따른다.
         Assert.False(new SqlWikiSetupViewModel(request, rig.Wiki, new FakeDialogs(), new Wiki.Register.WikiRegisterCommandTests.FakeGit()).DefaultForConnection);
         Assert.True(new SqlWikiSetupViewModel(request with { DefaultForConnection = true }, rig.Wiki, new FakeDialogs(), new Wiki.Register.WikiRegisterCommandTests.FakeGit()).DefaultForConnection);

@@ -624,13 +624,13 @@ public sealed class WikiRegisterFlow
     /// <summary>
     /// 위키 칩 메뉴의 「업무 추가…」: 접속의 업무가 있어도 준비 창(새로 만들기·있던 홈 연결)을 늘 띄우고, <see cref="EnsureAreaAsync"/> 와 같이 저장한 뒤
     /// 그 업무를 이 접속에서 켠다(<see cref="AiWikiSettings.WithAreaOn"/>; 기본 업무가 되었으면 이미 켜져 있다). 취소하면 null.
-    /// 「이 접속의 기본 업무로 쓰기」 는 기본 업무가 없을 때만 처음에 켜져 있다(있던 기본 업무를 모르는 사이 바꾸지 않게).
+    /// 「이 접속의 기본 업무로 쓰기」 는 이 접속에 정해 둔 기본 업무(<see cref="AiWikiSettings.ExplicitAreaFor"/>, 칩의 「기본」 줄)가 없을 때만 처음에 켜져 있다(있던 기본 업무를 모르는 사이 바꾸지 않게).
     /// </summary>
     public async Task<SqlWikiArea?> AddAreaAsync(Guid? connectionId, CancellationToken ct)
     {
         var (profile, _) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
         var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
-        var request = new SqlWikiSetupRequest(connectionId, profile?.Name, db, Current.AreaFor(connectionId) is null);
+        var request = new SqlWikiSetupRequest(connectionId, profile?.Name, db, Current.ExplicitAreaFor(connectionId) is null);
         var result = await _dialogs.SetupAsync(request, ct).ConfigureAwait(true);
         if (result is null)
         {
