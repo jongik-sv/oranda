@@ -236,6 +236,29 @@ public sealed record AiWikiSettings
     /// <summary>마지막으로 고른 업무. 접속 칸이 없을 때의 기본.</summary>
     public Guid? LastAreaId { get; init; }
 
+    /// <summary>한 접속에서 한꺼번에 켤 수 있는 참고 위키 수.</summary>
+    public const int MaxReferencesOn = 3;
+
+    /// <summary>읽기만 하는 참고 위키. null 은 빈 목록, null 항목은 버린다.</summary>
+    public IReadOnlyList<ReferenceWiki> References { get => _references; init => _references = value is null ? [] : [.. value.Where(r => r is not null)]; }
+
+    private readonly IReadOnlyList<ReferenceWiki> _references = [];
+
+    /// <summary>접속마다 기본 업무 밖에 켠 업무 id. 접속 없음은 키 <see cref="Guid.Empty"/>.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> AreasOnByConnection { get => _areasOn; init => _areasOn = CopyIds(value); }
+
+    private readonly IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> _areasOn = new Dictionary<Guid, IReadOnlyList<Guid>>();
+
+    /// <summary>접속마다 켠 참고 위키 id. 접속 없음은 키 <see cref="Guid.Empty"/>.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> ReferencesOnByConnection { get => _referencesOn; init => _referencesOn = CopyIds(value); }
+
+    private readonly IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> _referencesOn = new Dictionary<Guid, IReadOnlyList<Guid>>();
+
+    private static Dictionary<Guid, IReadOnlyList<Guid>> CopyIds(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? value) =>
+        value is null ? [] : value.Where(p => p.Value is not null).ToDictionary(p => p.Key, p => (IReadOnlyList<Guid>)[.. p.Value.Distinct()]);
+
+    private static Guid Key(Guid? connectionId) => connectionId ?? Guid.Empty;
+
     /// <summary>한 번 실행의 시간 제한(초).</summary>
     public int TimeoutSeconds { get; init; } = DefaultTimeoutSeconds;
 
@@ -313,6 +336,109 @@ public sealed record AiWikiSettings
         return this with { LastAreaId = areaId };
     }
 
+    /// <summary>
+    /// 이 접속에서 켜진 업무: 기본 업무(<see cref="AreaFor"/>, 있을 때만)를 맨 앞에, 그 뒤 켠 업무를 <see cref="Areas"/> 순서로. 없는 id 는 빼고 중복은 없다.
+    /// </summary>
+    public IReadOnlyList<SqlWikiArea> AreasOnFor(Guid? connectionId)
+    {
+        var result = new List<SqlWikiArea>();
+        var primary = AreaFor(connectionId);
+        if (primary is not null)
+        {
+            result.Add(primary);
+        }
+
+        if (AreasOnByConnection.TryGetValue(Key(connectionId), out var ids))
+        {
+            result.AddRange(Areas.Where(a => ids.Contains(a.Id) && a.Id != primary?.Id));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 이 접속에서 업무를 켜거나 끈 사본. 기본 업무를 끄는 호출·목록에 없는 업무를 켜는 호출은 아무것도 바꾸지 않는다.
+    /// </summary>
+    public AiWikiSettings WithAreaOn(Guid? connectionId, Guid areaId, bool on)
+    {
+        if (on ? Areas.All(a => a.Id != areaId) : AreaFor(connectionId)?.Id == areaId)
+        {
+            return this;
+        }
+
+        var key = Key(connectionId);
+        var current = AreasOnByConnection.TryGetValue(key, out var ids) ? ids : [];
+        if (current.Contains(areaId) == on)
+        {
+            return this;
+        }
+
+        return this with { AreasOnByConnection = WithIds(AreasOnByConnection, key, on ? [.. current, areaId] : [.. current.Where(i => i != areaId)]) };
+    }
+
+    /// <summary>이 접속에서 켜진 참고 위키(<see cref="References"/> 순서, 없는 id 는 뺀다).</summary>
+    public IReadOnlyList<ReferenceWiki> ReferencesOnFor(Guid? connectionId) =>
+        ReferencesOnByConnection.TryGetValue(Key(connectionId), out var ids) ? [.. References.Where(r => ids.Contains(r.Id))] : [];
+
+    /// <summary>이 접속에서 참고 위키를 켜거나 끈 사본. 이미 <see cref="MaxReferencesOn"/> 개가 켜져 있으면 켜기는 바꾸지 않는다(같은 인스턴스).</summary>
+    public AiWikiSettings WithReferenceOn(Guid? connectionId, Guid referenceId, bool on)
+    {
+        var key = Key(connectionId);
+        var current = ReferencesOnByConnection.TryGetValue(key, out var ids) ? ids : [];
+        if (current.Contains(referenceId) == on || (on && (References.All(r => r.Id != referenceId) || current.Count >= MaxReferencesOn)))
+        {
+            return this;
+        }
+
+        return this with { ReferencesOnByConnection = WithIds(ReferencesOnByConnection, key, on ? [.. current, referenceId] : [.. current.Where(i => i != referenceId)]) };
+    }
+
+    /// <summary>참고 위키 하나를 넣은 사본. 같은 id 는 바꿔 끼운다.</summary>
+    public AiWikiSettings WithReference(ReferenceWiki reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        var list = References.ToList();
+        var index = list.FindIndex(r => r.Id == reference.Id);
+        if (index >= 0)
+        {
+            list[index] = reference;
+        }
+        else
+        {
+            list.Add(reference);
+        }
+
+        return this with { References = list };
+    }
+
+    /// <summary>참고 위키 하나를 지운 사본. 모든 접속의 켬에서도 지운다.</summary>
+    public AiWikiSettings WithoutReference(Guid id) => this with
+    {
+        References = [.. References.Where(r => r.Id != id)],
+        ReferencesOnByConnection = ReferencesOnByConnection
+            .Select(p => (p.Key, Ids: (IReadOnlyList<Guid>)[.. p.Value.Where(i => i != id)]))
+            .Where(p => p.Ids.Count > 0)
+            .ToDictionary(p => p.Key, p => p.Ids),
+    };
+
+    private static Dictionary<Guid, IReadOnlyList<Guid>> WithIds(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> map, Guid key, List<Guid> ids)
+    {
+        var copy = new Dictionary<Guid, IReadOnlyList<Guid>>(map);
+        if (ids.Count > 0)
+        {
+            copy[key] = ids;
+        }
+        else
+        {
+            copy.Remove(key);
+        }
+
+        return copy;
+    }
+
+    private static bool SameIds(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> a, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> b) =>
+        a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var v) && p.Value.SequenceEqual(v));
+
     private AiWikiEntry? Find(Guid? wikiId) => wikiId is { } id ? Entries.FirstOrDefault(e => e.Id == id) : null;
 
     public bool Equals(AiWikiSettings? other) =>
@@ -325,9 +451,12 @@ public sealed record AiWikiSettings
         && LastAreaId == other.LastAreaId
         && Areas.SequenceEqual(other.Areas)
         && AreaByConnection.Count == other.AreaByConnection.Count
-        && AreaByConnection.All(p => other.AreaByConnection.TryGetValue(p.Key, out var v) && v == p.Value);
+        && AreaByConnection.All(p => other.AreaByConnection.TryGetValue(p.Key, out var v) && v == p.Value)
+        && References.SequenceEqual(other.References)
+        && SameIds(AreasOnByConnection, other.AreasOnByConnection)
+        && SameIds(ReferencesOnByConnection, other.ReferencesOnByConnection);
 
-    public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count, Areas.Count);
+    public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count, Areas.Count, References.Count);
 }
 
 /// <summary>

@@ -43,6 +43,9 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         var areas = new List<SqlWikiArea>();
         var areaByConnection = new Dictionary<Guid, Guid>();
         Guid? lastAreaId = null;
+        var references = new List<ReferenceWiki>();
+        var areasOn = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        var referencesOn = new Dictionary<Guid, IReadOnlyList<Guid>>();
         var timeout = AiWikiSettings.DefaultTimeoutSeconds;
         var versioned = false;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
@@ -70,6 +73,24 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             if (string.Equals(property, "areaByConnection", StringComparison.OrdinalIgnoreCase))
             {
                 ReadByConnection(ref reader, areaByConnection); // byConnection 과 같은 모양
+                continue;
+            }
+
+            if (string.Equals(property, "references", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadReferences(ref reader, references);
+                continue;
+            }
+
+            if (string.Equals(property, "areasOnByConnection", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadIdLists(ref reader, areasOn);
+                continue;
+            }
+
+            if (string.Equals(property, "referencesOnByConnection", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadIdLists(ref reader, referencesOn);
                 continue;
             }
 
@@ -103,7 +124,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             timeout = AiWikiSettings.DefaultTimeoutSeconds; // 옛 판이 적은 옛 기본값(위 옮기기 설명)
         }
 
-        return new AiWikiSettings { Entries = entries, ActiveId = activeId, ByConnection = byConnection, Areas = areas, AreaByConnection = areaByConnection, LastAreaId = lastAreaId, TimeoutSeconds = timeout };
+        return new AiWikiSettings { Entries = entries, ActiveId = activeId, ByConnection = byConnection, Areas = areas, AreaByConnection = areaByConnection, LastAreaId = lastAreaId, References = references, AreasOnByConnection = areasOn, ReferencesOnByConnection = referencesOn, TimeoutSeconds = timeout };
     }
 
     // {"<접속 id>": "<위키 id>"}. 객체가 아니면 건너뛰고, id 로 읽을 수 없는 칸은 버린다. 끝나면 읽개는 그 값의 마지막 토큰에 있다.
@@ -129,6 +150,106 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
                 reader.Skip();
             }
         }
+    }
+
+    // {"<접속 id 또는 빈 Guid>": ["<id>", ...]}. 객체가 아니면 건너뛰고, 키·id 로 읽을 수 없는 칸은 버린다(접속 없음 = 빈 Guid 키는 받는다).
+    private static void ReadIdLists(ref Utf8JsonReader reader, Dictionary<Guid, IReadOnlyList<Guid>> map)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return;
+        }
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var key = reader.GetString();
+            reader.Read();
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                if (reader.TokenType is JsonTokenType.StartObject)
+                {
+                    reader.Skip();
+                }
+
+                continue;
+            }
+
+            var ids = new List<Guid>();
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                if (ReadId(ref reader) is { } id && !ids.Contains(id))
+                {
+                    ids.Add(id);
+                }
+                else if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                {
+                    reader.Skip();
+                }
+            }
+
+            if (Guid.TryParse(key, out var connection) && ids.Count > 0)
+            {
+                map[connection] = ids;
+            }
+        }
+    }
+
+    // 참고 위키 배열. 배열이 아니면 건너뛰고, id·folder 가 없는 항목은 버리고, 같은 id 는 처음 것만 둔다.
+    private static void ReadReferences(ref Utf8JsonReader reader, List<ReferenceWiki> references)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return;
+        }
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (ReadReference(ref reader) is { } reference && references.All(r => r.Id != reference.Id))
+            {
+                references.Add(reference);
+            }
+        }
+    }
+
+    private static ReferenceWiki? ReadReference(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        Guid? id = null;
+        string? name = null;
+        string? folder = null;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var property = reader.GetString();
+            reader.Read();
+            if (string.Equals(property, "id", StringComparison.OrdinalIgnoreCase))
+            {
+                id = ReadId(ref reader);
+            }
+            else if (string.Equals(property, "name", StringComparison.OrdinalIgnoreCase))
+            {
+                name = Text(ref reader);
+            }
+            else if (string.Equals(property, "folder", StringComparison.OrdinalIgnoreCase))
+            {
+                folder = Text(ref reader);
+            }
+
+            if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                reader.Skip();
+            }
+        }
+
+        return id is { } referenceId && !string.IsNullOrWhiteSpace(folder)
+            ? new ReferenceWiki(referenceId, string.IsNullOrWhiteSpace(name) ? FolderName(folder) : name, folder)
+            : null;
     }
 
     // 업무 배열. 배열이 아니면 건너뛰고, id·home 이 없는 항목은 버리고, 같은 id 는 처음 것만 둔다.
@@ -366,6 +487,24 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             writer.WriteEndObject();
         }
 
+        if (value.References.Count > 0)
+        {
+            writer.WriteStartArray("references");
+            foreach (var reference in value.References)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", reference.Id);
+                writer.WriteString("name", reference.Name);
+                writer.WriteString("folder", reference.Folder);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        WriteIdLists(writer, "areasOnByConnection", value.AreasOnByConnection);
+        WriteIdLists(writer, "referencesOnByConnection", value.ReferencesOnByConnection);
+
         if (value.LastAreaId is { } lastArea)
         {
             writer.WriteString("lastAreaId", lastArea);
@@ -373,6 +512,28 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
 
         writer.WriteNumber("timeoutSeconds", value.TimeoutSeconds);
         writer.WriteNumber("timeoutVersion", TimeoutVersion); // 이 값은 옮기지 않는다는 표시(180 = 사용자가 고른 3분)
+        writer.WriteEndObject();
+    }
+
+    private static void WriteIdLists(Utf8JsonWriter writer, string name, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> map)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteStartObject(name);
+        foreach (var (connection, ids) in map.OrderBy(p => p.Key))
+        {
+            writer.WriteStartArray(connection.ToString("D"));
+            foreach (var id in ids)
+            {
+                writer.WriteStringValue(id);
+            }
+
+            writer.WriteEndArray();
+        }
+
         writer.WriteEndObject();
     }
 
