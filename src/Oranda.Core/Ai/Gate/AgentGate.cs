@@ -18,6 +18,7 @@ namespace Oranda.Core.Ai.Gate;
 /// <summary>
 /// 도구 호출 관문의 구현(설계 §5.1~§5.4). 판단 순서: 폐기 → 알려진 도구 → 인자 정리 → 접속 → 허용 수준 → 접속 설정 →
 /// DB 세션 → 범위(객체·SQL·sql_id) → 처리자 → 결과 가림 → 크기 → sql_id 기억 → 감사 기록·사건.
+/// 일반 대화의 앱 도구(<see cref="AgentRunScope.Assistant"/>)는 인자 정리 다음에 갈라져 접속부터 범위까지와 결과 가림을 건너뛴다(<c>AgentGate.Assistant.cs</c>).
 /// 거부는 예외가 아니라 <c>IsError</c> 결과 <c>{"error":…,"code":…}</c> 로 돌려주고, 어떤 경로로 끝나든 감사 한 줄과 <see cref="ToolCompleted"/> 한 번을 낸다.
 /// 한 세션의 호출은 한 번에 하나씩 처리한다(같은 DB 세션을 겹쳐 쓰지 않는다). 세션 폐기는 진행 중인 호출도 멈추고, 처리자에서 돌아온 결과를 버린다.
 /// </summary>
@@ -123,6 +124,12 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             }
 
             tools.Add(AgentToolInfo.From(tool));
+        }
+
+        // 앱 도구는 접속의 허용 수준과 상관없다(「끔」·접속 없음에서도 메뉴·설정·도움말은 된다).
+        if (OpensAssistantTools(session))
+        {
+            tools.AddRange(AssistantTools.All.Select(AgentToolInfo.From));
         }
 
         return tools;
@@ -242,6 +249,12 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
         if (CleanArguments(tool, arguments, state.Clean) is { } invalid)
         {
             return invalid;
+        }
+
+        // 앱 도구(일반 대화): 접속·허용 수준·DB 세션·범위 검사 없이 앱 처리자로 간다. FindTool 이 켠 실행에만 이 정의를 낸다.
+        if (tool.Host == AgentToolHost.App)
+        {
+            return await EvaluateAssistantAsync(session, tool, state, ct, token).ConfigureAwait(false);
         }
 
         // 스키마를 지난 문자열 인자는 모두 문자열이어야 한다. 읽지 못하면 검사를 건너뛰지 않고 거부한다.
@@ -438,13 +451,19 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
         };
 
     /// <summary>
-    /// 이 세션이 쓸 수 있는 도구 정의. 앱 안 AI 실행은 기존 12개, 외부 허가의 하위 세션(<see cref="AgentRunScope.External"/>)은
-    /// 외부 목록 중 Host 가 Db 인 도구(앱·언어 도구는 <see cref="CallToolAsync(AgentGrantView, string?, string, JsonNode?, CancellationToken)"/> 가 맡는다).
+    /// 이 세션이 쓸 수 있는 도구 정의. 앱 안 AI 실행은 기존 12개에 일반 대화(<see cref="AgentRunScope.Assistant"/>)면 앱 도구 4개(Host 가 App)를 더하고,
+    /// 외부 허가의 하위 세션(<see cref="AgentRunScope.External"/>)은 외부 목록 중 Host 가 Db 인 도구뿐이다
+    /// (앱·언어 도구는 <see cref="CallToolAsync(AgentGrantView, string?, string, JsonNode?, CancellationToken)"/> 가 맡는다).
     /// </summary>
-    private static AgentToolDefinition? FindTool(AgentSession session, string toolName) =>
-        session.Run.External
-            ? AppTools.Find(toolName) is { Host: AgentToolHost.Db } external ? external : null
-            : AgentTools.Find(toolName);
+    private static AgentToolDefinition? FindTool(AgentSession session, string toolName)
+    {
+        if (session.Run.External)
+        {
+            return AppTools.Find(toolName) is { Host: AgentToolHost.Db } external ? external : null;
+        }
+
+        return AgentTools.Find(toolName) ?? (OpensAssistantTools(session) ? AssistantTools.Find(toolName) : null);
+    }
 
     private static GateOutcome Deny(string code, string message) => Reject(AiToolJudgement.Denied, code, message);
 

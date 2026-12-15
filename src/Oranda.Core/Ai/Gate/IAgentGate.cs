@@ -11,7 +11,7 @@ namespace Oranda.Core.Ai.Gate;
 /// </summary>
 public interface IAgentGate
 {
-    /// <summary>이 실행의 허용 수준에서 쓸 수 있는 도구 목록(<c>oranda.listTools</c> 응답).</summary>
+    /// <summary>이 실행의 허용 수준에서 쓸 수 있는 도구 목록(<c>oranda.listTools</c> 응답). 일반 대화(<see cref="AgentRunScope.Assistant"/>)면 수준과 관계없이 앱 도구를 더한다.</summary>
     IReadOnlyList<AgentToolInfo> ListTools(AgentSession session);
 
     Task<AgentGateResponse> CallToolAsync(AgentSession session, string toolName, JsonNode? arguments, CancellationToken ct);

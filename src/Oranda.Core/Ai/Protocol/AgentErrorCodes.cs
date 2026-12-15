@@ -126,6 +126,23 @@ public static class AgentErrorCodes
     /// <summary><c>run_command</c>: 명령이 지금 문맥에서 쓸 수 없다(<c>Enablement</c> 거짓, 2단계 C0).</summary>
     public const string CommandDisabled = "command_disabled";
 
+    // 앱 안 일반 대화의 앱 도구(AssistantTools)만 내는 거부. 외부 연결·orandactl 에는 나오지 않는다(설계 2026-12-16 ai-menu-help §3).
+
+    /// <summary><c>change_setting</c>: 설정 창이 열려 있다. 창의 「저장」이 바꾼 값을 덮으므로 바꾸지 않는다.</summary>
+    public const string SettingsWindowOpen = "settings_window_open";
+
+    /// <summary><c>change_setting</c>: 설정 파일이 읽기 전용이다.</summary>
+    public const string SettingsReadOnly = "settings_read_only";
+
+    /// <summary><c>change_setting</c>: 값이 허용 범위 밖이다. 자르지 않고 허용 범위를 알린다.</summary>
+    public const string InvalidValue = "invalid_value";
+
+    /// <summary><c>change_setting</c>: 바꿀 수 있는 설정 등록표에 없는 키다.</summary>
+    public const string SettingNotFound = "setting_not_found";
+
+    /// <summary><c>read_manual</c>: 그 쪽이나 절이 도움말에 없다.</summary>
+    public const string ManualNotFound = "manual_not_found";
+
     // ---- 도구 실패 (종료 코드 1) ----
 
     public const string ToolFailed = "tool_failed";
@@ -167,6 +184,7 @@ public static class AgentErrorCodes
         Connection, ConnectionRequired, Level, Environment, Scope, SqlIdScope, SqlNotSingleQuery, SqlSchemaUnresolved, SqlUnsafe, NoStatement,
         ExplainPlanDisabled, LiteralMaskUnavailable, SessionMismatch, UnsafeResult, Locked, ReadOnly, NotAllowed, RateLimited,
         FileExists, CommandDenied, CommandDisabled,
+        SettingsWindowOpen, SettingsReadOnly, InvalidValue, SettingNotFound, ManualNotFound,
         ToolFailed, ToolException, InternalError, NotImplemented, Canceled, Busy, ResultTooLarge, TabNotFound, ProposalNotFound, NoResult,
         CommandNotFound, TabBusy,
     ];
@@ -206,7 +224,9 @@ public static class AgentCliExit
             or AgentErrorCodes.SqlUnsafe or AgentErrorCodes.NoStatement or AgentErrorCodes.ExplainPlanDisabled
             or AgentErrorCodes.LiteralMaskUnavailable or AgentErrorCodes.SessionMismatch or AgentErrorCodes.UnsafeResult
             or AgentErrorCodes.Locked or AgentErrorCodes.ReadOnly or AgentErrorCodes.NotAllowed or AgentErrorCodes.RateLimited
-            or AgentErrorCodes.FileExists or AgentErrorCodes.CommandDenied or AgentErrorCodes.CommandDisabled => Denied,
+            or AgentErrorCodes.FileExists or AgentErrorCodes.CommandDenied or AgentErrorCodes.CommandDisabled
+            or AgentErrorCodes.SettingsWindowOpen or AgentErrorCodes.SettingsReadOnly or AgentErrorCodes.InvalidValue
+            or AgentErrorCodes.SettingNotFound or AgentErrorCodes.ManualNotFound => Denied,
         _ => ToolFailed,
     };
 }

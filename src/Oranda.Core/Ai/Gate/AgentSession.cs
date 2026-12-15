@@ -73,6 +73,13 @@ public sealed record AgentRunScope(string RunId, ConnectionProfile Profile, AiCo
     /// 그중 Host 가 Db 인 도구만 이 세션으로 처리한다. 앱 안 AI 실행은 거짓(기존 12개만).
     /// </summary>
     public bool External { get; init; }
+
+    /// <summary>
+    /// 앱 도구(<c>AssistantTools</c>: 메뉴·설정·도움말 찾기, 명령 실행, 설정 바꾸기)를 쓸 수 있는 일반 대화다(설계 2026-12-16 ai-menu-help §3.1). 기본은 거짓.
+    /// 참이면 게이트가 허용 수준과 관계없이(「끔」 이어도) 도구 4개를 더 내고, DB 세션 없이 <see cref="IAssistantToolHandler"/> 로 보낸다. DB 도구의 규칙은 그대로다.
+    /// 튜닝·명령·위키 실행은 켜지 않으며, <see cref="External"/> 이 참이면 이 값은 무시한다.
+    /// </summary>
+    public bool Assistant { get; init; }
 }
 
 /// <summary>

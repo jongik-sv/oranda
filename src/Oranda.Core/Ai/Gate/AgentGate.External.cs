@@ -244,9 +244,7 @@ public sealed partial class AgentGate
         var audited = connection ?? Reported(grant, output, state);
         if (output.IsError)
         {
-            var code = output.ErrorCode ?? AgentErrorCodes.ToolFailed;
-            var text = output.AppWritten ? SanitizeError(output.ErrorMessage!) : FailedGenericText;
-            return (AgentCliExit.For(code) == AgentCliExit.Denied ? Deny(code, text) : Fail(code, text), audited);
+            return (AppErrorOutcome(output), audited);
         }
 
         var result = output.Result?.DeepClone() ?? new JsonObject();
@@ -263,18 +261,32 @@ public sealed partial class AgentGate
             }
         }
 
+        return (AppResultOutcome(result, removed, output), audited);
+    }
+
+    /// <summary>앱 도구 처리자의 실패(외부 허가·일반 대화 공용): 앱이 쓴 글만 정화해 보이고, 종료 코드 표가 거부로 두는 코드면 거부, 아니면 실패다.</summary>
+    private static GateOutcome AppErrorOutcome(AgentToolOutput output)
+    {
+        var code = output.ErrorCode ?? AgentErrorCodes.ToolFailed;
+        var text = output.AppWritten ? SanitizeError(output.ErrorMessage!) : FailedGenericText;
+        return AgentCliExit.For(code) == AgentCliExit.Denied ? Deny(code, text) : Fail(code, text);
+    }
+
+    /// <summary>앱 도구 처리자의 성공 결과(외부 허가·일반 대화 공용): 크기 한도를 보고 감사 메모를 붙인다.</summary>
+    private static GateOutcome AppResultOutcome(JsonNode result, int removed, AgentToolOutput output)
+    {
         var serialized = Serialize(result);
         if (serialized.Length > MaxResultChars)
         {
-            return (Fail(
+            return Fail(
                 AgentErrorCodes.ResultTooLarge,
-                $"The result is too large ({serialized.Length} characters, limit {MaxResultChars}); narrow the request, for example a smaller range or limit."), audited);
+                $"The result is too large ({serialized.Length} characters, limit {MaxResultChars}); narrow the request, for example a smaller range or limit.");
         }
 
-        return (new GateOutcome(
+        return new GateOutcome(
             new AgentCallToolResult(false, serialized),
             removed > 0 ? AiToolJudgement.Masked : AiToolJudgement.Allowed,
-            WithNotes(removed > 0 ? "masked" : null, output)), audited);
+            WithNotes(removed > 0 ? "masked" : null, output));
     }
 
     /// <summary>
