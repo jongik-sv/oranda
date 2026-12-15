@@ -69,4 +69,36 @@ public sealed record CompletionContext(CompletionContextKind Kind, string Prefix
     public string? Qualifier { get; init; }
 
     public IReadOnlyDictionary<string, string> Aliases { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>조인 자리(<c>JOIN</c>·FROM 목록의 쉼표 뒤 테이블, <c>ON</c> 뒤 조건)면 그 문맥, 아니면 null. FK 조인 완성이 쓴다.</summary>
+    public CompletionJoin? Join { get; init; }
+}
+
+/// <summary>조인 자리의 종류.</summary>
+public enum CompletionJoinKind
+{
+    /// <summary><c>[INNER|LEFT|RIGHT|FULL] [OUTER] JOIN</c> 뒤 테이블 자리: 테이블·별칭에 <c>ON</c> 조건까지 넣는다.</summary>
+    Join,
+
+    /// <summary>FROM 목록의 쉼표·<c>CROSS JOIN</c>·<c>NATURAL JOIN</c> 뒤(또는 커서 뒤에 이미 <c>ON</c> 이 있다): 테이블·별칭만 넣는다.</summary>
+    List,
+
+    /// <summary><c>JOIN 테이블 [별칭] ON</c> 뒤: 조건을 넣는다.</summary>
+    On,
+}
+
+/// <summary>
+/// 조인 자리 문맥. <see cref="Tables"/> = 같은 질의 단계에서 커서 앞에 쓴 테이블 참조(쓴 차례). <see cref="CompletionJoinKind.On"/> 이면
+/// 방금 조인한 테이블은 <see cref="Joined"/> 이고 <see cref="Tables"/> 에 들지 않는다.
+/// </summary>
+public sealed record CompletionJoin(CompletionJoinKind Kind, IReadOnlyList<TableReference> Tables)
+{
+    public TableReference? Joined { get; init; }
+}
+
+/// <summary>문장에 쓴 테이블 참조 하나. <see cref="Name"/> 은 정규화한 이름(<c>EMP</c>, <c>HR.EMP</c>), <see cref="Alias"/> 는 별칭(없으면 null).</summary>
+public sealed record TableReference(string Name, string? Alias)
+{
+    /// <summary>열 앞에 붙일 이름: 별칭, 없으면 테이블 이름(스키마 뺀 마지막 부분).</summary>
+    public string Qualifier => Alias ?? Name[(Name.LastIndexOf('.') + 1)..];
 }

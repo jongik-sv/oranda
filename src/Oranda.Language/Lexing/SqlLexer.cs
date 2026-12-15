@@ -25,6 +25,9 @@ public static class SqlLexer
     static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> KwLookup =
         Keywords.GetAlternateLookup<ReadOnlySpan<char>>();
 
+    /// <summary>렉서가 키워드로 보는 낱말인가(대소문자 무시).</summary>
+    internal static bool IsKeyword(string word) => Keywords.Contains(word);
+
     static int Mode(int state) => state & 0xFF;
     static char Delim(int state) => (char)(state >> 16);
     static int Make(int mode, char delim = '\0') => mode | (delim << 16);

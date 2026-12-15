@@ -73,6 +73,28 @@ public sealed class FakeMetadataProvider : IMetadataProvider
     public Task<ObjectDetail> GetObjectDetailAsync(ISession s, DbObjectRef obj, CancellationToken ct) =>
         Task.FromResult(new ObjectDetail(obj, []));
 
+    /// <summary>(소유자, 이름) → 그 테이블의 키를 참조하는 외래키(객체 상세 「참조됨」 구역으로 돌려준다).</summary>
+    public Dictionary<(string Owner, string Name), List<ReferencingForeignKey>> ReferencedBy { get; } = [];
+
+    /// <summary>상세 구역 조회 횟수.</summary>
+    public int DetailPartCalls { get; private set; }
+
+    public Task<IReadOnlyList<DetailSection>> GetDetailPartAsync(ISession s, DbObjectRef obj, DetailPart part, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(obj);
+        DetailPartCalls++;
+        if (part != DetailPart.ReferencedBy || !ReferencedBy.TryGetValue((obj.Owner, obj.Name), out var fks) || fks.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<DetailSection>>([]);
+        }
+
+        return Task.FromResult<IReadOnlyList<DetailSection>>(
+        [
+            new DetailSection(ObjectDetailParts.TitleOf(DetailPart.ReferencedBy)!, ["소유자", "테이블", "외래키", "열", "참조 키", "삭제 규칙", "상태"],
+                [.. fks.Select(f => (IReadOnlyList<object?>)[f.Owner, f.Table, f.Name, string.Join(", ", f.Columns), f.KeyName, "NO ACTION", "ENABLED"])]),
+        ]);
+    }
+
     public Task<string> GetSourceAsync(ISession s, DbObjectRef obj, CancellationToken ct) =>
         Task.FromResult(Sources.TryGetValue(obj, out var text) ? text : string.Empty);
 

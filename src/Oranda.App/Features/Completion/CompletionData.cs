@@ -36,9 +36,10 @@ public sealed class CompletionData(CompletionItem item) : ICompletionData
     /// <summary>목록 폭(360)에서 상세 칸에 잘리지 않고 들어가는 글자 수(대략).</summary>
     private const int DetailFitsChars = 22;
 
-    /// <summary>DB 객체가 키워드보다 앞(같은 접두어일 때 먼저 고른다).</summary>
+    /// <summary>DB 객체가 키워드보다 앞(같은 접두어일 때 먼저 고른다). FK 조인 후보가 가장 앞.</summary>
     public double Priority => Item.Kind switch
     {
+        CompletionItemKind.Join => 6,
         CompletionItemKind.Column => 5,
         CompletionItemKind.Table or CompletionItemKind.View or CompletionItemKind.Synonym => 4,
         CompletionItemKind.Procedure or CompletionItemKind.Function or CompletionItemKind.Package => 3,
@@ -66,6 +67,7 @@ public sealed class CompletionData(CompletionItem item) : ICompletionData
         CompletionItemKind.Function => "objFunction",
         CompletionItemKind.Hint => "info",
         CompletionItemKind.Snippet => "fileSql",
+        CompletionItemKind.Join => "key",
         _ => null,
     };
 
@@ -100,6 +102,7 @@ public sealed class CompletionData(CompletionItem item) : ICompletionData
         CompletionItemKind.Function => "함수",
         CompletionItemKind.Hint => "힌트",
         CompletionItemKind.Snippet => "코드 조각",
+        CompletionItemKind.Join => "FK 조인",
         _ => kind.ToString(),
     };
 }

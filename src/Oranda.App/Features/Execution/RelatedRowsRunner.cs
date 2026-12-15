@@ -266,20 +266,7 @@ public sealed class RelatedRowsRunner(ExecutionState state, Func<ISession?> sess
     /// 부모 테이블에서 외래키가 참조하는 키. 참조 키 이름(<see cref="ConstraintInfo.ReferencedConstraint"/>)을 알면 그 이름으로 찾고,
     /// 모르면(옛 캐시) 열 수가 같은 기본키, 없으면 열 수가 같은 하나뿐인 유일 키. 못 찾으면 null.
     /// </summary>
-    internal static ConstraintInfo? ReferencedKey(TableInfo parent, ConstraintInfo fk)
-    {
-        ArgumentNullException.ThrowIfNull(parent);
-        ArgumentNullException.ThrowIfNull(fk);
-        var keys = parent.Constraints
-            .Where(c => c.Kind is ConstraintKind.PrimaryKey or ConstraintKind.Unique && c.Columns.Count == fk.Columns.Count)
-            .ToList();
-        if (fk.ReferencedConstraint is { } name)
-        {
-            return keys.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
-        }
-
-        return keys.FirstOrDefault(c => c.Kind == ConstraintKind.PrimaryKey) ?? (keys.Count == 1 ? keys[0] : null);
-    }
+    internal static ConstraintInfo? ReferencedKey(TableInfo parent, ConstraintInfo fk) => ForeignKeys.ReferencedKey(parent, fk);
 
     /// <summary>
     /// 객체 상세의 「참조됨」 묶음(소유자·테이블·외래키·열·참조 키 …)을 읽는다. 열 이름 목록은 위치 순서로 <c>", "</c> 로 이어져 있다.
@@ -287,29 +274,7 @@ public sealed class RelatedRowsRunner(ExecutionState state, Func<ISession?> sess
     internal static List<ChildForeignKey> ReadReferencedBy(Oranda.Core.Metadata.ObjectDetail detail)
     {
         ArgumentNullException.ThrowIfNull(detail);
-        var section = detail.Sections.FirstOrDefault(x => string.Equals(x.Title, ReferencedBySection, StringComparison.Ordinal));
-        if (section is null)
-        {
-            return [];
-        }
-
-        var headers = section.Columns.ToList();
-        int At(string header, int fallback) => headers.IndexOf(header) is var i && i >= 0 ? i : fallback;
-        int owner = At("소유자", 0), table = At("테이블", 1), name = At("외래키", 2), columns = At("열", 3), key = At("참조 키", 4);
-        var list = new List<ChildForeignKey>();
-        foreach (var row in section.Rows)
-        {
-            if (Text(row, owner) is { } o && Text(row, table) is { } t && Text(row, name) is { } n
-                && Text(row, columns) is { } c && Text(row, key) is { } k)
-            {
-                list.Add(new ChildForeignKey(o, t, n, c.Split(", ", StringSplitOptions.RemoveEmptyEntries), k));
-            }
-        }
-
-        return list;
-
-        static string? Text(IReadOnlyList<object?> row, int index) =>
-            index < row.Count && row[index] is { } v && Convert.ToString(v, CultureInfo.InvariantCulture) is { Length: > 0 } text ? text : null;
+        return [.. ForeignKeys.ReadReferencedBy(detail.Sections).Select(f => new ChildForeignKey(f.Owner, f.Table, f.Name, f.Columns, f.KeyName))];
     }
 
     /// <summary>

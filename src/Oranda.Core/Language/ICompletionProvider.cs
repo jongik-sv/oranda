@@ -30,6 +30,9 @@ public enum CompletionItemKind
     Function,
     Hint,
     Snippet,
+
+    /// <summary>외래키로 이어진 조인(<c>JOIN</c> 뒤 테이블·별칭·<c>ON</c> 조건, <c>ON</c> 뒤 조건). 넣을 글이 이미 다듬어져 있다.</summary>
+    Join,
 }
 
 public sealed record CompletionItem(string Label, CompletionItemKind Kind, string InsertText)

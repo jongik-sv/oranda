@@ -77,6 +77,7 @@
   "커밋을 「테이블마다」나 「배치마다」로 바꾸면 동시 복사가 켜집니다(「모두 끝난 뒤 한 번」은 한꺼번에 되돌려야 해서 한 테이블씩 복사합니다).": "Set commit to \"Per table\" or \"Per batch\" to copy concurrently (\"Once at the end\" must roll back everything together, so tables are copied one at a time).",
   "「실패 행만 다시 넣기」는 한 테이블씩 넣습니다.": "\"Retry failed rows only\" loads one table at a time.",
   "사전 점검 결과에 FK 단계가 없어 한 테이블씩 복사합니다. 사전 점검을 다시 하세요.": "The precheck result has no FK stages, so tables are copied one at a time. Run the precheck again.",
+  "FK 조인": "FK join",
   "FK 순서상 함께 복사할 수 있는 테이블이 없어 한 테이블씩 복사합니다.": "No tables can be copied together in FK order, so tables are copied one at a time.",
   "레인 세션을 {0}쌍 가운데 하나도 열지 못해 한 테이블씩 복사합니다: {1}": "Could not open any of the {0} extra session pairs, so tables are copied one at a time: {1}",
   "레인 세션을 {0}쌍 가운데 {1}쌍만 열어 동시 {2}개로 줄여 복사합니다: {3}": "Opened only {1} of {0} extra session pairs, so the copy runs {2} tables at a time: {3}",

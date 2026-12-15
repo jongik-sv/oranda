@@ -44,6 +44,9 @@ internal static class CompletionContextAnalyzer
         "DESC", "DESCRIBE", "TRUNCATE", "EXCEPTION",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>별칭으로 쓸 수 없는 낱말인가(렉서 키워드·FROM 목록에서 별칭으로 보지 않는 낱말).</summary>
+    internal static bool IsReservedAlias(string word) => SqlLexer.IsKeyword(word) || AliasStopWords.Contains(word);
+
     private readonly record struct Tok(int Start, int End, TokenKind Kind, string Upper);
 
     private readonly record struct TableRef(string Alias, string Name, int Score);
@@ -122,7 +125,10 @@ internal static class CompletionContextAnalyzer
             ? Classify(toks, before)
             : ClassifyQualified(toks, before, qualifier, aliases);
 
-        return new CompletionContext(kind, prefix, range) { Qualifier = qualifier, Aliases = aliases };
+        var join = qualifier is null && kind is CompletionContextKind.TableOrView or CompletionContextKind.Column
+            ? JoinContext(toks, before, offset, kind)
+            : null;
+        return new CompletionContext(kind, prefix, range) { Qualifier = qualifier, Aliases = aliases, Join = join };
     }
 
     // ---- 문장 토큰 ---------------------------------------------------------------------------
@@ -633,25 +639,51 @@ internal static class CompletionContextAnalyzer
 
     private static void ParseTableRef(List<Tok> toks, int j, int score, int offset, List<TableRef> refs)
     {
-        if (toks[j].Upper == "(")
+        if (!TryReadTableRef(toks, j, offset, out var parts, out var alias, out _))
         {
-            return; // 부분 질의·TABLE(…) — 열을 모른다
+            return;
         }
 
-        var parts = new List<string>();
+        string name = string.Join('.', parts);
+        refs.Add(new TableRef(name, name, score));
+        if (parts.Count > 1)
+        {
+            refs.Add(new TableRef(parts[^1], name, score - 1));
+        }
+
+        if (alias is { } a)
+        {
+            refs.Add(new TableRef(a, name, score));
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="j"/> 에서 시작하는 테이블 참조(<c>[스키마.]이름[@링크] [AS] [별칭]</c>)를 읽는다. 부분 질의·키워드·커서가 쓰고 있는 낱말이면 false.
+    /// <paramref name="next"/> 는 참조 뒤 첫 토큰 번호.
+    /// </summary>
+    private static bool TryReadTableRef(List<Tok> toks, int j, int offset, out List<string> parts, out string? alias, out int next)
+    {
+        parts = [];
+        alias = null;
+        next = j;
+        if (toks[j].Upper == "(")
+        {
+            return false; // 부분 질의·TABLE(…) — 열을 모른다
+        }
+
         int k = j;
         while (k < toks.Count && toks[k].Kind is TokenKind.Identifier or TokenKind.QuotedIdent or TokenKind.Keyword)
         {
             var t = toks[k];
             if (t.Kind == TokenKind.Keyword && parts.Count == 0 && t.Upper is not ("USER" or "TABLE" or "INDEX"))
             {
-                return;
+                return false;
             }
 
             // 커서가 지금 쓰고 있는 낱말은 아직 이름이 아니다.
             if (t.Start <= offset && offset <= t.End)
             {
-                return;
+                return false;
             }
 
             parts.Add(NameOf(t));
@@ -667,7 +699,7 @@ internal static class CompletionContextAnalyzer
 
         if (parts.Count == 0)
         {
-            return;
+            return false;
         }
 
         // @dblink
@@ -680,13 +712,6 @@ internal static class CompletionContextAnalyzer
             }
         }
 
-        string name = string.Join('.', parts);
-        refs.Add(new TableRef(name, name, score));
-        if (parts.Count > 1)
-        {
-            refs.Add(new TableRef(parts[^1], name, score - 1));
-        }
-
         if (k < toks.Count && toks[k].Upper == "AS")
         {
             k++;
@@ -697,9 +722,169 @@ internal static class CompletionContextAnalyzer
             var a = toks[k];
             if (!(a.Start <= offset && offset <= a.End))
             {
-                refs.Add(new TableRef(NameOf(a), name, score));
+                alias = NameOf(a);
+                k++;
             }
         }
+
+        next = k;
+        return true;
+    }
+
+    // ---- 조인 자리 -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// 조인 자리 문맥: 테이블 자리면 바로 앞이 <c>JOIN</c>(앞에 CROSS·NATURAL 이 있으면 목록) 또는 FROM 목록의 쉼표, 열 자리면 바로 앞이 <c>ON</c>.
+    /// 테이블 참조는 커서가 든 질의 단계(같은 괄호 깊이, 가장 가까운 SELECT 뒤)에서 커서 앞에 쓴 것만 모은다. 문장 토큰을 한 번만 훑는다.
+    /// </summary>
+    private static CompletionJoin? JoinContext(List<Tok> toks, int before, int offset, CompletionContextKind kind)
+    {
+        if (before < 0)
+        {
+            return null;
+        }
+
+        var p = toks[before];
+        CompletionJoinKind mode;
+        if (kind == CompletionContextKind.TableOrView)
+        {
+            if (p.Upper == "JOIN" && p.Kind is TokenKind.Keyword or TokenKind.Identifier)
+            {
+                mode = CompletionJoinKind.Join;
+                for (int i = before - 1; i >= 0 && toks[i].Upper is "INNER" or "LEFT" or "RIGHT" or "FULL" or "OUTER" or "CROSS" or "NATURAL"; i--)
+                {
+                    if (toks[i].Upper is "CROSS" or "NATURAL")
+                    {
+                        mode = CompletionJoinKind.List; // ON 을 쓰지 않는 조인
+                    }
+                }
+
+                if (mode == CompletionJoinKind.Join && NextAfter(toks, offset) is { } n && n.Upper == "ON")
+                {
+                    mode = CompletionJoinKind.List; // 이미 ON 이 있다
+                }
+            }
+            else if (p.Upper == "," && FindClause(toks, before).Clause == "FROM")
+            {
+                mode = CompletionJoinKind.List;
+            }
+            else
+            {
+                return null;
+            }
+        }
+        else if (p.Upper == "ON" && p.Kind == TokenKind.Keyword)
+        {
+            mode = CompletionJoinKind.On;
+        }
+        else
+        {
+            return null;
+        }
+
+        // 질의 단계의 시작: 같은 깊이에서 뒤로 걸어 처음 만나는 SELECT, 또는 감싼 여는 괄호.
+        int start = 0, depth = 0;
+        for (int i = before; i >= 0; i--)
+        {
+            var t = toks[i];
+            if (t.Upper == ")")
+            {
+                depth++;
+            }
+            else if (t.Upper == "(")
+            {
+                if (depth == 0)
+                {
+                    start = i + 1;
+                    break;
+                }
+
+                depth--;
+            }
+            else if (depth == 0 && t.Upper == "SELECT" && t.Kind == TokenKind.Keyword)
+            {
+                start = i + 1;
+                break;
+            }
+        }
+
+        var tables = new List<TableReference>();
+        bool fromList = false, lastFromJoin = false;
+        depth = 0;
+        for (int i = start; i < before; i++)
+        {
+            var t = toks[i];
+            if (t.Upper == "(")
+            {
+                depth++;
+                continue;
+            }
+
+            if (t.Upper == ")")
+            {
+                depth = Math.Max(0, depth - 1);
+                continue;
+            }
+
+            if (depth > 0)
+            {
+                continue;
+            }
+
+            bool read = false, viaJoin = false;
+            if (t.Kind is TokenKind.Keyword or TokenKind.Identifier)
+            {
+                if (t.Upper is "FROM" or "JOIN" && IsTableKeyword(toks, i))
+                {
+                    fromList = true;
+                    read = true;
+                    viaJoin = t.Upper == "JOIN";
+                }
+                else if (FromListEnd.Contains(t.Upper))
+                {
+                    fromList = false;
+                }
+            }
+            else if (t.Upper == "," && fromList)
+            {
+                read = true;
+            }
+
+            if (read && i + 1 <= before && TryReadTableRef(toks, i + 1, offset, out var parts, out var alias, out _))
+            {
+                tables.Add(new TableReference(string.Join('.', parts), alias));
+                lastFromJoin = viaJoin;
+            }
+        }
+
+        if (mode != CompletionJoinKind.On)
+        {
+            return new CompletionJoin(mode, tables);
+        }
+
+        // ON 바로 앞은 JOIN 으로 들인 테이블이어야 한다.
+        if (tables.Count < 2 || !lastFromJoin)
+        {
+            return null;
+        }
+
+        var joined = tables[^1];
+        tables.RemoveAt(tables.Count - 1);
+        return new CompletionJoin(mode, tables) { Joined = joined };
+    }
+
+    /// <summary>커서 뒤 첫 토큰(지금 쓰고 있는 낱말 다음).</summary>
+    private static Tok? NextAfter(List<Tok> toks, int offset)
+    {
+        foreach (var t in toks)
+        {
+            if (t.Start >= offset)
+            {
+                return t;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>토큰 이름(따옴표 없는 이름은 대문자, 따옴표 이름은 그대로).</summary>

@@ -16,7 +16,7 @@ namespace Oranda.Language.Completion;
 /// 소유: TSK-04-05.
 /// </summary>
 [OrandaService(typeof(ICompletionProvider))]
-internal sealed class CompletionProvider : ICompletionProvider, IDisposable
+internal sealed partial class CompletionProvider : ICompletionProvider, IDisposable
 {
     /// <summary>PRD 「자동완성 목록 표시 150 ms 이하」.</summary>
     public static readonly TimeSpan DefaultBudget = TimeSpan.FromMilliseconds(150);
@@ -66,12 +66,13 @@ internal sealed class CompletionProvider : ICompletionProvider, IDisposable
 
         var items = new List<CompletionItem>();
         AddWords(ctx, items);
+        bool lower = PrefersLowerCase(text, ctx);
 
         bool partial = false;
         bool cut = false;
         if (session is not null && ctx.Kind is not (CompletionContextKind.Keyword or CompletionContextKind.Hint))
         {
-            var full = BuildAsync(new Source(_lookup, session, Peek: false), ctx);
+            var full = BuildAsync(new Source(_lookup, session, Peek: false), ctx, lower);
             if (!full.IsCompleted)
             {
                 using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -90,11 +91,10 @@ internal sealed class CompletionProvider : ICompletionProvider, IDisposable
             else
             {
                 partial = true;
-                items.InsertRange(0, (await BuildAsync(new Source(_lookup, session, Peek: true), ctx).ConfigureAwait(false)).Items);
+                items.InsertRange(0, (await BuildAsync(new Source(_lookup, session, Peek: true), ctx, lower).ConfigureAwait(false)).Items);
             }
         }
 
-        bool lower = PrefersLowerCase(text, ctx);
         var result = new List<CompletionItem>(Math.Min(items.Count, MaxItems));
         var seen = new HashSet<(string, CompletionItemKind, string?)>();
         foreach (var item in items)
@@ -177,6 +177,15 @@ internal sealed class CompletionProvider : ICompletionProvider, IDisposable
             => Peek ? Task.FromResult(PeekOrNull<IReadOnlyList<ProcedureInfo>>(MetadataLookup.ProceduresKey(Session, obj.Owner, obj.Name)))
                     : Safe(Lookup.ProceduresAsync(Session, obj));
 
+        public Task<IReadOnlyList<DetailSection>?> ReferencedByAsync(DbObjectRef table)
+            => Peek ? Task.FromResult(PeekOrNull<IReadOnlyList<DetailSection>>(MetadataLookup.ReferencedByKey(Session, table.Owner, table.Name)))
+                    : Safe(Lookup.ReferencedByAsync(Session, table));
+
+        /// <summary>메모리에 이미 있는 객체 목록에서 표·뷰 유형을 찾는다(기다리지 않는다). 모르면 null.</summary>
+        public string? KnownTableType(string owner, string name)
+            => PeekOrNull<IReadOnlyList<DbObjectRef>>(MetadataLookup.ObjectsKey(Session, owner))?
+                .FirstOrDefault(o => string.Equals(o.Name, name, StringComparison.Ordinal) && o.ObjectType is "TABLE" or "VIEW" or "MATERIALIZED VIEW")?.ObjectType;
+
         private T? PeekOrNull<T>(string key)
             where T : class => Lookup.TryPeek<T>(key, out var v) ? v : null;
 
@@ -195,10 +204,13 @@ internal sealed class CompletionProvider : ICompletionProvider, IDisposable
     }
 
     /// <returns>후보와, 이름 검색 결과를 다 담지 못했는지.</returns>
-    private static async Task<(List<CompletionItem> Items, bool Cut)> BuildAsync(Source src, CompletionContext ctx)
+    private static async Task<(List<CompletionItem> Items, bool Cut)> BuildAsync(Source src, CompletionContext ctx, bool lower)
     {
         var items = new List<CompletionItem>();
         bool cut = false;
+
+        // FK 조인 후보는 다른 조회와 함께 시작해 맨 앞에 둔다.
+        var joins = ctx is { Join: { } join, Qualifier: null } ? JoinItemsAsync(src, ctx, join, lower) : null;
         switch (ctx.Kind)
         {
             case CompletionContextKind.TableOrView:
@@ -241,6 +253,11 @@ internal sealed class CompletionProvider : ICompletionProvider, IDisposable
             case CompletionContextKind.PackageMember when ctx.Qualifier is { } q:
                 await AddMembersAsync(src, q, items).ConfigureAwait(false);
                 break;
+        }
+
+        if (joins is not null)
+        {
+            items.InsertRange(0, await joins.ConfigureAwait(false));
         }
 
         return (items, cut);
@@ -498,6 +515,11 @@ internal sealed class CompletionProvider : ICompletionProvider, IDisposable
 
     private static string InsertTextOf(CompletionItem item, bool lower)
     {
+        if (item.Kind == CompletionItemKind.Join)
+        {
+            return item.InsertText; // 대소문자·따옴표까지 다듬어 만들었다
+        }
+
         var name = Format(item.InsertText, item.Kind, lower);
         return item.Qualifier is { } owner ? Format(owner, CompletionItemKind.Schema, lower) + "." + name : name;
     }

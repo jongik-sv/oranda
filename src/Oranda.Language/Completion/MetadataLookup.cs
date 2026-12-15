@@ -41,6 +41,10 @@ internal sealed class MetadataLookup(IMetadataProvider metadata)
     public Task<NameStep?> NameStepAsync(ISession s, string owner, string name)
         => Get(NameStepKey(s, owner, name), () => metadata.GetNameStepAsync(s, owner, name, CancellationToken.None));
 
+    /// <summary>표의 키를 참조하는 외래키(객체 상세 「참조됨」 구역, FK 조인 완성의 부모 → 자식 방향). 캐시되지 않는 구역이라 여기서 한 번만 읽는다.</summary>
+    public Task<IReadOnlyList<DetailSection>> ReferencedByAsync(ISession s, DbObjectRef table)
+        => Get(ReferencedByKey(s, table.Owner, table.Name), () => metadata.GetDetailPartAsync(s, table, DetailPart.ReferencedBy, CancellationToken.None));
+
     /// <summary>끝난 조회 결과가 메모리에 있으면 true(조회를 새로 시작하지 않는다).</summary>
     public bool TryPeek<T>(string key, out T value)
     {
@@ -63,6 +67,8 @@ internal sealed class MetadataLookup(IMetadataProvider metadata)
     public static string ProceduresKey(ISession s, string owner, string name) => s.DbKey + "|procs|" + owner + "." + name;
 
     public static string NameSearchKey(ISession s, string prefix) => s.DbKey + "|search|" + prefix;
+
+    public static string ReferencedByKey(ISession s, string owner, string name) => s.DbKey + "|refby|" + owner + "." + name;
 
     public static string NameStepKey(ISession s, string owner, string name) => s.DbKey + "|step|" + owner + "." + name;
 
