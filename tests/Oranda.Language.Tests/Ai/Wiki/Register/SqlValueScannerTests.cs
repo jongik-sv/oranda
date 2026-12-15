@@ -19,6 +19,19 @@ public class SqlValueScannerTests
         Assert.Equal(v[3].Literal.Length, v[3].Length);
     }
 
+    [Theory]
+    [InlineData("N'abc'", true)]
+    [InlineData("N'Y'", false)]
+    [InlineData("nq'[abc]'", true)]
+    [InlineData("q'[Y]'", false)]
+    [InlineData("'abc'", true)]
+    public void Default_check_uses_content_length_for_prefixed_literals(string literal, bool expected)
+    {
+        var v = Assert.Single(SqlValueScanner.Scan("SELECT * FROM EMP WHERE NM = " + literal, false).Values);
+        Assert.Equal(literal, v.Literal);
+        Assert.Equal(expected, v.CheckedByDefault);
+    }
+
     [Fact]
     public void Production_checks_everything() =>
         Assert.All(SqlValueScanner.Scan(Sql, true).Values, x => Assert.True(x.CheckedByDefault));

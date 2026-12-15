@@ -149,11 +149,14 @@ public static class SqlValueScanner
             case SqlValueKind.Number: return literal.Length <= 2;
             case SqlValueKind.Text:
                 {
-                    int q = literal.IndexOf('\'');
-                    if (q < 0) return false;
-                    var inner = q == 0 || literal.Length < q + 4
-                        ? (literal.Length >= 2 ? literal[(q + 1)..^1] : "")
-                        : literal[(q + 2)..^2];
+                    int p = 0;
+                    if (p < literal.Length && literal[p] is 'n' or 'N') p++;
+                    bool qForm = p < literal.Length && literal[p] is 'q' or 'Q';
+                    if (qForm) p++;
+                    if (p >= literal.Length || literal[p] != '\'') return false;
+                    // q-quote 는 q'<구분자>…<구분자>' 라 앞 2글자·뒤 2글자를, 일반은 앞뒤 따옴표 1글자씩 뗀다.
+                    int head = p + 1 + (qForm ? 1 : 0), tail = qForm ? 2 : 1;
+                    var inner = literal.Length >= head + tail ? literal[head..^tail] : "";
                     return inner.Length <= 2;
                 }
             default: return false;
