@@ -58,7 +58,13 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         public int Confirms { get; private set; }
 
-        public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult(Folder);
+        public string? PickedTitle { get; private set; }
+
+        public Task<string?> PickFolderAsync(CancellationToken ct, string? title = null)
+        {
+            PickedTitle = title;
+            return Task.FromResult(Folder);
+        }
 
         public Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct) => Task.FromResult<WikiMethodChoice?>(null);
 
@@ -132,6 +138,45 @@ public sealed class SqlWikiSetupTests : IDisposable
         File.WriteAllText(Path.Combine(sql, SqlWikiLayout.ConfigFile),
             SqlWikiConfig.Write(new SqlWikiConfig(1, "karpathy", name, ["common"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds)));
         return home;
+    }
+
+    [Fact]
+    public async Task Setup_folder_picker_uses_home_title()
+    {
+        var rig = Make();
+        rig.Folders.Folder = Path.Combine(_root, "pick");
+        var vm = rig.NewVm();
+
+        await vm.BrowseHomeCommand.ExecuteAsync(null);
+
+        Assert.Equal("업무 홈 고르기…", rig.Folders.PickedTitle);
+        Assert.Equal("Choose area home…", Oranda.App.Features.Localization.LiteralTranslator.Table["업무 홈 고르기…"]);
+    }
+
+    [Fact]
+    public void Register_window_module_label_is_singular_in_english()
+    {
+        var table = Oranda.App.Features.Localization.LiteralTranslator.Table;
+        Assert.Equal("Module", table["모듈"]);
+        Assert.Equal("Modules", table["모듈 목록"]);
+        Assert.Equal("Make default for this connection", table["이 접속의 기본 업무로"]);
+
+        var setup = File.ReadAllText(Path.Combine(FindRoot(), "src/Oranda.App/Features/Ai/Wiki/Register/SqlWikiSetupDialog.axaml"));
+        Assert.Contains("Text=\"모듈 목록\"", setup, StringComparison.Ordinal);
+        var window = File.ReadAllText(Path.Combine(FindRoot(), "src/Oranda.App/Features/Ai/Wiki/Register/WikiRegisterWindow.axaml"));
+        Assert.Contains("Text=\"모듈\"", window, StringComparison.Ordinal);
+        Assert.Contains("이 접속의 기본 업무로", window, StringComparison.Ordinal);
+    }
+
+    private static string FindRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Oranda.sln")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("repo root not found");
     }
 
     [Fact]

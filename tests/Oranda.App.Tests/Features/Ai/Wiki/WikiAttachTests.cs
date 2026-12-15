@@ -53,7 +53,7 @@ public class WikiAttachTests
 
         public List<WikiConsentRequest> Requests { get; } = [];
 
-        public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult(Folder);
+        public Task<string?> PickFolderAsync(CancellationToken ct, string? title = null) => Task.FromResult(Folder);
 
         public Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct)
         {

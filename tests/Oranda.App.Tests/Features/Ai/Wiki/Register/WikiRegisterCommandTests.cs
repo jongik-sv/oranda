@@ -125,6 +125,35 @@ public sealed class WikiRegisterCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Register_into_other_area_updates_last_area()
+    {
+        var rig = Make(claude: false);
+        rig.Dialogs.Question = "물류 반품";
+        rig.Dialogs.PickArea = rig.Other;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        var wiki = rig.Settings.Current.Ai.Wiki;
+        Assert.Equal(rig.Other.Id, wiki.LastAreaId);
+        Assert.Equal(rig.Area.Id, wiki.AreaByConnection[Conn]); // 체크하지 않았으니 이 접속의 기본 업무는 그대로
+    }
+
+    [Fact]
+    public async Task Register_with_default_checked_sets_connection_area()
+    {
+        var rig = Make(claude: false);
+        rig.Dialogs.Question = "물류 반품";
+        rig.Dialogs.PickArea = rig.Other;
+        rig.Dialogs.MakeDefault = true;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        var wiki = rig.Settings.Current.Ai.Wiki;
+        Assert.Equal(rig.Other.Id, wiki.AreaByConnection[Conn]);
+        Assert.Equal(rig.Other.Id, wiki.LastAreaId);
+    }
+
+    [Fact]
     public async Task Run_without_ai_skips_fill_and_ingest()
     {
         var rig = Make(claude: false);
@@ -452,7 +481,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         return home;
     }
 
-    private sealed record Rig(WikiRegisterFlow Flow, FakeDialogs Dialogs, FakeGit Git, FakeRunner Runner, SqlWikiArea Area, ConsentDialogs Consent)
+    private sealed record Rig(WikiRegisterFlow Flow, FakeDialogs Dialogs, FakeGit Git, FakeRunner Runner, SqlWikiArea Area, ConsentDialogs Consent, SettingsService Settings, SqlWikiArea Other)
     {
 #pragma warning disable CA1822 // 꾸러미에서 부르는 쪽이 읽기 쉽게 인스턴스로 둔다.
         public SqlEditorViewModel Editor(string text) => new(Guid.NewGuid(), text) { ConnectionProfileId = Conn };
@@ -481,6 +510,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         }
 
         var area = new SqlWikiArea(Guid.NewGuid(), "반품", home);
+        var other = new SqlWikiArea(Guid.NewGuid(), "물류", ReadyHome("물류"));
         List<AiWikiEntry> entries = wikiEntry ? [SqlWikiEntry(area, consented)] : [];
         if (mainWiki is not null && mainWikiEntry)
         {
@@ -491,7 +521,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         {
             Driver = claude ? AiDriverKind.ClaudeCode : AiDriverKind.None,
             MaskLiterals = maskSetting,
-            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id) with { Entries = entries },
+            Wiki = new AiWikiSettings().WithArea(area).WithArea(other).WithAreaFor(Conn, area.Id) with { Entries = entries },
         };
         var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai } };
         var settings = new SettingsService(store);
@@ -505,7 +535,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         var service = new WikiRegisterService(settings, git, runner);
         var gate = new WikiConsentGate(new WikiAttachFlow(new WikiFolderScanner(), settings, consent));
         var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections, gate);
-        return new Rig(flow, dialogs, git, runner, area, consent);
+        return new Rig(flow, dialogs, git, runner, area, consent, settings, other);
     }
 
     /// <summary>업무 준비가 더하는 「&lt;업무&gt; · SQL」 위키 항목(① 스킬 /sql). <paramref name="consented"/> 면 지금 폴더의 지문으로 확인해 둔 항목.</summary>
@@ -524,7 +554,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
 
         public bool Accept { get; set; }
 
-        public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+        public Task<string?> PickFolderAsync(CancellationToken ct, string? title = null) => Task.FromResult<string?>(null);
 
         public Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct) => Task.FromResult<WikiMethodChoice?>(null);
 
@@ -548,6 +578,10 @@ public sealed class WikiRegisterCommandTests : IDisposable
         public string? Question { get; set; }
 
         public bool Cancel { get; set; }
+
+        public SqlWikiArea? PickArea { get; set; }
+
+        public bool MakeDefault { get; set; }
 
         public bool TabOpen { get; set; } = true;
 
@@ -582,7 +616,13 @@ public sealed class WikiRegisterCommandTests : IDisposable
                 model.Question = Question;
             }
 
-            return model.CanRegister ? new WikiRegisterResult(model.BuildDocument(), model.Area) : null;
+            if (PickArea is { } pick)
+            {
+                model.Area = pick;
+            }
+
+            model.MakeDefaultForConnection = MakeDefault;
+            return model.CanRegister ? new WikiRegisterResult(model.BuildDocument(), model.Area, model.MakeDefaultForConnection) : null;
         }
 
         public bool IsOpen(SqlEditorViewModel tab) => TabOpen;

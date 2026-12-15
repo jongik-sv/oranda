@@ -188,6 +188,11 @@ public sealed class WikiRegisterFlow
             return;
         }
 
+        // 등록한 업무를 기억한다: 마지막 업무는 늘, 이 접속의 기본 업무는 체크했을 때(접속을 알 때)만.
+        var chosenId = result.Area.Id;
+        var makeDefault = result.MakeDefaultForConnection && source.ConnectionId is { } cid && cid != Guid.Empty;
+        await UpdateWikiAsync(w => makeDefault ? w.WithAreaFor(source.ConnectionId, chosenId) : w with { LastAreaId = chosenId }, ct).ConfigureAwait(true);
+
         if (AccessOff(profile))
         {
             Notify(editor, WikiText.L(RegisterText.AccessOffSkip), failure: false); // 이 접속의 쿼리는 AI 에 보이지 않는다: 넣기를 하지 않는다

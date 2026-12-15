@@ -1734,7 +1734,7 @@ public class AiWikiChatTests
 
     private sealed class NoDialogs : Oranda.App.Features.Ai.Wiki.IWikiDialogs
     {
-        public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+        public Task<string?> PickFolderAsync(CancellationToken ct, string? title = null) => Task.FromResult<string?>(null);
 
         public Task<Oranda.App.Features.Ai.Wiki.WikiMethodChoice?> ChooseMethodAsync(Oranda.App.Features.Ai.Wiki.WikiMethodRequest request, CancellationToken ct) =>
             Task.FromResult<Oranda.App.Features.Ai.Wiki.WikiMethodChoice?>(null);

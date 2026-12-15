@@ -6,7 +6,7 @@ namespace Oranda.App.Features.Ai.Wiki;
 public interface IWikiDialogs
 {
     /// <summary>위키 폴더 하나를 고른다. 취소하거나 로컬 경로가 아니면 null.</summary>
-    Task<string?> PickFolderAsync(CancellationToken ct);
+    Task<string?> PickFolderAsync(CancellationToken ct, string? title = null);
 
     /// <summary>
     /// 방식 고르기 창(사용자 결정 2026-12-11): ① 스킬(Claude Code 스킬 중 하나, Codex 스킬은 보이되 고를 수 없다) 또는 ② index.md(찾은 index.md 중 하나).

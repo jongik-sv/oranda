@@ -12,7 +12,7 @@ public sealed class WikiDialogs(IServiceProvider services) : IWikiDialogs
 {
     private Window? Owner => (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow;
 
-    public async Task<string?> PickFolderAsync(CancellationToken ct)
+    public async Task<string?> PickFolderAsync(CancellationToken ct, string? title = null)
     {
         ct.ThrowIfCancellationRequested();
         if (Owner?.StorageProvider is not { } storage)
@@ -20,7 +20,7 @@ public sealed class WikiDialogs(IServiceProvider services) : IWikiDialogs
             return null;
         }
 
-        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = WikiText.L(WikiText.MenuAttach), AllowMultiple = false }).ConfigureAwait(true);
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title ?? WikiText.L(WikiText.MenuAttach), AllowMultiple = false }).ConfigureAwait(true);
         return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
     }
 

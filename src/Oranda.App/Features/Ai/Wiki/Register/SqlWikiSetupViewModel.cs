@@ -22,6 +22,7 @@ internal static class SetupText
     public const string NameTooLong = "업무 이름은 {0}자까지 적을 수 있습니다.";
     public const string NameBadChars = "업무 이름에 폴더 이름으로 쓸 수 없는 글자가 있습니다.";
     public const string NameTaken = "같은 이름의 업무가 이미 있습니다. 다른 이름을 적으세요.";
+    public const string HomePickTitle = "업무 홈 고르기…";
     public const string HomeEmpty = "업무 홈을 고르세요.";
     public const string HomeNotRooted = "업무 홈은 전체 경로로 적으세요.";
     public const string AlreadyWiki = "이미 SQL 위키가 있습니다. 「있는 위키 연결」을 고르세요.";
@@ -345,7 +346,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
     [RelayCommand]
     private async Task BrowseHomeAsync()
     {
-        if (await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(true) is { Length: > 0 } picked)
+        if (await _folders.PickFolderAsync(CancellationToken.None, WikiText.L(SetupText.HomePickTitle)).ConfigureAwait(true) is { Length: > 0 } picked)
         {
             Mode = SqlWikiSetupMode.Create;
             Home = picked;
@@ -356,7 +357,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
     [RelayCommand]
     private async Task BrowseConnectAsync()
     {
-        if (await _folders.PickFolderAsync(CancellationToken.None).ConfigureAwait(true) is not { Length: > 0 } picked)
+        if (await _folders.PickFolderAsync(CancellationToken.None, WikiText.L(SetupText.HomePickTitle)).ConfigureAwait(true) is not { Length: > 0 } picked)
         {
             return;
         }

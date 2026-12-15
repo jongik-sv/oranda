@@ -20,7 +20,7 @@ namespace Oranda.App.Features.Ai.Wiki.Register;
 public sealed record WikiRegisterSource(string Sql, Guid? ConnectionId, string? ConnectionName, string Db, bool Production, string? WikiQuestion);
 
 /// <summary>등록 창의 결과: 쓸 문서와 업무.</summary>
-public sealed record WikiRegisterResult(QueryDocument Document, SqlWikiArea Area);
+public sealed record WikiRegisterResult(QueryDocument Document, SqlWikiArea Area, bool MakeDefaultForConnection = false);
 
 /// <summary>관련 개념 칩 하나. <see cref="IsNew"/> 면 이 위키의 <c>concepts/</c> 에 아직 없는 용어(「새 개념 · 확인 필요」).</summary>
 public sealed record WikiRegisterConcept(string Name, bool IsNew);
@@ -165,6 +165,10 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     /// <summary>등록할 업무. 바꾸면 홈을 다시 살피고 모듈 목록을 그 위키의 설정에서 다시 읽는다.</summary>
     [ObservableProperty]
     private SqlWikiArea _area;
+
+    /// <summary>「이 접속의 기본 업무로」: 켜고 등록하면 이 접속의 기본 업무를 고른 업무로 바꾼다. 기본은 꺼짐.</summary>
+    [ObservableProperty]
+    private bool _makeDefaultForConnection;
 
     /// <summary>업무 홈의 SQL 위키를 쓸 수 없다(홈이 없거나 설정 파일이 없음). 그러면 등록할 수 없다.</summary>
     [ObservableProperty]
@@ -366,7 +370,7 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRegister))]
     private void Register()
     {
-        Result = new WikiRegisterResult(BuildDocument(), Area);
+        Result = new WikiRegisterResult(BuildDocument(), Area, MakeDefaultForConnection);
         CloseRequested?.Invoke(this, Result);
     }
 

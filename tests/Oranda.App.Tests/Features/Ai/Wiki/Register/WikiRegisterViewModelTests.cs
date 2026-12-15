@@ -260,6 +260,19 @@ public sealed class WikiRegisterViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Default_for_connection_starts_unchecked_and_travels_in_result()
+    {
+        var vm = Make("SELECT * FROM EMP");
+        Assert.False(vm.MakeDefaultForConnection);
+
+        vm.Question = "사원 목록";
+        vm.MakeDefaultForConnection = true;
+        vm.RegisterCommand.Execute(null);
+
+        Assert.True(vm.Result!.MakeDefaultForConnection);
+    }
+
+    [Fact]
     public void Every_register_text_has_an_english_entry()
     {
         var korean = typeof(RegisterText).GetFields()

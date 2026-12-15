@@ -84,9 +84,9 @@
           <RadioButton x:Name="TiberoRadio" GroupName="SqlWikiDb" Content="Tibero" IsChecked="{Binding IsTibero, Mode=TwoWay}" />
         </StackPanel>
 
-        <TextBlock Grid.Row="3" Text="모듈" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <TextBlock Grid.Row="3" Text="모듈 목록" VerticalAlignment="Top" Margin="0,6,0,0" />
         <StackPanel Grid.Row="3" Grid.Column="1" Spacing="2">
-          <TextBox x:Name="ModulesBox" Text="{Binding ModulesText, Mode=TwoWay}" PlaceholderText="예: stock, inbound" AutomationProperties.Name="모듈" />
+          <TextBox x:Name="ModulesBox" Text="{Binding ModulesText, Mode=TwoWay}" PlaceholderText="예: stock, inbound" AutomationProperties.Name="모듈 목록" />
           <TextBlock Text="쉼표로 나눠 적습니다. queries/ 아래 폴더가 됩니다. 비워 두면 common 하나로 시작합니다." TextWrapping="Wrap" Opacity="0.7"
                      FontSize="{DynamicResource OrandaFontSizeSmall}" />
         </StackPanel>
