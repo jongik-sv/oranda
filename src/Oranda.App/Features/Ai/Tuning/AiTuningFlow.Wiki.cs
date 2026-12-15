@@ -96,6 +96,7 @@ public sealed partial class AiTuningFlow
     private WikiSession? _wikiSession; // 이어 갈 위키 세션(설계 결정 13)
     private WikiLastTab? _wikiLastTab; // 이 대화에서 위키가 마지막으로 연 탭(세션이 끊겨도 남는다: 다음 프롬프트에 싣는다)
     private int? _wikiNoticeShown; // 「Claude Code 만」 안내를 보인 대화
+    private readonly Func<string, bool> _wikiDirectoryExists = wikiDirectoryExists ?? System.IO.Directory.Exists; // 업무·참고 위키 폴더가 있는가
 
     /// <summary>
     /// 이어 갈 위키 세션: 답을 받을 때마다 남긴다. 같은 대화·같은 위키(<see cref="SameWiki"/>: 방식·스킬·index 파일까지)·같은 접속·가림 상태
@@ -162,19 +163,20 @@ public sealed partial class AiTuningFlow
     }
 
     /// <summary>
-    /// 이 접속(<paramref name="connectionId"/>, null = 접속 없음)에서 위키로 보낼지: 그 접속에 켠 위키가 있고 보낼 곳(일반 대화 등급)이 Claude Code 일 때 그 위키.
-    /// 위키가 켜져 있어도 Claude Code 가 아니면 대화당 한 번 안내하고 null(일반 대화로 간다). 설정을 모르면 null.
+    /// 이 접속(<paramref name="connectionId"/>, null = 접속 없음)에서 위키로 보낼지: 실행할 위키(<see cref="WikiScopePlanner"/>: 주 위키, 없으면 기본 업무 SQL 위키)가 있고
+    /// 보낼 곳(일반 대화 등급)이 Claude Code 일 때 그 실행 범위(설계 2026-12-15-wiki-query-register §4).
+    /// 위키가 있어도 Claude Code 가 아니면 대화당 한 번 안내하고 null(일반 대화로 간다). 설정을 모르면 null.
     /// </summary>
-    private AiWikiEntry? ActiveWiki(Guid? connectionId)
+    private WikiScopePlan? ActiveWiki(Guid? connectionId)
     {
-        if (settings?.Invoke() is not { } current || current.Wiki.ActiveFor(connectionId) is not { } wiki)
+        if (settings?.Invoke() is not { } current || WikiScopePlanner.Plan(current.Wiki, connectionId, _wikiDirectoryExists) is not { } plan)
         {
             return null;
         }
 
         if (AiActiveProfile.Find(current, AiCommandTiers.General).Kind == AiActiveKind.ClaudeCode)
         {
-            return wiki;
+            return plan;
         }
 
         if (_wikiNoticeShown != chat.ConversationGeneration)
@@ -230,14 +232,14 @@ public sealed partial class AiTuningFlow
                 {
                     turn = null; // 읽는 사이 대화가 바뀌었다
                 }
-                else if (ActiveWiki(scope.ConnectionId) is not { } wiki)
+                else if (ActiveWiki(scope.ConnectionId) is not { } plan)
                 {
                     return false; // 이 접속에는 위키가 없다: 일반 대화로
                 }
                 else
                 {
                     _command = null; // 튜닝 없이 보내는 대화다: 앞 명령 대화의 종류가 남지 않게
-                    turn = await PrepareWikiAsync(followUp, wiki, scope, generation, ct).ConfigureAwait(true);
+                    turn = await PrepareWikiAsync(followUp, plan.Run, scope, generation, ct).ConfigureAwait(true);
                     turn = turn is null ? null : turn with { Connected = connected };
                 }
             }
@@ -342,12 +344,13 @@ public sealed partial class AiTuningFlow
 
         // 확인을 기다리는 사이 대화·위키·보낼 곳이 바뀌었으면 보내지 않는다(확인한 위키와 다른 곳으로 나가지 않게).
         // 같은 위키(id)면 확인 중에 고친 항목(다시 고른 방식·스킬·index 파일)을 다시 읽어 쓴다.
-        if (generation != chat.ConversationGeneration || IsRunning || ActiveWiki(scope.ConnectionId) is not { } now || now.Id != wiki.Id)
+        // 개인·참고 위키 목록은 확인 뒤의 지금 범위를 쓴다(확인 중에 켜고 끈 업무가 남지 않게).
+        if (generation != chat.ConversationGeneration || IsRunning || ActiveWiki(scope.ConnectionId) is not { } plan || plan.Run.Id != wiki.Id)
         {
             return null;
         }
 
-        wiki = now;
+        wiki = plan.Run;
         if (wiki.Mode == WikiMode.Skill && string.IsNullOrWhiteSpace(wiki.SkillName))
         {
             chat.AddAssistantText(WikiSkillMissingText);
@@ -381,14 +384,16 @@ public sealed partial class AiTuningFlow
         var question = WikiQuestionOf(followUp);
         var input = new WikiPromptInput(
             wiki.Mode, wiki.SkillName, question, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
-            Masked: mask, ImageCount: followUp.Images.Count);
+            Masked: mask, ImageCount: followUp.Images.Count,
+            Personal: plan.Personal.Count == 0 ? null : plan.Personal, References: plan.References.Count == 0 ? null : plan.References);
         var prompt = session is null ? WikiPrompt.Build(input) : WikiPrompt.BuildFollowUp(input);
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
         var request = new WikiRunRequest(
             wiki.Folder, wiki.Mode, prompt, session?.SessionId, TimeSpan.FromSeconds(seconds), wiki.Agent,
             followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)],
-            followUp.Files.Count == 0 ? null : followUp.FileAttachments);
+            followUp.Files.Count == 0 ? null : followUp.FileAttachments,
+            ReadDirectories: plan.ReadDirectories.Count == 0 ? null : plan.ReadDirectories); // 비면 실행 인자는 지금 그대로
         return new WikiTurn(wiki, request, generation, signature, scope.SqlDocumentActive)
         {
             ConnectionId = scope.ConnectionId,

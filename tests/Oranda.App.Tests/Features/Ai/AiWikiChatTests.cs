@@ -7,6 +7,7 @@ using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Connection;
 using Oranda.Core.Execution;
 using Oranda.Core.Extensibility;
@@ -223,6 +224,9 @@ public class AiWikiChatTests
 
         public bool Mask { get; set; }
 
+        /// <summary>업무·참고 위키 폴더가 있는가(가짜, 기본은 모두 있다).</summary>
+        public Func<string, bool> DirectoryExists { get; set; } = _ => true;
+
         public bool? SqlDocumentActive { get; set; } = true;
 
         public Guid? ConnectionId { get; set; } = ConnectionA;
@@ -269,7 +273,8 @@ public class AiWikiChatTests
                 {
                     ImagesAudited.Add(notice);
                     return Task.CompletedTask;
-                });
+                },
+                wikiDirectoryExists: f => DirectoryExists(f));
             Chat.SettingsProvider = () => Current;
             Flow.Attach();
             Tabs.Opening = (id, title, sql, connection) =>
@@ -1899,5 +1904,92 @@ public class AiWikiChatTests
 
         Assert.Equal(1800, settings.Current.Ai.Wiki.TimeoutSeconds); // 두 배(20분)로 줄이지 않는다
         Assert.Equal(TimeSpan.FromMinutes(30), h.Runner.Requests[1].Timeout);
+    }
+
+    private static readonly SqlWikiArea OrderArea = new(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001"), "주문", "/tmp/example-areas/order");
+
+    private static readonly SqlWikiArea StockArea = new(Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002"), "재고", "/tmp/example-areas/stock");
+
+    private static readonly ReferenceWiki MemoWiki = new(Guid.Parse("cccccccc-0000-0000-0000-000000000001"), "업무 메모", "/tmp/example-memo");
+
+    private static readonly AiWikiEntry OrderAreaEntry = new(
+        Guid.Parse("aaaaaaaa-0000-0000-0000-000000000009"), "주문 SQL", OrderArea.SqlFolder, WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode, "hash-9");
+
+    /// <summary>업무 둘(기본 = 주문)·참고 위키 하나를 더한 위키 설정.</summary>
+    private static AiWikiSettings WithAreas(AiWikiSettings wiki) =>
+        (wiki with { Areas = [OrderArea, StockArea], References = [MemoWiki] }).WithAreaFor(ConnectionA, OrderArea.Id);
+
+    [Fact]
+    public async Task Wiki_question_passes_read_directories_and_scope_prompt()
+    {
+        var h = new Harness();
+        var wiki = WithAreas(h.Settings.Wiki).WithAreaOn(ConnectionA, StockArea.Id, on: true).WithReferenceOn(ConnectionA, MemoWiki.Id, on: true);
+        h.Settings = h.Settings with { Wiki = wiki };
+
+        await h.SendAsync("지난달 반품 건수");
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Equal(SkillWiki.Folder, request.Folder); // 주 위키(팀) 폴더에서 돈다
+        Assert.Equal([OrderArea.SqlFolder, StockArea.SqlFolder, MemoWiki.Folder], request.ReadDirectories);
+        Assert.Contains("- 주문 (기본): " + OrderArea.SqlFolder + "\n", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("- 재고: " + StockArea.SqlFolder + "\n", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains("참고 위키 (읽기만, 업무 메모):\n- 업무 메모: " + MemoWiki.Folder + "\n", request.Prompt, StringComparison.Ordinal);
+        Assert.Equal([SkillWiki], h.Consent.Asked);
+
+        // 이어 묻기: 같은 세션을 잇고, 범위는 차례마다 다시 계산한다(그사이 끈 업무는 빠진다).
+        h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithAreaOn(ConnectionA, StockArea.Id, on: false) };
+        await h.SendAsync("공장별로");
+
+        Assert.Equal(2, h.Runner.Requests.Count);
+        var next = h.Runner.Requests[1];
+        Assert.Equal("wiki-sess", next.ResumeId);
+        Assert.Equal([OrderArea.SqlFolder, MemoWiki.Folder], next.ReadDirectories);
+        Assert.Contains("- 주문 (기본): " + OrderArea.SqlFolder + "\n", next.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(StockArea.SqlFolder, next.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Wiki_question_without_areas_sends_unchanged_request()
+    {
+        var plain = new Harness();
+        await plain.SendAsync("지난달 반품 건수");
+
+        var missing = new Harness { DirectoryExists = _ => false }; // 업무·참고 위키가 있지만 폴더가 없다: 범위에서 빠진다
+        missing.Settings = missing.Settings with { Wiki = WithAreas(missing.Settings.Wiki).WithReferenceOn(ConnectionA, MemoWiki.Id, on: true) };
+        await missing.SendAsync("지난달 반품 건수");
+
+        var expected = Assert.Single(plain.Runner.Requests);
+        var actual = Assert.Single(missing.Runner.Requests);
+        Assert.Null(expected.ReadDirectories);
+        Assert.Null(actual.ReadDirectories);
+        Assert.Equal(expected.Folder, actual.Folder);
+        Assert.Equal(expected.Prompt, actual.Prompt);
+        Assert.DoesNotContain("개인 SQL 위키", actual.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("참고 위키", actual.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Default_area_wiki_alone_runs_with_consent_gate()
+    {
+        var h = new Harness();
+        h.Settings = h.Settings with { Wiki = WithAreas(new AiWikiSettings { Entries = [OrderAreaEntry], TimeoutSeconds = 90 }) }; // 주 위키 없음
+        h.Consent.Answer = false;
+
+        await h.SendAsync("지난달 주문 건수");
+
+        Assert.Empty(h.Runner.Requests);
+        Assert.Empty(h.Driver.Requests); // 위키 쪽에서 거절했다: 일반 대화로 새지 않는다
+        Assert.Equal([OrderAreaEntry], h.Consent.Asked);
+        Assert.Contains(AiTuningFlow.WikiConsentRefusedText, h.Texts);
+
+        h.Consent.Answer = true;
+        await h.SendAsync("지난달 주문 건수");
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Equal(OrderArea.SqlFolder, request.Folder); // 기본 업무 SQL 위키 폴더에서 돈다
+        Assert.Null(request.ReadDirectories); // 실행 폴더는 더하지 않는다
+        Assert.Equal("/sql 지난달 주문 건수", request.Prompt.Split('\n')[0]);
+        Assert.Contains("- 주문 (기본): " + OrderArea.SqlFolder + "\n", request.Prompt, StringComparison.Ordinal);
+        Assert.Equal([OrderAreaEntry, OrderAreaEntry], h.Consent.Asked);
     }
 }

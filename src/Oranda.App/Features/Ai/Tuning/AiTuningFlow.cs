@@ -70,6 +70,7 @@ namespace Oranda.App.Features.Ai.Tuning;
 /// <param name="resultExport">
 /// 일반 대화의 결과 저장 요청(「엑셀로 저장해줘」, <see cref="ChatExportRequest"/>)을 내보내기 창으로 넘기는 곳. null 이면 그 글도 AI 에게 그대로 보낸다.
 /// </param>
+/// <param name="wikiDirectoryExists">업무·참고 위키 폴더가 있는가(<see cref="Oranda.App.Features.Ai.Wiki.WikiScopePlanner"/>). null 이면 <see cref="System.IO.Directory.Exists(string)"/>.</param>
 public sealed partial class AiTuningFlow(
     IEditorContext editor,
     IAiDriver driver,
@@ -93,7 +94,8 @@ public sealed partial class AiTuningFlow(
     Oranda.Core.Ai.Wiki.IWikiAgentRunner? wikiRunner = null,
     IWikiConsentGate? wikiConsent = null,
     IWikiSqlTabs? wikiTabs = null,
-    IChatResultExport? resultExport = null)
+    IChatResultExport? resultExport = null,
+    Func<string, bool>? wikiDirectoryExists = null)
 {
     /// <summary>도구를 부르는 횟수 예산(프롬프트로 알린다).</summary>
     public const int ToolBudget = 12;
