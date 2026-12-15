@@ -58,8 +58,8 @@ public class WikiRegisterCompositionTests
         Assert.NotNull(wiring.Consent);
         Assert.NotNull(wiring.LocalGit);
 
-        // 올림 표시(ITeamShareMarks)는 Task 3 의 WikiRegisterService.MarkSharedAsync 가 들어온 뒤 잇는다. 그때 이 줄을 NotNull 로 바꾼다.
-        Assert.Null(wiring.Marks);
+        var marks = Assert.IsType<Oranda.App.Features.Ai.Wiki.Team.RegisterShareMarks>(wiring.Marks);
+        Assert.Same(container.GetService<WikiRegisterService>(), marks.Service); // 등록 서비스와 같은 업무 잠금
     }
 
     [Fact]

@@ -242,11 +242,11 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         return new WikiMoveResult(toCommit.Ok && fromCommit.Ok, message, SqlWikiLayout.QueryRelativePath(module, fileName));
     }
 
-    /// <summary>팀에 올린 쿼리를 「올림」(shared) 과 팀 경로로 표시한다. 기록 <c>share: N queries</c>.</summary>
+    /// <summary>팀에 올린 쿼리를 「올림」(shared) 과 팀 경로로 표시한다. 팀 경로가 비면(맞춘 파일을 알 수 없음) <c>team:</c> 줄을 쓰지 않는다. 기록 <c>share: N queries</c>.</summary>
     public Task<GitOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
-        return MarkAsync(area, items.Select(i => i.RelativePath).ToList(), (doc, i) => doc with { Status = QueryStatus.Shared, TeamPath = items[i].TeamPath }, $"share: {items.Count} queries", author, ct);
+        return MarkAsync(area, items.Select(i => i.RelativePath).ToList(), (doc, i) => doc with { Status = QueryStatus.Shared, TeamPath = string.IsNullOrWhiteSpace(items[i].TeamPath) ? null : items[i].TeamPath }, $"share: {items.Count} queries", author, ct);
     }
 
     /// <summary>팀 저장소에 합쳐진 쿼리를 「합침」(merged) 으로 표시한다. 기록 <c>merged: N queries</c>.</summary>

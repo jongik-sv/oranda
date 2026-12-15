@@ -311,6 +311,20 @@ public sealed class WikiLibraryOperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task Mark_shared_with_an_empty_team_path_writes_no_team_line()
+    {
+        var (s, _, a, _) = Make();
+        var r1 = Put(a, Doc("하나"), "one.md");
+
+        var shared = await s.MarkSharedAsync(a, [(r1, "")], "kim", default);
+
+        Assert.True(shared.Ok);
+        Assert.Equal(QueryStatus.Shared, Load(a, r1).Status);
+        Assert.Null(Load(a, r1).TeamPath);
+        Assert.DoesNotContain("team:", File.ReadAllText(Path.Combine(a.SqlFolder, r1)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Delete_waits_while_the_area_lock_is_held()
     {
         var (s, _, a, _) = Make();
