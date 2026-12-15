@@ -27,12 +27,21 @@ public sealed class WikiLibraryOperationsTests : IDisposable
 
         public Func<string, bool> CommitOkFor { get; set; } = _ => true;
 
-        public Task<bool> IsRepositoryAsync(string folder) => Task.FromResult(true);
+        public Action? OnIsRepository { get; set; }
+
+        public List<bool> TokensCancelable { get; } = [];
+
+        public Task<bool> IsRepositoryAsync(string folder)
+        {
+            OnIsRepository?.Invoke();
+            return Task.FromResult(true);
+        }
 
         public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
 
         public Task<GitOutcome> CommitAllAsync(string folder, string message, string author, CancellationToken ct)
         {
+            TokensCancelable.Add(ct.CanBeCanceled);
             lock (Calls) Calls.Add($"{Path.GetFileName(Path.GetDirectoryName(folder))}|{message}|{author}");
             return Task.FromResult(new GitOutcome(CommitOkFor(message), ""));
         }
@@ -115,6 +124,8 @@ public sealed class WikiLibraryOperationsTests : IDisposable
     [InlineData("index.md")]
     [InlineData("queries/m26/none.md")]
     [InlineData("/etc/passwd")]
+    [InlineData("queries\\m26\\a.md")]
+    [InlineData("queries/m26/../../index.md")]
     public async Task Bad_paths_fail_without_touching_files(string path)
     {
         var (s, git, a, _) = Make();
@@ -140,8 +151,8 @@ public sealed class WikiLibraryOperationsTests : IDisposable
         Assert.Equal("queries/m26/지난달-공장별-반품-건수-2.md", r.NewRelativePath);
         Assert.False(File.Exists(Path.Combine(a.SqlFolder, rel)));
         Assert.True(File.Exists(Path.Combine(b.SqlFolder, r.NewRelativePath!)));
-        Assert.Contains(git.Calls, c => c.EndsWith("|move: 지난달 공장별 반품 건수 from 반품|kim", StringComparison.Ordinal));
-        Assert.Contains(git.Calls, c => c.EndsWith("|move: 지난달 공장별 반품 건수 to 물류|kim", StringComparison.Ordinal));
+        Assert.Contains("물류|move: 지난달 공장별 반품 건수 from 반품|kim", git.Calls);
+        Assert.Contains("반품|move: 지난달 공장별 반품 건수 to 물류|kim", git.Calls);
     }
 
     [Fact]
@@ -171,6 +182,84 @@ public sealed class WikiLibraryOperationsTests : IDisposable
         Assert.Contains("옮길 업무의 SQL 위키를 찾을 수 없습니다", r.Message);
         Assert.True(File.Exists(Path.Combine(a.SqlFolder, rel)));
         Assert.Empty(git.Calls);
+    }
+
+    [Fact]
+    public async Task Move_between_areas_sharing_a_folder_is_refused()
+    {
+        var (s, _, a, _) = Make();
+        var rel = Put(a, Doc());
+        var twin = new SqlWikiArea(Guid.NewGuid(), "복제", a.Home);
+
+        var r = await s.MoveAsync(a, twin, rel, "kim", default);
+
+        Assert.False(r.Ok);
+        Assert.Equal("같은 업무입니다", r.Message);
+        Assert.True(File.Exists(Path.Combine(a.SqlFolder, rel)));
+    }
+
+    [Fact]
+    public async Task Move_removes_the_target_copy_when_the_source_cannot_be_deleted()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (s, git, a, b) = Make();
+        var rel = Put(a, Doc());
+        var folder = Path.Combine(a.SqlFolder, "queries", "m26");
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var r = await s.MoveAsync(a, b, rel, "kim", default);
+
+            Assert.False(r.Ok);
+            Assert.Null(r.NewRelativePath);
+            Assert.Empty(Directory.GetFiles(Path.Combine(b.SqlFolder, "queries", "m26"), "*.md"));
+            Assert.True(File.Exists(Path.Combine(a.SqlFolder, rel)));
+            Assert.Empty(git.Calls);
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task Commits_still_happen_when_cancelled_after_the_file_changed()
+    {
+        var (s, git, a, _) = Make();
+        var rel = Put(a, Doc());
+        using var cts = new CancellationTokenSource();
+        git.OnIsRepository = cts.Cancel;
+
+        var r = await s.DeleteAsync(a, rel, "kim", cts.Token);
+
+        Assert.True(r.Ok);
+        Assert.False(File.Exists(Path.Combine(a.SqlFolder, rel)));
+        Assert.Single(git.Calls);
+        Assert.All(git.TokensCancelable, c => Assert.False(c));
+    }
+
+    [Fact]
+    public async Task Mark_restores_earlier_files_when_a_later_write_fails()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (s, git, a, _) = Make();
+        var r1 = Put(a, Doc("하나"), "one.md");
+        var r2 = Put(a, Doc("둘"), "two.md");
+        var original = File.ReadAllText(Path.Combine(a.SqlFolder, r1));
+        var locked = Path.Combine(a.SqlFolder, r2);
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead);
+        try
+        {
+            var r = await s.MarkMergedAsync(a, [r1, r2], "kim", default);
+
+            Assert.False(r.Ok);
+            Assert.Equal(original, File.ReadAllText(Path.Combine(a.SqlFolder, r1)));
+            Assert.Empty(git.Calls);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
     }
 
     [Fact]

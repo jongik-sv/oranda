@@ -152,7 +152,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             if (!TryRead(area, relativePath, out var full, out var doc, out var fail)) return fail!;
             if (doc!.Status != QueryStatus.PendingReview) return new GitOutcome(true, "");
             if (!TryWrite(full!, doc with { Status = QueryStatus.Personal }, out fail)) return fail!;
-            return await CommitAsync(area, "review: " + Head(doc.Question, 50), author, ct).ConfigureAwait(false);
+            return await CommitAsync(area, "review: " + Head(doc.Question, 50), author).ConfigureAwait(false);
         }, ct);
 
     /// <summary>쿼리 파일을 지운다(형식이 틀린 파일도). 기록 <c>delete: &lt;…&gt;</c>.</summary>
@@ -163,19 +163,19 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             var head = TryParse(full, out var doc) ? Head(doc!.Question, 50) : Path.GetFileNameWithoutExtension(full);
             try { File.Delete(full); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
-            return await CommitAsync(area, "delete: " + head, author, ct).ConfigureAwait(false);
+            return await CommitAsync(area, "delete: " + head, author).ConfigureAwait(false);
         }, ct);
 
     /// <summary>
-    /// 쿼리를 다른 업무로 옮긴다. 두 업무의 잠금을 번호(Guid) 순으로 잡는다. 대상 쓰기가 실패하면 원래 파일은 그대로다.
+    /// 쿼리를 다른 업무로 옮긴다. 두 업무의 잠금을 SQL 위키 폴더 경로(ordinal) 순으로 잡는다. 대상 쓰기가 실패하면 원래 파일은 그대로다.
     /// 올림·합침 상태는 내 쿼리로 돌리고 팀 경로를 지운다.
     /// </summary>
     public async Task<WikiMoveResult> MoveAsync(SqlWikiArea from, SqlWikiArea to, string relativePath, string author, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
-        if (from.Id == to.Id) return new WikiMoveResult(false, WikiText.L(RegisterText.SameArea), null);
-        var (first, second) = from.Id.CompareTo(to.Id) < 0 ? (from, to) : (to, from);
+        if (from.Id == to.Id || WikiNames.SameFolder(from.SqlFolder, to.SqlFolder)) return new WikiMoveResult(false, WikiText.L(RegisterText.SameArea), null);
+        var (first, second) = string.CompareOrdinal(from.SqlFolder, to.SqlFolder) < 0 ? (from, to) : (to, from);
         var g1 = GateOf(first);
         var g2 = GateOf(second);
         await g1.WaitAsync(ct).ConfigureAwait(false);
@@ -236,8 +236,8 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         }
 
         var head = Head(doc.Question, 50);
-        var toCommit = await CommitAsync(to, $"move: {head} from {from.Name}", author, ct).ConfigureAwait(false);
-        var fromCommit = await CommitAsync(from, $"move: {head} to {to.Name}", author, ct).ConfigureAwait(false);
+        var toCommit = await CommitAsync(to, $"move: {head} from {from.Name}", author).ConfigureAwait(false);
+        var fromCommit = await CommitAsync(from, $"move: {head} to {to.Name}", author).ConfigureAwait(false);
         var message = !toCommit.Ok ? toCommit.Message : !fromCommit.Ok ? fromCommit.Message : "";
         return new WikiMoveResult(toCommit.Ok && fromCommit.Ok, message, SqlWikiLayout.QueryRelativePath(module, fileName));
     }
@@ -266,12 +266,26 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
                 staged.Add((full!, change(doc!, i)));
             }
 
-            foreach (var (full, doc) in staged)
+            var originals = new List<string>();
+            foreach (var (full, _) in staged)
             {
-                if (!TryWrite(full, doc, out var fail)) return fail!;
+                try { originals.Add(File.ReadAllText(full)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
             }
 
-            return await CommitAsync(area, message, author, ct).ConfigureAwait(false);
+            for (var k = 0; k < staged.Count; k++)
+            {
+                if (TryWrite(staged[k].Full, staged[k].Doc, out var fail)) continue;
+                for (var j = 0; j < k; j++) // 앞서 쓴 파일을 원래대로 되돌린다
+                {
+                    try { File.WriteAllText(staged[j].Full, originals[j], new UTF8Encoding(false)); }
+                    catch (Exception undo) when (undo is IOException or UnauthorizedAccessException) { /* 되돌리지 못한 파일은 다음 기록에 들어간다 */ }
+                }
+
+                return fail!;
+            }
+
+            return await CommitAsync(area, message, author).ConfigureAwait(false);
         }, ct);
 
     private async Task<GitOutcome> InGateAsync(SqlWikiArea area, Func<Task<GitOutcome>> work, CancellationToken ct)
@@ -289,9 +303,10 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         }
     }
 
-    private async Task<GitOutcome> CommitAsync(SqlWikiArea area, string message, string author, CancellationToken ct) =>
+    /// <summary>파일이 이미 바뀐 뒤의 기록이라 취소를 받지 않는다(바꾸고도 실패로 알리지 않게).</summary>
+    private async Task<GitOutcome> CommitAsync(SqlWikiArea area, string message, string author) =>
         await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false)
-            ? await git.CommitAllAsync(area.SqlFolder, message, author, ct).ConfigureAwait(false)
+            ? await git.CommitAllAsync(area.SqlFolder, message, author, CancellationToken.None).ConfigureAwait(false)
             : new GitOutcome(false, WikiText.L(RegisterText.NoRepository));
 
     /// <summary><c>queries/…</c> 상대 경로를 SQL 위키 폴더 안의 실제 파일 경로로 푼다. 틀린 모양·밖을 가리키는 경로·없는 파일은 false.</summary>
@@ -302,11 +317,16 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             || relativePath.Contains("..", StringComparison.Ordinal) || relativePath.Contains('\\') || Path.IsPathRooted(relativePath))
             return false;
         var root = Path.GetFullPath(Path.Combine(area.SqlFolder, SqlWikiLayout.QueriesFolder)) + Path.DirectorySeparatorChar;
-        var candidate = Path.GetFullPath(Path.Combine(area.SqlFolder, relativePath));
+        string candidate;
+        try { candidate = Path.GetFullPath(Path.Combine(area.SqlFolder, relativePath)); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException) { return false; }
         if (!candidate.StartsWith(root, StringComparison.Ordinal) || !File.Exists(candidate)) return false;
         full = candidate;
         return true;
     }
+
+    /// <summary>그 업무의 <c>queries/</c> 아래 실제 있는 쿼리 파일 경로다.</summary>
+    internal static bool IsQueryPath(SqlWikiArea area, string relativePath) => TryResolve(area, relativePath, out _);
 
     private static bool TryParse(string full, out QueryDocument? doc)
     {

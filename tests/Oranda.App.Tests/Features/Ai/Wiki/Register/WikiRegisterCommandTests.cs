@@ -404,10 +404,24 @@ public sealed class WikiRegisterCommandTests : IDisposable
         var rig = Make(claude: true, consented: false);
         rig.Consent.Accept = true;
 
-        var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md"], Conn, null, CancellationToken.None);
+        var file = Path.Combine(rig.Area.SqlFolder, "queries", "m26", "a.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "x");
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md", "../x.md"], Conn, null, CancellationToken.None);
 
         Assert.Equal(WikiIngestState.Done, outcome.State);
         Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    [Fact]
+    public async Task ReIngest_drops_invalid_paths_and_skips_when_none_remain()
+    {
+        var rig = Make(claude: true);
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["../x.md", "queries/m26/none.md"], Conn, null, CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Empty(rig.Runner.Requests);
     }
 
     [Fact]
@@ -415,6 +429,9 @@ public sealed class WikiRegisterCommandTests : IDisposable
     {
         var rig = Make(claude: true, consented: false);
         rig.Consent.Accept = false;
+        var file = Path.Combine(rig.Area.SqlFolder, "queries", "m26", "a.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "x");
 
         var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md"], Conn, null, CancellationToken.None);
 
@@ -426,6 +443,9 @@ public sealed class WikiRegisterCommandTests : IDisposable
     public async Task ReIngest_is_skipped_when_ai_is_off()
     {
         var rig = Make(claude: false);
+        var file = Path.Combine(rig.Area.SqlFolder, "queries", "m26", "a.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "x");
 
         var outcome = await rig.Flow.ReIngestAsync(rig.Area, ["queries/m26/a.md"], Conn, null, CancellationToken.None);
 

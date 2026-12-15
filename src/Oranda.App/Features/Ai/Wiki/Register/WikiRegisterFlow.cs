@@ -157,7 +157,7 @@ public sealed class WikiRegisterFlow
         }
 
         var config = SqlWikiConfigFile.Read(area)
-            ?? new SqlWikiConfig(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], source.Db, null, Current.TimeoutSeconds);
+            ?? ConfigFor(area, source.Db);
         var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
         var model = new WikiRegisterViewModel(source, area, Current.Areas, config, author, DateOnly.FromDateTime(DateTime.Now))
         {
@@ -291,7 +291,7 @@ public sealed class WikiRegisterFlow
         }
 
         var config = SqlWikiConfigFile.Read(area)
-            ?? new SqlWikiConfig(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
+            ?? ConfigFor(area, db);
         if (profile is null)
         {
             db = string.Equals(config.Db, "tibero", StringComparison.OrdinalIgnoreCase) ? "tibero" : "oracle"; // 접속이 없으면 업무 위키 설정의 DB
@@ -333,15 +333,18 @@ public sealed class WikiRegisterFlow
     {
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(relativePaths);
-        if (relativePaths.Count == 0)
+        var valid = relativePaths.Where(p => WikiRegisterService.IsQueryPath(area, p)).Distinct(StringComparer.Ordinal).ToList();
+        if (valid.Count == 0)
         {
             return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, ""));
         }
 
+        relativePaths = valid;
+
         var (profile, known) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
         var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
         var config = SqlWikiConfigFile.Read(area)
-            ?? new SqlWikiConfig(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
+            ?? ConfigFor(area, db);
         var work = CreateAutoWork(area, config, profile, known);
         if (await work.BeginAsync(ct).ConfigureAwait(true) is { } refused)
         {
@@ -351,6 +354,9 @@ public sealed class WikiRegisterFlow
         progress?.Report(new WikiIngestOutcome(WikiIngestState.Running, ""));
         return Report(progress, await work.IngestAsync(relativePaths, ct).ConfigureAwait(true));
     }
+
+    private SqlWikiConfig ConfigFor(SqlWikiArea area, string db) =>
+        new(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
 
     private static WikiIngestOutcome Report(IProgress<WikiIngestOutcome>? progress, WikiIngestOutcome outcome)
     {
