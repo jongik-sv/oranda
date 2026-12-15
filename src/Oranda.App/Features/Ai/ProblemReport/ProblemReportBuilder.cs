@@ -352,7 +352,7 @@ public static partial class ProblemReportBuilder
     {
         ChatUserEntry user => (User, user.Text + (user.HasImages ? " (+" + user.Images.Count.ToString(CultureInfo.InvariantCulture) + " img)" : string.Empty)
             + (user.HasFiles ? " (+ " + string.Join(", ", user.Files.Select(f => f.Name + " " + f.Attachment.Kind + " " + f.Attachment.SizeBytes.ToString(CultureInfo.InvariantCulture) + " B")) + ")" : string.Empty)), // 파일은 이름·종류·크기만
-        ChatAssistantEntry assistant => (ProblemReportText.Assistant, assistant.Text), // 이름만 쓰면 네임스페이스 Features.Ai.Assistant 가 먼저 잡힌다
+        ChatAssistantEntry assistant => (ProblemReportText.Assistant, assistant.Text),
         ChatModelEntry model => (Model, model.Label),
         ChatToolEntry tool => (Tool, tool.Name + (string.IsNullOrEmpty(tool.Arguments) ? string.Empty : " " + tool.Arguments) + " · " + tool.Verdict
             + (string.IsNullOrEmpty(tool.ResponseSize) ? string.Empty : " · " + tool.ResponseSize) + (string.IsNullOrEmpty(tool.Elapsed) ? string.Empty : " · " + tool.Elapsed)
