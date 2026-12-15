@@ -352,8 +352,9 @@ public sealed class WikiAreasTests : IDisposable
     }
 
     [Fact]
-    public async Task Refresh_shows_names_at_once_and_folder_states_after_the_background_probe()
+    public Task Refresh_shows_names_at_once_and_folder_states_after_the_background_probe() => HeadlessHost.Run(async () =>
     {
+        // 화면 스레드에서 돈다(앱과 같이): 살피기 결과는 화면 스레드로 돌아와 그린다
         var rig = await MakeAsync();
         await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki.WithAreaChanged(rig.Ready with { Name = "반품 2" }) } }, default);
 
@@ -363,5 +364,5 @@ public sealed class WikiAreasTests : IDisposable
         await refresh;
         Assert.Equal("준비됨", rig.Vm.Areas.Single(a => a.Id == rig.Ready.Id).Status);
         Assert.Same(refresh, rig.Vm.RefreshTask);
-    }
+    });
 }
