@@ -32,7 +32,7 @@ public static class SqlValueScanner
             if (t.Kind is TokenKind.Comment or TokenKind.Hint)
             {
                 var text = sql.Substring(t.Start, t.Length);
-                if (text.Any(char.IsAsciiDigit) || text.Contains('\'') || text.Contains('"'))
+                if (HasStandaloneNumber(text) || text.Contains('\'') || text.Contains('"'))
                     comments.Add(new SqlCommentNote(t.Start, t.Length, text));
                 continue;
             }
@@ -116,6 +116,22 @@ public static class SqlValueScanner
         }
 
         int FindIndexOfValueBefore(int andIdx) => andIdx - 1;
+    }
+
+    /// <summary>글자·밑줄에 붙지 않은 숫자 덩어리(IX_1, TB2 의 숫자는 식별자의 일부라 제외)가 있는가.</summary>
+    static bool HasStandaloneNumber(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (!char.IsAsciiDigit(text[i])) continue;
+            int j = i;
+            while (j < text.Length && char.IsAsciiDigit(text[j])) j++;
+            bool before = i > 0 && (char.IsLetter(text[i - 1]) || text[i - 1] == '_');
+            bool after = j < text.Length && (char.IsLetter(text[j]) || text[j] == '_');
+            if (!before && !after) return true;
+            i = j - 1;
+        }
+        return false;
     }
 
     static string Unique(string name, HashSet<string> used)

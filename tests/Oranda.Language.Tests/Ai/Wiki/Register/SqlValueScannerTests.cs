@@ -50,12 +50,19 @@ public class SqlValueScannerTests
     [Fact]
     public void Reports_comment_and_hint_values_without_changing()
     {
-        var sql = "SELECT /*+ INDEX(T IX_EMP) */ * FROM EMP T -- plant 'P100'";
+        var sql = "SELECT /*+ INDEX(T IX_1) */ * FROM EMP T -- plant 'P100'";
         var scan = SqlValueScanner.Scan(sql, false);
         Assert.Empty(scan.Values);
         var c = Assert.Single(scan.Comments);
         Assert.Equal("-- plant 'P100'", c.Text);
         Assert.Equal(sql.IndexOf("--", StringComparison.Ordinal), c.Start);
+    }
+
+    [Fact]
+    public void Reports_standalone_number_comment()
+    {
+        var c = Assert.Single(SqlValueScanner.Scan("SELECT * FROM EMP -- top 100 rows", false).Comments);
+        Assert.Equal("-- top 100 rows", c.Text);
     }
 
     [Fact]
