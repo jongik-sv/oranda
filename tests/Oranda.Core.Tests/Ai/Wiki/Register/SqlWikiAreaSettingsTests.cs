@@ -69,12 +69,38 @@ public class SqlWikiAreaSettingsTests
     }
 
     [Fact]
-    public void WithAreaFor_replaces_same_id_and_ignores_empty_connection()
+    public void WithAreaFor_replaces_same_id_and_stores_no_connection_under_empty_key()
     {
         var wiki = new AiWikiSettings().WithArea(Area1).WithArea(Area1 with { Name = "새 이름" }).WithAreaFor(Guid.Empty, Area1.Id);
         Assert.Equal("새 이름", Assert.Single(wiki.Areas).Name);
-        Assert.Empty(wiki.AreaByConnection);
+        Assert.Equal(Area1.Id, wiki.AreaByConnection[Guid.Empty]); // 접속 없음의 기본 업무(빈 Guid 키)
         Assert.Equal(Area1.Id, wiki.LastAreaId);
+        Assert.Equal(wiki.AreaByConnection, new AiWikiSettings().WithArea(Area1).WithAreaFor(null, Area1.Id).AreaByConnection);
+    }
+
+    [Fact]
+    public void ExplicitAreaFor_reads_only_the_connection_slot()
+    {
+        // 접속 A 에 업무 1, 마지막 업무는 2(다른 곳에서 등록): 접속 B·접속 없음에는 정해 둔 업무가 없다.
+        var wiki = new AiWikiSettings().WithArea(Area1).WithArea(Area2).WithAreaFor(ConnA, Area1.Id) with { LastAreaId = Area2.Id };
+        Assert.Equal(Area1, wiki.ExplicitAreaFor(ConnA));
+        Assert.Null(wiki.ExplicitAreaFor(ConnB));
+        Assert.Null(wiki.ExplicitAreaFor(null));
+        Assert.Equal(Area2, wiki.AreaFor(ConnB)); // 등록할 곳 고르기는 마지막 업무로 대신한다
+
+        var noConnection = wiki.WithAreaFor(null, Area2.Id);
+        Assert.Equal(Area2, noConnection.ExplicitAreaFor(null));
+        Assert.Equal(Area2, noConnection.ExplicitAreaFor(Guid.Empty));
+    }
+
+    [Fact]
+    public void No_connection_area_round_trips()
+    {
+        var wiki = new AiWikiSettings().WithArea(Area1).WithArea(Area2).WithAreaFor(ConnA, Area1.Id).WithAreaFor(null, Area2.Id);
+        var back = RoundTrip(s => s.Ai.Wiki, wiki);
+        Assert.Equal(wiki, back);
+        Assert.Equal(Area2, back.ExplicitAreaFor(null));
+        Assert.Equal(Area1, back.ExplicitAreaFor(ConnA));
     }
 
     [Fact]

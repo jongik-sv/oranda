@@ -59,6 +59,27 @@ public class WikiScopePlannerTests
     }
 
     [Fact]
+    public void Registering_into_another_area_on_one_connection_does_not_change_another_connections_scope()
+    {
+        // 접속 A 에서 기본으로 삼지 않고 재고에 등록했다(마지막 업무 = 재고). 접속 B(정해 둔 업무 없음)와 접속 A 의 질문 범위는 그대로다.
+        var connectionB = Guid.Parse("33333333-3333-3333-3333-333333333333");
+        var before = Settings(Team).WithActive(connectionB, Team.Id);
+        var after = before with { LastAreaId = Stock.Id };
+
+        var planB = WikiScopePlanner.Plan(after, connectionB, All);
+        Assert.NotNull(planB);
+        Assert.Empty(planB.Personal);
+        Assert.Empty(planB.ReadDirectories);
+        Assert.Null(planB.DefaultArea);
+        Assert.Empty(after.AreasOnFor(connectionB));
+        Assert.Equal(before.AreasOnFor(connectionB), after.AreasOnFor(connectionB));
+
+        var planA = WikiScopePlanner.Plan(after, Connection, All);
+        Assert.Equal(Order, planA?.DefaultArea);
+        Assert.Equal([Order.SqlFolder], planA?.ReadDirectories);
+    }
+
+    [Fact]
     public void Wiki_off_returns_null_even_with_areas()
     {
         var wiki = Settings(active: null).WithAreaOn(Connection, Stock.Id, on: true).WithReferenceOn(Connection, RefA.Id, on: true); // 칩에서 「없음」

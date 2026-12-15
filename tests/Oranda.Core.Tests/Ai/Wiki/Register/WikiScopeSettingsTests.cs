@@ -59,6 +59,22 @@ public class WikiScopeSettingsTests
     }
 
     [Fact]
+    public void Areas_on_ignore_the_last_area_fallback()
+    {
+        // 다른 접속에서 C 를 등록해 마지막 업무가 C 가 되어도, 정해 둔 업무가 없는 접속·접속 없음의 켠 업무에는 들어가지 않는다.
+        var other = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        var wiki = Areas() with { LastAreaId = C.Id };
+        Assert.Empty(wiki.AreasOnFor(other));
+        Assert.Empty(wiki.AreasOnFor(null));
+        Assert.Equal([B], wiki.AreasOnFor(Conn));
+
+        // 마지막 업무라도 정해 둔 업무가 아니면 켜고 끌 수 있다.
+        var on = wiki.WithAreaOn(other, C.Id, true);
+        Assert.Equal([C], on.AreasOnFor(other));
+        Assert.Empty(on.WithAreaOn(other, C.Id, false).AreasOnFor(other));
+    }
+
+    [Fact]
     public void Without_default_area_only_turned_on_areas_are_returned()
     {
         var wiki = new AiWikiSettings().WithArea(A).WithArea(C).WithAreaOn(Conn, C.Id, true);

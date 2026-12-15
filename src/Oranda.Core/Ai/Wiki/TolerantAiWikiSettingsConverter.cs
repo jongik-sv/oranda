@@ -72,7 +72,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
 
             if (string.Equals(property, "areaByConnection", StringComparison.OrdinalIgnoreCase))
             {
-                ReadByConnection(ref reader, areaByConnection); // byConnection 과 같은 모양
+                ReadByConnection(ref reader, areaByConnection, allowNoConnection: true); // byConnection 과 같은 모양, 접속 없음(빈 Guid 키)도 받는다
                 continue;
             }
 
@@ -128,7 +128,8 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
     }
 
     // {"<접속 id>": "<위키 id>"}. 객체가 아니면 건너뛰고, id 로 읽을 수 없는 칸은 버린다. 끝나면 읽개는 그 값의 마지막 토큰에 있다.
-    private static void ReadByConnection(ref Utf8JsonReader reader, Dictionary<Guid, Guid> map)
+    // allowNoConnection 이면 빈 Guid 키(접속 없음)도 받는다(업무 칸).
+    private static void ReadByConnection(ref Utf8JsonReader reader, Dictionary<Guid, Guid> map, bool allowNoConnection = false)
     {
         if (reader.TokenType != JsonTokenType.StartObject)
         {
@@ -140,7 +141,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         {
             var key = reader.GetString();
             reader.Read();
-            if (Guid.TryParse(key, out var connection) && connection != Guid.Empty
+            if (Guid.TryParse(key, out var connection) && (allowNoConnection || connection != Guid.Empty)
                 && reader.TokenType == JsonTokenType.String && Guid.TryParse(reader.GetString(), out var wiki) && wiki != Guid.Empty)
             {
                 map[connection] = wiki;

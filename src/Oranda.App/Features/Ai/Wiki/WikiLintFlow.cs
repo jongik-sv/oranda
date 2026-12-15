@@ -65,11 +65,11 @@ public sealed class WikiLintFlow
     }
 
     /// <summary>
-    /// 점검할 곳: 기본 업무와 그 SQL 위키 폴더의 첫 위키 항목. 없으면 null 과 까닭.
+    /// 점검할 곳: 접속에 정해 둔 기본 업무(<see cref="AiWikiSettings.ExplicitAreaFor"/>)와 그 SQL 위키 폴더의 위키 항목(<see cref="WikiAiGate.EntryFor"/>). 없으면 null 과 까닭.
     /// </summary>
     private (SqlWikiArea Area, AiWikiEntry Entry)? Target(AiWikiSettings wiki, Guid? connectionId, out string reason)
     {
-        if (wiki.AreaFor(connectionId) is not { } area)
+        if (wiki.ExplicitAreaFor(connectionId) is not { } area)
         {
             reason = WikiText.L(WikiText.LintNoArea);
             return null;
@@ -81,7 +81,7 @@ public sealed class WikiLintFlow
             return null;
         }
 
-        if (wiki.Entries.FirstOrDefault(e => WikiNames.SameFolder(e.Folder, area.SqlFolder)) is not { } entry)
+        if (WikiAiGate.EntryFor(wiki, area) is not { } entry)
         {
             reason = WikiText.L(WikiText.LintNoEntry);
             return null;

@@ -10,7 +10,7 @@ namespace Oranda.App.Features.Ai.Wiki;
 /// <param name="Personal">프롬프트에 싣는 켠 업무(폴더가 있는 것, 기본 업무에 <see cref="WikiPromptWiki.IsDefault"/>).</param>
 /// <param name="References">프롬프트에 싣는 켠 참고 위키(폴더가 있는 것, 많아야 <see cref="AiWikiSettings.MaxReferencesOn"/> 개).</param>
 /// <param name="DefaultArea">
-/// 기본 업무: 업무 SQL 위키를 골랐으면 그 업무, 아니면 접속의 업무(<see cref="AiWikiSettings.AreaFor"/>, 폴더가 없어도). 없으면 null.
+/// 기본 업무: 업무 SQL 위키를 골랐으면 그 업무, 아니면 접속에 정해 둔 업무(<see cref="AiWikiSettings.ExplicitAreaFor"/>, 폴더가 없어도). 없으면 null.
 /// </param>
 public sealed record WikiScopePlan(
     AiWikiEntry Run,
@@ -28,7 +28,7 @@ public static class WikiScopePlanner
     /// <summary>
     /// 이 접속(null = 접속 없음)의 실행 범위. 칩에서 고른 위키(<see cref="AiWikiSettings.ActiveFor"/>)가 없으면 null(「없음」 = 위키 없이 일반 대화, 업무가 있어도 대신 돌지 않는다).
     /// 고른 위키가 업무 SQL 위키(<see cref="IsAreaEntry"/>)면 「내 SQL 위키만」: 그 폴더가 있을 때만 거기서 돌고 그 업무가 기본 업무다. 폴더가 없으면 null.
-    /// 그 밖의 위키는 주 위키(팀)로 그 폴더에서 돌고 기본 업무는 접속의 업무(<see cref="AiWikiSettings.AreaFor"/>)다.
+    /// 그 밖의 위키는 주 위키(팀)로 그 폴더에서 돌고 기본 업무는 접속에 정해 둔 업무(<see cref="AiWikiSettings.ExplicitAreaFor"/>, 마지막 업무로 대신하지 않는다)다.
     /// </summary>
     /// <param name="wiki">위키 설정.</param>
     /// <param name="connectionId">접속 id. null 이면 접속 없음.</param>
@@ -43,7 +43,7 @@ public static class WikiScopePlanner
             return null;
         }
 
-        var defaultArea = wiki.AreaFor(connectionId);
+        var defaultArea = wiki.ExplicitAreaFor(connectionId);
         if (AreaOf(wiki, run) is { } own)
         {
             if (!directoryExists(own.SqlFolder))

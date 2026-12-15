@@ -60,8 +60,21 @@ public sealed partial class AiChatViewModel
     /// </summary>
     internal Func<Guid?, CancellationToken, Task<SqlWikiArea?>>? AddWikiArea { get; set; }
 
-    /// <summary>지금 접속의 위키 실행 범위(<see cref="WikiScopePlanner"/>: 주 위키 또는 「내 SQL 위키만」). 위키 없이면 null.</summary>
-    private WikiScopePlan? WikiPlan => WikiScopePlanner.Plan(WikiSettings, ConnectionIdProvider(), WikiDirectoryExists);
+    /// <summary>칩이 보는 실행 범위와 그것이 「내 SQL 위키만」 인가. <see cref="RefreshWiki"/> 가 한 번 계산해 둔다(칩 글·툴팁·켜짐이 폴더를 따로 살피지 않게).</summary>
+    private (WikiScopePlan? Plan, bool AreasOnly)? _wikiChip;
+
+    /// <summary>
+    /// 지금 접속의 위키 실행 범위(<see cref="WikiScopePlanner"/>: 주 위키 또는 「내 SQL 위키만」). 위키 없이면 null.
+    /// <see cref="RefreshWiki"/> 가 계산해 둔 값이다(설정·접속이 바뀌면 그쪽이 다시 부른다). 아직 계산하지 않았으면 그때 한 번 계산한다.
+    /// </summary>
+    private WikiScopePlan? WikiPlan => (_wikiChip ??= PlanWiki()).Plan;
+
+    private (WikiScopePlan? Plan, bool AreasOnly) PlanWiki()
+    {
+        var wiki = WikiSettings;
+        var plan = WikiScopePlanner.Plan(wiki, ConnectionIdProvider(), WikiDirectoryExists);
+        return (plan, plan is not null && WikiScopePlanner.IsAreaEntry(wiki, plan.Run));
+    }
 
     /// <summary>지금 접속에서 질문이 갈 위키(주 위키, 또는 「내 SQL 위키만」 이면 기본 업무의 SQL 위키). 없으면 null.</summary>
     public AiWikiEntry? ActiveWiki => WikiPlan?.Run;
@@ -89,7 +102,7 @@ public sealed partial class AiChatViewModel
             }
 
             var areas = string.Join(" + ", plan.Personal.Select(p => p.Name));
-            if (WikiScopePlanner.IsAreaEntry(WikiSettings, plan.Run))
+            if (_wikiChip?.AreasOnly == true)
             {
                 return WikiText.F(WikiText.ChipAreasOnly, areas);
             }
@@ -104,9 +117,10 @@ public sealed partial class AiChatViewModel
     /// <summary>위키 칩이 켜져 있다(질문이 위키로 간다).</summary>
     public bool HasActiveWiki => ActiveWiki is not null && WikiAvailable;
 
-    /// <summary>칩·메뉴가 보는 값을 다시 알린다(설정이 바뀜·대상이 바뀜·흐름이 붙음).</summary>
+    /// <summary>칩·메뉴가 보는 값을 다시 알린다(설정이 바뀜·대상이 바뀜·흐름이 붙음). 실행 범위는 여기서 한 번 계산해 둔다.</summary>
     public void RefreshWiki()
     {
+        _wikiChip = PlanWiki();
         OnPropertyChanged(nameof(ActiveWiki));
         OnPropertyChanged(nameof(WikiBlockedReason));
         OnPropertyChanged(nameof(WikiAvailable));
@@ -119,7 +133,10 @@ public sealed partial class AiChatViewModel
     /// <summary>
     /// 칩 메뉴(시안 ④): 세 절과 시간 제한.
     /// <list type="number">
-    /// <item>업무 절: 머리 · 업무마다 체크 줄(기본 업무 먼저, 「기본」 힌트·체크 고정; 폴더가 없으면 「찾을 수 없음」·누를 수 없음; 툴팁 = SQL 폴더) · 「업무 추가…」.</item>
+    /// <item>
+    /// 업무 절: 머리 · 업무마다 체크 줄(접속에 정해 둔 기본 업무(<see cref="AiWikiSettings.ExplicitAreaFor"/>) 먼저, 「기본」 힌트·체크 고정;
+    /// 폴더가 없으면 「찾을 수 없음」·꺼져 있으면 누를 수 없음, 켜져 있으면 끌 수는 있음; 툴팁 = SQL 폴더) · 「업무 추가…」.
+    /// </item>
     /// <item>
     /// 주 위키 절: 머리 · 등록한 위키(업무 SQL 위키는 빼고, 켜진 것에 체크) · 위키 없이 · 「내 SQL 위키만」(접속의 기본 업무 SQL 위키로 켬) · 구분선 · 위키 붙이기… ·
     /// (주 위키가 켜져 있으면) 방식 바꾸기… · 이름 바꾸기… · 이 위키 지우기.
@@ -141,20 +158,21 @@ public sealed partial class AiChatViewModel
 
         // 업무 절
         items.Add(Header(WikiText.MenuAreasHeader));
-        var defaultArea = wiki.AreaFor(connection);
+        var defaultArea = wiki.ExplicitAreaFor(connection);
         var areasOn = wiki.AreasOnFor(connection);
         foreach (var area in wiki.Areas.OrderBy(a => a.Id == defaultArea?.Id ? 0 : 1))
         {
             var isDefault = area.Id == defaultArea?.Id;
             var exists = WikiDirectoryExists(area.SqlFolder);
+            var on = areasOn.Any(a => a.Id == area.Id);
             items.Add(new WikiMenuChoice(
                 WikiMenuAction.AreaToggle,
                 area.Name,
                 area.Id,
-                areasOn.Any(a => a.Id == area.Id),
+                on,
                 area.SqlFolder,
                 AreaHint(isDefault, exists),
-                exists && !isDefault));
+                (exists || on) && !isDefault)); // 폴더가 없어도 켜져 있으면 끌 수는 있다(기본 업무는 끌 수 없다)
         }
 
         items.Add(new WikiMenuChoice(WikiMenuAction.AreaAdd, WikiText.L(WikiText.MenuAreaAdd), IsEnabled: AddWikiArea is not null));
@@ -170,9 +188,7 @@ public sealed partial class AiChatViewModel
             e.Folder,
             wiki.Entries.Count(o => WikiAttachFlow.SameFolder(o.Folder, e.Folder)) > 1 ? WikiText.Mode(e.Mode, e.SkillName, e.IndexPath) : null)));
         items.Add(new WikiMenuChoice(WikiMenuAction.None, WikiText.L(WikiText.MenuNone), IsChecked: active is null));
-        var mine = defaultArea is not null && WikiDirectoryExists(defaultArea.SqlFolder)
-            ? wiki.Entries.FirstOrDefault(e => WikiNames.SameFolder(e.Folder, defaultArea.SqlFolder))
-            : null;
+        var mine = defaultArea is not null && WikiDirectoryExists(defaultArea.SqlFolder) ? WikiAiGate.EntryFor(wiki, defaultArea) : null;
         items.Add(new WikiMenuChoice(WikiMenuAction.Select, WikiText.L(WikiText.MenuMySqlOnly), mine?.Id, activeIsArea, defaultArea?.SqlFolder, IsEnabled: mine is not null));
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
         items.Add(new WikiMenuChoice(WikiMenuAction.Attach, WikiText.L(WikiText.MenuAttach)));
@@ -331,6 +347,7 @@ public sealed partial class AiChatViewModel
             return false;
         }
 
+        RefreshWiki(); // 보낼지 정하는 판단이다: 칩이 계산해 둔 값이 아니라 지금 설정으로 다시 본다
         if (!HasActiveWiki)
         {
             AddAssistantText(WikiText.L(WikiText.RetryNoWiki));

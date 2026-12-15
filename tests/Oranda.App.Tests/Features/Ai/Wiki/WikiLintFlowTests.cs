@@ -222,6 +222,34 @@ public class WikiLintFlowTests
         Assert.Empty(noEntry.Consent.Asked);
     }
 
+    [Fact]
+    public async Task Lint_uses_the_consented_entry_when_one_folder_has_two_entries()
+    {
+        var rig = Make(mode: WikiMode.Skill);
+        var consented = new AiWikiEntry(Guid.NewGuid(), "반품 · SQL 2", Area.SqlFolder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, "hash");
+        await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki with { Entries = [.. s.Ai.Wiki.Entries, consented] } } }, CancellationToken.None);
+
+        var result = await rig.Flow.RunAsync(Conn, CancellationToken.None);
+
+        Assert.True(result.Ran);
+        Assert.Equal([consented], rig.Consent.Asked); // 확인 전인 앞 항목이 아니라 확인한 항목
+        Assert.Equal(WikiMode.Index, Assert.Single(rig.Runner.Requests).Mode);
+    }
+
+    [Fact]
+    public async Task Lint_does_not_fall_back_to_the_last_area()
+    {
+        // 다른 접속에서 반품에 등록해 마지막 업무만 반품이다(이 접속에 정해 둔 업무 없음): 점검하지 않는다.
+        var rig = Make(area: false);
+        await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki.WithArea(Area) with { LastAreaId = Area.Id } } }, CancellationToken.None);
+
+        var result = await rig.Flow.RunAsync(Conn, CancellationToken.None);
+
+        Assert.False(result.Ran);
+        Assert.Equal(WikiText.L(WikiText.LintNoArea), result.Text);
+        Assert.Empty(rig.Runner.Requests);
+    }
+
     // ---- 대화 창 ----
 
     private static AiChatViewModel Chat(Rig rig)

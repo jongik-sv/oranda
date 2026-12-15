@@ -307,6 +307,14 @@ public sealed record AiWikiSettings
         return areaId is { } wanted ? Areas.FirstOrDefault(a => a.Id == wanted) : null;
     }
 
+    /// <summary>
+    /// 이 접속(null·빈 값 = 접속 없음, 키 <see cref="Guid.Empty"/>)에 사용자가 정해 둔 기본 업무. 접속 칸만 보고 <see cref="LastAreaId"/> 로 대신하지 않는다.
+    /// AI 질문 범위(<see cref="AreasOnFor"/>·질문 범위 계산·칩 메뉴·위키 점검)는 이것을 쓴다: 다른 접속에서 등록한 업무가 이 접속의 질문 범위로 새지 않게.
+    /// 등록할 곳 고르기는 <see cref="AreaFor"/>(마지막 업무로 대신함)를 쓴다. 목록에 없으면 null.
+    /// </summary>
+    public SqlWikiArea? ExplicitAreaFor(Guid? connectionId) =>
+        AreaByConnection.TryGetValue(Key(connectionId), out var areaId) ? Areas.FirstOrDefault(a => a.Id == areaId) : null;
+
     /// <summary>업무 하나를 넣은 사본. 같은 id 는 바꾸고 없으면 붙인다.</summary>
     public AiWikiSettings WithArea(SqlWikiArea area)
     {
@@ -325,24 +333,17 @@ public sealed record AiWikiSettings
         return this with { Areas = list };
     }
 
-    /// <summary>이 접속(빈 값이 아니면)의 업무 칸을 적고, 언제나 마지막 업무를 바꾼 사본.</summary>
-    public AiWikiSettings WithAreaFor(Guid? connectionId, Guid areaId)
-    {
-        if (connectionId is { } id && id != Guid.Empty)
-        {
-            return this with { AreaByConnection = new Dictionary<Guid, Guid>(AreaByConnection) { [id] = areaId }, LastAreaId = areaId };
-        }
-
-        return this with { LastAreaId = areaId };
-    }
+    /// <summary>이 접속의 업무 칸(접속 없음은 키 <see cref="Guid.Empty"/>)을 적고, 언제나 마지막 업무를 바꾼 사본.</summary>
+    public AiWikiSettings WithAreaFor(Guid? connectionId, Guid areaId) =>
+        this with { AreaByConnection = new Dictionary<Guid, Guid>(AreaByConnection) { [Key(connectionId)] = areaId }, LastAreaId = areaId };
 
     /// <summary>
-    /// 이 접속에서 켜진 업무: 기본 업무(<see cref="AreaFor"/>, 있을 때만)를 맨 앞에, 그 뒤 켠 업무를 <see cref="Areas"/> 순서로. 없는 id 는 빼고 중복은 없다.
+    /// 이 접속에서 켜진 업무: 기본 업무(<see cref="ExplicitAreaFor"/>, 있을 때만)를 맨 앞에, 그 뒤 켠 업무를 <see cref="Areas"/> 순서로. 없는 id 는 빼고 중복은 없다.
     /// </summary>
     public IReadOnlyList<SqlWikiArea> AreasOnFor(Guid? connectionId)
     {
         var result = new List<SqlWikiArea>();
-        var primary = AreaFor(connectionId);
+        var primary = ExplicitAreaFor(connectionId);
         if (primary is not null)
         {
             result.Add(primary);
@@ -361,7 +362,7 @@ public sealed record AiWikiSettings
     /// </summary>
     public AiWikiSettings WithAreaOn(Guid? connectionId, Guid areaId, bool on)
     {
-        if (on ? Areas.All(a => a.Id != areaId) : AreaFor(connectionId)?.Id == areaId)
+        if (on ? Areas.All(a => a.Id != areaId) : ExplicitAreaFor(connectionId)?.Id == areaId)
         {
             return this;
         }

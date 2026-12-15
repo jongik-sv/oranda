@@ -178,6 +178,59 @@ public class WikiChipScopeMenuTests
     }
 
     [Fact]
+    public async Task Missing_area_that_is_on_can_be_turned_off()
+    {
+        // 품질은 켜 둔 뒤 폴더가 사라졌다: 「찾을 수 없음」 이지만 켬 자리를 비울 수 있게 누를 수 있다.
+        var rig = Make(w => w.WithAreaOn(Conn, Gone.Id, true));
+        var gone = Area(rig.Vm.BuildWikiMenu(), Gone);
+        Assert.True(gone.IsChecked);
+        Assert.Equal("찾을 수 없음", gone.Hint);
+        Assert.True(gone.IsEnabled);
+
+        await rig.Vm.RunWikiMenuAsync(gone);
+
+        Assert.Equal([Raw], rig.Wiki.AreasOnFor(Conn));
+        var off = Area(rig.Vm.BuildWikiMenu(), Gone);
+        Assert.False(off.IsChecked);
+        Assert.False(off.IsEnabled); // 꺼지면 다시 켤 수 없다(폴더가 없다)
+
+        // 기본 업무는 폴더가 없어도 켜진 채 누를 수 없다.
+        var defaultGone = Area(Make(w => w.WithAreaFor(Conn, Gone.Id)).Vm.BuildWikiMenu(), Gone);
+        Assert.True(defaultGone.IsChecked);
+        Assert.False(defaultGone.IsEnabled);
+    }
+
+    [Fact]
+    public void Default_row_and_my_sql_only_follow_the_connection_area_not_the_last_area()
+    {
+        // 다른 접속에서 설비에 등록해 마지막 업무가 설비가 되었다. 정해 둔 업무가 없는 접속은 「기본」 줄도 「내 SQL 위키만」 도 없다.
+        var other = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var rig = Make(w => w with { LastAreaId = Equip.Id });
+        rig.Vm.ConnectionIdProvider = () => other;
+        rig.Vm.RefreshWiki();
+        var menu = rig.Vm.BuildWikiMenu();
+
+        Assert.DoesNotContain(menu, c => c.Action == WikiMenuAction.AreaToggle && (c.Hint?.StartsWith("기본", StringComparison.Ordinal) ?? false));
+        Assert.True(Area(menu, Equip).IsEnabled);
+        Assert.False(Area(menu, Equip).IsChecked);
+        Assert.False(menu.Single(c => c.Header == "내 SQL 위키만").IsEnabled);
+        Assert.False(new WikiLintFlow(rig.Settings, directoryExists: rig.Folders.Contains).CanRun(rig.Wiki, other));
+    }
+
+    [Fact]
+    public void My_sql_only_picks_the_consented_entry_of_the_area_folder()
+    {
+        // 원자재 SQL 폴더에 위키 항목이 둘(앞 것은 확인 전, 뒤 것은 확인함): 확인한 항목으로 켠다.
+        var consented = RawSql with { Id = Guid.Parse("e0000000-0000-0000-0000-000000000009"), Name = "원자재 · SQL 2", Mode = WikiMode.Index, SkillName = null, ConsentHash = "hash" };
+        var rig = Make(w => w with { Entries = [Team, RawSql, consented] });
+
+        Assert.Equal(consented.Id, rig.Vm.BuildWikiMenu().Single(c => c.Header == "내 SQL 위키만").Id);
+        Assert.Equal(consented, WikiAiGate.EntryFor(rig.Wiki, Raw));
+        Assert.Equal(RawSql, WikiAiGate.EntryFor(rig.Wiki with { Entries = [Team, RawSql, consented with { ConsentHash = null }] }, Raw)); // 둘 다 확인 전이면 첫 것
+        Assert.Null(WikiAiGate.EntryFor(rig.Wiki, Equip));
+    }
+
+    [Fact]
     public void Area_entries_are_not_listed_as_main_wikis()
     {
         var rig = Make();
@@ -283,6 +336,35 @@ public class WikiChipScopeMenuTests
         Assert.Equal("위키: 팀 위키 ▾", plain.Vm.WikiChipText);
         var noArea = plain.Vm.BuildWikiMenu().Single(c => c.Header == "내 SQL 위키만");
         Assert.False(noArea.IsEnabled);
+    }
+
+    [Fact]
+    public void Chip_values_reuse_the_plan_made_at_refresh()
+    {
+        var rig = Make(w => w.WithActive(Conn, Team.Id).WithAreaOn(Conn, Equip.Id, true));
+        var probes = 0;
+        rig.Vm.WikiDirectoryExists = f =>
+        {
+            probes++;
+            return rig.Folders.Contains(f);
+        };
+        rig.Vm.RefreshWiki();
+        var afterRefresh = probes;
+        Assert.True(afterRefresh > 0);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal("위키: 팀 위키 · 업무: 원자재 + 설비 ▾", rig.Vm.WikiChipText);
+            Assert.Equal(Team.Folder, rig.Vm.WikiChipTip);
+            Assert.Equal(Team.Id, rig.Vm.ActiveWiki?.Id);
+            Assert.True(rig.Vm.HasActiveWiki);
+        }
+
+        Assert.Equal(afterRefresh, probes); // 칩 글·툴팁·켜짐은 폴더를 다시 살피지 않는다
+
+        rig.Folders.Remove(Equip.SqlFolder);
+        rig.Vm.RefreshWiki();
+        Assert.Equal("위키: 팀 위키 · 업무: 원자재 ▾", rig.Vm.WikiChipText); // 다시 그리면 새 계산
     }
 
     [Fact]
