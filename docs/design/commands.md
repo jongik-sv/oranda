@@ -602,6 +602,7 @@
 | `oranda.tools.tableSpec` | 테이블 정의서… | - | 전역 | `hasSession` | TSK-13-06 |
 | `oranda.tools.dataCopy` | 데이터 복사… | - | 전역 | 항상 | EXP-04 (`menu:tools/dataCopy@41`, 비모달 창 하나) |
 | `oranda.schema.addToDataCopy` | 데이터 복사에 추가 | - | `schemaFocus` | `schemaNodeSelected && !noImplDataCopy` | EXP-04 (`context:schema/dataCopy@46`) |
+| `oranda.tools.dataCompare` | 데이터 비교… | - | 전역 | `!noImplDataCopy` | idea §2.2 (`menu:tools/dataCopy@42`, 비모달 창 하나, 읽기 전용 비교 + 동기화 스크립트를 새 편집기에. 스키마 브라우저에서 고른 테이블이 있으면 원본으로 채움. 스키마 오른쪽 클릭 메뉴는 R1 데이터베이스 메뉴 폭(PRD 13.5) 때문에 두지 않음) |
 | `oranda.tools.language` | UI 언어 | - | 전역 | 항상 | TSK-10-02 |
 | `oranda.tools.roles` | Role·기능 고르기…(설정 창 「기능」 탭) | - | 전역 | 항상 | TSK-07-04 (ID·제목 TSK-07-01) |
 

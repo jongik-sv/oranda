@@ -1,0 +1,108 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.DataCompare"
+        xmlns:dc="using:Oranda.App.Features.DataCopy"
+        xmlns:sm="using:Oranda.App.Features.SessionMonitor"
+        x:Class="Oranda.App.Features.DataCompare.DataCompareWindow"
+        x:DataType="vm:DataCompareViewModel"
+        Title="데이터 비교"
+        Width="1100" Height="760" MinWidth="820" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <Window.Styles>
+    <Style Selector="TextBlock.error">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+    <Style Selector="TextBlock.warn">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconOrangeBrush}" />
+    </Style>
+    <Style Selector="Grid.form > TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+
+  <!-- ① 원본·대상·조건·키 ② 안내·상태 ③ 건수·갈래 ④ 다른 행 ⑤ 스크립트 옵션 -->
+  <Grid Margin="14" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
+    <Grid Grid.Row="0" Classes="form" ColumnDefinitions="Auto,2*,Auto,*,Auto,2*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+      <TextBlock Grid.Row="0" Grid.Column="0" Text="원본 접속" />
+      <ComboBox Grid.Row="0" Grid.Column="1" x:Name="SourceConnectionBox" ItemsSource="{Binding Connections}" SelectedItem="{Binding SourceConnection}"
+                HorizontalAlignment="Stretch" AutomationProperties.Name="원본 접속">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="dc:ConnectionOption">
+            <TextBlock Text="{Binding Display}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock Grid.Row="0" Grid.Column="2" Text="계정" />
+      <TextBox Grid.Row="0" Grid.Column="3" x:Name="SourceOwnerBox" Text="{Binding SourceOwner}" PlaceholderText="비우면 접속 계정" AutomationProperties.Name="원본 계정" />
+      <TextBlock Grid.Row="0" Grid.Column="4" Text="테이블" />
+      <TextBox Grid.Row="0" Grid.Column="5" x:Name="SourceTableBox" Text="{Binding SourceTable}" PlaceholderText="예: EMP" AutomationProperties.Name="원본 테이블" />
+
+      <TextBlock Grid.Row="1" Grid.Column="0" Text="대상 접속" />
+      <ComboBox Grid.Row="1" Grid.Column="1" x:Name="TargetConnectionBox" ItemsSource="{Binding Connections}" SelectedItem="{Binding TargetConnection}"
+                HorizontalAlignment="Stretch" AutomationProperties.Name="대상 접속">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="dc:ConnectionOption">
+            <TextBlock Text="{Binding Display}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock Grid.Row="1" Grid.Column="2" Text="계정" />
+      <TextBox Grid.Row="1" Grid.Column="3" x:Name="TargetOwnerBox" Text="{Binding TargetOwner}" PlaceholderText="비우면 접속 계정" AutomationProperties.Name="대상 계정" />
+      <TextBlock Grid.Row="1" Grid.Column="4" Text="테이블" />
+      <TextBox Grid.Row="1" Grid.Column="5" x:Name="TargetTableBox" Text="{Binding TargetTable}" PlaceholderText="비우면 원본과 같은 이름" AutomationProperties.Name="대상 테이블" />
+
+      <TextBlock Grid.Row="2" Grid.Column="0" Text="원본 조건" />
+      <TextBox Grid.Row="2" Grid.Column="1" x:Name="SourceWhereBox" Text="{Binding SourceWhere}" PlaceholderText="WHERE 뒤 조건(선택). 예: DEPTNO = 10" AutomationProperties.Name="원본 조건" />
+      <TextBlock Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Text="대상 조건" HorizontalAlignment="Right" />
+      <TextBox Grid.Row="2" Grid.Column="4" Grid.ColumnSpan="2" x:Name="TargetWhereBox" Text="{Binding TargetWhere}" PlaceholderText="WHERE 뒤 조건(선택)" AutomationProperties.Name="대상 조건" />
+
+      <TextBlock Grid.Row="3" Grid.Column="0" Text="비교 키 열" />
+      <TextBox Grid.Row="3" Grid.Column="1" x:Name="KeyColumnsBox" Text="{Binding KeyColumns}" PlaceholderText="비우면 기본 키. 쉼표로 나눔" AutomationProperties.Name="비교 키 열" />
+      <TextBlock Grid.Row="3" Grid.Column="2" Text="행 한도" />
+      <NumericUpDown Grid.Row="3" Grid.Column="3" x:Name="RowCapBox" Minimum="1" Maximum="100000000" Increment="100000" FormatString="N0" Value="{Binding RowCap}"
+                     AutomationProperties.Name="행 한도" ToolTip.Tip="한쪽에서 이보다 많은 행을 읽으면 멈춥니다." />
+      <StackPanel Grid.Row="3" Grid.Column="4" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button x:Name="CompareButton" Content="비교" Classes="accent" IsEnabled="{Binding CanCompare}" />
+        <Button x:Name="StopButton" Content="중지" IsEnabled="{Binding IsBusy}" />
+      </StackPanel>
+    </Grid>
+
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock x:Name="TargetNoteLine" Classes="warn" Text="{Binding TargetNote}" TextWrapping="Wrap" IsVisible="{Binding TargetNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="NotesLine" Classes="hint" Text="{Binding NotesText}" TextWrapping="Wrap" IsVisible="{Binding NotesText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="StatusLine" Text="{Binding StatusText}" Classes.error="{Binding StatusIsError}" TextWrapping="Wrap" AutomationProperties.Name="상태" />
+      <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="4" />
+    </StackPanel>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
+      <TextBlock x:Name="CountsLine" Text="{Binding CountsText}" VerticalAlignment="Center" />
+      <ComboBox x:Name="CategoryBox" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}" IsVisible="{Binding HasResult}" MinWidth="200"
+                AutomationProperties.Name="결과 갈래" />
+    </StackPanel>
+
+    <Border Grid.Row="3" BorderThickness="1" BorderBrush="{DynamicResource OrandaSeparatorBrush}">
+      <!-- 조회 결과와 같은 그리드. 열은 비교한 열이라 결과마다 코드(MonitorGridBinder)가 다시 만든다. 바뀐 칸은 「원본 → 대상」, 주의색. -->
+      <sm:MonitorGrid x:Name="RowGrid" AutomationProperties.Name="다른 행" />
+    </Border>
+
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="스크립트:" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <CheckBox x:Name="InsertBox" Content="원본에만 있는 행 넣기" IsChecked="{Binding IncludeInsert}" Margin="0,0,12,0" />
+        <CheckBox x:Name="UpdateBox" Content="바뀐 행 고치기" IsChecked="{Binding IncludeUpdate}" Margin="0,0,12,0" />
+        <CheckBox x:Name="DeleteBox" Content="대상에만 있는 행 지우기" IsChecked="{Binding IncludeDelete}" Margin="0,0,16,0" />
+        <RadioButton x:Name="MergeRadio" GroupName="ScriptStyle" Content="MERGE" IsChecked="{Binding UseMerge}" Margin="0,0,8,0" />
+        <RadioButton x:Name="PlainRadio" GroupName="ScriptStyle" Content="INSERT·UPDATE" IsChecked="{Binding UsePlainDml}" />
+      </WrapPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="ScriptButton" Content="스크립트를 새 편집기에 열기" IsEnabled="{Binding CanOpenScript}"
+                ToolTip.Tip="대상 접속의 새 SQL 탭에 엽니다. 실행하지 않습니다." />
+        <Button x:Name="CloseButton" Content="닫기" IsCancel="True" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

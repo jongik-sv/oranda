@@ -26,6 +26,7 @@
   "Cmd.oranda.file.newDedicatedSqlEditor": "New SQL Tab (Dedicated Session)",
   "Cmd.oranda.schema.addToDataCopy": "Add to Data Copy",
   "Cmd.oranda.tools.dataCopy": "Data Copy…",
+  "Cmd.oranda.tools.dataCompare": "Data Compare…",
   "ColumnFilter.apply": "Apply",
   "ColumnFilter.clear": "Clear filter",
   "ColumnFilter.clearAll": "Clear all",

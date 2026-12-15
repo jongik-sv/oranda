@@ -172,6 +172,7 @@ public static class CommandGradeTable
         // 도구: 설정·키맵·역할·드라이버 창, 데이터 복사 창, 설정 내보내기(저장 대화상자)
         ["oranda.settings.openDrivers"] = CommandGrade.Now,
         ["oranda.tools.dataCopy"] = CommandGrade.Now,
+        ["oranda.tools.dataCompare"] = CommandGrade.Now, // 창만 연다(비교·스크립트는 사람이 누른다)
         ["oranda.tools.exportSettings"] = CommandGrade.Now,
         ["oranda.tools.keymap"] = CommandGrade.Now,
         ["oranda.tools.language"] = CommandGrade.Now, // 설정 창의 언어 항목을 연다
@@ -626,6 +627,7 @@ public static class CommandGradeTable
 
         "oranda.tableEdit.toggle",
 
+        "oranda.tools.dataCompare",
         "oranda.tools.dataCopy",
         "oranda.tools.exportSettings",
         "oranda.tools.import",
