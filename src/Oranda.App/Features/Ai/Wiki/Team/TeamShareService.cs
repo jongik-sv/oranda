@@ -153,6 +153,9 @@ public sealed class TeamShareService(
             return Refuse(branch, "", WikiText.F(TeamText.BadBranch, branch));
         }
 
+        // 사용 확인 창은 UI 스레드에서 떠야 한다: 아래 await 들이 스레드 풀로 넘어가기 전에(호출한 UI 문맥에서) 먼저 묻는다.
+        var aiFallback = target.Method == TeamShareMethod.AiAdapt ? await AiConsentAsync(target, ct).ConfigureAwait(true) : null;
+
         var root = target.Repo.Root;
         var fetch = await git.FetchAsync(root, ct).ConfigureAwait(false);
         if (!fetch.Ok)
@@ -194,7 +197,7 @@ public sealed class TeamShareService(
                     await RunRegisterAsync(target.Config.RegisterCommand!, area, items, author, worktree, checks, mapping, ct).ConfigureAwait(false);
                     break;
                 case TeamShareMethod.AiAdapt:
-                    var (ran, fallback) = await AdaptAsync(target, area, items, contrib, worktree, ct).ConfigureAwait(false);
+                    var (ran, fallback) = aiFallback is not null ? (false, aiFallback) : await AdaptAsync(area, items, contrib, worktree, ct).ConfigureAwait(false);
                     if (!ran)
                     {
                         checks.Add(new TeamCheck("warn", fallback!, null));
@@ -257,6 +260,12 @@ public sealed class TeamShareService(
         {
             await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
             return Refuse(name, "", WikiText.F(TeamText.PrepareFailed, ex.Message));
+        }
+        catch (Exception)
+        {
+            // 뜻밖의 예외도 worktree·브랜치를 남기지 않는다(다음 시도가 조용히 -2 가 되지 않게).
+            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            throw;
         }
     }
 
@@ -610,22 +619,44 @@ public sealed class TeamShareService(
     // ---------- AI 맞춤 ----------
 
     /// <summary>
-    /// AI 로 팀 형식에 맞춘다. 돌리지 못했으면 (false, 경고 글): 전역 AI 차단·사용 확인 받은 항목 없음, 사용 확인 거절, 실패·시간 초과(<see cref="TeamText.AiFailed"/>).
-    /// 개인 쿼리 파일은 첨부 파일로 보낸다(실행기가 위키 폴더 밖 임시 폴더에 쓴다): 개인 위키 폴더를 AI 에게 열지 않는다.
+    /// AI 맞춤 전 확인. 쓸 수 있고 사용 확인을 받았으면 null, 아니면 그대로 복사로 갈 경고 글: 전역 AI 차단·사용 확인 받은 항목 없음(<see cref="TeamText.AiUnavailable"/>),
+    /// 확인 거절·확인 창 실패(<see cref="TeamText.AiConsentRefused"/>). 확인 창을 띄울 수 있어 UI 문맥을 지킨다(<c>ConfigureAwait(true)</c>).
     /// </summary>
-    private async Task<(bool Ran, string? Fallback)> AdaptAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string contrib, string worktree, CancellationToken ct)
+    private async Task<string?> AiConsentAsync(TeamShareTarget target, CancellationToken ct)
     {
         var entry = TeamEntry(target.RepoFolder, target.Repo.Root);
         if (WikiAttachFlow.BlockedReason(settings.Current.Ai, "") is not null || entry is null)
         {
-            return (false, WikiText.L(TeamText.AiUnavailable));
+            return WikiText.L(TeamText.AiUnavailable);
         }
 
-        if (consent is null || !await consent.EnsureConsentAsync(entry, ct).ConfigureAwait(false))
+        if (consent is null)
         {
-            return (false, WikiText.L(TeamText.AiConsentRefused));
+            return WikiText.L(TeamText.AiConsentRefused);
         }
 
+        try
+        {
+            return await consent.EnsureConsentAsync(entry, ct).ConfigureAwait(true) ? null : WikiText.L(TeamText.AiConsentRefused);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // 확인 창이 어떻게 실패하든 AI 를 돌리지 않고 그대로 복사로 이어 간다.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return WikiText.L(TeamText.AiConsentRefused);
+        }
+    }
+
+    /// <summary>
+    /// AI 로 팀 형식에 맞춘다(사용 확인은 <see cref="AiConsentAsync"/> 가 먼저 받았다). 실패·시간 초과면 (false, <see cref="TeamText.AiFailed"/>).
+    /// 개인 쿼리 파일은 첨부 파일로 보낸다(실행기가 위키 폴더 밖 임시 폴더에 쓴다): 개인 위키 폴더를 AI 에게 열지 않는다.
+    /// </summary>
+    private async Task<(bool Ran, string? Fallback)> AdaptAsync(SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string contrib, string worktree, CancellationToken ct)
+    {
         var files = new List<AiFileAttachment>();
         foreach (var item in items)
         {

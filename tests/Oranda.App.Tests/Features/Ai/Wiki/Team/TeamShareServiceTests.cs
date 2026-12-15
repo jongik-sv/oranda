@@ -144,9 +144,12 @@ public sealed class TeamShareServiceTests : IDisposable
     {
         public List<AiWikiEntry> Asked { get; } = [];
 
+        public Action? OnAsk { get; set; }
+
         public Task<bool> EnsureConsentAsync(AiWikiEntry entry, CancellationToken ct)
         {
             Asked.Add(entry);
+            OnAsk?.Invoke();
             return Task.FromResult(allow);
         }
     }
@@ -551,6 +554,19 @@ public sealed class TeamShareServiceTests : IDisposable
         Assert.Single(rig.Consent.Asked);
         Assert.True(plan.CanPush, plan.Refusal);
         Assert.Equal([("queries/m26/monthly-returns.md", "contrib/tester/returns-by-plant.md")], plan.Mapping);
+    }
+
+    [Fact]
+    public async Task Ai_adapt_asks_consent_before_any_git_work()
+    {
+        var rig = Make();
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        int? gitCallsAtAsk = null;
+        rig.Consent.OnAsk = () => gitCallsAtAsk = rig.Git.Calls.Count;
+
+        await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.Equal(0, gitCallsAtAsk); // 확인 창은 UI 문맥에서, fetch(스레드 풀로 넘어가는 첫 await) 전에 뜬다
     }
 
     [Fact]
