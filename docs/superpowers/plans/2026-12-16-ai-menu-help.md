@@ -185,6 +185,7 @@ public sealed partial class AssistantCommandCard : ObservableObject { /* Title, 
 - 등급은 설계 3.2 표 그대로. 모르는 id 는 `UserOnly`.
 - `run_menu_command`: 없는 id → `command_not_found`. `UserOnly` → `command_denied` 와 메뉴 경로·단축키를 글에 넣는다. 활성 조건 거짓 → `command_disabled` 와 `MenuVisibility.Reason` 글. `Confirm` → 카드를 넣고 `{status:"needs_user"}`. 카드를 넣을 대화가 없으면 실행하지 않고 실패. `Now` → `AgentCommandRunner` 로 실행하고 `{status:"done", title, menu_path}`.
 - 도구 창: `oranda.panel.*` 가운데 종류가 `Tool` 이고 지금 **보기 > 도구 창** 메뉴에 있는 것은 `Now` 다. `run_menu_command` 는 `Docking.ShowTool(id)` 로 열기만 하고(이미 열려 있으면 앞으로), 닫지 않는다. 메뉴에 없는 창은 `command_not_found`.
+- 켜고 끄는 명령은 결과에 `state`(`on`·`off`·`unknown`)를 넣는다. 실행 뒤 상태를 앱에서 읽을 수 있는 것(DBMS_OUTPUT, 빈 줄 나누기, 자동 새로 고침, 빠른 필터 등)은 그 값을, 못 읽는 것은 `unknown`. 이미 원하는 상태인지 AI 가 알 수 있게 Task 6 의 검색 결과에도 같은 `state` 를 싣는다: `public static string? AssistantToggleStates.Read(string id, IServiceProvider services)`(켜고 끄는 명령이 아니면 null).
 - 쓸 수 있는지 = `CanExecute`(Enablement) 그리고 `MenuVisibility.InScope(When, keys)`. 뒤의 것이 거짓이면 `command_disabled` 와 「이 명령이 쓰이는 탭(예: SQL 편집기)이 열려 있지 않습니다」 같은 까닭. 카드의 「실행」도 같은 검사를 한다.
 - `AgentCommandRunner.Check` 는 외부 표로 거부하므로 앱 안 등급이 다른 명령에는 그대로 못 쓴다. 등급을 정하는 함수를 생성자 선택 인자로 받게 하고, 기본은 지금 동작 그대로 둔다.
 - 별칭은 레지스트리로 정식 id 로 푼 뒤 등급을 본다.
@@ -219,7 +220,7 @@ public static class SettingCatalog { public static IReadOnlyList<SettingEntry> A
 public static class SettingValueParser { public static bool TryParse(SettingEntry entry, string? text, out object? value, out string error); public static string Show(SettingEntry entry, object? value); }
 ```
 
-- 항목과 등급은 설계 3.4 표. 키는 `settings.json` 경로와 같다(`ui.theme`, `editor.fontSize`, `grid.pageSize`, `execution.autoCommit`, `rollback.retentionDays` …). 화면 글자 배율은 퍼센트(80~250)로 주고받는다.
+- 항목과 등급은 설계 3.4 표. 키는 `settings.json` 경로와 같다(`ui.theme`, `editor.fontSize`, `grid.pageSize`, `history.maxAgeDays`, `rollback.retentionDays` …). 화면 글자 배율은 퍼센트(80~250)로 주고받는다.
 - 범위는 `SettingsWindow.axaml` 의 `Minimum`·`Maximum` 과 같고, 저장할 때의 자르기(`SaveCoreAsync`)와 같은 값이 된다.
 - 켬/끔은 `true/false/on/off/켬/끔/켜기/끄기` 를 읽는다. 글꼴은 설치된 글꼴인지 보지 않고 받되 빈 글·`기본` 은 null.
 
