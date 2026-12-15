@@ -95,6 +95,19 @@ public sealed class WikiAreasTests : IDisposable
     }
 
     [Fact]
+    public async Task Change_home_rejects_a_home_another_area_uses()
+    {
+        var rig = Make();
+        rig.Vm.SelectedArea = rig.Vm.Areas.Single(a => a.Id == rig.Gone.Id);
+        rig.Vm.PickHome = _ => Task.FromResult<string?>(rig.Ready.Home);
+
+        await rig.Vm.ChangeHomeCommand.ExecuteAsync(null);
+
+        Assert.Equal("다른 업무가 이미 이 홈을 씁니다", rig.Vm.Notice);
+        Assert.Equal(rig.Gone.Home, rig.Settings.Current.Ai.Wiki.Areas.Single(a => a.Id == rig.Gone.Id).Home);
+    }
+
+    [Fact]
     public async Task Change_home_moves_the_wiki_entry_folder_and_clears_consent()
     {
         var rig = Make();

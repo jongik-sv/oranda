@@ -23,6 +23,7 @@ internal static class WikiAreasText
     public const string NoSqlAtHome = "그 폴더에 SQL 위키가 없습니다";
     public const string ConfirmRemoveArea = "업무 「{0}」 을(를) 목록에서 뺄까요? 파일은 지우지 않습니다.";
     public const string ConfirmRemoveReference = "참고 위키 「{0}」 을(를) 목록에서 뺄까요? 파일은 지우지 않습니다.";
+    public const string HomeInUse = "다른 업무가 이미 이 홈을 씁니다";
     public const string OpenFailed = "폴더를 열 수 없습니다.";
     public const string HomeChanged = "업무 「{0}」 의 홈을 바꿨습니다.";
     public const string Renamed = "이름을 「{0}」 (으)로 바꿨습니다.";
@@ -197,6 +198,13 @@ public sealed partial class WikiAreasViewModel : ObservableObject
         if (SqlWikiLayout.Probe(home) != SqlWikiHomeState.Ready)
         {
             Notice = WikiText.L(WikiAreasText.NoSqlAtHome);
+            return;
+        }
+
+        var newSql = Path.Combine(home, SqlWikiLayout.FolderName);
+        if (Wiki.Areas.Any(a => a.Id != area.Id && WikiNames.SameFolder(a.SqlFolder, newSql)))
+        {
+            Notice = WikiText.L(WikiAreasText.HomeInUse);
             return;
         }
 

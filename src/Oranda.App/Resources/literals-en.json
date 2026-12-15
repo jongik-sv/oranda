@@ -2773,5 +2773,6 @@
   "업무 「{0}」 의 홈을 바꿨습니다.": "Changed the home of area \"{0}\".",
   "이름을 「{0}」 (으)로 바꿨습니다.": "Renamed to \"{0}\".",
   "「{0}」 을(를) 목록에서 뺐습니다. 파일은 그대로 있습니다.": "Removed \"{0}\" from the list. Files are untouched.",
-  "새 업무 홈 폴더": "New area home folder"
+  "새 업무 홈 폴더": "New area home folder",
+  "다른 업무가 이미 이 홈을 씁니다": "Another area already uses this home"
 }
