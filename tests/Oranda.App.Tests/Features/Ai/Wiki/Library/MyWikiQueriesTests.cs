@@ -555,8 +555,10 @@ public sealed class MyWikiQueriesTests : IDisposable
         Assert.Equal("불러오는 중…", vm.CountsText);
         Assert.Empty(vm.Queries);
         Assert.False(vm.RefreshCommand.CanExecute(null));
+        Assert.False(vm.OpenFolderCommand.CanExecute(null)); // 폴더가 있는지 아직 모른다
 
         await vm.LoadTask;
+        Assert.True(vm.OpenFolderCommand.CanExecute(null));
         Assert.False(vm.IsLoading);
         Assert.Equal("쿼리 5 · 위키 페이지 2", vm.CountsText);
         Assert.Equal(5, vm.Queries.Count);

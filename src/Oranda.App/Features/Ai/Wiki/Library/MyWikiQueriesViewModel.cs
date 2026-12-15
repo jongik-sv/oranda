@@ -510,7 +510,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CountsText), nameof(IsWorking), nameof(CanOpenMoveMenu))]
     [NotifyCanExecuteChangedFor(nameof(MarkReviewedCommand), nameof(ReIngestCommand), nameof(MoveCommand), nameof(DeleteCommand), nameof(ShareCommand),
-        nameof(RefreshMergedCommand), nameof(RefreshCommand))]
+        nameof(RefreshMergedCommand), nameof(RefreshCommand), nameof(OpenFolderCommand))]
     private bool _isLoading;
 
     /// <summary>상태줄 오른쪽: 읽는 중이면 「불러오는 중…」, 아니면 「쿼리 N · 위키 페이지 M」.</summary>
@@ -871,7 +871,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         if (!open(folder)) StatusText = WikiText.F(LibraryText.OpenFailed, folder);
     }
 
-    private bool CanOpenFolder() => ReadyArea is not null;
+    private bool CanOpenFolder() => !IsLoading && ReadyArea is not null; // 첫 읽기 전에는 업무 폴더가 있는지 모른다
 
     [RelayCommand(CanExecute = nameof(CanAutoRegister))]
     private Task AutoRegisterAsync() => OpenAutoRegister?.Invoke() ?? Task.CompletedTask;
