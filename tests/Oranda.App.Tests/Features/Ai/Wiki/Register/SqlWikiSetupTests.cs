@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Shell.Settings;
@@ -279,6 +280,7 @@ public sealed class SqlWikiSetupTests : IDisposable
         Assert.Equal("mat", vm.Result.Area.Name); // oranda-wiki.json 의 area
         Assert.Empty(vm.Result.Created);
         Assert.Equal(before, CountFiles(home));
+        Assert.Empty(rig.Git.Inits); // 있는 위키를 그대로 연결하면 git 도 건드리지 않는다
     }
 
     [Fact]
@@ -307,6 +309,35 @@ public sealed class SqlWikiSetupTests : IDisposable
         Assert.True(File.Exists(Path.Combine(sql, SqlWikiLayout.ConfigFile)));
         Assert.Equal("tibero", SqlWikiConfig.Read(File.ReadAllText(Path.Combine(sql, SqlWikiLayout.ConfigFile)))!.Db);
         Assert.Equal(SqlWikiHomeState.Ready, SqlWikiLayout.Probe(home));
+    }
+
+    [Fact]
+    public async Task Connect_partial_wiki_in_index_mode_is_not_pre_consented()
+    {
+        var rig = Make();
+        var home = Path.Combine(_root, "mat");
+        var sql = Path.Combine(home, SqlWikiLayout.FolderName);
+        Directory.CreateDirectory(sql);
+        File.WriteAllText(Path.Combine(sql, "CLAUDE.md"), "# 내 규칙\n");
+        rig.Folders.Folder = home;
+        rig.Dialogs.Drive = async vm =>
+        {
+            vm.Mode = SqlWikiSetupMode.Connect;
+            await vm.BrowseConnectCommand.ExecuteAsync(null);
+            await vm.NextCommand.ExecuteAsync(null);
+            vm.QuestionMode = WikiMode.Index;
+            await vm.FinishCommand.ExecuteAsync(null);
+            Assert.False(vm.Result!.Consented);
+        };
+
+        await rig.Flow.EnsureAreaAsync(Conn, "DEV", "oracle", CancellationToken.None);
+
+        var entry = Assert.Single(rig.Wiki.Entries);
+        Assert.Equal(WikiMode.Index, entry.Mode);
+        Assert.Null(entry.ConsentHash);
+        var attach = new WikiAttachFlow(new WikiFolderScanner(), rig.Settings, rig.Folders);
+        Assert.False(await attach.EnsureConsentAsync(entry, CancellationToken.None)); // 가짜 확인 창이 거절한다
+        Assert.Equal(1, rig.Folders.Confirms);
     }
 
     [Fact]
@@ -349,6 +380,8 @@ public sealed class SqlWikiSetupTests : IDisposable
             Assert.NotNull(dialog.FindControl<Control>(name));
         }
 
+        Assert.Equal("Claude Code", dialog.FindControl<TextBlock>("AgentText")!.Text); // 실행 AI 는 고르지 않는다
+        Assert.Empty(dialog.GetLogicalDescendants().OfType<RadioButton>().Where(r => Equals(r.Content, "Codex")));
         Assert.True(dialog.FindControl<Control>("NextButton")!.IsVisible);
         Assert.False(dialog.FindControl<Control>("RulesBox")!.IsEffectivelyVisible);
 

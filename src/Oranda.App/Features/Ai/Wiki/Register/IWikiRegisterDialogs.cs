@@ -25,8 +25,8 @@ public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionN
 /// <param name="Created">새로 만든 파일(SQL 위키 폴더 기준 상대 경로, <c>/</c> 구분). 연결만 했으면 빈 목록.</param>
 /// <param name="QuestionMode">위키 질문 방식(2쪽). 연결만 했으면 ① 스킬.</param>
 /// <param name="Consented">
-/// 고른 방식의 실행 파일(① <c>.claude/skills/sql/SKILL.md</c>)을 이 창이 만들었다. 만든 사람이 사용자이므로 위키 항목을 확인한 것으로 저장한다.
-/// 이미 있던 위키를 연결했으면 false(첫 질문 때 확인 창이 뜬다).
+/// 새로 만들었거나, ① 스킬이고 그 실행 파일(<c>.claude/skills/sql/SKILL.md</c>)을 이번에 이 창이 썼다. 만든 사람이 사용자이므로 위키 항목을 확인한 것으로 저장한다.
+/// 있던 위키를 연결했으면(빠진 설정만 만든 ② index.md 포함) false(첫 질문 때 확인 창이 뜬다).
 /// </param>
 public sealed record SqlWikiSetupResult(
     SqlWikiArea Area, bool DefaultForConnection, IReadOnlyList<string> Created, WikiMode QuestionMode = WikiMode.Skill, bool Consented = false);

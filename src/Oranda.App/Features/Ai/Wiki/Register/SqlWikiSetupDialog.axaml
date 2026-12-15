@@ -66,10 +66,7 @@
       <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
         <TextBlock Grid.Row="0" Text="실행 AI" VerticalAlignment="Top" Margin="0,6,0,0" />
         <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
-          <StackPanel Orientation="Horizontal" Spacing="16">
-            <RadioButton x:Name="ClaudeAgentRadio" GroupName="SqlWikiAgent" Content="Claude Code" IsChecked="{Binding IsClaudeAgent, Mode=TwoWay}" />
-            <RadioButton x:Name="CodexAgentRadio" GroupName="SqlWikiAgent" Content="Codex" IsChecked="{Binding IsCodexAgent, Mode=TwoWay}" />
-          </StackPanel>
+          <TextBlock x:Name="AgentText" Text="Claude Code" Margin="0,6,0,0" />
           <TextBlock Text="스킬은 두 AI 용으로 다 만듭니다." Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
         </StackPanel>
 

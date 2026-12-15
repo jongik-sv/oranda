@@ -197,23 +197,6 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
 
     // ---- 2쪽 ---------------------------------------------------------------------------------
 
-    /// <summary>실행 AI(기본 Claude Code). 스킬은 두 AI 용으로 다 만든다.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsClaudeAgent), nameof(IsCodexAgent))]
-    private WikiAgentKind _agent = WikiAgentKind.ClaudeCode;
-
-    public bool IsClaudeAgent
-    {
-        get => Agent == WikiAgentKind.ClaudeCode;
-        set { if (value) Agent = WikiAgentKind.ClaudeCode; }
-    }
-
-    public bool IsCodexAgent
-    {
-        get => Agent == WikiAgentKind.Codex;
-        set { if (value) Agent = WikiAgentKind.Codex; }
-    }
-
     /// <summary>질문 방식(기본 ① 스킬).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSkillMode), nameof(IsIndexMode))]
@@ -463,7 +446,8 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             return;
         }
 
-        if (!Directory.Exists(Path.Combine(sql, ".git")) && !File.Exists(Path.Combine(sql, ".git")))
+        // 있는 위키를 그대로 연결할 때는 손대지 않는다: git 은 만들기·빠진 설정 만들기 뒤에만 시작한다.
+        if (!ready && !Directory.Exists(Path.Combine(sql, ".git")) && !File.Exists(Path.Combine(sql, ".git")))
         {
             var outcome = await _git.InitAsync(sql, CancellationToken.None).ConfigureAwait(true);
             if (!outcome.Ok)
@@ -472,8 +456,10 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             }
         }
 
-        // 만든 사람이 사용자다: 고른 방식의 실행 파일을 이 창이 만들었으면 확인한 것으로 저장한다.
-        var consented = !ready && (QuestionMode == WikiMode.Index || created.Contains(".claude/skills/sql/SKILL.md", StringComparer.Ordinal));
+        // 만든 사람이 사용자다: 새로 만들었거나, ① 스킬이고 그 SKILL.md 를 이번에 이 창이 썼을 때만 확인한 것으로 저장한다.
+        // 빠진 설정만 만든 연결의 ② index.md 는 Oranda 가 만든 위키가 아니므로 첫 질문 때 확인 창을 띄운다.
+        var consented = !connecting
+            || (QuestionMode == WikiMode.Skill && created.Contains(".claude/skills/sql/SKILL.md", StringComparer.Ordinal));
         Result = new SqlWikiSetupResult(area, DefaultForConnection, created, QuestionMode, consented);
         if (!HasWarning)
         {
@@ -561,7 +547,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
     private SqlWikiSetup BuildSetup() => new(
         ResolveAreaName(),
         Mode == SqlWikiSetupMode.Connect && ConnectFolder is { } connect ? connect : Home,
-        Agent,
+        WikiAgentKind.ClaudeCode, // 실행 AI 는 늘 Claude Code(지금 위키 실행은 Codex 스킬을 고를 수 없다, 조정 결정 2026-12-15). 스킬은 두 AI 용으로 다 만든다.
         QuestionMode,
         Db,
         SplitModules(ModulesText),
