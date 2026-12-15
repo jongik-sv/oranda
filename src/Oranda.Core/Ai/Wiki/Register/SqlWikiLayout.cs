@@ -1,8 +1,64 @@
 namespace Oranda.Core.Ai.Wiki.Register;
 
+/// <summary>업무 홈의 개인 위키 상태.</summary>
+public enum SqlWikiHomeState
+{
+    /// <summary>홈 폴더가 없거나 접근할 수 없다.</summary>
+    Missing,
+
+    /// <summary>홈은 있으나 <c>SQL</c> 폴더가 없다.</summary>
+    NoSqlWiki,
+
+    /// <summary><c>SQL</c> 폴더는 있으나 <c>oranda-wiki.json</c> 이 없다.</summary>
+    Partial,
+
+    /// <summary>쓸 수 있다.</summary>
+    Ready,
+}
+
 /// <summary>개인 SQL 위키의 폴더 배치.</summary>
 public static class SqlWikiLayout
 {
     /// <summary>업무 홈 아래 개인 위키 폴더 이름.</summary>
     public const string FolderName = "SQL";
+
+    /// <summary>위키 설정 파일 이름.</summary>
+    public const string ConfigFile = "oranda-wiki.json";
+
+    /// <summary>등록 쿼리 폴더.</summary>
+    public const string QueriesFolder = "queries";
+
+    /// <summary>개념 폴더.</summary>
+    public const string ConceptsFolder = "concepts";
+
+    /// <summary>테이블 폴더.</summary>
+    public const string TablesFolder = "tables";
+
+    /// <summary>색인 파일.</summary>
+    public const string IndexFile = "index.md";
+
+    /// <summary>기록 파일.</summary>
+    public const string LogFile = "log.md";
+
+    /// <summary>모듈을 정하지 않았을 때 쓰는 이름.</summary>
+    public const string DefaultModule = "common";
+
+    /// <summary><c>queries/&lt;모듈&gt;/&lt;파일&gt;</c> 상대 경로(구분자는 항상 <c>/</c>).</summary>
+    public static string QueryRelativePath(string module, string fileName) => $"{QueriesFolder}/{module}/{fileName}";
+
+    /// <summary>홈 폴더 상태를 살핀다. 접근 예외는 <see cref="SqlWikiHomeState.Missing"/>.</summary>
+    public static SqlWikiHomeState Probe(string home)
+    {
+        try
+        {
+            if (!Directory.Exists(home)) return SqlWikiHomeState.Missing;
+            var sql = Path.Combine(home, FolderName);
+            if (!Directory.Exists(sql)) return SqlWikiHomeState.NoSqlWiki;
+            return File.Exists(Path.Combine(sql, ConfigFile)) ? SqlWikiHomeState.Ready : SqlWikiHomeState.Partial;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return SqlWikiHomeState.Missing;
+        }
+    }
 }

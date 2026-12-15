@@ -1,0 +1,109 @@
+using Oranda.Core.Ai.Wiki.Register;
+
+namespace Oranda.Core.Tests.Ai.Wiki.Register;
+
+/// <summary>등록 파일(앞머리 + 본문) 읽기·쓰기.</summary>
+public class QueryDocumentTests
+{
+    private static QueryDocument Sample() => new(
+        "지난달 공장별 반품 건수", "반품 확정(STS='C')만 센다. 취소 건 제외.", "m26",
+        ["TB_RTN_HDR", "TB_PLANT"], [new QueryBind("FROM_DT", "DATE"), new QueryBind("TO_DT", "DATE")],
+        [], "홍길동", new DateOnly(2026, 12, 15), "editor", "oracle", QueryStatus.Personal,
+        "SELECT *\n  FROM TB_RTN_HDR\n WHERE RTN_DT BETWEEN :FROM_DT AND :TO_DT");
+
+    [Fact]
+    public void Write_matches_spec_example()
+    {
+        var expected = string.Join("\n",
+            "---",
+            "question: 지난달 공장별 반품 건수",
+            "module: m26",
+            "tables: [TB_RTN_HDR, TB_PLANT]",
+            "binds:",
+            "  - { name: FROM_DT, type: DATE }",
+            "  - { name: TO_DT, type: DATE }",
+            "author: 홍길동",
+            "created: 2026-12-15",
+            "source: editor",
+            "db: oracle",
+            "status: personal",
+            "---",
+            "",
+            "# 지난달 공장별 반품 건수",
+            "",
+            "반품 확정(STS='C')만 센다. 취소 건 제외.",
+            "",
+            "```sql",
+            "SELECT *",
+            "  FROM TB_RTN_HDR",
+            " WHERE RTN_DT BETWEEN :FROM_DT AND :TO_DT",
+            "```",
+            "");
+        Assert.Equal(expected, QueryDocumentFormat.Write(Sample()));
+    }
+
+    [Fact]
+    public void Write_quotes_yaml_specials()
+    {
+        var text = QueryDocumentFormat.Write(Sample() with { Question = "a: b #c" });
+        Assert.Contains("question: \"a: b #c\"\n", text);
+        text = QueryDocumentFormat.Write(Sample() with { Question = "say \"hi\"" });
+        Assert.Contains("question: \"say \\\"hi\\\"\"\n", text);
+    }
+
+    [Fact]
+    public void Write_adds_concept_links()
+    {
+        var text = QueryDocumentFormat.Write(Sample() with { Concepts = ["미출하", "월말 마감"] });
+        Assert.Contains("concepts: [미출하, 월말 마감]\n", text);
+        Assert.Contains("관련: [[미출하]] · [[월말 마감]]", text);
+        Assert.DoesNotContain("concepts:", QueryDocumentFormat.Write(Sample()));
+    }
+
+    [Fact]
+    public void Read_round_trips()
+    {
+        AssertSame(Sample(), QueryDocumentFormat.Read(QueryDocumentFormat.Write(Sample())));
+        var tricky = Sample() with
+        {
+            Question = "a: b #c \"q\" [x], y", Description = null, Concepts = ["미출하", "a, b"],
+            Tables = [], Binds = [], Status = QueryStatus.PendingReview, Source = "wiki", Db = "tibero",
+        };
+        AssertSame(tricky, QueryDocumentFormat.Read(QueryDocumentFormat.Write(tricky)));
+        var withDesc = Sample() with { Concepts = ["미출하"] };
+        AssertSame(withDesc, QueryDocumentFormat.Read(QueryDocumentFormat.Write(withDesc)));
+    }
+
+    private static void AssertSame(QueryDocument e, QueryDocument? a)
+    {
+        Assert.NotNull(a);
+        Assert.Equal(e.Question, a.Question);
+        Assert.Equal(e.Description, a.Description);
+        Assert.Equal(e.Module, a.Module);
+        Assert.True(e.Tables.SequenceEqual(a.Tables));
+        Assert.True(e.Binds.SequenceEqual(a.Binds));
+        Assert.True(e.Concepts.SequenceEqual(a.Concepts));
+        Assert.Equal(e.Author, a.Author);
+        Assert.Equal(e.Created, a.Created);
+        Assert.Equal(e.Source, a.Source);
+        Assert.Equal(e.Db, a.Db);
+        Assert.Equal(e.Status, a.Status);
+        Assert.Equal(e.Sql, a.Sql);
+    }
+
+    [Fact]
+    public void Read_returns_null_without_frontmatter_or_sql()
+    {
+        Assert.Null(QueryDocumentFormat.Read("# 제목\n\n```sql\nSELECT 1\n```\n"));
+        Assert.Null(QueryDocumentFormat.Read("---\nquestion: x\nmodule: m\n---\n\n# x\n"));
+        Assert.Null(QueryDocumentFormat.Read(""));
+    }
+
+    [Fact]
+    public void SqlKey_ignores_spacing_and_case_outside_quotes()
+    {
+        var a = QueryDocumentFormat.SqlKey("select a\n from t where x='Ab';");
+        Assert.Equal(a, QueryDocumentFormat.SqlKey("SELECT A FROM T WHERE X='Ab'"));
+        Assert.NotEqual(a, QueryDocumentFormat.SqlKey("SELECT A FROM T WHERE X='ab'"));
+    }
+}
