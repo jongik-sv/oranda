@@ -73,4 +73,59 @@ public class WikiCliArgumentsTests
 
         Assert.DoesNotContain("--resume", arguments);
     }
+
+    [Fact]
+    public void Skill_and_index_arguments_unchanged()
+    {
+        // Task 6 이전 Build 출력(글자 그대로).
+        Assert.Equal(
+            [
+                "-p", "--setting-sources", "project", "--mcp-config", "run/mcp.json", "--strict-mcp-config",
+                "--tools", "Read,Grep,Glob,Bash,Write", "--allowedTools", "Read,Grep,Glob,Bash,Write",
+                "--output-format", "stream-json", "--input-format", "stream-json", "--verbose",
+                "--disallowedTools", "WebFetch", "WebSearch",
+            ],
+            WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Skill, Profile: WikiToolProfile.FromMode)));
+        Assert.Equal(
+            [
+                "-p", "--setting-sources", "project", "--mcp-config", "run/mcp.json", "--strict-mcp-config",
+                "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
+                "--output-format", "stream-json", "--input-format", "stream-json", "--verbose",
+                "--disallowedTools", "Bash", "Write", "Edit", "WebFetch", "WebSearch",
+            ],
+            WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Index)));
+    }
+
+    [Fact]
+    public void Ingest_profile_tools()
+    {
+        var arguments = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Index, Profile: WikiToolProfile.Ingest)).ToList();
+
+        Assert.Equal("Read,Grep,Glob,Edit,Write", arguments[arguments.IndexOf("--tools") + 1]);
+        Assert.Equal("Read,Grep,Glob,Edit,Write", arguments[arguments.IndexOf("--allowedTools") + 1]);
+        Assert.Equal(["--disallowedTools", "Bash", "WebFetch", "WebSearch"], arguments.SkipWhile(a => a != "--disallowedTools"));
+    }
+
+    [Fact]
+    public void ReadOnly_profile_tools()
+    {
+        var arguments = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", WikiMode.Skill, Profile: WikiToolProfile.ReadOnly)).ToList();
+
+        Assert.Equal("Read,Grep,Glob", arguments[arguments.IndexOf("--tools") + 1]);
+        var disallowed = arguments.SkipWhile(a => a != "--disallowedTools").ToList();
+        Assert.Contains("Write", disallowed);
+        Assert.Contains("Edit", disallowed);
+        Assert.Contains("Bash", disallowed);
+    }
+
+    [Fact]
+    public void Read_directories_add_dirs_before_disallowed()
+    {
+        var arguments = WikiCliArguments.Build(new WikiCliInvocation(
+            "run/mcp.json", WikiMode.Index, AddDirectory: "run/files", Profile: WikiToolProfile.ReadOnly, ReadDirectories: ["/w/team", "/w/my ref/한글"])).ToList();
+
+        var first = arguments.IndexOf("--add-dir");
+        Assert.Equal(["--add-dir", "run/files", "--add-dir", "/w/team", "--add-dir", "/w/my ref/한글"], arguments.Skip(first).Take(6));
+        Assert.True(arguments.LastIndexOf("--add-dir") < arguments.IndexOf("--disallowedTools"));
+    }
 }

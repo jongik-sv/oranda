@@ -10,7 +10,9 @@ namespace Oranda.Platform.Ai.Wiki;
 /// <param name="Effort">추론 노력. null 이나 모르는 값이면 claude 기본값.</param>
 /// <param name="ResumeId">되묻기에 답해 이어 실행할 세션 id. 새 실행이면 null.</param>
 /// <param name="AddDirectory">첨부 파일을 쓴 이 실행 전용 폴더(<c>--add-dir</c>, 사용자 요청 2026-12-11). 첨부가 없으면 null.</param>
-internal sealed record WikiCliInvocation(string McpConfigPath, WikiMode Mode, string? Model = null, string? Effort = null, string? ResumeId = null, string? AddDirectory = null);
+/// <param name="Profile">도구 묶음. <see cref="WikiToolProfile.FromMode"/> 면 방식이 정한다.</param>
+/// <param name="ReadDirectories">읽기용으로 더 여는 폴더들(폴더마다 <c>--add-dir</c> 한 쌍). 없으면 null.</param>
+internal sealed record WikiCliInvocation(string McpConfigPath, WikiMode Mode, string? Model = null, string? Effort = null, string? ResumeId = null, string? AddDirectory = null, WikiToolProfile Profile = WikiToolProfile.FromMode, IReadOnlyList<string>? ReadDirectories = null);
 
 /// <summary>
 /// 위키 실행의 claude -p 인자 목록(설계 2026-12-10-llm-wiki-connection §3·§6·§8, 2026-12-10 실측 탐침으로 확인한 조합).
@@ -27,18 +29,39 @@ internal static class WikiCliArguments
 
     private static readonly IReadOnlyList<string> SkillDisallowed = ["WebFetch", "WebSearch"];
 
+    /// <summary>넣기(ingest): 위키 글을 고친다. 셸·웹은 막는다.</summary>
+    internal static readonly IReadOnlyList<string> IngestTools = ["Read", "Grep", "Glob", "Edit", "Write"];
+
+    private static readonly IReadOnlyList<string> IngestDisallowed = ["Bash", "WebFetch", "WebSearch"];
+
     private static readonly IReadOnlyList<string> IndexDisallowed = ["Bash", "Write", "Edit", "WebFetch", "WebSearch"];
 
     /// <summary>방식이 켜는 도구. 인자(<c>--tools</c>·<c>--allowedTools</c>)와 시작 검증·도중 감시가 모두 이 목록 하나를 쓴다.</summary>
-    public static IReadOnlyList<string> ToolsFor(WikiMode mode) => mode == WikiMode.Skill ? SkillTools : IndexTools;
+    public static IReadOnlyList<string> ToolsFor(WikiMode mode) => ToolsFor(mode, WikiToolProfile.FromMode);
+
+    /// <summary>방식과 도구 묶음이 켜는 도구. <see cref="WikiToolProfile.FromMode"/> 가 아니면 방식은 무시한다.</summary>
+    public static IReadOnlyList<string> ToolsFor(WikiMode mode, WikiToolProfile profile) => profile switch
+    {
+        WikiToolProfile.Ingest => IngestTools,
+        WikiToolProfile.ReadOnly => IndexTools,
+        _ => mode == WikiMode.Skill ? SkillTools : IndexTools,
+    };
 
     /// <summary>방식이 막는 도구(<c>--disallowedTools</c>).</summary>
-    public static IReadOnlyList<string> DisallowedFor(WikiMode mode) => mode == WikiMode.Skill ? SkillDisallowed : IndexDisallowed;
+    public static IReadOnlyList<string> DisallowedFor(WikiMode mode) => DisallowedFor(mode, WikiToolProfile.FromMode);
+
+    /// <summary>방식과 도구 묶음이 막는 도구.</summary>
+    public static IReadOnlyList<string> DisallowedFor(WikiMode mode, WikiToolProfile profile) => profile switch
+    {
+        WikiToolProfile.Ingest => IngestDisallowed,
+        WikiToolProfile.ReadOnly => IndexDisallowed,
+        _ => mode == WikiMode.Skill ? SkillDisallowed : IndexDisallowed,
+    };
 
     public static IReadOnlyList<string> Build(WikiCliInvocation invocation)
     {
         ArgumentNullException.ThrowIfNull(invocation);
-        var tools = string.Join(',', ToolsFor(invocation.Mode));
+        var tools = string.Join(',', ToolsFor(invocation.Mode, invocation.Profile));
         var arguments = new List<string>
         {
             "-p",
@@ -79,9 +102,16 @@ internal static class WikiCliArguments
             arguments.Add(addDirectory);
         }
 
+        // 읽기 폴더(다른 위키 등): 폴더마다 한 쌍. 공백·한글 경로도 한 인자로 넘긴다.
+        foreach (var directory in invocation.ReadDirectories ?? [])
+        {
+            arguments.Add("--add-dir");
+            arguments.Add(directory);
+        }
+
         // 가변 인자 옵션이라 마지막에 둔다(뒤에 오는 값을 도구 이름으로 삼킨다).
         arguments.Add("--disallowedTools");
-        arguments.AddRange(DisallowedFor(invocation.Mode));
+        arguments.AddRange(DisallowedFor(invocation.Mode, invocation.Profile));
         return arguments;
     }
 }

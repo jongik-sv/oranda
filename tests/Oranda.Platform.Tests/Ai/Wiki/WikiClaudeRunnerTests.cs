@@ -137,6 +137,27 @@ public sealed class WikiClaudeRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Ingest_init_with_edit_is_accepted()
+    {
+        _launcher.Lines = [Init("Read", "Grep", "Glob", "Edit", "Write"), Result("ok")];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Index) with { Profile = WikiToolProfile.Ingest });
+
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.IsType<AiFinal>(events[^1]);
+    }
+
+    [Fact]
+    public async Task ReadOnly_init_with_write_fails_closed()
+    {
+        _launcher.Lines = [Init("Read", "Grep", "Glob", "Write"), Result("should not arrive")];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Skill) with { Profile = WikiToolProfile.ReadOnly });
+
+        Assert.Equal("wiki_tools_mismatch", Assert.IsType<AiError>(Assert.Single(events)).Code);
+    }
+
+    [Fact]
     public async Task Init_with_an_mcp_server_closes_the_run()
     {
         _launcher.Lines =

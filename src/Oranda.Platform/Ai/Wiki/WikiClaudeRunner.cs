@@ -103,7 +103,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
             }
 
             var (configPath, attached) = prepared;
-            var invocation = new WikiCliInvocation(configPath, request.Mode, settings!.Model, settings.Effort, request.ResumeId, attached?.Directory);
+            var invocation = new WikiCliInvocation(configPath, request.Mode, settings!.Model, settings.Effort, request.ResumeId, attached?.Directory, request.Profile, request.ReadDirectories);
             var prompt = attached is null ? request.Prompt : request.Prompt.TrimEnd() + "\n\n" + FilesSection(request.Files!, attached.Paths);
             var launch = new ClaudeLaunch(
                 executable!,
@@ -145,7 +145,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                 timeout.CancelAfter(request.Timeout);
             }
 
-            var allowed = WikiCliArguments.ToolsFor(request.Mode);
+            var allowed = WikiCliArguments.ToolsFor(request.Mode, request.Profile);
             var toolNames = new Dictionary<string, string>(StringComparer.Ordinal); // 도구 결과에 이름을 붙이려고 부른 도구를 기억한다
             var parser = new ClaudeStreamParser();
             var finished = false;

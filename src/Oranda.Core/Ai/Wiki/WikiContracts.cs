@@ -119,6 +119,8 @@ public interface IWikiFolderScanner
 /// 함께 보낼 파일(사용자 요청 2026-12-11: 파일 첨부). 실행기가 이 실행 전용 임시 폴더(앱 데이터 폴더 아래, 위키 폴더 밖)에 원래 이름으로 쓰고 <c>--add-dir</c> 로 열어,
 /// 프롬프트 끝에 「[첨부 파일]」 줄(이름·크기·임시 경로, Read 로 읽는다)을 붙인다. 실행이 끝나면 폴더째 지운다. 없으면 null.
 /// </param>
+/// <param name="Profile">도구 묶음. 기본은 방식이 정한 도구.</param>
+/// <param name="ReadDirectories">읽기만 더 여는 폴더(<c>--add-dir</c>, 다른 위키 등). 없으면 null.</param>
 public sealed record WikiRunRequest(
     string Folder,
     WikiMode Mode,
@@ -127,7 +129,22 @@ public sealed record WikiRunRequest(
     TimeSpan Timeout,
     WikiAgentKind Agent = WikiAgentKind.ClaudeCode,
     IReadOnlyList<AiImageAttachment>? Images = null,
-    IReadOnlyList<AiFileAttachment>? Files = null);
+    IReadOnlyList<AiFileAttachment>? Files = null,
+    WikiToolProfile Profile = WikiToolProfile.FromMode,
+    IReadOnlyList<string>? ReadDirectories = null);
+
+/// <summary>위키 실행이 켜는 도구 묶음. <see cref="FromMode"/> 는 방식(<see cref="WikiMode"/>)이 정한 기존 묶음.</summary>
+public enum WikiToolProfile
+{
+    /// <summary>방식이 정한 도구(① 스킬, ② index.md). 기존 호출의 기본값.</summary>
+    FromMode,
+
+    /// <summary>위키에 글을 넣는다: Read·Grep·Glob·Edit·Write. Bash·웹은 막는다.</summary>
+    Ingest,
+
+    /// <summary>읽기만: Read·Grep·Glob.</summary>
+    ReadOnly,
+}
 
 /// <summary>
 /// 위키 폴더에서 에이전트를 띄워 실행한다. 일반 대화의 드라이버(<c>IAiDriver</c>)와 다른 길이다: Oranda MCP(orandactl)를 붙이지 않고,
