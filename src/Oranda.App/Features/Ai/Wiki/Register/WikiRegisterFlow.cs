@@ -328,8 +328,9 @@ public sealed class WikiRegisterFlow
     /// <summary>
     /// 개인 위키의 쿼리를 다시 정리한다(넣기). 자동 등록과 같은 관문을 거친다: 접속의 AI 허용 「끔」·AI 설정 없음·위키 사용 확인 거절이면 건너뛰고(<see cref="WikiIngestState.Skipped"/>),
     /// 값을 가리는 접속이면 값이 남은 파일은 뺀다. <paramref name="relativePaths"/> 가 비면 건너뛴다.
+    /// 접속에 기대는 길이라 시험 전용이다: 「내 위키 쿼리」(라이브러리)는 반드시 엄격한 겹 <see cref="ReIngestAsync(SqlWikiArea, IReadOnlyList{string}, IProgress{WikiIngestOutcome}?, CancellationToken)"/> 을 쓴다.
     /// </summary>
-    public async Task<WikiIngestOutcome> ReIngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, Guid? connectionId, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
+    internal async Task<WikiIngestOutcome> ReIngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, Guid? connectionId, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(relativePaths);
@@ -359,6 +360,7 @@ public sealed class WikiRegisterFlow
     /// 「내 위키 쿼리」 의 다시 정리: 어느 접속에도 기대지 않는 엄격한 길. 저장된 쿼리는 어느 접속에서 왔는지 모르므로
     /// 접속의 AI 허용 「끔」 은 보지 않고, 값 가림은 늘 켠 것으로 친다(리터럴·값 든 주석·힌트가 남은 파일은 AI 에 보내지 않는다, <see cref="Ingestable"/>).
     /// 전역 AI 차단(AI 설정 없음)과 위키 사용 확인은 그대로 거친다. 올바르지 않은 경로는 빼고, 남은 것이 없으면 건너뛴다.
+    /// 값 든 파일 거르기는 위키 사용 확인보다 먼저(백그라운드에서) 한다: 보낼 파일이 하나도 없으면 묻지 않고 건너뛴다.
     /// </summary>
     public async Task<WikiIngestOutcome> ReIngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
     {
@@ -376,16 +378,16 @@ public sealed class WikiRegisterFlow
             return Report(progress, await service.IngestAsync(area, valid, null, ct).ConfigureAwait(true)); // AI 설정이 없다는 안내
         }
 
-        if (!await ConsentAsync(area, ct).ConfigureAwait(true))
-        {
-            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.ConsentRefused)));
-        }
-
-        var (paths, left) = Ingestable(area, valid, mask: true);
+        var (paths, left) = await Task.Run(() => Ingestable(area, valid, mask: true), ct).ConfigureAwait(true); // 파일 읽기는 화면 스레드 밖에서
         var leftText = left > 0 ? WikiText.F(RegisterText.ValuesLeft, left) : "";
         if (paths.Count == 0)
         {
-            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, leftText));
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, leftText)); // 보낼 것이 없으니 묻지 않는다
+        }
+
+        if (!await ConsentAsync(area, ct).ConfigureAwait(true))
+        {
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.ConsentRefused)));
         }
 
         progress?.Report(new WikiIngestOutcome(WikiIngestState.Running, ""));

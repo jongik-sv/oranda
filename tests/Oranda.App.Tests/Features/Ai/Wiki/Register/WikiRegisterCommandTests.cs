@@ -465,7 +465,8 @@ public sealed class WikiRegisterCommandTests : IDisposable
     [Fact]
     public async Task Library_re_ingest_always_keeps_literal_files_from_the_ai_without_any_connection()
     {
-        var rig = Make(claude: true, maskSetting: false); // 전역 값 가림 꺼짐, 접속 없음
+        var rig = Make(claude: true, maskSetting: false, consented: false); // 전역 값 가림 꺼짐, 접속 없음, 아직 확인 전
+        rig.Consent.Accept = true;
         var literal = PutQuery(rig.Area, "literal.md", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'");
 
         var outcome = await rig.Flow.ReIngestAsync(rig.Area, [literal], null, CancellationToken.None);
@@ -473,6 +474,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.Equal(WikiIngestState.Skipped, outcome.State);
         Assert.Equal(WikiText.F(RegisterText.ValuesLeft, 1), outcome.Message);
         Assert.Empty(rig.Runner.Requests);
+        Assert.Equal(0, rig.Consent.Confirms); // 보낼 파일이 없으면 위키 사용 확인을 묻지 않는다
     }
 
     [Fact]

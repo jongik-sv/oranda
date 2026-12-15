@@ -643,6 +643,32 @@ public sealed class MyWikiQueriesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_failing_list_read_goes_to_the_status_bar_and_never_throws()
+    {
+        var rig = await ReadyAsync();
+        var vm = rig.Vm;
+        vm.SelectedQuery = Row(rig, "pending");
+        vm.ReadList = (_, _) => throw new IOException("디스크 오류");
+
+        await vm.RefreshCommand.ExecuteAsync(null); // 던지지 않는다
+
+        Assert.Equal("목록을 읽지 못했습니다: 디스크 오류", vm.StatusText);
+        Assert.False(vm.IsLoading);
+        Assert.Equal(5, vm.Queries.Count); // 앞 목록은 그대로
+
+        await vm.MarkReviewedCommand.ExecuteAsync(null); // 파일 작업 뒤 다시 읽기가 실패해도 던지지 않는다
+        Assert.Equal("목록을 읽지 못했습니다: 디스크 오류", vm.StatusText);
+        Assert.False(vm.IsBusy);
+        Assert.False(vm.IsLoading);
+        Assert.True(vm.RefreshCommand.CanExecute(null));
+
+        vm.ReIngest = (_, _, _, _) => Task.FromResult(new WikiIngestOutcome(WikiIngestState.Done, ""));
+        await vm.ReIngestCommand.ExecuteAsync(null);
+        Assert.False(vm.IsIngesting);
+        Assert.False(vm.IsLoading);
+    }
+
+    [Fact]
     public async Task Re_ingest_failure_from_the_register_service_goes_to_the_status_bar()
     {
         var rig = await ReadyAsync();

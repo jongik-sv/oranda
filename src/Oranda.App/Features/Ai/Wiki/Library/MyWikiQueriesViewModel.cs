@@ -41,6 +41,7 @@ internal static class LibraryText
     public const string CheckingMerged = "팀 위키에 반영됐는지 확인하는 중…";
     public const string PageUnreadable = "페이지를 읽지 못했습니다: {0}";
     public const string Loading = "불러오는 중…";
+    public const string LoadFailed = "목록을 읽지 못했습니다: {0}";
 }
 
 /// <summary>상태 거르기.</summary>
@@ -549,29 +550,44 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     // ---- 읽기 ----
 
     /// <summary>백그라운드에서 읽은 한 벌.</summary>
-    private sealed record Snapshot(
+    internal sealed record Snapshot(
         IReadOnlyList<WikiQueryItem> Queries, IReadOnlyList<WikiPageItem> Pages, IReadOnlyDictionary<Guid, bool> Ready, bool HasMainWiki);
 
     /// <summary>
     /// 지금 업무의 목록을 다시 읽는다(기다리지 않는다, <see cref="LoadTask"/>). 업무 폴더 준비 여부도 다시 살핀다.
     /// 고른 쿼리·페이지는 경로가 남아 있으면 그대로 고르고, 체크는 여전히 개인 쿼리면 남긴다. 읽는 동안 업무가 바뀌면 그 결과는 버린다.
     /// </summary>
-    internal Task Reload()
+    internal Task<bool> Reload()
     {
-        LoadTask = ReloadAsync();
-        return LoadTask;
+        var load = ReloadAsync();
+        LoadTask = load;
+        return load;
     }
 
-    private async Task ReloadAsync()
+    /// <summary>목록 읽기(백그라운드에서 부른다). 시험은 던지는 읽기를 넣는다.</summary>
+    internal Func<IReadOnlyList<SqlWikiArea>, SqlWikiArea?, Snapshot> ReadList { get; set; } = Read;
+
+    /// <summary>읽고 반영했으면 true. 늦은 결과·실패면 false(실패 글은 상태줄에, 던지지 않는다).</summary>
+    private async Task<bool> ReloadAsync()
     {
         var generation = ++_generation;
         var areas = Areas.Select(a => a.Area).ToList();
         var selected = SelectedArea?.Area;
+        var read = ReadList;
         IsLoading = true;
         Snapshot snapshot;
         try
         {
-            snapshot = await Task.Run(() => Read(areas, selected)).ConfigureAwait(true);
+            snapshot = await Task.Run(() => read(areas, selected)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (generation == _generation && !_closing.IsCancellationRequested)
+            {
+                StatusText = WikiText.F(LibraryText.LoadFailed, ex.Message);
+            }
+
+            return false;
         }
         finally
         {
@@ -580,10 +596,11 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
 
         if (generation != _generation || _closing.IsCancellationRequested)
         {
-            return; // 업무가 바뀌었거나 다시 읽기가 뒤따랐다
+            return false; // 업무가 바뀌었거나 다시 읽기가 뒤따랐다
         }
 
         Apply(snapshot);
+        return true;
     }
 
     private static Snapshot Read(IReadOnlyList<SqlWikiArea> areas, SqlWikiArea? selected)
@@ -739,8 +756,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private async Task RefreshAsync()
     {
-        await Reload().ConfigureAwait(true);
-        if (!_missingNotice) StatusText = WikiText.L(LibraryText.Refreshed);
+        if (await Reload().ConfigureAwait(true) && !_missingNotice) StatusText = WikiText.L(LibraryText.Refreshed);
     }
 
     private bool CanRefresh() => !IsBusy && !IsLoading;
