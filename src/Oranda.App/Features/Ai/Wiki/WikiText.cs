@@ -56,6 +56,9 @@ public static class WikiText
     public const string MenuReferenceAdd = "참고 위키 추가…";
     public const string MenuMySqlOnly = "내 SQL 위키만";
     public const string HintDefaultArea = "기본";
+
+    /// <summary>「내 SQL 위키만」 을 누르면 이 접속의 기본 업무로 정할 업무({0} = 업무 이름). 접속에 정해 둔 업무가 없고 마지막 업무를 쓸 때.</summary>
+    public const string HintAdoptArea = "{0} 업무로 정합니다";
     public const string HintNotFound = "찾을 수 없음";
     public const string ReferencePickTitle = "참고 위키 폴더 고르기…";
     public const string ReferenceLimit = "참고 위키는 3개까지 켤 수 있습니다";

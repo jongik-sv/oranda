@@ -203,7 +203,8 @@ public class WikiChipScopeMenuTests
     [Fact]
     public void Default_row_and_my_sql_only_follow_the_connection_area_not_the_last_area()
     {
-        // 다른 접속에서 설비에 등록해 마지막 업무가 설비가 되었다. 정해 둔 업무가 없는 접속은 「기본」 줄도 「내 SQL 위키만」 도 없다.
+        // 다른 접속에서 설비에 등록해 마지막 업무가 설비가 되었다. 정해 둔 업무가 없는 접속은 「기본」 줄이 없고 점검도 하지 않는다.
+        // 「내 SQL 위키만」 은 마지막 업무(설비)를 쓰려 하지만 설비 SQL 위키 항목이 없어 누를 수 없다.
         var other = Guid.Parse("22222222-2222-2222-2222-222222222222");
         var rig = Make(w => w with { LastAreaId = Equip.Id });
         rig.Vm.ConnectionIdProvider = () => other;
@@ -215,6 +216,45 @@ public class WikiChipScopeMenuTests
         Assert.False(Area(menu, Equip).IsChecked);
         Assert.False(menu.Single(c => c.Header == "내 SQL 위키만").IsEnabled);
         Assert.False(new WikiLintFlow(rig.Settings, directoryExists: rig.Folders.Contains).CanRun(rig.Wiki, other));
+    }
+
+    [Fact]
+    public async Task My_sql_only_adopts_the_last_area_on_a_connection_without_its_own_area()
+    {
+        // 접속 A 에서 원자재를 정해 등록했다(마지막 업무 = 원자재). 접속 B 는 정해 둔 업무가 없다: 「내 SQL 위키만」 은 원자재로 켤 수 있다.
+        var b = Guid.Parse("33333333-3333-3333-3333-333333333333");
+        var rig = Make();
+        rig.Vm.ConnectionIdProvider = () => b;
+        rig.Vm.RefreshWiki();
+        Assert.Null(rig.Wiki.ExplicitAreaFor(b));
+
+        var mine = rig.Vm.BuildWikiMenu().Single(c => c.Header == "내 SQL 위키만");
+        Assert.True(mine.IsEnabled);
+        Assert.Equal(RawSql.Id, mine.Id);
+        Assert.Equal(Raw.Id, mine.AdoptAreaId);
+        Assert.Equal("원자재 업무로 정합니다", mine.Hint);
+
+        await rig.Vm.RunWikiMenuAsync(mine);
+
+        Assert.Equal(Raw, rig.Wiki.ExplicitAreaFor(b)); // 사용자가 누른 것이라 B 의 기본 업무로 적는다
+        Assert.Equal(RawSql.Id, rig.Wiki.ActiveFor(b)?.Id);
+        var plan = WikiScopePlanner.Plan(rig.Wiki, b, rig.Folders.Contains);
+        Assert.NotNull(plan);
+        Assert.Equal(Raw.SqlFolder, plan.Run.Folder);
+        Assert.Equal(Raw, plan.DefaultArea);
+        Assert.Equal("업무: 원자재 ▾", rig.Vm.WikiChipText);
+        var after = rig.Vm.BuildWikiMenu().Single(c => c.Header == "내 SQL 위키만");
+        Assert.True(after.IsChecked);
+        Assert.Null(after.AdoptAreaId); // 이제 정해 둔 업무다
+        Assert.Null(after.Hint);
+
+        // 업무가 하나도 없으면 누를 수 없다.
+        var none = Make(_ => new AiWikiSettings { Entries = [Team] });
+        none.Vm.ConnectionIdProvider = () => b;
+        none.Vm.RefreshWiki();
+        var noArea = none.Vm.BuildWikiMenu().Single(c => c.Header == "내 SQL 위키만");
+        Assert.False(noArea.IsEnabled);
+        Assert.Null(noArea.AdoptAreaId);
     }
 
     [Fact]

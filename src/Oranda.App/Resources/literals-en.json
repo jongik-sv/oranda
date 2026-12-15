@@ -2747,6 +2747,7 @@
   "참고 위키 (읽기만)": "Reference wikis (read only)",
   "참고 위키 추가…": "Add reference wiki…",
   "내 SQL 위키만": "My SQL wikis only",
+  "{0} 업무로 정합니다": "Sets {0} as this connection's area",
   "기본": "Default",
   "찾을 수 없음": "Not found",
   "참고 위키 폴더 고르기…": "Choose reference wiki folder…",

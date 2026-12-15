@@ -188,8 +188,19 @@ public sealed partial class AiChatViewModel
             e.Folder,
             wiki.Entries.Count(o => WikiAttachFlow.SameFolder(o.Folder, e.Folder)) > 1 ? WikiText.Mode(e.Mode, e.SkillName, e.IndexPath) : null)));
         items.Add(new WikiMenuChoice(WikiMenuAction.None, WikiText.L(WikiText.MenuNone), IsChecked: active is null));
-        var mine = defaultArea is not null && WikiDirectoryExists(defaultArea.SqlFolder) ? WikiAiGate.EntryFor(wiki, defaultArea) : null;
-        items.Add(new WikiMenuChoice(WikiMenuAction.Select, WikiText.L(WikiText.MenuMySqlOnly), mine?.Id, activeIsArea, defaultArea?.SqlFolder, IsEnabled: mine is not null));
+        // 접속에 정해 둔 업무가 없으면 마지막 업무(AreaFor)를 쓰고, 누르면 그 업무를 이 접속의 기본 업무로 정한다(팀 위키 없이 개인 위키만 쓰는 사람).
+        var mineArea = defaultArea ?? wiki.AreaFor(connection);
+        var mine = mineArea is not null && WikiDirectoryExists(mineArea.SqlFolder) ? WikiAiGate.EntryFor(wiki, mineArea) : null;
+        var adopt = defaultArea is null && mine is not null ? mineArea : null;
+        items.Add(new WikiMenuChoice(
+            WikiMenuAction.Select,
+            WikiText.L(WikiText.MenuMySqlOnly),
+            mine?.Id,
+            activeIsArea,
+            mineArea?.SqlFolder,
+            adopt is null ? null : WikiText.F(WikiText.HintAdoptArea, adopt.Name),
+            IsEnabled: mine is not null,
+            AdoptAreaId: adopt?.Id));
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
         items.Add(new WikiMenuChoice(WikiMenuAction.Attach, WikiText.L(WikiText.MenuAttach)));
         if (active is not null && !activeIsArea)
@@ -268,6 +279,9 @@ public sealed partial class AiChatViewModel
         {
             switch (choice.Action)
             {
+                case WikiMenuAction.Select when choice.Id is { } id && choice.AdoptAreaId is { } adoptArea:
+                    await flow.AdoptAreaAsync(connection, adoptArea, id, ct).ConfigureAwait(true);
+                    break;
                 case WikiMenuAction.Select when choice.Id is { } id:
                     await flow.SetActiveAsync(connection, id, ct).ConfigureAwait(true);
                     break;

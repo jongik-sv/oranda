@@ -191,6 +191,15 @@ public sealed class WikiAttachFlow
     public Task SetActiveAsync(Guid? connectionId, Guid? wikiId, CancellationToken ct) =>
         UpdateWikiAsync(wiki => wiki.WithActive(connectionId, wikiId is { } value && wiki.Entries.Any(e => e.Id == value) ? wikiId : null), ct);
 
+    /// <summary>
+    /// 칩의 「내 SQL 위키만」 이 마지막 업무를 쓸 때: 그 업무를 이 접속의 기본 업무로 정하고(<see cref="AiWikiSettings.WithAreaFor"/>, 사용자가 누른 것이라 접속 칸에 적는다)
+    /// 그 SQL 위키 항목을 켠다. 한 번에 저장한다. 업무나 항목이 목록에 없으면 바꾸지 않는다.
+    /// </summary>
+    public Task AdoptAreaAsync(Guid? connectionId, Guid areaId, Guid wikiId, CancellationToken ct) =>
+        UpdateWikiAsync(
+            wiki => wiki.Areas.Any(a => a.Id == areaId) && wiki.Entries.Any(e => e.Id == wikiId) ? wiki.WithAreaFor(connectionId, areaId).WithActive(connectionId, wikiId) : wiki,
+            ct);
+
     /// <summary>이 접속(null = 접속 없음)에서 업무 하나를 켜거나 끈다(칩 메뉴의 업무 절). 기본 업무를 끄는 일은 하지 않는다(<see cref="AiWikiSettings.WithAreaOn"/>).</summary>
     public Task SetAreaOnAsync(Guid? connectionId, Guid areaId, bool on, CancellationToken ct) =>
         UpdateWikiAsync(wiki => wiki.WithAreaOn(connectionId, areaId, on), ct);

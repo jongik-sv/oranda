@@ -55,8 +55,11 @@ public enum WikiMenuAction
 /// <param name="Hint">
 /// 이름 옆에 작게 보일 글: 같은 폴더를 쓰는 위키의 방식(「① 스킬 /sql」 등), 업무의 「기본」, 폴더가 없는 업무·참고 위키의 「찾을 수 없음」. 없으면 null.
 /// </param>
+/// <param name="AdoptAreaId">
+/// 「내 SQL 위키만」 이 접속에 정해 둔 업무 없이 마지막 업무(<see cref="Oranda.Core.Ai.Wiki.AiWikiSettings.AreaFor"/>)를 쓸 때 그 업무 id: 누르면 이 접속의 기본 업무로 정하고 그 SQL 위키를 켠다. 아니면 null.
+/// </param>
 /// <param name="IsEnabled">누를 수 있다. 머리·기본 업무·폴더가 없는 업무·참고 위키, 쓸 수 없는 「내 SQL 위키만」, 기본 업무의 SQL 위키가 없을 때의 위키 점검은 false.</param>
-public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null, string? Hint = null, bool IsEnabled = true)
+public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null, string? Hint = null, bool IsEnabled = true, Guid? AdoptAreaId = null)
 {
     public bool IsCheckable => Action is WikiMenuAction.Select or WikiMenuAction.None or WikiMenuAction.AreaToggle or WikiMenuAction.ReferenceToggle;
 }
