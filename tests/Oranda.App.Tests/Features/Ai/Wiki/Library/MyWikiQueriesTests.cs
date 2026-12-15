@@ -559,6 +559,24 @@ public sealed class MyWikiQueriesTests : IDisposable
         Assert.False(window.FindControl<Control>("RefreshMergedButton")!.IsVisible);
         Assert.True(window.FindControl<Button>("MoveButton")!.IsEffectivelyEnabled);
 
+        // 찾기·거르기로 목록을 다시 채워도 남아 있는 줄은 그대로 고른 채다(묶인 ListBox 가 null 을 되돌려 써도).
+        var list = window.FindControl<ListBox>("QueriesList")!;
+        rig.Vm.SearchText = "반품";
+        HeadlessHost.Settle(window);
+        Assert.Equal(rig.Paths["personal"], rig.Vm.SelectedQuery?.RelativePath);
+        Assert.Same(rig.Vm.SelectedQuery, list.SelectedItem);
+        Assert.True(window.FindControl<Control>("QueryDetail")!.IsVisible);
+        rig.Vm.SelectedStatus = rig.Vm.Statuses.Single(s => s.Filter == MyWikiStatusFilter.Personal);
+        HeadlessHost.Settle(window);
+        Assert.Equal(rig.Paths["personal"], rig.Vm.SelectedQuery?.RelativePath);
+        rig.Vm.SelectedStatus = rig.Vm.Statuses.Single(s => s.Filter == MyWikiStatusFilter.Merged);
+        HeadlessHost.Settle(window);
+        Assert.Null(rig.Vm.SelectedQuery); // 걸러진 줄은 고르지 않는다
+        rig.Vm.SelectedStatus = rig.Vm.Statuses[0];
+        rig.Vm.SearchText = "";
+        rig.Vm.SelectedQuery = Row(rig, "personal");
+        HeadlessHost.Settle(window);
+
         var menu = window.OpenMoveMenu();
         Assert.Equal(["물류"], menu!.Items.OfType<MenuItem>().Select(i => i.Header));
         menu.Hide();

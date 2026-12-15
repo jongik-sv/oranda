@@ -572,8 +572,9 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
             Pages.Add(page);
         }
 
-        if (keep is not null && !Queries.Contains(keep)) SelectedQuery = null;
-        if (keepPage is not null && !Pages.Contains(keepPage)) SelectedPage = null;
+        // 목록을 비우면 묶인 ListBox 가 고른 줄을 null 로 되돌려 쓴다: 남아 있는 줄이면 다시 고른다.
+        SelectedQuery = keep is not null && Queries.Contains(keep) ? keep : null;
+        SelectedPage = keepPage is not null && Pages.Contains(keepPage) ? keepPage : null;
         OnPropertyChanged(nameof(QueriesTabText));
     }
 

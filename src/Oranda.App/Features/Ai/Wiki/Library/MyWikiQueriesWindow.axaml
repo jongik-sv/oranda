@@ -213,12 +213,15 @@
                   </ScrollViewer>
                 </Border>
                 <StackPanel Spacing="4" IsVisible="{Binding !IsDetailUnreadable}">
-                  <TextBlock Text="AI 가 정리한 위키 페이지" FontWeight="SemiBold" />
+                  <TextBlock Text="관련 위키 페이지" FontWeight="SemiBold" />
                   <ItemsControl x:Name="RelatedList" ItemsSource="{Binding RelatedPages}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:MyWikiPageRow">
-                        <StackPanel Margin="0,2">
-                          <TextBlock Text="{Binding RelativePath}" FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                        <StackPanel Margin="0,2" ToolTip.Tip="{Binding RelativePath}">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding KindText}" Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                          </StackPanel>
                           <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Opacity="0.75" Margin="12,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
                         </StackPanel>
                       </DataTemplate>
