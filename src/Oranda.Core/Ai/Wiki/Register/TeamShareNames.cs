@@ -42,7 +42,7 @@ public static class TeamShareNames
 
     /// <summary>화면·기록에 보일 원격 주소: <c>scheme://user:pw@host</c> → <c>scheme://host</c>.</summary>
     public static string Redact(string remoteUrl) =>
-        remoteUrl is null ? "" : Regex.Replace(remoteUrl, @"^([A-Za-z][A-Za-z0-9+.\-]*://)[^/@]*@", "$1");
+        remoteUrl is null ? "" : Regex.Replace(remoteUrl.Trim(), @"^([A-Za-z][A-Za-z0-9+.\-]*://)[^/]*@", "$1");
 
     private static string? ProjectUrl(string remote)
     {

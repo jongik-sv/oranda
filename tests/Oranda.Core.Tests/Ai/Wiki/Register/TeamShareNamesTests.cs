@@ -11,6 +11,11 @@ public class TeamShareNamesTests
     [InlineData("", "user")]
     [InlineData("  ", "user")]
     [InlineData("///", "user")]
+    [InlineData("..", "user")]
+    [InlineData(".", "user")]
+    [InlineData("x.lock", "x")]
+    [InlineData("a@{b", "a@b")]
+    [InlineData(".hidden", "hidden")]
     public void AuthorSegment(string input, string expected) => Assert.Equal(expected, TeamShareNames.AuthorSegment(input));
 
     [Fact]
@@ -59,11 +64,20 @@ public class TeamShareNamesTests
     [InlineData("ssh://git@gitlab.example.com:2222/grp/proj.git", "https://gitlab.example.com/grp/proj")]
     [InlineData("ssh://git@gitlab.example.com/grp/proj.git", "https://gitlab.example.com/grp/proj")]
     [InlineData("https://user:pw@gitlab.example.com/grp/proj.git", "https://gitlab.example.com/grp/proj")]
+    [InlineData("git@gitlab.example.com:grp/sub/proj.git", "https://gitlab.example.com/grp/sub/proj")]
     public void MergeRequestUrl_forms(string remote, string project)
     {
         var url = TeamShareNames.MergeRequestUrl(remote, "contrib/kim/1", "main", "제목 & 1", "본문\n줄");
         Assert.Equal(project + "/-/merge_requests/new?merge_request[source_branch]=contrib%2Fkim%2F1&merge_request[target_branch]=main"
             + "&merge_request[title]=" + Uri.EscapeDataString("제목 & 1") + "&merge_request[description]=" + Uri.EscapeDataString("본문\n줄"), url);
+    }
+
+    [Fact]
+    public void MergeRequestUrl_escapes_hash_in_description()
+    {
+        var url = TeamShareNames.MergeRequestUrl("https://gitlab.example.com/g/p.git", "b", "main", "t", "# 제목");
+        Assert.Contains("%23", url);
+        Assert.DoesNotContain("#", url);
     }
 
     [Theory]
@@ -77,6 +91,8 @@ public class TeamShareNamesTests
 
     [Theory]
     [InlineData("https://user:pw@gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]
+    [InlineData("https://user:p@ss@gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]
+    [InlineData("  https://user:pw@gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]
     [InlineData("https://token@gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]
     [InlineData("ssh://git@gitlab.example.com/g/p.git", "ssh://gitlab.example.com/g/p.git")]
     [InlineData("https://gitlab.example.com/g/p.git", "https://gitlab.example.com/g/p.git")]

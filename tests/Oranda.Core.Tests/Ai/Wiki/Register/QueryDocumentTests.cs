@@ -179,6 +179,7 @@ public class QueryDocumentTests
         Assert.Equal(d.TeamPath, QueryDocumentFormat.Read(written)!.TeamPath);
         Assert.Equal(d.Status, QueryDocumentFormat.Read(written)!.Status);
         var quoted = Sample() with { Status = QueryStatus.Shared, TeamPath = "a: b/#c.md" };
+        Assert.Contains("team: \"a: b/#c.md\"\n", QueryDocumentFormat.Write(quoted));
         Assert.Equal("a: b/#c.md", QueryDocumentFormat.Read(QueryDocumentFormat.Write(quoted))!.TeamPath);
     }
 

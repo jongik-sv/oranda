@@ -102,7 +102,11 @@ public static class SqlWikiCatalog
         {
             var line = lines[i].Trim();
             if (line.Length == 0 || line.StartsWith('#')) continue;
-            return line.Length <= SummaryLength ? line : line[..SummaryLength];
+            if (line.Length <= SummaryLength) return line;
+            var cut = new System.Text.StringBuilder();
+            var e = System.Globalization.StringInfo.GetTextElementEnumerator(line);
+            for (var n = 0; n < SummaryLength && e.MoveNext(); n++) cut.Append(e.GetTextElement());
+            return cut.ToString();
         }
 
         return "";

@@ -76,6 +76,9 @@ public class SqlWikiCatalogTests : IDisposable
         Assert.Equal("concepts/반품.md", pages[0].RelativePath);
         Assert.Equal("반품 확정은 STS='C' 이다.", pages[0].Summary);
         Assert.Equal(120, pages[1].Summary.Length);
+        Put("concepts/emoji.md", "# e\n\n" + string.Concat(Enumerable.Repeat("😀", 130)) + "\n");
+        var emoji = SqlWikiCatalog.Pages(_dir).First(p => p.Name == "emoji").Summary;
+        Assert.Equal(120, new System.Globalization.StringInfo(emoji).LengthInTextElements);
         Assert.Equal("", pages[2].Summary);
     }
 }
