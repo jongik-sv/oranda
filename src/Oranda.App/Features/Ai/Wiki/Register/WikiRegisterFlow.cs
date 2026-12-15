@@ -10,6 +10,7 @@ using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Composition;
 using Oranda.Core.Connection;
+using Oranda.Core.Metadata;
 using Oranda.Core.Storage;
 using Oranda.Language.Ai.Wiki.Register;
 
@@ -34,12 +35,14 @@ public sealed class WikiRegisterFlow
     private readonly IConnectionStore? _connections;
     private readonly IWikiConsentGate? _consent;
     private readonly WikiTabOrigins? _origins;
+    private readonly IWikiTableReader? _tables;
 
     /// <summary>
     /// 업무 준비만 쓰는 곳(준비 창 시험)은 앞 셋만 넘긴다. 등록(<see cref="RunAsync"/>)에는 등록 서비스가 있어야 하고,
     /// 실행기·가림·git·접속 저장소가 없으면 그 일(채우기·이름·접속 정보)만 건너뛴다.
     /// 위키 사용 확인(<paramref name="consent"/>)이 없으면 확인을 받지 못한 것으로 보고 AI 채우기·정리를 하지 않는다.
     /// 위키 탭 기억(<paramref name="origins"/>)이 없으면 위키 답이 연 탭도 편집기에서 온 쿼리로 등록한다.
+    /// 사전 읽기(<paramref name="tables"/>)가 없으면 자동 등록의 「DB 테이블 정보 포함」 을 켤 수 없다.
     /// </summary>
     public WikiRegisterFlow(
         SettingsService settings,
@@ -51,7 +54,8 @@ public sealed class WikiRegisterFlow
         ILocalGit? git = null,
         IConnectionStore? connections = null,
         IWikiConsentGate? consent = null,
-        WikiTabOrigins? origins = null)
+        WikiTabOrigins? origins = null,
+        IWikiTableReader? tables = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -66,6 +70,7 @@ public sealed class WikiRegisterFlow
         _connections = connections;
         _consent = consent;
         _origins = origins;
+        _tables = tables;
     }
 
     /// <summary>조립 시험용: 선택 인자가 컨테이너에서 들어왔는가(등록 서비스·실행기·가림·git·접속 저장소·위키 사용 확인).</summary>
@@ -74,6 +79,9 @@ public sealed class WikiRegisterFlow
 
     /// <summary>조립 시험용: 위키 탭 기억이 컨테이너에서 들어왔는가.</summary>
     internal bool HasOrigins => _origins is not null;
+
+    /// <summary>조립 시험용: 사전 읽기가 컨테이너에서 들어왔는가.</summary>
+    internal bool HasTables => _tables is not null;
 
     /// <summary>
     /// 편집기에서 등록할 SQL 을 읽는다: 선택이 있으면 선택 글, 없으면 커서의 문장(끝 <c>;</c> 은 뺀다). 바인드 값은 읽지 않는다.
@@ -151,17 +159,25 @@ public sealed class WikiRegisterFlow
             Production = profile is null ? !known : profile.Environment == ConnectionEnvironment.Production, // 접속을 알 수 없으면 운영처럼 모든 값을 체크
         };
 
-        if (await EnsureAreaAsync(source.ConnectionId, source.ConnectionName, source.Db, ct).ConfigureAwait(true) is not { } area)
+        var (ensured, folder) = await EnsureAreaCoreAsync(source.ConnectionId, source.ConnectionName, source.Db, ct).ConfigureAwait(true);
+        if (ensured is not { } area)
         {
             return;
         }
 
+        // 준비 창에서 「SQL 파일이 있는 폴더」 를 골랐으면 이 등록이 끝난 뒤 자동 등록 창을 연다(모달인 등록 창과 겹치지 않게).
+        var import = folder is null ? null : new ImportRequest(area, folder);
         var config = SqlWikiConfigFile.Read(area)
             ?? ConfigFor(area, source.Db);
         var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
         var model = new WikiRegisterViewModel(source, area, Current.Areas, config, author, DateOnly.FromDateTime(DateTime.Now))
         {
-            AddArea = addCt => AddAreaAsync(source, addCt),
+            AddArea = async addCt =>
+            {
+                var (added, addedFolder) = await AddAreaAsync(source, addCt).ConfigureAwait(true);
+                import = added is not null && addedFolder is not null ? new ImportRequest(added, addedFolder) : import;
+                return added;
+            },
         };
 
         // AI 를 쓸 때만 묻는다(창을 열기 전에 한 번, 넣기에도 같은 답을 쓴다).
@@ -185,6 +201,11 @@ public sealed class WikiRegisterFlow
             // 창을 닫았다: 채우기를 멈춘다. 실행기가 멈출 때까지 기다리지 않는다(채우기는 예외를 내지 않는다).
             await fill.CancelAsync().ConfigureAwait(true);
             _ = filling.ContinueWith(_ => fill.Dispose(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        }
+
+        if (import is { } wanted)
+        {
+            _dialogs.OpenAutoRegister(wanted.Area, source.ConnectionId, wanted.Folder);
         }
 
         if (result is null)
@@ -265,7 +286,13 @@ public sealed class WikiRegisterFlow
     /// 알고 있는 접속의 AI 허용이 「끔」 이면 준비 창을 띄우지 않는다(쓸 수 없는 업무 홈·설정을 만들지 않게): 접속의 업무(<see cref="AiWikiSettings.AreaFor"/>)가 있으면
     /// 그것으로 등록할 수 없는 창(<see cref="WikiAutoRegisterViewModel.Blocked"/>: 「시작」 꺼짐, 요약에 까닭)을 열고, 없으면 그 까닭만 알리고 null.
     /// </summary>
-    public async Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, CancellationToken ct)
+    public Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, CancellationToken ct) => CreateAutoRegisterAsync(connectionId, null, null, ct);
+
+    /// <summary>
+    /// 같은 일을 정해 둔 업무(<paramref name="chosen"/>)와 처음 읽을 폴더(<paramref name="folder"/>)로 한다: 폴더로 새 위키를 만든 뒤 여는 창(설계 2026-12-16).
+    /// <paramref name="chosen"/> 이 null 이면 접속으로 업무를 정하고, 그때 준비 창에서 폴더를 골랐으면 그 폴더를 읽는다. 폴더가 있으면 「DB 테이블 정보 포함」 을 켠 채 연다(읽을 수 있을 때).
+    /// </summary>
+    public async Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, SqlWikiArea? chosen, string? folder, CancellationToken ct)
     {
         if (_service is null)
         {
@@ -275,8 +302,12 @@ public sealed class WikiRegisterFlow
         var (profile, known) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
         var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
         var blocked = WikiAiGate.AccessOff(profile);
-        SqlWikiArea? area;
-        if (blocked)
+        var area = chosen;
+        if (area is not null)
+        {
+            // 방금 만든 업무: 다시 묻지 않는다
+        }
+        else if (blocked)
         {
             area = Current.AreaFor(connectionId);
             if (area is null)
@@ -285,9 +316,13 @@ public sealed class WikiRegisterFlow
                 return null;
             }
         }
-        else if ((area = await EnsureAreaAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true)) is null)
+        else
         {
-            return null;
+            (area, folder) = await EnsureAreaCoreAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true);
+            if (area is null)
+            {
+                return null;
+            }
         }
 
         var config = SqlWikiConfigFile.Read(area)
@@ -299,15 +334,20 @@ public sealed class WikiRegisterFlow
 
         var production = profile is null ? !known : profile.Environment == ConnectionEnvironment.Production;
         var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
-        return new WikiAutoRegisterViewModel(area, config, author, DateOnly.FromDateTime(DateTime.Now), production)
+        var model = new WikiAutoRegisterViewModel(area, config, author, DateOnly.FromDateTime(DateTime.Now), production)
         {
             ConnectionId = connectionId,
             Db = db,
             Blocked = blocked,
             Work = CreateAutoWork(area, config, profile, known),
+            TableReader = _tables, // ConnectionId 뒤에 둔다: 넣을 때 그 접속을 읽을 수 있는지 살핀다
+            StartFolder = folder,
             PickFiles = pickCt => _dialogs.PickSqlFilesAsync(null, pickCt),
+            PickFolder = pickCt => _dialogs.PickSqlFolderAsync(null, pickCt),
             ReadTabs = _dialogs.OpenSqlTabs,
         };
+        model.IncludeTables = folder is not null && !blocked && model.CanIncludeTables;
+        return model;
     }
 
     /// <summary>
@@ -353,7 +393,7 @@ public sealed class WikiRegisterFlow
         }
 
         progress?.Report(new WikiIngestOutcome(WikiIngestState.Running, ""));
-        return Report(progress, await work.IngestAsync(relativePaths, ct).ConfigureAwait(true));
+        return Report(progress, (await work.IngestAsync(relativePaths, ct).ConfigureAwait(true)).WithLeftText());
     }
 
     /// <summary>
@@ -392,7 +432,7 @@ public sealed class WikiRegisterFlow
 
         progress?.Report(new WikiIngestOutcome(WikiIngestState.Running, ""));
         var outcome = await service.IngestAsync(area, paths, null, ct).ConfigureAwait(true);
-        return Report(progress, left == 0 ? outcome : outcome with { Message = outcome.Message.Length == 0 ? leftText : leftText + " · " + outcome.Message });
+        return Report(progress, (outcome with { Left = left }).WithLeftText());
     }
 
     private SqlWikiConfig ConfigFor(SqlWikiArea area, string db) =>
@@ -410,6 +450,8 @@ public sealed class WikiRegisterFlow
         /// <summary>이번 실행에서 AI 채우기·넣기를 해도 된다(위키 사용 확인을 받았거나 AI 를 쓰지 않는다).</summary>
         private bool _allowed = true;
 
+        public bool UsesAi => flow.NeedsAi(profile);
+
         public async Task<string?> BeginAsync(CancellationToken ct)
         {
             _allowed = true;
@@ -422,12 +464,23 @@ public sealed class WikiRegisterFlow
             return _allowed ? null : WikiText.L(RegisterText.ConsentRefused);
         }
 
-        public Task<SqlFillResult?> FillAsync(string sql, string db, IReadOnlyList<string> tables, CancellationToken ct) =>
+        public Task<WikiFillOutcome> FillAsync(WikiFillRequest request, CancellationToken ct) =>
             _allowed
-                ? flow.FillAsync(area, config, new WikiRegisterSource(sql, profile?.Id, profile?.Name, db, false, null), tables, profile, known, ct)
-                : Task.FromResult<SqlFillResult?>(null);
+                ? flow.FillAsync(area, config, new WikiRegisterSource(request.Sql, profile?.Id, profile?.Name, request.Db, false, null), request.Tables, profile, known, ct, request.Origin, request.Note)
+                : Task.FromResult(new WikiFillOutcome(null));
 
-        public Task<RegisterSaved> SaveAsync(QueryDocument document, Action<string>? waiting, CancellationToken ct) => service.SaveAsync(area, document, waiting, ct);
+        /// <summary>AI 에 보낼 수 있는 파일이면 정리할 목록에도 올린다(정리하지 못하고 멈추면 다음에 이어 간다).</summary>
+        public Task<RegisterSaved> SaveAsync(QueryDocument document, Action<string>? waiting, CancellationToken ct) =>
+            service.SaveAsync(area, document, waiting, ct, pending: !flow.MaskApplies(profile, known) || HasNoValues(document.Sql));
+
+        public IReadOnlyList<string> Leftovers() => UsesAi ? Ingestable(area, PendingIngest.Read(area.SqlFolder), flow.MaskApplies(profile, known)).Paths : [];
+
+        public async Task<TableLayoutWrite> SaveLayoutsAsync(IReadOnlyList<TableInfo> tables, CancellationToken ct)
+        {
+            var author = (flow._git is null ? null : await flow._git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
+            var db = profile is null ? config.Db : profile.Dbms == Dbms.Tibero ? "tibero" : "oracle";
+            return await service.SaveLayoutsAsync(area, tables, db, author, ct).ConfigureAwait(true);
+        }
 
         public async Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct)
         {
@@ -447,14 +500,10 @@ public sealed class WikiRegisterFlow
             }
 
             var (paths, left) = Ingestable(area, relativePaths, flow.MaskApplies(profile, known));
-            var leftText = left > 0 ? WikiText.F(RegisterText.ValuesLeft, left) : "";
-            if (paths.Count == 0)
-            {
-                return new WikiIngestOutcome(WikiIngestState.Skipped, leftText);
-            }
-
-            var outcome = await service.IngestAsync(area, paths, null, ct).ConfigureAwait(true);
-            return left == 0 ? outcome : outcome with { Message = outcome.Message.Length == 0 ? leftText : leftText + " · " + outcome.Message };
+            var outcome = paths.Count == 0
+                ? new WikiIngestOutcome(WikiIngestState.Skipped, "")
+                : await service.IngestAsync(area, paths, null, ct).ConfigureAwait(true);
+            return outcome with { Left = left };
         }
     }
 
@@ -483,7 +532,7 @@ public sealed class WikiRegisterFlow
                 sql = null;
             }
 
-            if (sql is not null && SqlValueScanner.Scan(sql, production: true) is { Values.Count: 0, Comments.Count: 0 })
+            if (sql is not null && HasNoValues(sql))
             {
                 kept.Add(relative);
             }
@@ -491,6 +540,9 @@ public sealed class WikiRegisterFlow
 
         return (kept, relativePaths.Count - kept.Count);
     }
+
+    /// <summary>리터럴도 값 든 주석·힌트도 없는 SQL 이다(운영처럼 살핀다).</summary>
+    private static bool HasNoValues(string sql) => SqlValueScanner.Scan(sql, production: true) is { Values.Count: 0, Comments.Count: 0 };
 
     private void Notify(SqlEditorViewModel editor, string text, bool failure)
     {
@@ -533,17 +585,85 @@ public sealed class WikiRegisterFlow
     /// <summary>접속 프로필(<see cref="WikiAiGate.ProfileAsync"/>).</summary>
     private Task<(ConnectionProfile? Profile, bool Known)> ProfileAsync(Guid? id, CancellationToken ct) => WikiAiGate.ProfileAsync(_connections, id, ct);
 
-    /// <summary>등록 창의 「업무 추가…」: 준비 창을 띄우고 고른 업무를 설정에 저장한다.</summary>
-    private async Task<SqlWikiArea?> AddAreaAsync(WikiRegisterSource source, CancellationToken ct)
+    /// <summary>폴더로 새 위키를 만든 뒤 자동 등록 창에서 읽을 것.</summary>
+    private sealed record ImportRequest(SqlWikiArea Area, string Folder);
+
+    /// <summary>등록 창의 「업무 추가…」: 준비 창을 띄우고 고른 업무를 설정에 저장한다. 원본 SQL 폴더를 골랐으면 같이 돌려준다.</summary>
+    private async Task<(SqlWikiArea? Area, string? Folder)> AddAreaAsync(WikiRegisterSource source, CancellationToken ct)
     {
-        var result = await _dialogs.SetupAsync(new SqlWikiSetupRequest(source.ConnectionId, source.ConnectionName, source.Db), ct).ConfigureAwait(true);
+        var result = await SetupAsync(new SqlWikiSetupRequest(source.ConnectionId, source.ConnectionName, source.Db), ct).ConfigureAwait(true);
         if (result is null)
         {
-            return null;
+            return (null, null);
         }
 
         await SaveAsync(result, source.ConnectionId, ct).ConfigureAwait(true);
-        return result.Area;
+        return (result.Area, result.SourceFolder);
+    }
+
+    /// <summary>준비 창을 띄운다. 「주 위키에서 채우기」 를 이어 준다.</summary>
+    private Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct) =>
+        _dialogs.SetupAsync(
+            request with
+            {
+                FillBlocked = _runner is null || _consent is null ? WikiText.L(WikiText.OnlyClaudeCode) : WikiAttachFlow.BlockedReason(_settings.Current.Ai, ""),
+                FillFromMain = FillSetupAsync,
+            },
+            ct);
+
+    /// <summary>
+    /// 준비 창 2쪽 「주 위키에서 채우기」(설계 2026-12-16): 고른 주 위키의 사용 확인을 받고, 그 폴더에서 읽기 전용으로 AI 를 한 번 돌려 모듈·업무 규칙·DB 를 받는다.
+    /// 주 위키에 <c>modules</c> 가 든 <c>oranda-wiki.json</c> 이 있으면 그 모듈을 앞에 둔다(AI 가 실패해도 쓴다). SQL 은 보내지 않는다.
+    /// </summary>
+    private async Task<SqlSetupFill> FillSetupAsync(Guid wikiId, SqlSetupInput input, CancellationToken ct)
+    {
+        if (Current.Entries.FirstOrDefault(e => e.Id == wikiId) is not { } entry || !Directory.Exists(entry.Folder))
+        {
+            return new SqlSetupFill(null, WikiText.L(SetupText.FillNoFolder));
+        }
+
+        if (!AiOn || _runner is not { } runner || _consent is null)
+        {
+            return new SqlSetupFill(null, WikiText.L(WikiText.OnlyClaudeCode));
+        }
+
+        if (!await _consent.EnsureConsentAsync(entry, ct).ConfigureAwait(true))
+        {
+            return new SqlSetupFill(null, WikiText.L(SetupText.FillRefused));
+        }
+
+        var modules = await Task.Run(() => ConfigModules(entry.Folder), ct).ConfigureAwait(true);
+        var request = new WikiRunRequest(entry.Folder, WikiMode.Index, SqlWikiPrompts.Setup(input), null, TimeSpan.FromSeconds(Current.TimeoutSeconds), WikiAgentKind.ClaudeCode,
+            Profile: WikiToolProfile.ReadOnly);
+        var (answer, error) = await AskAsync(runner, request, ct).ConfigureAwait(true);
+        var read = SqlSetupAnswer.Read(answer);
+        if (read is null && modules.Count == 0)
+        {
+            return new SqlSetupFill(null, error is null ? WikiText.L(RegisterText.FillFailed) : WikiText.F(SetupText.FillError, error));
+        }
+
+        return new SqlSetupFill(new SqlSetupResult([.. modules.Concat(read?.Modules ?? []).Distinct(StringComparer.OrdinalIgnoreCase)], read?.Rules ?? [], read?.Db));
+    }
+
+    /// <summary>주 위키 폴더(또는 그 안의 <c>SQL</c>)의 <c>oranda-wiki.json</c> 에 적힌 모듈. 없거나 못 읽으면 빈 목록.</summary>
+    private static IReadOnlyList<string> ConfigModules(string folder)
+    {
+        foreach (var path in new[] { Path.Combine(folder, SqlWikiLayout.ConfigFile), Path.Combine(folder, SqlWikiLayout.FolderName, SqlWikiLayout.ConfigFile) })
+        {
+            try
+            {
+                if (File.Exists(path) && SqlWikiConfig.Read(File.ReadAllText(path)) is { Modules.Count: > 0 } config)
+                {
+                    return [.. config.Modules.Where(m => m != SqlWikiLayout.DefaultModule)];
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 못 읽으면 AI 답만 쓴다
+            }
+        }
+
+        return [];
     }
 
     /// <summary>
@@ -561,12 +681,12 @@ public sealed class WikiRegisterFlow
         return ApplyFillAsync(model, FillAsync(area, config, source, model.Tables, profile, known, ct), ct);
     }
 
-    private static async Task ApplyFillAsync(WikiRegisterViewModel model, Task<SqlFillResult?> filling, CancellationToken ct)
+    private static async Task ApplyFillAsync(WikiRegisterViewModel model, Task<WikiFillOutcome> filling, CancellationToken ct)
     {
         SqlFillResult? result;
         try
         {
-            result = await filling.ConfigureAwait(true);
+            result = (await filling.ConfigureAwait(true)).Result;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -586,44 +706,56 @@ public sealed class WikiRegisterFlow
     /// <summary>
     /// AI 채우기 한 번(한 건 등록·여러 건 자동 등록이 같이 쓴다). 업무 SQL 위키 폴더(<see cref="SqlWikiArea.SqlFolder"/>)에서 ② index.md 방식·읽기 전용 도구로 돌리고,
     /// 주 위키(팀)는 설정의 위키 항목으로 이미 붙인 있는 폴더일 때만(<see cref="MainWikiFolder"/>) 읽기 폴더(<c>--add-dir</c>)로 더한다.
-    /// 값을 가리는 대화(일반 대화·위키와 같은 판단: 운영 접속·가림 설정, 알 수 없는 접속은 가리는 쪽)면 SQL 을 가려 싣고, 가릴 수 없으면 실행하지 않고 null.
-    /// 채울 수 없거나(<see cref="CanFill"/>) 실패(시간 초과·실행 오류·틀린 답)면 null. <paramref name="ct"/> 취소는 <see cref="OperationCanceledException"/> 로 낸다.
+    /// 값을 가리는 대화(일반 대화·위키와 같은 판단: 운영 접속·가림 설정, 알 수 없는 접속은 가리는 쪽)면 SQL 을 가려 싣고 원본 설명(<paramref name="note"/>)은 빼며, 가릴 수 없으면 실행하지 않는다.
+    /// 채울 수 없거나(<see cref="CanFill"/>) 답을 읽지 못하면 결과가 null, 실행이 실패하면(시간 초과·실행 오류) 까닭도 든다. <paramref name="ct"/> 취소는 <see cref="OperationCanceledException"/> 로 낸다.
     /// </summary>
-    private async Task<SqlFillResult?> FillAsync(
-        SqlWikiArea area, SqlWikiConfig config, WikiRegisterSource source, IReadOnlyList<string> tables, ConnectionProfile? profile, bool known, CancellationToken ct)
+    private async Task<WikiFillOutcome> FillAsync(
+        SqlWikiArea area, SqlWikiConfig config, WikiRegisterSource source, IReadOnlyList<string> tables, ConnectionProfile? profile, bool known, CancellationToken ct,
+        string? origin = null, string? note = null)
     {
         if (!CanFill(profile) || _runner is not { } runner)
         {
-            return null;
+            return new WikiFillOutcome(null);
         }
 
-        var sql = MaskApplies(profile, known) ? MaskSql(source.Sql, _settings.Current.Ai.MaskComments) : source.Sql;
+        var mask = MaskApplies(profile, known);
+        var sql = mask ? MaskSql(source.Sql, _settings.Current.Ai.MaskComments) : source.Sql;
         if (sql is null)
         {
-            return null; // 값을 가릴 수 없다: 원래 글을 보내지 않는다
+            return new WikiFillOutcome(null); // 값을 가릴 수 없다: 원래 글을 보내지 않는다
         }
 
         var main = MainWikiFolder(config.MainWikiFolder);
-        var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion));
+        var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion, origin, mask ? null : note));
         var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds > 0 ? config.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds);
         var request = new WikiRunRequest(area.SqlFolder, WikiMode.Index, prompt, null, timeout, WikiAgentKind.ClaudeCode,
             Profile: WikiToolProfile.ReadOnly, ReadDirectories: main is null ? null : [main]);
+        var (answer, error) = await AskAsync(runner, request, ct).ConfigureAwait(true);
+        return error is null ? new WikiFillOutcome(SqlFillAnswer.Read(answer, config.Modules)) : new WikiFillOutcome(null, error);
+    }
+
+    /// <summary>화면 스레드 밖에서 제한 시간까지 한 번 돌린다. 실행이 실패하면(시간 초과 포함) 까닭을 돌려주고, <paramref name="ct"/> 취소는 예외로 낸다.</summary>
+    private static async Task<(string? Answer, string? Error)> AskAsync(IWikiAgentRunner runner, WikiRunRequest request, CancellationToken ct)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timer.CancelAfter(request.Timeout);
         try
         {
-            using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timer.CancelAfter(timeout);
-            var answer = await Task.Run(() => AnswerAsync(runner, request, timer.Token), timer.Token).ConfigureAwait(true);
-            return SqlFillAnswer.Read(answer, config.Modules);
+            return await Task.Run(() => AnswerAsync(runner, request, timer.Token), timer.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-#pragma warning disable CA1031 // 채우기 실패(시간 초과·실행 오류)는 칸을 비운 채로 둔다.
-        catch (Exception)
+        catch (OperationCanceledException)
+        {
+            return (null, WikiText.F(RegisterText.TimedOut, (int)request.Timeout.TotalSeconds));
+        }
+#pragma warning disable CA1031 // 실행기의 어떤 실패든(실행 파일 없음 등) 까닭으로 돌려준다.
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
-            return null;
+            return (null, ex.Message);
         }
     }
 
@@ -641,25 +773,25 @@ public sealed class WikiRegisterFlow
         return Current.Entries.Any(e => WikiNames.SameFolder(e.Folder, folder)) ? folder : null;
     }
 
-    /// <summary>실행기의 마지막 답 글. 오류면 null.</summary>
-    private static async Task<string?> AnswerAsync(IWikiAgentRunner runner, WikiRunRequest request, CancellationToken ct)
+    /// <summary>실행기의 마지막 답 글. 오류면 까닭.</summary>
+    private static async Task<(string? Answer, string? Error)> AnswerAsync(IWikiAgentRunner runner, WikiRunRequest request, CancellationToken ct)
     {
         var deltas = new StringBuilder();
         await foreach (var e in runner.RunAsync(request, ct).ConfigureAwait(false))
         {
             switch (e)
             {
-                case AiError:
-                    return null;
+                case AiError error:
+                    return (null, error.Message);
                 case AiTextDelta delta:
                     deltas.Append(delta.Text);
                     break;
                 case AiFinal final:
-                    return string.IsNullOrEmpty(final.Text) ? deltas.ToString() : final.Text;
+                    return (string.IsNullOrEmpty(final.Text) ? deltas.ToString() : final.Text, null);
             }
         }
 
-        return deltas.Length > 0 ? deltas.ToString() : null;
+        return deltas.Length > 0 ? (deltas.ToString(), null) : (null, WikiText.L(RegisterText.NoFinal));
     }
 
     /// <summary>일반 대화·튜닝과 같은 가림으로 SQL 의 값(설정에 따라 주석도)을 가린다. 가림이 없거나 실패하면 null.</summary>
@@ -692,21 +824,25 @@ public sealed class WikiRegisterFlow
     /// 아니면 준비 창을 띄우고, 결과를 <see cref="AiWikiSettings.WithArea"/> + (「이 접속의 기본 업무로 쓰기」 면) <see cref="AiWikiSettings.WithAreaFor"/> 로 저장하며
     /// 그 SQL 위키를 위키 항목(「&lt;업무&gt; · SQL」)으로 더한다. 취소하면 null.
     /// </summary>
-    public async Task<SqlWikiArea?> EnsureAreaAsync(Guid? connectionId, string? connectionName, string db, CancellationToken ct)
+    public async Task<SqlWikiArea?> EnsureAreaAsync(Guid? connectionId, string? connectionName, string db, CancellationToken ct) =>
+        (await EnsureAreaCoreAsync(connectionId, connectionName, db, ct).ConfigureAwait(true)).Area;
+
+    /// <summary><see cref="EnsureAreaAsync"/> 와 같고, 준비 창에서 고른 원본 SQL 폴더(없으면 null)도 돌려준다.</summary>
+    private async Task<(SqlWikiArea? Area, string? Folder)> EnsureAreaCoreAsync(Guid? connectionId, string? connectionName, string db, CancellationToken ct)
     {
         if (Current.AreaFor(connectionId) is { } known && SqlWikiLayout.Probe(known.Home) == SqlWikiHomeState.Ready)
         {
-            return known;
+            return (known, null);
         }
 
-        var result = await _dialogs.SetupAsync(new SqlWikiSetupRequest(connectionId, connectionName, db), ct).ConfigureAwait(true);
+        var result = await SetupAsync(new SqlWikiSetupRequest(connectionId, connectionName, db), ct).ConfigureAwait(true);
         if (result is null)
         {
-            return null;
+            return (null, null);
         }
 
         await SaveAsync(result, connectionId, ct).ConfigureAwait(true);
-        return result.Area;
+        return (result.Area, result.SourceFolder);
     }
 
     /// <summary>
@@ -714,12 +850,24 @@ public sealed class WikiRegisterFlow
     /// 그 업무를 이 접속에서 켠다(<see cref="AiWikiSettings.WithAreaOn"/>; 기본 업무가 되었으면 이미 켜져 있다). 취소하면 null.
     /// 「이 접속의 기본 업무로 쓰기」 는 이 접속에 정해 둔 기본 업무(<see cref="AiWikiSettings.ExplicitAreaFor"/>, 칩의 「기본」 줄)가 없을 때만 처음에 켜져 있다(있던 기본 업무를 모르는 사이 바꾸지 않게).
     /// </summary>
-    public async Task<SqlWikiArea?> AddAreaAsync(Guid? connectionId, CancellationToken ct)
+    public Task<SqlWikiArea?> AddAreaAsync(Guid? connectionId, CancellationToken ct) => AddAreaAsync(connectionId, null, ct);
+
+    /// <summary>
+    /// 같은 일을 원본 SQL 폴더(<paramref name="sourceFolder"/>)를 채운 「새로 만들기」 로 한다(위키가 아닌 폴더를 「위키 붙이기…」 로 골랐을 때, 설계 2026-12-16).
+    /// 창에서 정한 원본 폴더가 있으면 저장한 뒤 그 폴더를 읽는 자동 등록 창을 연다. AI 허용이 「끔」 인 접속이면 폴더로 만들지 않고 까닭을 알린다(쓸 수 없는 위키를 만들지 않게).
+    /// </summary>
+    public async Task<SqlWikiArea?> AddAreaAsync(Guid? connectionId, string? sourceFolder, CancellationToken ct)
     {
         var (profile, _) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
+        if (sourceFolder is not null && WikiAiGate.AccessOff(profile))
+        {
+            _dialogs.Message(WikiText.L(RegisterText.AccessOffBlocked), failure: true);
+            return null;
+        }
+
         var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
-        var request = new SqlWikiSetupRequest(connectionId, profile?.Name, db, Current.ExplicitAreaFor(connectionId) is null);
-        var result = await _dialogs.SetupAsync(request, ct).ConfigureAwait(true);
+        var request = new SqlWikiSetupRequest(connectionId, profile?.Name, db, Current.ExplicitAreaFor(connectionId) is null) { SourceFolder = sourceFolder };
+        var result = await SetupAsync(request, ct).ConfigureAwait(true);
         if (result is null)
         {
             return null;
@@ -727,6 +875,11 @@ public sealed class WikiRegisterFlow
 
         await SaveAsync(result, connectionId, ct).ConfigureAwait(true);
         await UpdateWikiAsync(wiki => wiki.WithAreaOn(connectionId, result.Area.Id, true), ct).ConfigureAwait(true);
+        if (result.SourceFolder is { } folder)
+        {
+            _dialogs.OpenAutoRegister(result.Area, connectionId, folder);
+        }
+
         return result.Area;
     }
 

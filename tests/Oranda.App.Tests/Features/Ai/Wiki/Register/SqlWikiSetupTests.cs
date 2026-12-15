@@ -1,12 +1,15 @@
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Shell.Settings;
 using Oranda.App.Tests.Shell.Headless;
+using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Settings;
+using Oranda.Language.Ai.Wiki.Register;
 using Oranda.Testing;
 
 namespace Oranda.App.Tests.Features.Ai.Wiki.Register;
@@ -16,7 +19,7 @@ public sealed class SqlWikiSetupTests : IDisposable
 {
     private static readonly Guid Conn = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
-    private static readonly string[] ControlNames = ["AreaNameBox", "HomeBox", "BrowseButton", "NextButton", "RulesBox", "ConnectRadio", "CreateRadio", "FinishButton"];
+    private static readonly string[] ControlNames = ["AreaNameBox", "HomeBox", "BrowseButton", "NextButton", "RulesBox", "ConnectRadio", "CreateRadio", "FinishButton", "SourceBox", "BrowseSourceButton", "FillFromMainButton"];
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "oranda-setup-" + Guid.NewGuid().ToString("N"));
 
@@ -105,6 +108,13 @@ public sealed class SqlWikiSetupTests : IDisposable
         public void Notify(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab, string text, bool failure)
         {
         }
+
+        public Task<string?> PickSqlFolderAsync(TopLevel? owner, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        /// <summary>폴더로 만든 뒤 연 자동 등록 창(업무, 접속, 폴더).</summary>
+        public List<(SqlWikiArea Area, Guid? ConnectionId, string Folder)> Imports { get; } = [];
+
+        public void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder) => Imports.Add((area, connectionId, folder));
 
         public Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
@@ -429,7 +439,338 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         Assert.Null(got); // 창에서 아무것도 하지 않고 닫았다
         var request = Assert.Single(rig.Dialogs.Requests);
-        Assert.Equal(new SqlWikiSetupRequest(Conn, "DEV", "tibero"), request);
+        Assert.Equal(new SqlWikiSetupRequest(Conn, "DEV", "tibero"), request with { FillFromMain = null, FillBlocked = null });
+        Assert.NotNull(request.FillFromMain);
+    }
+
+    // ---- 원본 SQL 폴더(설계 2026-12-16) ----
+
+    private string SourceFolder(string name = "제품 SQL")
+    {
+        var folder = Path.Combine(_root, name);
+        Directory.CreateDirectory(Path.Combine(folder, "입고 현황"));
+        Directory.CreateDirectory(Path.Combine(folder, "반품"));
+        File.WriteAllText(Path.Combine(folder, "top.sql"), "SELECT 1 FROM DUAL");
+        File.WriteAllText(Path.Combine(folder, "입고 현황", "a.sql"), "SELECT 2 FROM DUAL");
+        File.WriteAllText(Path.Combine(folder, "반품", "b.md"), "```sql\nSELECT 3 FROM DUAL\n```");
+        return folder;
+    }
+
+    [Fact]
+    public async Task Source_folder_fills_the_name_and_modules_and_is_returned_untouched()
+    {
+        var rig = Make();
+        var source = SourceFolder();
+        var before = Directory.EnumerateFileSystemEntries(source, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
+        rig.Folders.Folder = source;
+        var vm = rig.NewVm();
+
+        await vm.BrowseSourceCommand.ExecuteAsync(null);
+
+        Assert.Equal("SQL 파일이 있는 폴더", rig.Folders.PickedTitle);
+        Assert.Equal(source, vm.SourceFolder);
+        Assert.Contains("SQL 파일 3개를 찾았습니다", vm.SourceStatus, StringComparison.Ordinal);
+        Assert.Equal("제품 SQL", vm.AreaName);
+        Assert.Equal("반품, 입고-현황", vm.ModulesText);
+        vm.Home = Path.Combine(_root, "wiki");
+        Assert.True(vm.CanNext);
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.FinishCommand.ExecuteAsync(null);
+
+        Assert.Equal(source, vm.Result!.SourceFolder);
+        Assert.Equal(before, Directory.EnumerateFileSystemEntries(source, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)); // 원본은 그대로
+        Assert.True(File.Exists(Path.Combine(_root, "wiki", "SQL", "oranda-wiki.json")));
+    }
+
+    [Fact]
+    public async Task Source_folder_keeps_what_the_user_typed_and_can_be_cleared()
+    {
+        var rig = Make();
+        rig.Folders.Folder = SourceFolder();
+        var vm = rig.NewVm();
+        vm.AreaName = "내 업무";
+        vm.ModulesText = "stock";
+
+        await vm.BrowseSourceCommand.ExecuteAsync(null);
+        Assert.Equal("내 업무", vm.AreaName);
+        Assert.Equal("stock", vm.ModulesText);
+
+        vm.ClearSourceCommand.Execute(null);
+        Assert.Null(vm.SourceFolder);
+        Assert.False(vm.HasSourceStatus);
+        vm.Home = Path.Combine(_root, "wiki");
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.FinishCommand.ExecuteAsync(null);
+        Assert.Null(vm.Result!.SourceFolder);
+    }
+
+    [Fact]
+    public async Task Source_folder_name_that_is_taken_gets_a_number()
+    {
+        var rig = Make(new AiWikiSettings().WithArea(new SqlWikiArea(Guid.NewGuid(), "제품 SQL", Path.Combine(_root, "x"))));
+        var vm = rig.NewVm();
+        await vm.UseSourceAsync(SourceFolder());
+        Assert.Equal("제품 SQL 2", vm.AreaName);
+        Assert.True(vm.CanNext);
+    }
+
+    [Fact]
+    public async Task Folder_without_sql_says_so_and_is_not_returned()
+    {
+        var rig = Make();
+        var empty = Path.Combine(_root, "빈폴더");
+        Directory.CreateDirectory(empty);
+        var vm = rig.NewVm();
+        await vm.UseSourceAsync(empty);
+        Assert.StartsWith("이 폴더에서 SQL 파일을 찾지 못했습니다", vm.SourceStatus, StringComparison.Ordinal);
+        vm.Home = Path.Combine(_root, "wiki");
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.FinishCommand.ExecuteAsync(null);
+        Assert.Null(vm.Result!.SourceFolder);
+    }
+
+    [Theory]
+    [InlineData("자료")]
+    [InlineData("SQL")] // 이름이 SQL 이어도 위키의 표지가 없으면 원본이다
+    public async Task Connecting_a_plain_sql_folder_switches_to_create(string name)
+    {
+        var rig = Make();
+        var source = SourceFolder(name);
+        rig.Folders.Folder = source;
+        var vm = rig.NewVm();
+
+        await vm.BrowseConnectCommand.ExecuteAsync(null);
+
+        Assert.Equal(SqlWikiSetupMode.Create, vm.Mode);
+        Assert.Equal(source, vm.SourceFolder);
+        Assert.StartsWith("고른 폴더는 위키가 아니라 SQL 파일 폴더라서", vm.SourceStatus, StringComparison.Ordinal);
+        Assert.Null(vm.ConnectFolder);
+        Assert.Equal(3, CountFiles(source));
+    }
+
+    [Fact]
+    public async Task Connecting_a_wiki_that_lost_its_config_still_offers_the_missing_files()
+    {
+        var rig = Make();
+        var home = Path.Combine(_root, "업무");
+        Directory.CreateDirectory(Path.Combine(home, "SQL", "old"));
+        File.WriteAllText(Path.Combine(home, "SQL", "CLAUDE.md"), "# 규칙");
+        File.WriteAllText(Path.Combine(home, "SQL", "old", "a.sql"), "SELECT 1 FROM DUAL");
+        rig.Folders.Folder = home;
+        var vm = rig.NewVm();
+
+        await vm.BrowseConnectCommand.ExecuteAsync(null);
+
+        Assert.Equal(SqlWikiSetupMode.Connect, vm.Mode);
+        Assert.Equal(home, vm.ConnectFolder);
+        Assert.Null(vm.SourceFolder);
+    }
+
+    [Fact]
+    public async Task Making_a_wiki_from_a_folder_saves_the_area_and_opens_auto_register()
+    {
+        var rig = Make();
+        var source = SourceFolder();
+        rig.Dialogs.Drive = async vm =>
+        {
+            await vm.SourceReady;
+            Assert.Equal(SqlWikiSetupMode.Create, vm.Mode);
+            vm.Home = Path.Combine(_root, "wiki");
+            await vm.NextCommand.ExecuteAsync(null);
+            await vm.FinishCommand.ExecuteAsync(null);
+        };
+
+        var area = await rig.Flow.AddAreaAsync(Conn, source, CancellationToken.None);
+
+        Assert.Equal("제품 SQL", area!.Name);
+        Assert.Equal(source, Assert.Single(rig.Dialogs.Requests).SourceFolder);
+        Assert.Equal((area, Conn, source), Assert.Single(rig.Dialogs.Imports));
+        Assert.Contains(rig.Wiki.Areas, a => a.Id == area.Id);
+
+        rig.Dialogs.Drive = _ => Task.CompletedTask;
+        Assert.Null(await rig.Flow.AddAreaAsync(Conn, source, CancellationToken.None)); // 취소하면 열지 않는다
+        Assert.Single(rig.Dialogs.Imports);
+    }
+
+    // ---- 주 위키에서 채우기(설계 2026-12-16) ----
+
+    private static SqlWikiSetupViewModel FillVm(Rig rig, Func<Guid, SqlSetupInput, CancellationToken, Task<SqlSetupFill>> fill, Guid? connection = null, string? blocked = null) =>
+        new(new SqlWikiSetupRequest(connection, null, "oracle") { FillFromMain = fill, FillBlocked = blocked }, rig.Wiki, rig.Folders, rig.Git);
+
+    private static AiWikiSettings WithTeam(out AiWikiEntry team, string folder = "/wiki/team")
+    {
+        team = new AiWikiEntry(Guid.NewGuid(), "팀 위키", folder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        return new AiWikiSettings { Entries = [team] };
+    }
+
+    [Fact]
+    public async Task Fill_from_main_adds_only_what_is_missing()
+    {
+        var rig = Make(WithTeam(out var team));
+        SqlSetupInput? sent = null;
+        var vm = FillVm(rig, (id, input, _) =>
+        {
+            Assert.Equal(team.Id, id);
+            sent = input;
+            return Task.FromResult(new SqlSetupFill(new SqlSetupResult(["STOCK", "입고"], ["날짜는 문자열이다.", "삭제 건은 뺀다."], "tibero")));
+        });
+        Assert.False(vm.FillFromMainCommand.CanExecute(null)); // 주 위키 「없음」
+        Assert.Equal("주 위키를 고르면 모듈·업무 규칙을 채울 수 있습니다.", vm.FillHint);
+
+        vm.AreaName = "제품";
+        vm.ModulesText = "stock";
+        vm.Rules = "날짜는 문자열이다.\n";
+        vm.MainWikiId = team.Id;
+        var mode = vm.QuestionMode;
+        var timeout = vm.TimeoutSeconds;
+        await vm.FillFromMainCommand.ExecuteAsync(null);
+
+        Assert.Equal("제품", sent!.AreaName);
+        Assert.Equal(["stock"], sent.Modules);
+        Assert.Equal("stock, 입고", vm.ModulesText);
+        Assert.Equal("날짜는 문자열이다.\n- 삭제 건은 뺀다.", vm.Rules);
+        Assert.Equal("tibero", vm.Db); // 접속이 없을 때만
+        Assert.Equal((mode, timeout), (vm.QuestionMode, vm.TimeoutSeconds));
+        Assert.Equal("모듈 1개 · 업무 규칙 1개를 더했습니다. 확인하고 고칠 것만 고치세요.", vm.FillHint);
+
+        await vm.FillFromMainCommand.ExecuteAsync(null); // 다시 눌러도 겹쳐 쌓이지 않는다
+        Assert.Equal("stock, 입고", vm.ModulesText);
+        Assert.Equal("주 위키에서 더 채울 것을 찾지 못했습니다.", vm.FillHint);
+    }
+
+    [Fact]
+    public async Task Fill_from_main_keeps_the_connection_db_and_shows_errors()
+    {
+        var rig = Make(WithTeam(out var team));
+        var outcome = new SqlSetupFill(new SqlSetupResult([], [], "tibero"));
+        var vm = FillVm(rig, (_, _, _) => Task.FromResult(outcome), Conn);
+        vm.MainWikiId = team.Id;
+        await vm.FillFromMainCommand.ExecuteAsync(null);
+        Assert.Equal("oracle", vm.Db);
+
+        outcome = new SqlSetupFill(null, "한도를 넘었습니다");
+        await vm.FillFromMainCommand.ExecuteAsync(null);
+        Assert.Equal("한도를 넘었습니다", vm.FillHint);
+        Assert.Equal("", vm.ModulesText);
+
+        var blocked = FillVm(rig, (_, _, _) => Task.FromResult(outcome), Conn, "위키는 Claude Code 에서만 쓸 수 있습니다");
+        blocked.MainWikiId = team.Id;
+        Assert.False(blocked.FillFromMainCommand.CanExecute(null));
+        Assert.Equal("위키는 Claude Code 에서만 쓸 수 있습니다", blocked.FillHint);
+    }
+
+    [Fact]
+    public async Task Fill_from_main_can_be_stopped_and_closing_stops_it()
+    {
+        var rig = Make(WithTeam(out var team));
+        var started = 0;
+        var vm = FillVm(rig, async (_, _, ct) =>
+        {
+            started++;
+            await Task.Delay(Timeout.Infinite, ct);
+            return new SqlSetupFill(new SqlSetupResult(["늦음"], [], null));
+        });
+        vm.MainWikiId = team.Id;
+
+        var filling = vm.FillFromMainCommand.ExecuteAsync(null);
+        Assert.True(vm.IsFilling);
+        Assert.Equal("AI 가 주 위키를 읽는 중…", vm.FillHint);
+        Assert.False(vm.FillFromMainCommand.CanExecute(null));
+        vm.CancelFillCommand.Execute(null);
+        await filling;
+        Assert.False(vm.IsFilling);
+        Assert.Equal("", vm.ModulesText);
+        Assert.Equal("", vm.FillHint);
+
+        filling = vm.FillFromMainCommand.ExecuteAsync(null);
+        vm.StopWork();
+        await filling;
+        Assert.Equal(2, started);
+    }
+
+    private sealed class SetupRunner(string answer) : IWikiAgentRunner
+    {
+        public List<WikiRunRequest> Requests { get; } = [];
+
+        public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            Requests.Add(request);
+            await Task.Yield();
+            yield return answer == "error" ? new AiError("limit") : new AiFinal(answer, null, null);
+        }
+    }
+
+    private sealed class Gate(bool accept) : IWikiConsentGate
+    {
+        public List<Guid> Asked { get; } = [];
+
+        public Task<bool> EnsureConsentAsync(AiWikiEntry entry, CancellationToken ct)
+        {
+            Asked.Add(entry.Id);
+            return Task.FromResult(accept);
+        }
+    }
+
+    private async Task<(SqlSetupFill Fill, SetupRunner Runner, Gate Gate)> FillThroughFlow(string answer, bool accept, bool config)
+    {
+        var folder = Path.Combine(_root, "team");
+        Directory.CreateDirectory(folder);
+        if (config)
+        {
+            File.WriteAllText(Path.Combine(folder, SqlWikiLayout.ConfigFile), SqlWikiConfig.Write(new SqlWikiConfig(1, "karpathy", "팀", ["common", "설비"], "oracle", null, 600)));
+        }
+
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = new AiSettings { Driver = AiDriverKind.ClaudeCode, Wiki = WithTeam(out var team, folder) } } };
+        var settings = new SettingsService(store);
+        await settings.LoadAsync();
+        var runner = new SetupRunner(answer);
+        var gate = new Gate(accept);
+        var dialogs = new FakeRegisterDialogs(request => new SqlWikiSetupViewModel(request, settings.Current.Ai.Wiki, new FakeWikiDialogs(), new FakeGit()));
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), runner: runner, consent: gate);
+        await flow.EnsureAreaAsync(Conn, "DEV", "oracle", CancellationToken.None);
+        var request = Assert.Single(dialogs.Requests);
+        Assert.Null(request.FillBlocked);
+        return (await request.FillFromMain!(team.Id, new SqlSetupInput("제품", [], ["입고"]), CancellationToken.None), runner, gate);
+    }
+
+    [Fact]
+    public async Task Flow_reads_the_main_wiki_read_only_after_consent()
+    {
+        var (fill, runner, gate) = await FillThroughFlow("```json oranda-setup\n{\"modules\":[\"입고\",\"설비\"],\"rules\":[\"날짜는 문자열이다.\"],\"db\":null}\n```", accept: true, config: true);
+
+        Assert.Equal(["설비", "입고"], fill.Result!.Modules); // 설정 파일의 모듈이 앞, common 은 뺀다
+        Assert.Equal(["날짜는 문자열이다."], fill.Result.Rules);
+        var request = Assert.Single(runner.Requests);
+        Assert.Equal(WikiToolProfile.ReadOnly, request.Profile);
+        Assert.Equal(Path.Combine(_root, "team"), request.Folder);
+        Assert.Contains("업무 이름: 제품", request.Prompt, StringComparison.Ordinal);
+        Assert.Single(gate.Asked);
+    }
+
+    [Fact]
+    public async Task Flow_without_consent_does_not_run_the_ai()
+    {
+        var (fill, runner, _) = await FillThroughFlow("x", accept: false, config: true);
+        Assert.Null(fill.Result);
+        Assert.Equal("위키 사용 확인을 받지 못해 채우지 않았습니다.", fill.Error);
+        Assert.Empty(runner.Requests);
+    }
+
+    [Theory]
+    [InlineData("error", "주 위키에서 채우지 못했습니다: limit")]
+    [InlineData("모르겠다", "AI 가 채우지 못했습니다")]
+    public async Task Flow_reports_why_nothing_was_filled(string answer, string error)
+    {
+        var (fill, _, _) = await FillThroughFlow(answer, accept: true, config: false);
+        Assert.Null(fill.Result);
+        Assert.Equal(error, fill.Error);
+    }
+
+    [Fact]
+    public async Task Config_modules_are_used_even_when_the_ai_fails()
+    {
+        var (fill, _, _) = await FillThroughFlow("error", accept: true, config: true);
+        Assert.Equal(["설비"], fill.Result!.Modules);
     }
 
     [Fact]

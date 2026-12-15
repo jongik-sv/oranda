@@ -1,6 +1,7 @@
 using Oranda.App.Features.SqlEditor;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Language.Ai.Wiki.Register;
 
 namespace Oranda.App.Features.Ai.Wiki.Register;
 
@@ -21,7 +22,20 @@ public enum SqlWikiSetupMode
 /// <param name="DefaultForConnection">
 /// 「이 접속의 기본 업무로 쓰기」 의 처음 값. 위키 칩의 「업무 추가…」 는 접속에 기본 업무가 이미 있으면 false 로 연다(사용자가 켜면 그대로 따른다).
 /// </param>
-public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionName, string Db, bool DefaultForConnection = true);
+public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionName, string Db, bool DefaultForConnection = true)
+{
+    /// <summary>「새로 만들기」 에 미리 채울 원본 SQL 폴더(위키가 아닌 폴더를 붙이려 했을 때). 없으면 null.</summary>
+    public string? SourceFolder { get; init; }
+
+    /// <summary>2쪽 「주 위키에서 채우기」: 고른 주 위키(항목 id)를 AI 로 읽어 채울 값을 받는다. 취소는 예외로 낸다. null 이면 단추가 꺼진다.</summary>
+    public Func<Guid, SqlSetupInput, CancellationToken, Task<SqlSetupFill>>? FillFromMain { get; init; }
+
+    /// <summary>「주 위키에서 채우기」 를 쓸 수 없는 까닭(AI 대상이 Claude Code 가 아님). 쓸 수 있으면 null.</summary>
+    public string? FillBlocked { get; init; }
+}
+
+/// <summary>「주 위키에서 채우기」 결과. 채우지 못했으면 <paramref name="Result"/> 는 null, <paramref name="Error"/> 는 까닭.</summary>
+public sealed record SqlSetupFill(SqlSetupResult? Result, string? Error = null);
 
 /// <summary>준비 창의 결과(파일은 이미 만들었다). 설정 저장은 <see cref="WikiRegisterFlow"/> 가 한다.</summary>
 /// <param name="Area">준비한 업무. 있던 업무 홈을 다시 연결했으면 그 업무의 id·이름.</param>
@@ -33,7 +47,11 @@ public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionN
 /// 있던 위키를 연결했으면(빠진 설정만 만든 ② index.md 포함) false(첫 질문 때 확인 창이 뜬다).
 /// </param>
 public sealed record SqlWikiSetupResult(
-    SqlWikiArea Area, bool DefaultForConnection, IReadOnlyList<string> Created, WikiMode QuestionMode = WikiMode.Skill, bool Consented = false);
+    SqlWikiArea Area, bool DefaultForConnection, IReadOnlyList<string> Created, WikiMode QuestionMode = WikiMode.Skill, bool Consented = false)
+{
+    /// <summary>새 위키에 넣을 SQL 파일이 있는 폴더(읽기만 한다). 받은 쪽이 그 폴더를 읽는 자동 등록 창을 연다. 없으면 null.</summary>
+    public string? SourceFolder { get; init; }
+}
 
 /// <summary>위키 등록 흐름이 사용자에게 묻는 창들. 앱은 <see cref="WikiRegisterDialogs"/> 를, 시험은 가짜를 쓴다.</summary>
 public interface IWikiRegisterDialogs
@@ -53,7 +71,13 @@ public interface IWikiRegisterDialogs
     /// <summary>편집기 탭 없이 시작한 일(「SQL 파일로 자동 등록…」)의 알림. <paramref name="failure"/> 면 오류 색.</summary>
     void Message(string text, bool failure);
 
-    /// <summary>「SQL 파일로 자동 등록」 의 「파일 더하기…」: <c>.sql</c> 파일을 여럿 고른다. <paramref name="owner"/> 위에 띄운다(null 이면 주 창). 취소하면 빈 목록.</summary>
+    /// <summary>「SQL 파일로 자동 등록」 의 「폴더 더하기…」: 폴더 하나를 고른다. <paramref name="owner"/> 위에 띄운다(null 이면 주 창). 취소하면 null.</summary>
+    Task<string?> PickSqlFolderAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct);
+
+    /// <summary>폴더로 새 위키를 만든 뒤: 그 업무의 자동 등록 창을 열고 폴더를 읽는다. 창을 연 뒤 바로 돌아온다.</summary>
+    void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder);
+
+    /// <summary>「SQL 파일로 자동 등록」 의 「파일 더하기…」: SQL 파일(<c>.sql</c>·<c>.sqd</c>·<c>.md</c>)을 여럿 고른다. <paramref name="owner"/> 위에 띄운다(null 이면 주 창). 취소하면 빈 목록.</summary>
     Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct);
 
     /// <summary>

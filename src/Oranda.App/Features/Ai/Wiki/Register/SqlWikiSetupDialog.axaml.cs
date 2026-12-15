@@ -16,6 +16,7 @@ public partial class SqlWikiSetupDialog : Window
             }
         };
         Opened += (_, _) => this.FindControl<TextBox>("AreaNameBox")?.Focus();
+        Closed += (_, _) => (DataContext as SqlWikiSetupViewModel)?.StopWork();
     }
 
     /// <summary><paramref name="owner"/> 위에 모달로 띄운다. 창 닫기 단추로 닫아도 이미 만든 결과는 돌려준다.</summary>

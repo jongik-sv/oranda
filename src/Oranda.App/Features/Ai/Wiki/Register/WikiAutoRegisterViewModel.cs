@@ -4,10 +4,10 @@ using System.IO;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Oranda.App.Features.SqlEditor;
 using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Execution;
 using Oranda.Core.Language;
+using Oranda.Core.Metadata;
 using Oranda.Language.Ai.Wiki.Register;
 using Oranda.Language.Lexing;
 
@@ -17,7 +17,6 @@ namespace Oranda.App.Features.Ai.Wiki.Register;
 internal static class AutoRegisterText
 {
     public const string SkipExisting = "이미 있음";
-    public const string SkipOverCap = "{0}건 넘음";
     public const string SkipNotQuery = "쿼리 아님";
     public const string OtherConnectionTabs = "다른 접속의 탭 {0}개는 뺐습니다";
     public const string Placeholder = "검토 필요: {0}";
@@ -26,43 +25,96 @@ internal static class AutoRegisterText
     public const string Summary = "저장 {0}건 · 건너뜀 {1}건 · 실패 {2}건";
     public const string PickTitle = "자동 등록할 SQL 파일";
     public const string SqlFiles = "SQL 파일";
+    public const string PickFolderTitle = "자동 등록할 SQL 폴더";
+    public const string Reading = "파일을 읽는 중…";
+    public const string FolderRead = "파일 {0}개에서 쿼리 {1}개를 찾았습니다";
+    public const string FolderEmpty = "이 폴더에서 새로 읽을 SQL 파일을 찾지 못했습니다(.sql · .sqd · sql 블록이 있는 .md)";
+    public const string LeftNotQuery = "쿼리가 아닌 문장 {0}개는 뺐습니다";
+    public const string LeftTooLarge = "5MB 를 넘는 파일 {0}개는 뺐습니다";
+    public const string LeftUnreadable = "읽지 못한 파일 {0}개는 뺐습니다";
+    public const string Plan = "처리할 쿼리 {0}건 · AI 실행 약 {1}번";
+    public const string PlanNoAi = "처리할 쿼리 {0}건 · AI 를 쓰지 않아 질문은 「검토 필요」 로 남습니다";
+    public const string PlanLeftover = "지난번에 정리하지 못한 쿼리 {0}건을 이어서 정리합니다";
+    public const string Filling = "AI 가 채우는 중…";
+    public const string FillFailed = "AI 실행 실패: {0} · 다음 「시작」 에서 다시 합니다";
+    public const string StageFill = "질문을 채워 저장하는 중";
+    public const string StageIngest = "개인 위키 정리 중…";
+    public const string StageTables = "DB 테이블 정보를 읽는 중 {0}/{1}";
+    public const string Stopping = "멈추는 중… 저장한 쿼리를 정리한 뒤 멈춥니다";
+    public const string StoppedFill = "AI 실행이 잇달아 {0}번 실패해 멈췄습니다. 까닭을 푼 뒤 「시작」 을 누르면 이어서 합니다: {1}";
+    public const string StoppedIngest = "개인 위키 정리가 잇달아 {0}번 실패해 멈췄습니다. 「시작」 을 누르면 이어서 합니다";
+    public const string TablesDone = "테이블 레이아웃 {0}개를 schema/ 에 썼습니다(그대로 {1}개)";
+    public const string TablesMissing = "찾지 못한 이름 {0}개";
+    public const string TablesFailed = "테이블 정보를 다 읽지 못했습니다: {0}";
+    public const string BusyWindow = "자동 등록이 돌고 있습니다. 끝난 뒤 이 창을 닫고 「SQL 파일로 자동 등록…」 을 다시 열어 「{0}」 의 폴더를 더하세요";
+    public const string TablesNoConnection = "접속 없이 연 창이라 DB 테이블 정보를 읽을 수 없습니다";
+    public const string TablesNotConnected = "접속이 열려 있지 않습니다. 이 접속을 연 뒤 다시 켜세요";
 }
 
 /// <summary>열린 SQL 편집기 탭 하나(자동 등록의 출처). <paramref name="Text"/> 는 탭 글 전체, <paramref name="ConnectionId"/> 는 탭의 접속(없으면 null).</summary>
 public sealed record WikiAutoRegisterTab(Guid Id, string Title, string Text, Guid? ConnectionId);
 
-/// <summary>자동 등록에 고른 출처 하나: <c>.sql</c> 파일(경로) 또는 편집기 탭(제목).</summary>
-/// <param name="Label">목록에 보일 글(파일 경로 또는 탭 제목).</param>
-/// <param name="Key">같은 출처를 두 번 넣지 않게 가르는 값(파일 전체 경로 또는 탭 id).</param>
-/// <param name="Count">나눈 문장 수.</param>
+/// <summary>자동 등록에 고른 출처 하나: SQL 파일(경로), 폴더(경로) 또는 편집기 탭(제목).</summary>
+/// <param name="Label">목록에 보일 글(경로 또는 탭 제목).</param>
+/// <param name="Key">같은 출처를 두 번 넣지 않게 가르는 값(전체 경로 또는 탭 id).</param>
+/// <param name="Count">나눈 문장 수(폴더는 쿼리 수).</param>
 public sealed record WikiAutoRegisterSource(string Label, string Key, int Count);
 
-/// <summary>자동 등록이 한 건마다 부르는 일. 앱은 <see cref="WikiRegisterFlow.CreateAutoWork"/> 를 쓴다.</summary>
+/// <summary>채우기 한 번의 재료.</summary>
+/// <param name="Sql">나눈 문장 그대로.</param>
+/// <param name="Db">DB 종류.</param>
+/// <param name="Tables">쓰는 테이블.</param>
+/// <param name="Origin">나온 곳(폴더 기준 상대 경로·탭 이름·제목). AI 에 이름 힌트로 준다.</param>
+/// <param name="Note">원본 마크다운의 설명. 값을 가리는 접속이면 보내지 않는다.</param>
+public sealed record WikiFillRequest(string Sql, string Db, IReadOnlyList<string> Tables, string? Origin = null, string? Note = null);
+
+/// <summary>채우기 결과. <paramref name="Error"/> 가 있으면 AI 실행이 실패했다(시간 초과·한도 등): 저장하지 않고 다음에 다시 한다. 둘 다 null 이면 채우지 않았거나 답을 읽지 못했다.</summary>
+public sealed record WikiFillOutcome(SqlFillResult? Result, string? Error = null);
+
+/// <summary>자동 등록이 부르는 일. 앱은 <see cref="WikiRegisterFlow.CreateAutoWork"/> 를 쓴다.</summary>
 public interface IWikiAutoRegisterWork
 {
+    /// <summary>이 실행이 AI(채우기·넣기)를 쓴다.</summary>
+    bool UsesAi { get; }
+
     /// <summary>
     /// 실행을 시작할 때 한 번: AI 를 쓰면 위키 사용 확인을 받는다. 받지 못하면 그 실행의 채우기·넣기를 하지 않고(파일은 저장) 안내 글을, 아니면 null 을 돌려준다.
     /// </summary>
     Task<string?> BeginAsync(CancellationToken ct);
 
-    /// <summary>한 건 등록과 같은 AI 채우기. 채우지 않거나(AI 없음·허용 끔·가릴 수 없음) 실패하면 null. 취소는 예외로 낸다.</summary>
-    Task<SqlFillResult?> FillAsync(string sql, string db, IReadOnlyList<string> tables, CancellationToken ct);
+    /// <summary>한 건 등록과 같은 AI 채우기. 취소는 예외로, 실행 실패는 <see cref="WikiFillOutcome.Error"/> 로 낸다. 동시에 여러 번 부를 수 있다.</summary>
+    Task<WikiFillOutcome> FillAsync(WikiFillRequest request, CancellationToken ct);
 
-    /// <summary>쿼리 파일을 쓰고 기록한다(<see cref="WikiRegisterService.SaveAsync(SqlWikiArea, QueryDocument, Action{string}?, CancellationToken)"/>). 앞선 정리를 기다려야 하면 <paramref name="waiting"/> 에 알린다.</summary>
+    /// <summary>쿼리 파일을 쓰고 기록한다(<see cref="WikiRegisterService.SaveAsync"/>). 앞선 정리를 기다려야 하면 <paramref name="waiting"/> 에 알린다.</summary>
     Task<RegisterSaved> SaveAsync(QueryDocument document, Action<string>? waiting, CancellationToken ct);
 
     /// <summary>저장한 파일들을 한 번에 넣는다. 할 수 없으면 <see cref="WikiIngestState.Skipped"/> 와 까닭.</summary>
     Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct);
+
+    /// <summary>앞선 실행에서 저장했지만 넣지 못한 쿼리(<see cref="PendingIngest"/>). 지금 넣을 수 없는 것은 뺀다. 파일을 읽으므로 화면 스레드 밖에서 부른다.</summary>
+    IReadOnlyList<string> Leftovers();
+
+    /// <summary>DB 에서 읽은 테이블 레이아웃을 쓰고 기록한다(<see cref="WikiRegisterService.SaveLayoutsAsync"/>).</summary>
+    Task<TableLayoutWrite> SaveLayoutsAsync(IReadOnlyList<TableInfo> tables, CancellationToken ct);
 }
 
 /// <summary>자동 등록할 문장 하나. 값 점검의 기본 체크를 그대로 적용한 SQL(<see cref="BoundSql"/>)을 미리 만들어 둔다.</summary>
 public sealed partial class WikiAutoRegisterItem : ObservableObject
 {
-    internal WikiAutoRegisterItem(string origin, string sql, bool isQuery, bool production)
+    internal WikiAutoRegisterItem(string origin, string sql, bool isQuery, bool production, string? note = null, string? module = null)
     {
         Origin = origin;
         Sql = sql;
         IsQuery = isQuery;
+        Note = note;
+        Module = module;
+        if (!isQuery)
+        {
+            (BoundSql, Binds, Tables) = (sql, [], []); // 저장하지 않는 문장: 값 점검을 하지 않는다(적재 스크립트의 INSERT 수만 줄)
+            Preview = OneLine(sql, 120);
+            return;
+        }
+
         var chosen = SqlValueScanner.Scan(sql, production).Values.Where(v => v.CheckedByDefault && v.Bindable).ToList();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var names = new List<string>();
@@ -85,10 +137,23 @@ public sealed partial class WikiAutoRegisterItem : ObservableObject
         (BoundSql, Binds) = SqlBindRewriter.Apply(sql, chosen, names);
         Tables = WikiRegisterViewModel.TablesOf(sql);
         Preview = OneLine(BoundSql, 120);
+        Key = QueryDocumentFormat.SqlKey(sql);
+        BoundKey = QueryDocumentFormat.SqlKey(BoundSql);
     }
 
-    /// <summary>나온 곳(파일 이름 또는 탭 제목).</summary>
+    /// <summary>나온 곳(파일 이름·폴더 기준 상대 경로·탭 제목, 작업 공간 탭·마크다운 제목은 뒤에 붙인다).</summary>
     public string Origin { get; }
+
+    /// <summary>원본 마크다운에서 이 SQL 앞에 적힌 설명. 없으면 null.</summary>
+    internal string? Note { get; }
+
+    /// <summary>원본 폴더의 맨 위 하위 폴더 이름에서 만든 모듈. AI 가 모듈을 고르지 못했을 때 쓴다. 없으면 null.</summary>
+    internal string? Module { get; }
+
+    /// <summary>같은 SQL 을 가르는 열쇠(원래 글·바인드로 바꾼 글). 조회가 아니면 빈 글.</summary>
+    internal string Key { get; } = "";
+
+    internal string BoundKey { get; } = "";
 
     /// <summary>조회 문장(<c>SELECT</c>·<c>WITH</c>)이다. 아니면 「쿼리 아님」 으로 건너뛴다.</summary>
     public bool IsQuery { get; }
@@ -108,7 +173,7 @@ public sealed partial class WikiAutoRegisterItem : ObservableObject
     /// <summary>목록에 보일 한 줄(바꾼 SQL, 공백 하나로).</summary>
     public string Preview { get; }
 
-    /// <summary>건너뛰는 까닭(「이미 있음」·「50건 넘음」). 처리할 것이면 null.</summary>
+    /// <summary>건너뛰는 까닭(「이미 있음」·「쿼리 아님」). 처리할 것이면 null.</summary>
     [ObservableProperty]
     private string? _skip;
 
@@ -147,20 +212,30 @@ public sealed partial class WikiAutoRegisterItem : ObservableObject
 }
 
 /// <summary>
-/// 「SQL 파일로 자동 등록」 창(설계 2026-12-15 §6 여러 건). 고른 <c>.sql</c> 파일·열린 편집기 탭을 문장으로 나누고, 문장마다 AI 채우기 → 값 점검 기본 체크 적용 →
-/// 「검토 대기」(<see cref="QueryStatus.PendingReview"/>)로 저장한 뒤 저장한 파일 전부를 넣기 한 번으로 정리한다. 한 번에 최대 <see cref="MaxPerRun"/>건.
-/// 등록은 DB 에 아무것도 실행하지 않는다.
+/// 「SQL 파일로 자동 등록」 창(설계 2026-12-15 §6 여러 건, 2026-12-16 폴더). 고른 파일·폴더·열린 편집기 탭을 문장으로 나누고, <see cref="ChunkSize"/>건씩 묶어
+/// 문장마다 AI 채우기(동시에 <see cref="MaxParallel"/>개) → 값 점검 기본 체크 적용 → 「검토 대기」(<see cref="QueryStatus.PendingReview"/>) 저장 → 그 묶음을 넣기 한 번. 건수 제한은 없다.
+/// 쿼리는 DB 에 실행하지 않는다. 「DB 테이블 정보 포함」 을 켜면 이미 열린 접속의 사전만 읽는다(<see cref="IWikiTableReader"/>).
 /// </summary>
 public sealed partial class WikiAutoRegisterViewModel : ObservableObject
 {
-    /// <summary>한 번에 처리하는 최대 문장 수(열린 결정 6의 기본값).</summary>
-    public const int MaxPerRun = 50;
+    /// <summary>한 묶음(채우기·저장 → 넣기 한 번)의 문장 수.</summary>
+    public const int ChunkSize = 10;
+
+    /// <summary>AI 실행이 잇달아 이만큼 실패하면 멈춘다.</summary>
+    public const int MaxFillErrors = 3;
+
+    /// <summary>넣기가 잇달아 이만큼 실패하면 멈춘다.</summary>
+    public const int MaxIngestErrors = 2;
 
     private readonly SqlWikiConfig _config;
     private readonly string _author;
     private readonly DateOnly _today;
     private readonly bool _production;
+    private readonly HashSet<string> _files = new(StringComparer.Ordinal); // 이미 읽은 파일(폴더로 넣은 것 포함)
     private CancellationTokenSource? _run;
+    private CancellationTokenSource? _load;
+    private bool _closed;
+    private int _tablesRead; // 레이아웃을 다 읽었을 때의 쿼리 수(더 늘지 않았으면 다시 읽을 것이 없다)
 
     public WikiAutoRegisterViewModel(SqlWikiArea area, SqlWikiConfig config, string author, DateOnly today, bool production)
     {
@@ -208,6 +283,69 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     /// <summary>채우기·저장·넣기. null 이면 시작할 수 없다.</summary>
     public IWikiAutoRegisterWork? Work { get; init; }
 
+    /// <summary>동시에 돌리는 채우기 수.</summary>
+    internal int MaxParallel { get; init; } = 3;
+
+    /// <summary>「DB 테이블 정보 포함」 의 사전 읽기. null 이면 체크가 꺼져 있다.</summary>
+    public IWikiTableReader? TableReader
+    {
+        get => _tableReader;
+        init
+        {
+            _tableReader = value;
+            RefreshTables();
+        }
+    }
+
+    private readonly IWikiTableReader? _tableReader;
+
+    /// <summary>창을 열자마자 읽을 폴더(폴더로 새 위키를 만들었을 때). 없으면 null.</summary>
+    public string? StartFolder { get; init; }
+
+    /// <summary>「DB 테이블 정보 포함」: 목록의 쿼리가 쓰는 테이블의 컬럼·키를 DB 사전에서 읽어 <c>schema/</c> 에 쓴다.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    private bool _includeTables;
+
+    partial void OnIncludeTablesChanged(bool value) => _tablesRead = 0; // 껐다 켜면 다시 읽는다
+
+    /// <summary>DB 테이블 정보를 읽을 수 없는 까닭. 읽을 수 있으면 빈 글.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanIncludeTables), nameof(HasTablesReason))]
+    private string _tablesReason = "";
+
+    public bool HasTablesReason => TablesReason.Length > 0;
+
+    public bool CanIncludeTables => !IsRunning && _tableReader is not null && TablesReason.Length == 0;
+
+    /// <summary>접속이 열렸는지 다시 살핀다(창이 앞으로 올 때마다). 닫혔으면 체크를 푼다.</summary>
+    public void RefreshTables()
+    {
+        if (IsRunning)
+        {
+            return;
+        }
+
+        TablesReason = _tableReader?.BlockedReason(ConnectionId) ?? "";
+        if (!CanIncludeTables)
+        {
+            IncludeTables = false;
+        }
+    }
+
+    /// <summary>「폴더 더하기…」 의 폴더 고르기. null 이면 단추가 꺼진다.</summary>
+    public Func<CancellationToken, Task<string?>>? PickFolder
+    {
+        get => _pickFolder;
+        set
+        {
+            _pickFolder = value;
+            AddFolderCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private Func<CancellationToken, Task<string?>>? _pickFolder;
+
     /// <summary>「파일 더하기…」 의 파일 고르기. null 이면 단추가 꺼진다.</summary>
     public Func<CancellationToken, Task<IReadOnlyList<string>>>? PickFiles
     {
@@ -244,15 +382,33 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     [ObservableProperty]
     private string _progress = "";
 
-    /// <summary>등록하는 중(시작~넣기 끝).</summary>
+    /// <summary>등록하는 중(시작~마지막 넣기 끝).</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(CancelCommand), nameof(AddFilesCommand), nameof(AddTabsCommand))]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(CanIncludeTables))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(CancelCommand), nameof(AddFilesCommand), nameof(AddFolderCommand), nameof(AddTabsCommand))]
     private bool _isRunning;
 
-    /// <summary>끝에 한 번 넣는 중(멈출 수 없다).</summary>
+    /// <summary>파일·폴더를 읽는 중.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy))]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(AddFilesCommand), nameof(AddFolderCommand), nameof(AddTabsCommand))]
+    private bool _isLoading;
+
+    public bool IsBusy => IsRunning || IsLoading;
+
+    /// <summary>「멈추기」 를 눌러 멈추는 중(저장한 것을 넣고 멈춘다).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
-    private bool _isIngesting;
+    private bool _isStopping;
+
+    /// <summary>지금 하는 일(「개인 위키 정리 중…」 등) 또는 시작하기 전의 할 일(「처리할 쿼리 120건 · AI 실행 약 132번」).</summary>
+    [ObservableProperty]
+    private string _stage = "";
+
+    /// <summary>앞선 실행에서 넣지 못하고 남은 쿼리 수.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartCommand))]
+    private int _leftover;
 
     /// <summary>마지막 실행의 요약(저장·건너뜀·실패 수와 넣기 결과) 또는 안내.</summary>
     [ObservableProperty]
@@ -262,33 +418,181 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
 
     partial void OnSummaryChanged(string value) => OnPropertyChanged(nameof(HasSummary));
 
-    /// <summary>파일들을 읽어 문장으로 나눠 더한다. 이미 더한 파일은 건너뛴다. 읽지 못한 파일은 요약에 알린다.</summary>
+    /// <summary>읽은 출처 하나. <paramref name="Notes"/> 는 요약에 알릴 것(읽지 못한 파일 등).</summary>
+    private sealed record Loaded(string Label, string Key, IReadOnlyList<string> Files, IReadOnlyList<WikiAutoRegisterItem> Items, IReadOnlyList<string> Notes, bool Listed = true);
+
+    /// <summary>업무 위키에 이미 있는 SQL 의 열쇠와, 넣지 못하고 남은 쿼리.</summary>
+    private sealed record Snapshot(HashSet<string> Keys, IReadOnlyList<string> Leftovers);
+
+    /// <summary>파일들(<c>.sql</c>·<c>.sqd</c>·<c>.md</c>)을 읽어 문장으로 나눠 더한다. 이미 더한 파일은 건너뛴다. 읽지 못한 파일은 요약에 알린다.</summary>
     public void AddFiles(IEnumerable<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        foreach (var path in paths)
-        {
-            var full = Path.GetFullPath(path);
-            if (Sources.Any(s => string.Equals(s.Key, full, StringComparison.Ordinal)))
-            {
-                continue;
-            }
+        Apply(LoadFiles([.. paths], CancellationToken.None));
+        Classify(TakeSnapshot());
+    }
 
-            string text;
+    /// <summary>폴더를 하위까지 찾아 그 안의 쿼리를 모두 더한다(<see cref="SqlSourceScan"/>). 이미 읽은 파일은 건너뛰고, 조회가 아닌 문장은 목록에 넣지 않고 수만 알린다.</summary>
+    public Task AddFolderAsync(string folder) => LoadAsync(ct => [LoadFolder(folder, ct)]);
+
+    /// <summary>창을 열 때 한 번: 넣지 못하고 남은 쿼리를 살피고, 있으면 <see cref="StartFolder"/> 를 읽는다.</summary>
+    public Task OpenAsync() => LoadAsync(ct => StartFolder is { } folder ? [LoadFolder(folder, ct)] : []);
+
+    /// <summary>화면 스레드 밖에서 읽고 돌아와 목록에 더한다. 창을 닫으면 버린다.</summary>
+    private async Task LoadAsync(Func<CancellationToken, IReadOnlyList<Loaded>> load)
+    {
+        if (IsBusy || _closed)
+        {
+            return;
+        }
+
+        using var source = new CancellationTokenSource();
+        _load = source;
+        IsLoading = true;
+        Stage = WikiText.L(AutoRegisterText.Reading);
+        try
+        {
+            var (loaded, snapshot) = await Task.Run(() => (load(source.Token), TakeSnapshot()), source.Token).ConfigureAwait(true);
+            if (!source.IsCancellationRequested)
+            {
+                Apply(loaded);
+                Classify(snapshot);
+            }
+        }
+        catch (OperationCanceledException) when (source.IsCancellationRequested)
+        {
+            // 창을 닫았다
+        }
+        finally
+        {
+            _load = null;
+            IsLoading = false;
+            ShowPlan();
+        }
+    }
+
+    private List<Loaded> LoadFiles(IReadOnlyList<string> paths, CancellationToken ct)
+    {
+        var result = new List<Loaded>();
+        foreach (var full in paths.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(p => !_files.Contains(p)))
+        {
+            ct.ThrowIfCancellationRequested();
+            string? error = null;
+            IReadOnlyList<WikiSqlPart>? parts = null;
             try
             {
-                text = FileEncoding.Decode(File.ReadAllBytes(full)).Text; // 편집기와 같이 UTF-8·UTF-16·CP949 를 가린다
+                parts = WikiSqlSources.Read(full);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Note(WikiText.F(AutoRegisterText.ReadFailed, ex.Message));
+                error = ex.Message;
+            }
+
+            result.Add(parts is null
+                ? new Loaded(full, full, [], [], [WikiText.F(AutoRegisterText.ReadFailed, error ?? Path.GetFileName(full))], Listed: false)
+                : new Loaded(full, full, [full], [.. ItemsOf(parts, Path.GetFileName(full), null, ct)], []));
+        }
+
+        return result;
+    }
+
+    private Loaded LoadFolder(string folder, CancellationToken ct)
+    {
+        var scan = SqlSourceScan.Scan(folder, ct);
+        var items = new List<WikiAutoRegisterItem>();
+        var files = new List<string>();
+        var unreadable = scan.Unreadable;
+        var others = 0;
+        foreach (var file in scan.Files.Where(f => !_files.Contains(f.Path)))
+        {
+            ct.ThrowIfCancellationRequested();
+            IReadOnlyList<WikiSqlPart>? parts;
+            try
+            {
+                parts = WikiSqlSources.Read(file.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                parts = null;
+            }
+
+            if (parts is null)
+            {
+                unreadable++;
                 continue;
             }
 
-            Add(full, full, Path.GetFileName(full), text);
+            files.Add(file.Path);
+            foreach (var item in ItemsOf(parts, file.RelativePath, SqlSourceScan.ModuleName(file.TopFolder), ct))
+            {
+                if (item.IsQuery)
+                {
+                    items.Add(item);
+                }
+                else
+                {
+                    others++;
+                }
+            }
         }
 
-        Classify();
+        var notes = new List<string> { files.Count == 0 ? WikiText.L(AutoRegisterText.FolderEmpty) : WikiText.F(AutoRegisterText.FolderRead, files.Count, items.Count) };
+        Note(others, AutoRegisterText.LeftNotQuery);
+        Note(scan.TooLarge, AutoRegisterText.LeftTooLarge);
+        Note(unreadable, AutoRegisterText.LeftUnreadable);
+        return new Loaded(scan.Root + Path.DirectorySeparatorChar, scan.Root, files, items, [string.Join(" · ", notes)], Listed: files.Count > 0);
+
+        void Note(int count, string text)
+        {
+            if (count > 0)
+            {
+                notes.Add(WikiText.F(text, count));
+            }
+        }
+    }
+
+    private IEnumerable<WikiAutoRegisterItem> ItemsOf(IReadOnlyList<WikiSqlPart> parts, string origin, string? module, CancellationToken ct)
+    {
+        foreach (var part in parts)
+        {
+            var from = string.IsNullOrWhiteSpace(part.Title) ? origin : origin + " · " + part.Title.Trim();
+            foreach (var (sql, isQuery) in Statements(part.Text))
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return new WikiAutoRegisterItem(from, sql, isQuery, _production, part.Note, module);
+            }
+        }
+    }
+
+    private void Apply(IReadOnlyList<Loaded> loaded)
+    {
+        foreach (var source in loaded)
+        {
+            _files.UnionWith(source.Files);
+            foreach (var item in source.Items)
+            {
+                Items.Add(item);
+            }
+
+            if (source.Listed)
+            {
+                var row = new WikiAutoRegisterSource(source.Label, source.Key, source.Items.Count);
+                var at = Sources.ToList().FindIndex(s => string.Equals(s.Key, source.Key, StringComparison.Ordinal));
+                if (at < 0)
+                {
+                    Sources.Add(row);
+                }
+                else
+                {
+                    Sources[at] = row with { Count = Sources[at].Count + row.Count }; // 같은 폴더를 다시 더했다: 새 파일만큼 는다
+                }
+            }
+        }
+
+        if (string.Join('\n', loaded.SelectMany(l => l.Notes)) is { Length: > 0 } notes)
+        {
+            Note(notes);
+        }
     }
 
     /// <summary>
@@ -310,7 +614,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             var key = tab.Id.ToString("N");
             if (!Sources.Any(s => string.Equals(s.Key, key, StringComparison.Ordinal)))
             {
-                Add(tab.Title, key, tab.Title, tab.Text);
+                Apply([new Loaded(tab.Title, key, [], [.. ItemsOf([new WikiSqlPart(null, null, tab.Text)], tab.Title, null, CancellationToken.None)], [])]);
             }
         }
 
@@ -319,19 +623,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             Note(WikiText.F(AutoRegisterText.OtherConnectionTabs, others));
         }
 
-        Classify();
-    }
-
-    private void Add(string label, string key, string origin, string text)
-    {
-        var count = 0;
-        foreach (var (sql, isQuery) in Statements(text))
-        {
-            Items.Add(new WikiAutoRegisterItem(origin, sql, isQuery, _production));
-            count++;
-        }
-
-        Sources.Add(new WikiAutoRegisterSource(label, key, count));
+        Classify(TakeSnapshot());
     }
 
     /// <summary>
@@ -356,13 +648,12 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 건너뛸 것을 다시 가른다: 조회가 아니면 「쿼리 아님」(50건에 세지 않는다), 업무 <c>queries/**</c> 나 앞 문장에 같은 SQL(<see cref="QueryDocumentFormat.SqlKey"/>, 원래 글 또는 바인드로 바꾼 글)이 있으면 「이미 있음」,
-    /// 처리할 것이 <see cref="MaxPerRun"/>건을 넘으면 「50건 넘음」. 이미 저장한 문장은 그대로 둔다.
+    /// 건너뛸 것을 다시 가른다: 조회가 아니면 「쿼리 아님」, 업무 <c>queries/**</c> 나 앞 문장에 같은 SQL(<see cref="QueryDocumentFormat.SqlKey"/>, 원래 글 또는 바인드로 바꾼 글)이 있으면 「이미 있음」.
+    /// 이미 저장한 문장은 그대로 둔다.
     /// </summary>
-    private void Classify()
+    private void Classify(Snapshot snapshot)
     {
-        var seen = ExistingKeys();
-        var count = 0;
+        var seen = snapshot.Keys;
         foreach (var item in Items)
         {
             if (!item.IsQuery)
@@ -371,25 +662,45 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
                 continue;
             }
 
-            var raw = QueryDocumentFormat.SqlKey(item.Sql);
-            var bound = QueryDocumentFormat.SqlKey(item.BoundSql);
             if (!item.IsDone)
             {
-                item.Skip = seen.Contains(raw) || seen.Contains(bound) ? WikiText.L(AutoRegisterText.SkipExisting)
-                    : count >= MaxPerRun ? WikiText.F(AutoRegisterText.SkipOverCap, MaxPerRun)
-                    : null;
-                if (item.Skip is null)
-                {
-                    count++;
-                }
+                item.Skip = seen.Contains(item.Key) || seen.Contains(item.BoundKey) ? WikiText.L(AutoRegisterText.SkipExisting) : null;
             }
 
-            seen.Add(raw);
-            seen.Add(bound);
+            seen.Add(item.Key);
+            seen.Add(item.BoundKey);
         }
 
+        Leftover = snapshot.Leftovers.Count;
+        ShowPlan();
         StartCommand.NotifyCanExecuteChanged();
     }
+
+    /// <summary>시작하기 전에 할 일을 보인다: 처리할 쿼리 수와 AI 실행 수, 이어서 정리할 쿼리 수.</summary>
+    private void ShowPlan()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var parts = new List<string>();
+        if (Items.Count(i => i.IsPending) is var pending and > 0)
+        {
+            parts.Add(Work is { UsesAi: true }
+                ? WikiText.F(AutoRegisterText.Plan, pending, pending + ((pending + ChunkSize - 1) / ChunkSize))
+                : WikiText.F(AutoRegisterText.PlanNoAi, pending));
+        }
+
+        if (Leftover > 0)
+        {
+            parts.Add(WikiText.F(AutoRegisterText.PlanLeftover, Leftover));
+        }
+
+        Stage = _blocked ? "" : string.Join(" · ", parts);
+    }
+
+    private Snapshot TakeSnapshot() => new(ExistingKeys(), Work is { } work && !_blocked ? work.Leftovers() : []);
 
     /// <summary>업무 SQL 위키의 <c>queries/**/*.md</c> 에 든 SQL 의 열쇠. 읽지 못하거나 틀린 파일은 건너뛴다.</summary>
     private HashSet<string> ExistingKeys()
@@ -426,14 +737,51 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         return keys;
     }
 
+    /// <summary>한 번의 실행이 모으는 것.</summary>
+    private sealed class Run(int total)
+    {
+        public int Total { get; } = total;
+
+        public int Done { get; set; }
+
+        public int Saved { get; set; }
+
+        public int Failed { get; set; }
+
+        /// <summary>끝난 순서로 잇달아 실패한 채우기 수. <see cref="MaxFillErrors"/> 가 되면 기다리던 채우기를 시작하지 않는다.</summary>
+        public int Streak;
+
+        /// <summary>마지막으로 실패한 채우기의 까닭.</summary>
+        public string? FillError { get; set; }
+
+        /// <summary>목록 순서로 잇달아 실패한 채우기·넣기 수.</summary>
+        public int FillErrors { get; set; }
+
+        public int IngestErrors { get; set; }
+
+        /// <summary>값이 남아 AI 에 보내지 않은 쿼리 수.</summary>
+        public int ValuesLeft { get; set; }
+
+        public bool Ingested { get; set; }
+
+        /// <summary>마지막으로 실패하거나 건너뛴 넣기의 글.</summary>
+        public string? IngestNote { get; set; }
+
+        /// <summary>스스로 멈춘 까닭(잇단 실패).</summary>
+        public string? Stopped { get; set; }
+
+        public string? Tables { get; set; }
+    }
+
     /// <summary>
-    /// 처리할 문장마다 채우기 → 「검토 대기」 저장(질문이 비면 「검토 필요: &lt;SQL 앞 40자&gt;」) → 진행 「n/m」. 다 끝나면(취소해도) 저장한 경로 전부로 넣기 한 번.
-    /// 취소하면 그때 처리 중인 문장은 저장하지 않고 멈춘다. 이미 저장한 것은 남기고 넣는다(넣기는 취소하지 않는다).
-    /// 시작할 때 한 번 위키 사용 확인을 받는다(<see cref="IWikiAutoRegisterWork.BeginAsync"/>): 받지 못하면 채우기·넣기 없이 저장만 하고 요약에 까닭을 남긴다.
+    /// 위키 사용 확인 → (켰으면) DB 테이블 레이아웃 → 앞선 실행에서 남은 넣기 → <see cref="ChunkSize"/>건씩 채우기·「검토 대기」 저장 → 그 묶음 넣기.
+    /// 취소하면 처리 중인 문장은 저장하지 않고, 그 묶음에서 이미 저장한 것을 넣은 뒤 멈춘다(넣기는 취소하지 않는다). 묶음 사이에서도 멈춘다.
+    /// AI 실행이 실패한 문장은 저장하지 않고 남긴다(다음 시작에서 다시). 실패가 잇달면 스스로 멈춘다.
+    /// 위키 사용 확인을 받지 못하면(<see cref="IWikiAutoRegisterWork.BeginAsync"/>) 채우기·넣기 없이 저장만 하고 요약에 까닭을 남긴다.
     /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
-        if (Work is not { } work || IsRunning || _blocked)
+        if (Work is not { } work || IsBusy || _blocked)
         {
             return; // 등록할 수 없는 접속이면 아무것도 저장하지 않는다
         }
@@ -441,109 +789,286 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         IsRunning = true;
         try
         {
-            Classify();
+            var snapshot = await Task.Run(TakeSnapshot, CancellationToken.None).ConfigureAwait(true);
+            Classify(snapshot);
             var pending = Items.Where(i => i.IsPending).ToList();
-            var saved = new List<string>();
-            var failed = 0;
-            var done = 0;
-            var cancelled = false;
-            Progress = Format(0, pending.Count);
+            var run = new Run(pending.Count);
+            Progress = Format(0, run.Total);
             Summary = "";
             string? begin = null;
-            if (pending.Count > 0)
+            try
             {
-                try
+                if (pending.Count > 0 || snapshot.Leftovers.Count > 0)
                 {
                     begin = await work.BeginAsync(ct).ConfigureAwait(true); // 위키 사용 확인(받지 못하면 채우기·넣기 없이 저장만)
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    cancelled = true;
+                    Summary = begin ?? "";
                 }
 
-                Summary = begin ?? "";
+                if (IncludeTables && _tableReader is { } reader && !ct.IsCancellationRequested)
+                {
+                    run.Tables = await ReadTablesAsync(work, reader, ct).ConfigureAwait(true);
+                    Summary = Join(begin, run.Tables);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 아래에서 멈춘다
             }
 
-            foreach (var item in cancelled ? new List<WikiAutoRegisterItem>() : pending)
+            if (begin is null)
             {
+                foreach (var paths in snapshot.Leftovers.Chunk(ChunkSize))
+                {
+                    if (ct.IsCancellationRequested || run.Stopped is not null)
+                    {
+                        break;
+                    }
+
+                    await IngestAsync(work, paths, run).ConfigureAwait(true);
+                }
+            }
+
+            foreach (var chunk in pending.Chunk(ChunkSize))
+            {
+                if (ct.IsCancellationRequested || run.Stopped is not null)
+                {
+                    break;
+                }
+
+                Stage = WikiText.L(AutoRegisterText.StageFill);
+                var saved = await FillAndSaveAsync(work, chunk, run, ct).ConfigureAwait(true);
+                if (saved.Count > 0)
+                {
+                    await IngestAsync(work, saved, run).ConfigureAwait(true); // 멈췄어도(창을 닫아도) 저장한 것은 넣는다
+                }
+            }
+
+            Summary = Summarize(run, begin, ct.IsCancellationRequested);
+        }
+        finally
+        {
+            var after = await Task.Run(TakeSnapshot, CancellationToken.None).ConfigureAwait(true);
+            IsRunning = false;
+            IsStopping = false;
+            Classify(after);
+            RefreshTables();
+        }
+    }
+
+    private string Summarize(Run run, string? begin, bool cancelled)
+    {
+        var counts = WikiText.F(AutoRegisterText.Summary, run.Saved, Items.Count(i => i.Skip is not null), run.Failed);
+        var ingest = new List<string>();
+        if (run.Ingested)
+        {
+            ingest.Add(WikiText.L(RegisterText.IngestDone));
+        }
+
+        if (run.ValuesLeft > 0)
+        {
+            ingest.Add(WikiText.F(RegisterText.ValuesLeft, run.ValuesLeft));
+        }
+
+        if (run.IngestNote is { Length: > 0 } note && note != begin)
+        {
+            ingest.Add(note);
+        }
+
+        return Join(cancelled ? WikiText.L(RegisterText.Cancelled) + " · " + counts : counts, run.Stopped, run.Tables, begin, string.Join(" · ", ingest));
+    }
+
+    private static string Join(params string?[] lines) => string.Join('\n', lines.Where(l => !string.IsNullOrEmpty(l)));
+
+    /// <summary>목록의 모든 쿼리(이미 있는 것 포함)가 쓰는 테이블을 사전에서 읽어 쓴다. 실패해도 예외를 내지 않고 까닭을 글로 돌려준다: 쿼리 등록은 이어 간다.</summary>
+    private async Task<string> ReadTablesAsync(IWikiAutoRegisterWork work, IWikiTableReader reader, CancellationToken ct)
+    {
+        var statements = Items.Where(i => i.IsQuery).Select(i => i.Sql).ToList();
+        Stage = WikiText.F(AutoRegisterText.StageTables, 0, "…");
+        var progress = new Progress<(int Done, int Total)>(p =>
+        {
+            if (IsRunning && p.Done < p.Total)
+            {
+                Stage = WikiText.F(AutoRegisterText.StageTables, p.Done, p.Total);
+            }
+        });
+        var read = await reader.ReadAsync(ConnectionId, statements, progress, ct).ConfigureAwait(true);
+        var parts = new List<string>();
+        try
+        {
+            var written = await work.SaveLayoutsAsync(read.Tables, ct).ConfigureAwait(true);
+            parts.Add(WikiText.F(AutoRegisterText.TablesDone, written.Written, written.Unchanged));
+            if (read.Error is null)
+            {
+                _tablesRead = statements.Count;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            parts.Add(WikiText.F(AutoRegisterText.TablesFailed, ex.Message));
+        }
+
+        if (read.Missing > 0)
+        {
+            parts.Add(WikiText.F(AutoRegisterText.TablesMissing, read.Missing));
+        }
+
+        if (read.Error is { } error)
+        {
+            parts.Add(WikiText.F(AutoRegisterText.TablesFailed, error));
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private async Task IngestAsync(IWikiAutoRegisterWork work, IReadOnlyList<string> paths, Run run)
+    {
+        Stage = WikiText.L(IsStopping ? AutoRegisterText.Stopping : AutoRegisterText.StageIngest);
+        var outcome = await work.IngestAsync(paths, CancellationToken.None).ConfigureAwait(true);
+        run.ValuesLeft += outcome.Left;
+        switch (outcome.State)
+        {
+            case WikiIngestState.Done:
+                run.Ingested = true;
+                run.IngestErrors = 0;
+                break;
+            case WikiIngestState.Failed:
+                run.IngestNote = WikiText.F(RegisterText.IngestFailed, outcome.Message);
+                if (++run.IngestErrors >= MaxIngestErrors)
+                {
+                    run.Stopped = WikiText.F(AutoRegisterText.StoppedIngest, MaxIngestErrors);
+                }
+
+                break;
+            default:
+                run.IngestNote = outcome.Message.Length > 0 ? outcome.Message : run.IngestNote;
+                break;
+        }
+    }
+
+    /// <summary>한 묶음을 채우고(동시에 <see cref="MaxParallel"/>개) 목록 순서대로 저장한다. 저장한 상대 경로를 돌려준다.</summary>
+    private async Task<List<string>> FillAndSaveAsync(IWikiAutoRegisterWork work, WikiAutoRegisterItem[] chunk, Run run, CancellationToken ct)
+    {
+        var saved = new List<string>();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var slots = new SemaphoreSlim(Math.Max(1, MaxParallel));
+        var fills = chunk.Select(item => FillOneAsync(work, item, run, slots, linked.Token)).ToArray();
+        try
+        {
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var fill = await fills[i].ConfigureAwait(true);
                 if (ct.IsCancellationRequested)
                 {
-                    cancelled = true;
+                    break; // 멈췄다: 처리 중인 문장은 저장하지 않는다
+                }
+
+                if (fill is null)
+                {
+                    run.Stopped = WikiText.F(AutoRegisterText.StoppedFill, MaxFillErrors, run.FillError ?? ""); // 앞선 채우기가 잇달아 실패해 시작하지 않았다
                     break;
                 }
 
-                SqlFillResult? fill;
-                try
+                var item = chunk[i];
+                if (fill.Error is { } error)
                 {
-                    fill = await work.FillAsync(item.Sql, Db, item.Tables, ct).ConfigureAwait(true);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    cancelled = true;
-                    break;
+                    item.Status = WikiText.F(AutoRegisterText.FillFailed, error);
+                    run.Failed++;
+                    Progress = Format(++run.Done, run.Total);
+                    if (++run.FillErrors >= MaxFillErrors)
+                    {
+                        run.Stopped = WikiText.F(AutoRegisterText.StoppedFill, MaxFillErrors, error);
+                        break;
+                    }
+
+                    continue;
                 }
 
-                if (ct.IsCancellationRequested)
-                {
-                    cancelled = true;
-                    break;
-                }
-
+                run.FillErrors = 0;
                 try
                 {
                     // 저장은 짧다: 파일을 쓰고 기록을 마칠 때까지 취소하지 않는다(쓴 파일이 넣기에서 빠지지 않게).
-                    var result = await work.SaveAsync(Build(item, fill), text => item.Status = text, CancellationToken.None).ConfigureAwait(true);
+                    var result = await work.SaveAsync(Build(item, fill.Result), text => item.Status = text, CancellationToken.None).ConfigureAwait(true);
                     item.SavedPath = result.RelativePath;
                     item.Status = WikiText.L(AutoRegisterText.Saved);
                     saved.Add(result.RelativePath);
+                    run.Saved++;
                 }
                 catch (Exception ex) when (ex is WikiRegisterException or IOException or UnauthorizedAccessException)
                 {
                     item.Status = WikiText.F(RegisterText.SaveFailed, ex.Message);
-                    failed++;
+                    run.Failed++;
                 }
 
-                Progress = Format(++done, pending.Count);
+                Progress = Format(++run.Done, run.Total);
             }
-
-            var skipped = Items.Count(i => i.Skip is not null);
-            var counts = WikiText.F(AutoRegisterText.Summary, saved.Count, skipped, failed);
-            var head = cancelled ? WikiText.L(RegisterText.Cancelled) + " · " + counts : counts;
-            if (saved.Count == 0)
-            {
-                Summary = begin is null ? head : head + "\n" + begin;
-                return;
-            }
-
-            Summary = head + "\n" + WikiText.L(RegisterText.Ingesting);
-            IsIngesting = true;
-            var outcome = await work.IngestAsync(saved, CancellationToken.None).ConfigureAwait(true); // 창을 닫아도 저장한 것은 넣는다
-            Summary = head + "\n" + outcome.State switch
-            {
-                WikiIngestState.Done when outcome.Message.Length > 0 => WikiText.L(RegisterText.IngestDone) + " · " + outcome.Message, // 값이 남아 뺀 파일 수 등
-                WikiIngestState.Done => WikiText.L(RegisterText.IngestDone),
-                WikiIngestState.Failed => WikiText.F(RegisterText.IngestFailed, outcome.Message),
-                _ => outcome.Message,
-            };
         }
         finally
         {
-            IsIngesting = false;
-            IsRunning = false;
-            Classify(); // 「50건 넘음」 으로 남은 것을 다음 시작에서 처리하게 다시 가른다
+            await linked.CancelAsync().ConfigureAwait(true);
+            await Task.WhenAll(fills).ConfigureAwait(true); // 채우기는 예외를 내지 않는다(취소는 null)
+            foreach (var item in chunk.Where(i => !i.IsDone && i.Status == WikiText.L(AutoRegisterText.Filling)))
+            {
+                item.Status = "";
+            }
+        }
+
+        return saved;
+    }
+
+    /// <summary>차례를 기다려 한 문장을 채운다. 멈췄거나 앞선 채우기가 잇달아 실패해 시작하지 않았으면 null.</summary>
+    private async Task<WikiFillOutcome?> FillOneAsync(IWikiAutoRegisterWork work, WikiAutoRegisterItem item, Run run, SemaphoreSlim slots, CancellationToken ct)
+    {
+        try
+        {
+            await slots.WaitAsync(ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (Volatile.Read(ref run.Streak) >= MaxFillErrors)
+            {
+                return null;
+            }
+
+            item.Status = work.UsesAi ? WikiText.L(AutoRegisterText.Filling) : "";
+            var outcome = await work.FillAsync(new WikiFillRequest(item.Sql, Db, item.Tables, item.Origin, item.Note), ct).ConfigureAwait(true);
+            if (outcome.Error is { } error)
+            {
+                run.FillError = error;
+                Interlocked.Increment(ref run.Streak);
+            }
+            else
+            {
+                Volatile.Write(ref run.Streak, 0);
+            }
+
+            return outcome;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return null;
+        }
+        finally
+        {
+            slots.Release();
         }
     }
 
     private static string Format(int done, int total) => done.ToString(CultureInfo.InvariantCulture) + "/" + total.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>한 문장의 등록 문서. 채운 값이 없으면 자리 질문·설정의 첫 모듈.</summary>
+    /// <summary>한 문장의 등록 문서. 채운 값이 없으면 자리 질문. 모듈은 AI 가 고른 것, 원본 폴더 이름과 같은 것, 설정의 첫 모듈 순.</summary>
     private QueryDocument Build(WikiAutoRegisterItem item, SqlFillResult? fill)
     {
         var question = string.IsNullOrWhiteSpace(fill?.Question)
             ? WikiText.F(AutoRegisterText.Placeholder, WikiAutoRegisterItem.OneLine(item.BoundSql, 40))
             : fill.Question.Trim();
         var modules = _config.Modules.Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()).ToList();
-        var module = (fill?.Module is { } m ? modules.FirstOrDefault(x => string.Equals(x, m.Trim(), StringComparison.OrdinalIgnoreCase)) : null)
+        var module = Known(fill?.Module)
+            ?? Known(item.Module)
             ?? modules.FirstOrDefault()
             ?? SqlWikiLayout.DefaultModule;
         var concepts = fill is null
@@ -562,9 +1087,12 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             Db,
             QueryStatus.PendingReview,
             item.BoundSql);
+
+        string? Known(string? name) => name is null ? null : modules.FirstOrDefault(x => string.Equals(x, name.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
-    private bool CanStart() => !IsRunning && !_blocked && Work is not null && Items.Any(i => i.IsPending);
+    private bool CanStart() => !IsBusy && !_blocked && Work is not null
+        && (Leftover > 0 || Items.Any(i => i.IsPending) || (IncludeTables && Items.Count(i => i.IsQuery) > _tablesRead));
 
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task StartAsync()
@@ -581,18 +1109,30 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         }
     }
 
-    private bool CanCancel() => IsRunning && !IsIngesting;
+    private bool CanCancel() => IsRunning && !IsStopping;
 
-    /// <summary>멈춘다: 처리 중인 문장은 저장하지 않고, 이미 저장한 것은 넣는다.</summary>
+    /// <summary>멈춘다: 처리 중인 문장은 저장하지 않고, 이미 저장한 것은 넣은 뒤 멈춘다(정리 중이면 그 정리까지 마친다).</summary>
     [RelayCommand(CanExecute = nameof(CanCancel))]
-    private void Cancel() => Stop();
+    private void Cancel()
+    {
+        IsStopping = true;
+        Stage = WikiText.L(AutoRegisterText.Stopping);
+        Cancel(_run);
+    }
 
-    /// <summary>실행 중이면 멈춘다(창을 닫을 때도 부른다).</summary>
+    /// <summary>창을 닫을 때: 읽기를 버리고, 실행 중이면 멈춘다.</summary>
     public void Stop()
+    {
+        _closed = true;
+        Cancel(_load);
+        Cancel(_run);
+    }
+
+    private static void Cancel(CancellationTokenSource? source)
     {
         try
         {
-            _run?.Cancel();
+            source?.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -600,18 +1140,29 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         }
     }
 
-    private bool CanAddFiles() => !IsRunning && PickFiles is not null;
+    private bool CanAddFiles() => !IsBusy && PickFiles is not null;
 
     [RelayCommand(CanExecute = nameof(CanAddFiles))]
     private async Task AddFilesAsync(CancellationToken ct)
     {
-        if (PickFiles is { } pick)
+        if (PickFiles is { } pick && await pick(ct).ConfigureAwait(true) is { Count: > 0 } paths)
         {
-            AddFiles(await pick(ct).ConfigureAwait(true));
+            await LoadAsync(loadCt => LoadFiles(paths, loadCt)).ConfigureAwait(true);
         }
     }
 
-    private bool CanAddTabs() => !IsRunning && ReadTabs is not null;
+    private bool CanAddFolder() => !IsBusy && PickFolder is not null;
+
+    [RelayCommand(CanExecute = nameof(CanAddFolder))]
+    private async Task AddFolderAsync(CancellationToken ct)
+    {
+        if (PickFolder is { } pick && await pick(ct).ConfigureAwait(true) is { Length: > 0 } folder)
+        {
+            await AddFolderAsync(folder).ConfigureAwait(true);
+        }
+    }
+
+    private bool CanAddTabs() => !IsBusy && ReadTabs is not null;
 
     [RelayCommand(CanExecute = nameof(CanAddTabs))]
     private void AddTabs()

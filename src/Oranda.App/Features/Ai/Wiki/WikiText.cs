@@ -23,6 +23,7 @@ public static class WikiText
     public const string MenuRemove = "이 위키 지우기";
     public const string ModeSkill = "① 스킬 /{0}";
     public const string ModeIndex = "② index.md";
+    public const string AreaFromFolder = "폴더의 SQL 로 업무 「{0}」 의 개인 위키를 만들었습니다({1}). 자동 등록 창에서 「시작」 을 누르면 쿼리를 채워 넣습니다.";
     public const string NothingToAttach = "이 폴더에는 SQL 스킬(.claude/skills · .agents/skills)도 index.md 도 없어 붙이지 않았습니다.";
     public const string SkillHint = "SQL 스킬 예: 위키 폴더에 `.claude/skills/sql/SKILL.md` 를 두고, 맨 위에 `name: sql` · `description: 질문을 SQL 로 바꾼다` 를 적은 뒤 「질문을 위키로 풀어 맨 끝에 sql 코드 블록 하나로 적는다」 는 절차를 씁니다. 또는 위키 맨 위에 모든 페이지를 잇는 `index.md` 를 둡니다.";
     public const string CodexOnly = "이 폴더의 스킬은 Codex 용(.agents/skills)뿐이고 index.md 가 없어 붙이지 않았습니다. Codex 는 다음 단계에서 지원합니다.";

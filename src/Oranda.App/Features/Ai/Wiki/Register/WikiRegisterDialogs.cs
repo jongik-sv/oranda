@@ -16,7 +16,7 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
     private Window? Owner => (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow is { } main ? TopModal(main) : null;
 
     /// <summary>주 창 위에 떠 있는 가장 위의 모달(등록 창의 「업무 추가…」 가 등록 창 위에 뜨게). 없으면 주 창.</summary>
-    private static Window TopModal(Window window)
+    internal static Window TopModal(Window window)
     {
         while (window.OwnedWindows.LastOrDefault(w => w.IsVisible) is { } owned)
         {
@@ -54,13 +54,42 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
         return await WikiRegisterWindow.ShowAsync(owner, model).ConfigureAwait(true);
     }
 
-    /// <summary><paramref name="owner"/>(없으면 주 창)의 파일 고르기로 <c>.sql</c> 파일을 여럿 고른다. 주 창이 없거나 취소하면 빈 목록. 로컬 경로가 없는 항목은 뺀다.</summary>
+    private IStorageProvider? StorageOf(TopLevel? owner) =>
+        (owner ?? ((services.GetService(typeof(ShellController)) as ShellController)?.MainWindow is { } main ? TopLevel.GetTopLevel(main) : null))?.StorageProvider;
+
+    /// <summary><paramref name="owner"/>(없으면 주 창)의 폴더 고르기. 주 창이 없거나 취소하면 null.</summary>
+    public async Task<string?> PickSqlFolderAsync(TopLevel? owner, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (StorageOf(owner) is not { } storage)
+        {
+            return null;
+        }
+
+        var picked = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = WikiText.L(AutoRegisterText.PickFolderTitle), AllowMultiple = false }).ConfigureAwait(true);
+        return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+    }
+
+    /// <summary>자동 등록 창을 연다. 실패는 알림으로 보인다(부른 쪽은 기다리지 않는다).</summary>
+    public async void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder)
+    {
+        try
+        {
+            await WikiAutoRegisterCommands.ShowFolderAsync(services, area, connectionId, folder).ConfigureAwait(true);
+        }
+#pragma warning disable CA1031 // async void: 예외를 밖으로 내면 앱이 죽는다.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Message(ex.Message, failure: true);
+        }
+    }
+
+    /// <summary><paramref name="owner"/>(없으면 주 창)의 파일 고르기로 SQL 파일을 여럿 고른다. 주 창이 없거나 취소하면 빈 목록. 로컬 경로가 없는 항목은 뺀다.</summary>
     public async Task<IReadOnlyList<string>> PickSqlFilesAsync(TopLevel? owner, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var main = (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow;
-        var top = owner ?? (main is null ? null : TopLevel.GetTopLevel(main));
-        if (top?.StorageProvider is not { } storage)
+        if (StorageOf(owner) is not { } storage)
         {
             return [];
         }
@@ -69,7 +98,7 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
         {
             Title = WikiText.L(AutoRegisterText.PickTitle),
             AllowMultiple = true,
-            FileTypeFilter = [new FilePickerFileType(WikiText.L(AutoRegisterText.SqlFiles)) { Patterns = ["*.sql"] }, FilePickerFileTypes.All],
+            FileTypeFilter = [new FilePickerFileType(WikiText.L(AutoRegisterText.SqlFiles)) { Patterns = WikiSqlSources.Patterns }, FilePickerFileTypes.All],
         }).ConfigureAwait(true);
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
     }

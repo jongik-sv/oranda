@@ -7,7 +7,7 @@
         Width="820" Height="640" MinWidth="600" MinHeight="420"
         WindowStartupLocation="CenterScreen"
         FontSize="{DynamicResource OrandaFontSizeBase}">
-  <!-- 설계 2026-12-15 §6 여러 건: 업무 줄, 출처(파일·탭) 더하기, 문장 목록(건너뛸 까닭·결과), 진행 n/m, 요약, [멈추기] [시작] [닫기]. -->
+  <!-- 설계 2026-12-15 §6 여러 건, 2026-12-16 폴더: 업무 줄, 출처(파일·폴더·탭) 더하기, DB 테이블 정보 체크, 문장 목록(건너뛸 까닭·결과), 진행 n/m 과 지금 하는 일, 요약, [멈추기] [시작] [닫기]. -->
   <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="8">
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
       <TextBlock Text="업무" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -16,11 +16,18 @@
     </Grid>
 
     <TextBlock Grid.Row="1" TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}"
-               Text="고른 .sql 파일과 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 한 번에 50건까지, 이미 있는 SQL 은 건너뜁니다. DB 에는 아무것도 실행하지 않습니다." />
+               Text="고른 파일·폴더(.sql · .sqd · sql 블록이 있는 .md)와 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 이미 있는 SQL 은 건너뜁니다. 쿼리를 DB 에 실행하지 않습니다." />
 
-    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
-      <Button x:Name="AddFilesButton" Content="파일 더하기…" Command="{Binding AddFilesCommand}" />
-      <Button x:Name="AddTabsButton" Content="열린 탭 더하기" Command="{Binding AddTabsCommand}" />
+    <StackPanel Grid.Row="2" Spacing="4">
+      <WrapPanel ItemSpacing="8" LineSpacing="4">
+        <Button x:Name="AddFolderButton" Content="폴더 더하기…" Command="{Binding AddFolderCommand}" />
+        <Button x:Name="AddFilesButton" Content="파일 더하기…" Command="{Binding AddFilesCommand}" />
+        <Button x:Name="AddTabsButton" Content="열린 탭 더하기" Command="{Binding AddTabsCommand}" />
+        <CheckBox x:Name="IncludeTablesCheck" Margin="12,0,0,0" Content="DB 테이블 정보 포함" IsChecked="{Binding IncludeTables, Mode=TwoWay}" IsEnabled="{Binding CanIncludeTables}"
+                  ToolTip.Tip="목록의 쿼리가 쓰는 테이블의 컬럼·타입·키·설명을 이 접속의 DB 사전에서 읽어 위키의 schema/ 에 씁니다. 행 데이터는 읽지 않습니다." />
+      </WrapPanel>
+      <TextBlock x:Name="TablesReasonText" Text="{Binding TablesReason, StringFormat='DB 테이블 정보: {0}'}" IsVisible="{Binding HasTablesReason}" TextWrapping="Wrap" Opacity="0.7"
+                 FontSize="{DynamicResource OrandaFontSizeSmall}" />
     </StackPanel>
 
     <ItemsControl x:Name="SourcesList" Grid.Row="3" ItemsSource="{Binding Sources}" MaxHeight="96">
@@ -31,6 +38,11 @@
           </ScrollViewer>
         </ControlTemplate>
       </ItemsControl.Template>
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="vm:WikiAutoRegisterSource">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -51,6 +63,11 @@
             </ScrollViewer>
           </ControlTemplate>
         </ItemsControl.Template>
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:WikiAutoRegisterItem">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="4,2">
@@ -59,16 +76,18 @@
                            FontSize="{DynamicResource OrandaFontSizeSmall}" ToolTip.Tip="{Binding BoundSql}" />
                 <TextBlock Text="{Binding Origin}" Opacity="0.6" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource OrandaFontSizeSmall}" />
               </StackPanel>
-              <TextBlock Grid.Column="1" Text="{Binding State}" VerticalAlignment="Center" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+              <TextBlock Grid.Column="1" Text="{Binding State}" MaxWidth="320" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding State}" VerticalAlignment="Center" Opacity="0.8"
+                         FontSize="{DynamicResource OrandaFontSizeSmall}" />
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </Border>
 
-    <Grid Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+    <Grid Grid.Row="5" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
       <TextBlock x:Name="ProgressText" Text="{Binding Progress}" VerticalAlignment="Center" FontFamily="{DynamicResource OrandaCodeFontFamily}" />
-      <ProgressBar Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding IsRunning}" Height="3" VerticalAlignment="Center" />
+      <TextBlock x:Name="StageText" Grid.Column="1" Text="{Binding Stage}" VerticalAlignment="Center" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      <ProgressBar Grid.Column="2" IsIndeterminate="True" IsVisible="{Binding IsBusy}" Height="3" VerticalAlignment="Center" />
     </Grid>
 
     <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="8">

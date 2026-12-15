@@ -10,7 +10,8 @@ namespace Oranda.App.Features.Ai.Wiki;
 [OrandaService(typeof(IWikiDialogs))]
 public sealed class WikiDialogs(IServiceProvider services) : IWikiDialogs
 {
-    private Window? Owner => (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow;
+    /// <summary>주 창 위에 떠 있는 가장 위의 모달(SQL 위키 준비 창의 「주 위키에서 채우기」 가 묻는 확인 창이 그 위에 뜨게). 없으면 주 창.</summary>
+    private Window? Owner => (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow is { } main ? Register.WikiRegisterDialogs.TopModal(main) : null;
 
     public async Task<string?> PickFolderAsync(CancellationToken ct, string? title = null)
     {

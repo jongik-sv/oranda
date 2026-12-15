@@ -44,7 +44,10 @@ internal sealed class FakeConnections : IConnectionService
 
     public event EventHandler<ISession>? Connected { add { } remove { } }
 
-    public ISession? SessionOf(Guid profileId) => null; // 시험은 세션을 만들지 않는다
+    /// <summary>열린 세션(기본은 없음).</summary>
+    public ISession? Open { get; set; }
+
+    public ISession? SessionOf(Guid profileId) => Open;
 
     public bool IsSessionBroken(Guid sessionId) => false;
 
