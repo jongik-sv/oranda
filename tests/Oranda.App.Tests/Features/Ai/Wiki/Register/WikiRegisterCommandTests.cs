@@ -5,6 +5,7 @@ using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Settings;
 using Oranda.App.Tests.Shell.Headless;
+using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Wiki;
@@ -188,6 +189,70 @@ public sealed class WikiRegisterCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Run_skips_fill_when_ai_access_off()
+    {
+        var rig = Make(claude: true, access: AiAccessLevel.Off);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'"), CancellationToken.None);
+
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.Equal("", rig.Dialogs.Shown!.FillStatus); // 띠는 비운 채
+        Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md")); // 파일은 저장한다
+    }
+
+    [Fact]
+    public async Task Run_skips_ingest_when_ai_access_off()
+    {
+        var rig = Make(claude: true, access: AiAccessLevel.Off);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Empty(rig.Runner.Requests); // 채우기도 넣기도 없다
+        Assert.Single(rig.Git.Calls, c => c.StartsWith("commit:register: ", StringComparison.Ordinal));
+        var notice = Assert.Single(rig.Dialogs.Notices);
+        Assert.Equal(WikiText.L(RegisterText.AccessOffSkip), notice.Text);
+        Assert.False(notice.Failure);
+    }
+
+    [Fact]
+    public Task Replacing_selected_area_keeps_area_and_module_untouched() => HeadlessHost.Run(async () =>
+    {
+        var area = new SqlWikiArea(Guid.NewGuid(), "반품", ReadyHome("반품"));
+        var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
+        var otherHome = Path.Combine(_root, "반품2");
+        Directory.CreateDirectory(Path.Combine(otherHome, SqlWikiLayout.FolderName));
+        File.WriteAllText(Path.Combine(otherHome, SqlWikiLayout.FolderName, SqlWikiLayout.ConfigFile), SqlWikiConfig.Write(config with { Modules = ["x1", "x2"] }));
+        var moved = area with { Home = otherHome }; // 같은 업무(id)를 다른 홈으로 다시 연결
+        var vm = new WikiRegisterViewModel(
+            new WikiRegisterSource("SELECT * FROM TB_RTN_HDR", Conn, "DEV", "oracle", false, null), area, [area], config, "tester", new DateOnly(2026, 12, 15))
+        {
+            AddArea = _ => Task.FromResult<SqlWikiArea?>(moved),
+        };
+        var window = new WikiRegisterWindow { DataContext = vm };
+        window.Show();
+        await Task.Yield();
+        HeadlessHost.Settle(window);
+
+        await vm.AddAreaCommand.ExecuteAsync(null);
+        HeadlessHost.Settle(window);
+
+        Assert.NotNull(vm.Area);
+        Assert.Equal(moved, vm.Area);
+        Assert.Equal([moved], vm.Areas);
+        Assert.Same(vm.Area, window.FindControl<ComboBox>("AreaBox")!.SelectedItem);
+        Assert.Equal(["x1", "x2"], vm.Modules);
+        Assert.Equal("x1", vm.Module);
+        Assert.False(vm.IsUserEdited(WikiRegisterViewModel.ModuleField)); // 목록이 바뀌며 다시 써 넣은 값은 사람이 고친 것이 아니다
+        Assert.False(vm.AreaMissing);
+
+        vm.Area = null!; // 고르기가 항목을 잃으면 null 을 써 넣는다
+        Assert.Equal(moved, vm.Area);
+        window.Close();
+    });
+
+    [Fact]
     public async Task Cancel_saves_nothing_and_skips_notices()
     {
         var rig = Make(claude: true);
@@ -260,7 +325,8 @@ public sealed class WikiRegisterCommandTests : IDisposable
         ISqlLiteralMasker? masker = null,
         IReadOnlyList<ConnectionProfile>? profiles = null,
         string? mainWiki = null,
-        Dbms dbms = Dbms.Oracle)
+        Dbms dbms = Dbms.Oracle,
+        AiAccessLevel? access = null)
     {
         var home = ReadyHome("반품");
         if (mainWiki is not null)
@@ -283,7 +349,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         var git = new FakeGit();
         var runner = new FakeRunner();
         var dialogs = new FakeDialogs();
-        var connections = new FakeConnections(profiles ?? [new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, Dbms: dbms)]);
+        var connections = new FakeConnections(profiles ?? [new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, AiAccess: access, Dbms: dbms)]);
         var service = new WikiRegisterService(settings, git, runner);
         var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections);
         return new Rig(flow, dialogs, git, runner, area);

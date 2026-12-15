@@ -397,31 +397,62 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
             return;
         }
 
+        // 같은 id 의 항목을 바꿀 때 고른 항목을 먼저 목록에서 빼면 업무 고르기(SelectedItem 양방향)가 null 을 써 넣는다:
+        // 새 항목을 먼저 넣고 고른 뒤 옛 항목을 뺀다.
         var index = Areas.ToList().FindIndex(a => a.Id == added.Id);
         if (index >= 0)
         {
-            Areas[index] = added;
+            Areas.Insert(index, added);
+            Area = added;
+            Areas.RemoveAt(index + 1);
         }
         else
         {
             Areas.Add(added);
+            Area = added;
         }
 
-        Area = added;
-        OnAreaChanged(added); // 같은 id 의 업무를 다시 연결했으면 같은 값이라 알림이 오지 않는다: 홈을 다시 살핀다
+        ApplyArea(added); // 같은 값의 업무를 다시 연결했으면 알림이 오지 않는다: 홈을 다시 살핀다
     }
 
-    partial void OnAreaChanged(SqlWikiArea value)
+    partial void OnAreaChanged(SqlWikiArea? oldValue, SqlWikiArea newValue)
+    {
+        // 화면(업무 고르기)이 고른 항목을 잃으면 null 을 써 넣을 수 있다: 앞의 업무를 그대로 둔다.
+        if (newValue is null)
+        {
+            if (oldValue is not null && !_restoringArea)
+            {
+                _restoringArea = true;
+                try
+                {
+                    Area = oldValue;
+                }
+                finally
+                {
+                    _restoringArea = false;
+                }
+            }
+
+            return;
+        }
+
+        ApplyArea(newValue);
+    }
+
+    private bool _restoringArea;
+
+    /// <summary>업무가 바뀌었다: 홈을 다시 살피고 모듈 목록을 그 위키의 설정에서 다시 읽는다(사람이 고른 모듈은 새 목록에 있으면 둔다).</summary>
+    private void ApplyArea(SqlWikiArea value)
     {
         AreaMissing = SqlWikiLayout.Probe(value.Home) != SqlWikiHomeState.Ready;
         var modules = ModulesOf(SqlWikiConfigFile.Read(value));
         if (!modules.SequenceEqual(Modules, StringComparer.Ordinal))
         {
             var keep = _touched.Contains(ModuleField) ? modules.FirstOrDefault(m => string.Equals(m, Module, StringComparison.OrdinalIgnoreCase)) : null;
-            Modules = modules;
-            _applying = true;
+            _applying = true; // 목록을 바꾸면 모듈 고르기가 값을 다시 써 넣는다: 사람이 고친 것으로 세지 않는다
             try
             {
+                Modules = modules;
                 Module = keep ?? modules[0];
             }
             finally
@@ -433,6 +464,9 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
         OnPropertyChanged(nameof(AreaPath));
         Refresh();
     }
+
+    /// <summary>사람이 그 칸을 고쳤는가(AI 채우기가 그 칸을 건너뛴다).</summary>
+    internal bool IsUserEdited(string field) => _touched.Contains(field);
 
     partial void OnAreaMissingChanged(bool value) => Refresh();
 

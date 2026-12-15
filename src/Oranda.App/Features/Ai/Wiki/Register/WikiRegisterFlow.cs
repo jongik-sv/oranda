@@ -100,7 +100,8 @@ public sealed class WikiRegisterFlow
 
     /// <summary>
     /// 「위키에 등록…」 한 번. 편집기 글 → 업무 → 등록 창(뒤에서 AI 채우기) → [등록] 이면 파일 쓰기·기록 → 탭 알림 「개인 위키 정리 중…」 → 넣기 → 「개인 위키 정리 끝」 또는 실패 까닭.
-    /// AI 를 쓸 수 없으면(<see cref="WikiAttachFlow.BlockedReason"/>) 채우기·넣기만 건너뛴다. 편집기 탭이 닫혔으면 알림만 건너뛴다.
+    /// AI 를 쓸 수 없으면(<see cref="WikiAttachFlow.BlockedReason"/>) 채우기·넣기만 건너뛴다. 접속의 AI 허용이 「끔」 이면 채우기를 하지 않고, 저장 뒤 넣기 대신 그 까닭을 알린다.
+    /// 편집기 탭이 닫혔으면 알림만 건너뛴다.
     /// </summary>
     public async Task RunAsync(SqlEditorViewModel editor, CancellationToken ct)
     {
@@ -167,6 +168,12 @@ public sealed class WikiRegisterFlow
             return;
         }
 
+        if (AccessOff(profile))
+        {
+            Notify(editor, WikiText.L(RegisterText.AccessOffSkip), failure: false); // 이 접속의 쿼리는 AI 에 보이지 않는다: 넣기를 하지 않는다
+            return;
+        }
+
         var aiOn = WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null;
         if (aiOn)
         {
@@ -195,6 +202,9 @@ public sealed class WikiRegisterFlow
             _dialogs.Notify(editor, text, failure);
         }
     }
+
+    /// <summary>알고 있는 접속의 AI 허용 수준이 「끔」 이다: 채우기·넣기를 하지 않는다. 접속이 없거나 알 수 없으면 거짓(가림으로 다룬다).</summary>
+    private static bool AccessOff(ConnectionProfile? profile) => profile is not null && AiAccessPolicy.Effective(profile) == AiAccessLevel.Off;
 
     /// <summary>접속 프로필. 접속이 없으면 (null, 참). 저장소에 없거나 읽지 못하면 (null, 거짓) — 알 수 없는 접속(가리는 쪽·운영처럼).</summary>
     private async Task<(ConnectionProfile? Profile, bool Known)> ProfileAsync(Guid? id, CancellationToken ct)
@@ -241,14 +251,14 @@ public sealed class WikiRegisterFlow
     }
 
     /// <summary>
-    /// AI 채우기를 시작한다(창 여는 것을 막지 않는다). AI 를 쓸 수 없거나 실행기가 없으면 아무것도 하지 않는다(띠도 비운 채).
+    /// AI 채우기를 시작한다(창 여는 것을 막지 않는다). AI 를 쓸 수 없거나 실행기가 없거나 접속의 AI 허용이 「끔」 이면 아무것도 하지 않는다(띠도 비운 채).
     /// 값을 가리는 대화(일반 대화·위키와 같은 판단: 운영 접속·가림 설정, 알 수 없는 접속은 가리는 쪽)면 SQL 을 가려 싣고, 가릴 수 없으면 채우기를 하지 않는다.
     /// 돌려주는 작업은 예외를 내지 않는다.
     /// </summary>
     private Task StartFill(WikiRegisterViewModel model, WikiRegisterSource source, SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known, CancellationToken ct)
     {
         var ai = _settings.Current.Ai;
-        if (_runner is not { } runner || WikiAttachFlow.BlockedReason(ai, "") is not null)
+        if (_runner is not { } runner || WikiAttachFlow.BlockedReason(ai, "") is not null || AccessOff(profile))
         {
             return Task.CompletedTask;
         }

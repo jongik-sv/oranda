@@ -31,6 +31,7 @@ internal static class RegisterText
     public const string FillDone = "AI 가 위키를 읽고 채웠습니다. 확인하고 고칠 것만 고치세요.";
     public const string FillFailed = "AI 가 채우지 못했습니다";
     public const string BadBindName = "바인드 이름은 영문자나 _ 로 시작하고 영문자·숫자·_·$·# 만 쓸 수 있습니다";
+    public const string AccessOffSkip = "AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다";
     public const string ValuesSummary = "리터럴 {0}개 · 체크한 것을 바인드로 바꿉니다";
 }
 
