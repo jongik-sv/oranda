@@ -259,7 +259,7 @@
     {"id": "oranda.tools.dataCompare", "page": "transfer/data-compare"},
     {"id": "oranda.tools.dataCopy", "page": "transfer/data-copy"},
     {"id": "oranda.tools.exportSettings", "page": "settings/options"},
-    {"id": "oranda.tools.import", "page": "settings/options"},
+    {"id": "oranda.tools.import", "page": "transfer/data-transfer"},
     {"id": "oranda.tools.importSettings", "page": "settings/options"},
     {"id": "oranda.tools.keymap", "page": "settings/shortcuts"},
     {"id": "oranda.tools.keymapPreset.default", "page": "settings/shortcuts"},
