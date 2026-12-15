@@ -1,0 +1,154 @@
+[
+  {
+    "id": "oranda.tuning.ashWaits",
+    "page": "plan/tuning",
+    "section": "대기 분해",
+    "what": "SQL 모니터를 열고 아래 「대기 분해」 탭으로 옮겨, SQL 모니터에서 고른 SQL 이 무엇을 기다리는지 보여 줍니다. 「지금 표본」은 gv$session 을 1초마다 읽어 세고, 「ASH 과거 구간」은 gv$active_session_history 를 읽습니다.",
+    "when": "Tibero 에서는 쓸 수 없습니다. 먼저 SQL 모니터 목록에서 SQL 을 고르세요. 「ASH 과거 구간」은 접속에 Diagnostics Pack 보유가 선언돼 있어야 하며, 선언이 없으면 서버로 보내지 않습니다. 「지금 표본」은 팩이 필요 없습니다. SQL 모니터 기능이 꺼져 있으면 메뉴에 없습니다.",
+    "words": ["SQL 대기 이벤트", "무엇을 기다리는지", "대기 원인 분석", "wait event 분해", "ASH 보기"]
+  },
+  {
+    "id": "oranda.tuning.assistant",
+    "page": "plan/tuning",
+    "section": "튜닝 도우미",
+    "what": "편집기에서 커서가 있는 문장 하나를 분석해 인덱스 후보, 재작성 후보, 힌트 대안을 한 화면에 모읍니다. 모두 규칙으로 만든 제안이며 DB 에 쓰지 않습니다. 같은 세션에서 그 문장을 마지막으로 실행한 커서가 있으면 그 실제 계획도 함께 읽습니다.",
+    "when": "접속이나 전용 세션이 있을 때. 편집기 문장 안에 커서를 두세요. 접속이 없으면 재작성 후보만 만들 수 있습니다. 튜닝 도우미 기능이 꺼져 있으면 메뉴에 없습니다.",
+    "words": ["SQL 튜닝 도와줘", "인덱스 후보 만들기", "쿼리 최적화 제안", "힌트 추천", "튜닝 어시스턴트"]
+  },
+  {
+    "id": "oranda.tuning.awrHistory",
+    "page": "plan/tuning",
+    "section": "AWR 계획 이력",
+    "what": "SQL 모니터를 열고 아래 「AWR 계획 이력」 탭으로 옮겨, 고른 SQL 이 AWR 스냅샷 구간마다 어떤 계획(plan_hash)으로 얼마나 걸렸는지 보여 줍니다. 계획이 둘 이상이면 두 plan_hash 를 비교할 수 있습니다.",
+    "when": "먼저 SQL 모니터 목록에서 SQL 을 고르세요. 접속에 Diagnostics Pack 보유가 선언돼 있어야 하며, 선언이 없으면 dba_hist_* 를 서버로 읽지 않습니다. 그때는 「대기 분해」의 지금 표본이나 자식 커서를 쓰세요.",
+    "words": ["과거 실행 계획 이력", "계획이 바뀐 시점", "plan_hash 변화", "AWR 히스토리", "예전엔 안 느렸는데"]
+  },
+  {
+    "id": "oranda.tuning.baselineScript",
+    "page": "plan/tuning",
+    "section": "Tuning Advisor 스크립트와 baseline 고정 스크립트",
+    "what": "SQL 모니터에서 고른 SQL 의 현재 계획을 baseline 으로 고정하는 DBMS_SPM.LOAD_PLANS_FROM_CURSOR_CACHE 스크립트를 새 편집기 탭(baseline_{sql_id}.sql)에 넣기만 합니다. 실행하지 않습니다. 실행하면 공유 풀의 계획이 SQL Management Base 에 baseline 으로 올라가 DB 에 씁니다.",
+    "when": "SQL 모니터에서 SQL 행을 골랐을 때. 스크립트를 만드는 데는 팩이 필요 없지만 실행 전에 Tuning Pack 필요 여부를 확인하세요.",
+    "words": ["계획 고정 스크립트", "SPM baseline 만들기", "실행 계획 고정", "baseline 로드 스크립트"]
+  },
+  {
+    "id": "oranda.tuning.benchmark",
+    "page": "plan/tuning",
+    "section": "벤치마크",
+    "what": "튜닝 도우미에서 체크한 변형(인덱스·재작성·힌트)과 원문 SQL 을 같은 방법으로 반복 실행해 경과 시간과 읽기 수를 재고 비교 표로 보입니다. SELECT 와 WITH … SELECT 만 실행하며 DB 에 쓰지 않지만 서버 자원을 씁니다.",
+    "when": "튜닝 도우미 탭이 열려 있을 때. 운영 접속이면 실행 전에 계속할지 묻습니다. 문장이 여러 개이거나 SELECT 가 아니거나 FOR UPDATE·바인드 변수가 있으면 벤치마크하지 않고 이유를 보입니다.",
+    "words": ["속도 비교", "변형 SQL 성능 재기", "튜닝 전후 비교", "쿼리 속도 측정"]
+  },
+  {
+    "id": "oranda.tuning.childCursors",
+    "page": "plan/tuning",
+    "section": "자식 커서",
+    "what": "같은 sql_id 의 자식 커서를 나란히 보여 줍니다. 자식이 따로 생긴 사유(gv$sql_shared_cursor)를 풀어 쓰고, 두 자식을 골라 계획을 비교할 수 있습니다. gv$sql 등을 SELECT 로 읽기만 합니다.",
+    "when": "접속이 있을 때. SQL 모니터에서 SQL 을 골라 두었으면 그 SQL 로, 아니면 계획 창의 마지막 실제 계획의 sql_id 로 열리고 없으면 sql_id 입력칸이 있는 빈 창이 열립니다. V$ 뷰를 읽을 권한이 필요합니다. 자식 커서 기능이 꺼져 있으면 메뉴에 없습니다.",
+    "words": ["같은 SQL 계획이 다른 이유", "child cursor", "커서 공유 안 됨", "자식 커서 비교"]
+  },
+  {
+    "id": "oranda.tuning.gatherStats",
+    "page": "plan/tuning",
+    "section": "통계 수집 실행",
+    "what": "「통계 보기」 탭에 열린 테이블의 통계를 모으는 확인 창을 엽니다. 창에서 표본·열 히스토그램·인덱스 통계 포함·병렬 정도를 정하고 「통계 수집 실행」을 누르면 같은 접속의 따로 연 세션에서 DBMS_STATS.GATHER_TABLE_STATS 를 실행합니다. DB 에 쓰는 일입니다. 딕셔너리 통계가 새로 쓰여 그 테이블을 쓰는 SQL 의 실행 계획이 바뀔 수 있고 큰 테이블은 오래 걸립니다. 「백그라운드로 실행」이나 실행하지 않고 문안만 새 편집기 탭에 넣는 「스크립트로 열기」도 있습니다.",
+    "when": "「통계 보기」 탭이 앞에 있고 테이블이 정해졌을 때. 읽기 전용 접속이나 조회 전용 Role 에서는 꺼집니다(문안은 스크립트로 열 수 있음). 메뉴에는 없고 명령 팔레트로 실행합니다.",
+    "words": ["통계 갱신", "통계 수집해 줘", "오래된 통계 새로 모으기", "analyze table", "gather_table_stats 바로 실행"]
+  },
+  {
+    "id": "oranda.tuning.gatherStatsScript",
+    "page": "plan/tuning",
+    "section": "통계 수집 스크립트",
+    "what": "「통계 보기」 탭의 테이블에 대한 DBMS_STATS.GATHER_TABLE_STATS 문안을 새 편집기 탭(gather_{테이블}.sql)에 넣기만 합니다. 실행하지 않습니다. 실행하면 딕셔너리 통계가 새로 쓰여 DB 에 씁니다. 머리 주석에 대상과 지금 통계 상태가 붙습니다.",
+    "when": "「통계 보기」 탭이 앞에 있고 테이블이 정해졌을 때.",
+    "words": ["통계 수집 SQL 만들기", "gather stats 스크립트", "통계 갱신 문안", "통계가 오래됐을 때 쓸 스크립트"]
+  },
+  {
+    "id": "oranda.tuning.indexCandidates",
+    "page": "plan/tuning",
+    "section": "인덱스 후보",
+    "what": "튜닝 도우미의 「인덱스 후보」 탭으로 옮겨 갑니다. 계획의 테이블 읽기 단계에서 조건 열을 찾아 CREATE INDEX 문안(한 후보 최대 4개 열)을 보이고 기존 인덱스와 겹치는지 알려 줍니다. 문안은 새 편집기 탭에 넣기만 하며 실행하지 않습니다.",
+    "when": "튜닝 도우미 탭이 열려 있을 때. 메뉴에는 없고 명령 팔레트로 실행합니다. 계획이 없으면 후보를 고르지 못합니다.",
+    "words": ["인덱스 추천", "어떤 인덱스를 만들까", "인덱스 생성 문안", "인덱스 후보 보기"]
+  },
+  {
+    "id": "oranda.tuning.optimizerTrace",
+    "page": "plan/tuning",
+    "section": "옵티마이저 트레이스(10053)",
+    "what": "편집기에서 커서가 있는 문장의 사본에 10053 이벤트를 켜고 파싱만 시켜 옵티마이저의 결정 과정을 트레이스 파일에 남긴 뒤 트레이스 보기로 엽니다. 문장은 실행하지 않아 DML 도 데이터를 바꾸지 않지만, 이 세션에 ALTER SESSION 으로 이벤트를 켰다 끕니다.",
+    "when": "SQL 편집기에 포커스가 있고 접속이 있으며 실행 중인 문장이 없을 때. SELECT 와 DML 만 됩니다(DDL·PL/SQL 불가, 치환 변수가 있는 문장 불가). Tibero 에서는 쓸 수 없습니다. 운영 접속은 실행 정책이 확인을 물을 수 있습니다.",
+    "words": ["10053 트레이스", "옵티마이저가 왜 이 계획을 골랐나", "옵티마이저 결정 과정", "CBO 트레이스"]
+  },
+  {
+    "id": "oranda.tuning.planControls",
+    "page": "plan/tuning",
+    "section": "계획 관리",
+    "what": "SQL 모니터를 열고 아래 「계획 관리」 탭으로 옮겨, 고른 SQL 에 걸린 SQL Profile, SQL Plan Baseline, SQL Patch 를 보여 줍니다. dba_sql_plan_baselines 등을 읽기만 합니다.",
+    "when": "먼저 SQL 모니터 목록에서 SQL 을 고르세요. 관리 팩은 필요 없지만 계정이 dba_sql_* 를 읽을 권한(SELECT_CATALOG_ROLE 등)이 있어야 하며 없으면 요청용 GRANT 문이 나옵니다.",
+    "words": ["SQL 프로필 보기", "baseline 걸려 있나", "SQL patch 확인", "계획 고정 현황"]
+  },
+  {
+    "id": "oranda.tuning.recommend",
+    "page": "plan/tuning",
+    "section": "튜닝 추천",
+    "what": "SQL 모니터를 열고 아래 「튜닝 추천」 탭으로 옮겨, 공유 풀의 상위 SQL 을 규칙(실행당 오래 걸림, 읽기 많음, 리터럴 SQL 반복, 큰 테이블 전체 스캔 등)으로 살펴 튜닝할 SQL 을 점수 높은 순으로 보여 줍니다. v$sqlstats 와 계획을 SELECT 로 읽기만 하며 새로 고침은 「새로 고침」을 눌러야 합니다.",
+    "when": "SQL 모니터 기능이 켜져 있을 때. 모니터 접속 계정이 gv$sqlstats 와 gv$sql_plan 을 읽을 권한이 있어야 합니다.",
+    "words": ["튜닝할 SQL 추천", "튜닝 우선순위", "문제 있는 SQL 찾기", "규칙 기반 튜닝 점검"]
+  },
+  {
+    "id": "oranda.tuning.report",
+    "page": "plan/tuning",
+    "section": "튜닝 보고서",
+    "what": "SQL 하나(sql_id)의 계획, 통계, 커서, 후보를 HTML 파일 하나로 모으는 대화 상자를 엽니다. 담을 절과 저장 위치를 정하고 「만들기」를 누르면 만듭니다. 자료는 SELECT 로만 읽고 DB 에 쓰지 않으며, 대상은 SQL 모니터에서 고른 SQL, 튜닝 도우미 문장, 편집기 문장, 계획 창의 마지막 커서 순으로 정합니다.",
+    "when": "접속이나 전용 세션이 있을 때. 공유 풀에 그 sql_id 의 커서가 없으면 계획·통계 절이 「수집 실패」로 남으니 문장을 한 번 실행한 뒤 만드세요. 튜닝 HTML 보고서 기능이 꺼져 있으면 메뉴에 없습니다.",
+    "words": ["튜닝 결과 HTML로 저장", "튜닝 리포트", "SQL 분석 보고서 만들기", "팀에 전달할 튜닝 자료"]
+  },
+  {
+    "id": "oranda.tuning.rerunWithHint",
+    "page": "plan/tuning",
+    "section": "실제 행 수 받으며 다시 실행",
+    "what": "문장에 /*+ GATHER_PLAN_STATISTICS */ 힌트를 넣은 사본을 끝까지 실행해, A-Rows·Starts·시간이 든 실제 계획을 계획 창에 엽니다. 이 탭이 마지막으로 실행한 문장이 있으면 그것을, 없으면 커서가 있는 문장을 씁니다. 편집기의 글은 바뀌지 않습니다.",
+    "when": "접속이나 전용 세션이 있고, 실행 중인 문장이 없고, MyBatis 문서가 아닐 때. 조회(SELECT) 문장만 다시 실행하며 DML 은 데이터를 또 바꾸므로 다시 실행하지 않습니다.",
+    "words": ["실제 행 수 보기", "A-Rows 나오게", "GATHER_PLAN_STATISTICS 힌트로 실행", "실행하고 실제 계획 받기"]
+  },
+  {
+    "id": "oranda.tuning.rerunWithStatisticsLevel",
+    "page": "plan/tuning",
+    "section": "실제 행 수 받으며 다시 실행",
+    "what": "이 세션에 ALTER SESSION SET STATISTICS_LEVEL = ALL 을 보낸 뒤 같은 문장을 다시 실행해, A-Rows·Starts·시간이 든 실제 계획을 계획 창에 엽니다. 다시 실행이 끝나도 이 세션의 값은 ALL 로 남습니다.",
+    "when": "접속이나 전용 세션이 있고, 실행 중인 문장이 없고, MyBatis 문서가 아닐 때. 조회(SELECT) 문장만 다시 실행합니다. 운영 접속에서도 ALTER SESSION 은 묻지 않습니다.",
+    "words": ["statistics_level all 로 재실행", "실제 계획 행 수 받기", "세션 통계 수준 올려서 실행"]
+  },
+  {
+    "id": "oranda.tuning.rewriteCandidates",
+    "page": "plan/tuning",
+    "section": "재작성 후보",
+    "what": "튜닝 도우미의 「재작성 후보」 탭으로 옮겨 갑니다. SQL 글을 읽어 NOT IN 을 NOT EXISTS 로, OR 을 UNION ALL 로, 열에 씌운 함수·암시적 형 변환·스칼라 하위 질의·SELECT * 처럼 바꿀 수 있거나 조심할 곳을 찾아 바꾼 SQL 을 보입니다. 새 편집기 탭에 넣기만 하며 실행하지 않습니다.",
+    "when": "튜닝 도우미 탭이 열려 있을 때. 메뉴에는 없고 명령 팔레트로 실행합니다. 접속이 없어도 재작성 후보는 만들 수 있습니다.",
+    "words": ["SQL 다시 쓰기 제안", "쿼리 재작성", "NOT IN 바꾸기", "더 빠른 쿼리로 바꾸기"]
+  },
+  {
+    "id": "oranda.tuning.stats",
+    "page": "plan/tuning",
+    "section": "통계 보기",
+    "what": "테이블 하나의 테이블 통계, 열 통계, 히스토그램, 인덱스 통계(clustering factor 판정 포함)를 보는 「통계 보기」 탭을 엽니다. all_tab_statistics 등을 SELECT 로 읽기만 하며 관리 팩은 필요 없습니다.",
+    "when": "접속이 있을 때. 편집기에서는 테이블 이름 위(별칭이면 FROM 절의 테이블)에 커서를 두세요. 스키마 브라우저에서 고른 테이블이나 계획 창이 넘긴 테이블로도 열립니다. 테이블 통계 기능이 꺼져 있으면 메뉴에 없습니다.",
+    "words": ["테이블 통계", "통계 오래됐는지 확인", "stale 통계", "히스토그램 보기", "clustering factor"]
+  },
+  {
+    "id": "oranda.tuning.traceViewer",
+    "page": "plan/tuning",
+    "section": "옵티마이저 트레이스와 트레이스 보기",
+    "what": "세션의 트레이스 파일을 읽어 문장별 요약(TKPROF 처럼)과 본문으로 보여 줍니다. 메뉴에서 열면 내 세션의 파일을, 세션 모니터에서 보내면 그 세션의 파일을 읽습니다. v$diag_info 와 v$diag_trace_file_contents 를 SELECT 로 읽습니다.",
+    "when": "접속이 있을 때. Tibero 에서는 쓸 수 없습니다. 파일을 읽을 권한이 없으면 DBA 에게 요청할 GRANT 문이 나옵니다. 트레이스 파일이 없으면 세션 모니터의 트레이스 켜기나 10053 으로 먼저 남기세요.",
+    "words": ["트레이스 파일 열기", "TKPROF처럼 보기", "트레이스 읽기", "세션 트레이스 요약"]
+  },
+  {
+    "id": "oranda.tuning.tuningAdvisorScript",
+    "page": "plan/tuning",
+    "section": "Tuning Advisor 스크립트와 baseline 고정 스크립트",
+    "what": "SQL 모니터에서 고른 SQL 의 DBMS_SQLTUNE 튜닝 태스크(만들기·실행·결과 보기) 스크립트를 새 편집기 탭(tuning_advisor_{sql_id}.sql)에 넣기만 합니다. 실행하지 않습니다. 실행하면 튜닝 태스크가 만들어져 딕셔너리(DBA_ADVISOR_*)에 결과가 남아 DB 에 씁니다.",
+    "when": "SQL 모니터에서 SQL 행을 골랐을 때. 스크립트를 만드는 데는 팩이 필요 없지만 실행하려면 Oracle Tuning Pack(Diagnostics Pack 포함)이 필요하니 보유하지 않았으면 실행하지 마세요.",
+    "words": ["SQL 튜닝 어드바이저", "DBMS_SQLTUNE 스크립트", "튜닝 태스크 만들기", "어드바이저 실행 스크립트"]
+  }
+]
