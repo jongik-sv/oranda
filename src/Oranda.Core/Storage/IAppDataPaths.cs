@@ -40,5 +40,8 @@ public interface IAppDataPaths
     string RollbackDirectory => Path.Combine(DataDirectory, "rollback");
 
     /// <summary>외부 연결 파일 폴더(<c>run/agents/</c>, 0700). 규칙은 <see cref="AppDataLocation.AgentsDirectory"/>.</summary>
+    /// <summary>팀 위키 올리기 전용 worktree 폴더(<c>team-wiki/</c>).</summary>
+    string TeamWikiDirectory => Path.Combine(DataDirectory, "team-wiki");
+
     string AgentsDirectory => AppDataLocation.AgentsDirectory(DataDirectory);
 }
