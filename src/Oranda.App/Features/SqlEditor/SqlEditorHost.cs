@@ -169,11 +169,28 @@ public sealed partial class SqlEditorHost : ObservableObject, IDisposable
     /// </summary>
     public event EventHandler<SqlEditorViewModel>? RunSucceeded;
 
-    /// <summary><see cref="RunSucceeded"/> 를 알린다.</summary>
+    /// <summary>
+    /// <see cref="RunSucceeded"/> 를 알린다. 듣는 쪽의 예외는 기록만 남긴다: 성공한 실행의 결과(반환값·이어지는 편집 모드 등)를 깨지 않게.
+    /// </summary>
     public void NoteRunSucceeded(SqlEditorViewModel tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        RunSucceeded?.Invoke(this, tab);
+        if (RunSucceeded is not { } handlers)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList().Cast<EventHandler<SqlEditorViewModel>>())
+        {
+            try
+            {
+                handler(this, tab);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("실행 성공 알림을 받는 쪽에서 예외: {0}", ex);
+            }
+        }
     }
 
     private void RaiseActiveWorkspaceChanged()

@@ -713,6 +713,23 @@ public sealed class ExecutionTests
     // ---------- 컨트롤러: 실행 범위 ----------
 
     [Fact]
+    public Task A_throwing_run_succeeded_subscriber_does_not_break_the_run() => Ui.Run(async () =>
+    {
+        using var rig = new Rig();
+        var tab = rig.Host.NewDocument("select 1 from dual");
+        rig.Exec.Handler = (s, _) => Task.FromResult(Rig.Query(s));
+        var heard = new List<SqlEditorViewModel>();
+        rig.Host.RunSucceeded += (_, _) => throw new InvalidOperationException("subscriber failed");
+        rig.Host.RunSucceeded += (_, t) => heard.Add(t);
+
+        Assert.True(await rig.Controller.RunAsync(RunMode.Statement)); // 알림을 받는 쪽의 예외가 실행 결과를 바꾸지 않는다
+
+        Assert.Single(rig.Exec.Statements);
+        Assert.Single(Assert.IsType<ResultTabsViewModel>(tab.ResultPane).Tabs);
+        Assert.Same(tab, Assert.Single(heard)); // 뒤에 붙은 다른 구독자도 알림을 받는다
+    });
+
+    [Fact]
     public Task Statement_run_uses_the_caret_statement_and_shows_a_grid_tab() => Ui.Run(async () =>
     {
         using var rig = new Rig();
