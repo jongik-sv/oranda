@@ -12,7 +12,7 @@ public static partial class OrandaManual
     [
         new("개요", "Oranda 사용 설명서의 구성과 검색 방법을 안내합니다.", "https://jongik-sv.github.io/oranda/start/overview/", "start")
         {
-            Headings = ["검색 방법"],
+            Headings = ["검색 방법", "앱에서 이 설명서 열기"],
         },
         new("사전 조건", "설치 전에 확인할 운영체제, 설치 파일, 접속 조건을 안내합니다.", "https://jongik-sv.github.io/oranda/install/prerequisites/", "install")
         {
