@@ -1,0 +1,775 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Features.DataTransfer;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+
+namespace Oranda.App.Features.Ai.Wiki.Team;
+
+/// <summary>「팀에 올리기」 창 글(한국어 원문 + literals-en.json 영어, <see cref="WikiText.L"/>·<see cref="WikiText.F"/> 로 보인다).</summary>
+public static class TeamShareWindowText
+{
+    public const string NoTeamWiki = "팀 위키가 없습니다. 위키 칩의 「위키 붙이기…」로 팀 위키를 붙이세요";
+    public const string NotRepository = "팀 위키 폴더가 git 저장소가 아니거나 origin 원격이 없습니다: {0}";
+    public const string InspectFailed = "팀 위키를 살피지 못했습니다: {0}";
+    public const string MainWikiName = "업무 설정의 팀 위키";
+    public const string TagMain = "업무 설정";
+    public const string TagActive = "지금 접속의 주 위키";
+    public const string Inspecting = "팀 위키 살피는 중…";
+    public const string Fetching = "팀 위키 받는 중…";
+    public const string Converting = "변환 중…";
+    public const string Pushing = "올리는 중…";
+    public const string Remote = "{0} · 기본 브랜치 {1}";
+    public const string KindGraphify = "graphify 위키";
+    public const string KindKarpathy = "karpathy 위키";
+    public const string KindFromFile = "oranda-wiki.json 에 적힌 종류";
+    public const string KindDetectedGraphify = "자동 판별 (graphify-out/ 있음)";
+    public const string KindDetectedKarpathy = "자동 판별 (graphify-out/ 없음)";
+    public const string MethodRegister = "등록 명령";
+    public const string MethodAi = "AI 로 맞추기";
+    public const string MethodCopy = "그대로 복사";
+    public const string MethodRegisterNote = "{0}으로 팀 형식에 맞춤";
+    public const string MethodAiNote = "AI 가 팀 쿼리 문서 형식에 맞춤";
+    public const string MethodCopyNote = "파일을 그대로 넣음";
+    public const string QueriesHeader = "올릴 쿼리 {0}개";
+    public const string ChangesHeader = "바뀐 파일 {0}개";
+    public const string StepCommit = "쿼리 {0}개 넣고 커밋 → 브랜치 푸시 (강제 푸시 안 함)";
+    public const string StepMergeGraphify = "바뀐 파일 미리 보기 → 확인하면 푸시 → GitLab 머지 요청 화면 열기 (본문에 「머지 뒤 graphify 재빌드」 자동 기재) → 「올림」";
+    public const string StepMergeKarpathy = "바뀐 파일 미리 보기 → 확인하면 푸시 → GitLab 머지 요청 화면 열기 (본문에 「머지 뒤 위키 넣기(ingest)」 자동 기재) → 「올림」";
+    public const string BadgeOk = "통과";
+    public const string BadgeWarn = "경고";
+    public const string BadgeError = "오류";
+    public const string NoUrl = "브랜치를 올렸습니다: {0}. 팀 위키 저장소에서 머지 요청을 만드세요";
+}
+
+/// <summary>「팀 위키」 고르기 한 줄.</summary>
+/// <param name="Label">보이는 글(이름 · 폴더 (표시)).</param>
+/// <param name="Folder">팀 위키 폴더.</param>
+public sealed record TeamWikiChoice(string Label, string Folder)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>맞춤 방법 고르기 한 줄.</summary>
+public sealed record TeamMethodChoice(TeamShareMethod Method, string Label, string Note)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>올릴 쿼리 한 줄: 질문 → 대상 경로(준비 전에는 기여 폴더).</summary>
+public sealed record TeamShareRow(string Question, string Target);
+
+/// <summary>팀 위키 검사 한 줄. 아이콘 대신 「통과/경고/오류」 글 표(테마 색).</summary>
+public sealed record TeamCheckRow(string Level, string Badge, string Message, string? Query)
+{
+    public bool IsOk => Level == "ok";
+
+    public bool IsWarn => Level == "warn";
+
+    public bool IsError => !IsOk && !IsWarn;
+
+    public bool HasQuery => !string.IsNullOrEmpty(Query);
+}
+
+/// <summary>
+/// 「팀에 올리기」 창(설계 시안 ③). 팀 위키·방법·브랜치를 고르고 「바뀐 파일 미리 보기」(= 준비)로 검사·diff 를 본 뒤에만 push 한다.
+/// 바깥 일은 모두 seam(<see cref="ITeamShareActions"/>, <see cref="OpenUrl"/>, <see cref="Notify"/>, <see cref="Close"/>)으로 받는다.
+/// 미리 본 뒤 팀 위키·방법·브랜치를 바꾸면 그 준비를 지운다(worktree 정리). 올리지 않고 창을 닫아도 지운다.
+/// </summary>
+#pragma warning disable CA1001 // _lifetime 은 타이머 없는 취소 원천이라 지울 자원이 없다. 창이 닫히면 OnClosed 가 취소한다(지우면 늦게 끝난 일이 Token 에서 던진다).
+public sealed partial class TeamShareViewModel : ObservableObject
+#pragma warning restore CA1001
+{
+    private readonly ITeamShareActions _actions;
+    private readonly SqlWikiArea _area;
+    private readonly IReadOnlyList<WikiQueryItem> _items;
+    private readonly string _author;
+    private readonly CancellationTokenSource _lifetime = new();
+    private TeamWikiChoice? _selectedWiki;
+    private TeamMethodChoice? _selectedMethod;
+    private string _branch;
+    private TeamShareTarget? _target;
+    private TeamSharePlan? _plan;
+    private bool _applying;
+    private bool _pushing;
+    private bool _closed;
+
+    public TeamShareViewModel(
+        ITeamShareActions actions,
+        SqlWikiArea area,
+        IReadOnlyList<WikiQueryItem> items,
+        IReadOnlyList<TeamWikiChoice> wikis,
+        TeamWikiChoice? initial,
+        string author,
+        DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(wikis);
+        ArgumentNullException.ThrowIfNull(author);
+        _actions = actions;
+        _area = area;
+        _items = items;
+        _author = author;
+        Wikis = [.. wikis];
+        _selectedWiki = initial is not null && wikis.Contains(initial) ? initial : wikis.Count > 0 ? wikis[0] : null;
+        var first = items.Count > 0 ? items[0].Document?.Question ?? Path.GetFileNameWithoutExtension(items[0].RelativePath) : "query";
+        _branch = TeamShareNames.Branch(author, today, first);
+        ResetRows();
+    }
+
+    // ---------- seam ----------
+
+    /// <summary>머지 요청 주소를 브라우저로 연다. 열지 못하면 false.</summary>
+    public Func<string, bool> OpenUrl { get; set; } = FileLauncher.Open;
+
+    /// <summary>창이 닫힌 뒤에도 보일 알림(글, 실패인가). 앱 상태 표시줄에 잇는다.</summary>
+    public Action<string, bool>? Notify { get; set; }
+
+    /// <summary>창을 닫는다(올림 성공·취소 단추).</summary>
+    public Action? Close { get; set; }
+
+    /// <summary>push 에 성공하면 한 번 부른다(창이 이미 닫혔어도). 내 위키 쿼리 목록을 새로 고친다.</summary>
+    public Func<Task>? AfterPush { get; set; }
+
+    /// <summary>마지막으로 시작한 push 뒤 새로 고침(시험에서 기다린다).</summary>
+    internal Task AfterPushTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>마지막으로 시작한 팀 위키 살피기(시험에서 기다린다).</summary>
+    internal Task InspectTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>마지막으로 시작한 준비 지우기(시험에서 기다린다).</summary>
+    internal Task CancelTask { get; private set; } = Task.CompletedTask;
+
+    // ---------- 팀 위키 ----------
+
+    public ObservableCollection<TeamWikiChoice> Wikis { get; }
+
+    public bool HasWikis => Wikis.Count > 0;
+
+    public string NoWikiText => HasWikis ? string.Empty : WikiText.L(TeamShareWindowText.NoTeamWiki);
+
+    public TeamWikiChoice? SelectedWiki
+    {
+        get => _selectedWiki;
+        set
+        {
+            if (!SetProperty(ref _selectedWiki, value))
+            {
+                return;
+            }
+
+            Invalidate();
+            InspectTask = InspectAsync();
+        }
+    }
+
+    /// <summary>팀 위키를 살필 수 없는 까닭(빨간 안내). 없으면 빈 글.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTargetError))]
+    private string _targetError = string.Empty;
+
+    public bool HasTargetError => TargetError.Length > 0;
+
+    public bool HasTarget => _target is not null;
+
+    public string RemoteText => _target is { } t ? WikiText.F(TeamShareWindowText.Remote, TeamShareNames.Redact(t.Repo.OriginUrl), t.Repo.DefaultBranch) : string.Empty;
+
+    public string KindText => _target is null ? string.Empty
+        : WikiText.L(IsGraphify ? TeamShareWindowText.KindGraphify : TeamShareWindowText.KindKarpathy);
+
+    public string KindNote => _target is not { } t ? string.Empty
+        : WikiText.L(t.Config.FromFile ? TeamShareWindowText.KindFromFile
+            : IsGraphify ? TeamShareWindowText.KindDetectedGraphify : TeamShareWindowText.KindDetectedKarpathy);
+
+    private bool IsGraphify => string.Equals(_target?.Config.Kind, "graphify", StringComparison.Ordinal);
+
+    // ---------- 방법 ----------
+
+    public ObservableCollection<TeamMethodChoice> Methods { get; } = [];
+
+    public TeamMethodChoice? SelectedMethod
+    {
+        get => _selectedMethod;
+        set
+        {
+            if (!SetProperty(ref _selectedMethod, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(MethodNote));
+            if (!_applying)
+            {
+                Invalidate();
+            }
+
+            PreviewCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string MethodNote => SelectedMethod?.Note ?? string.Empty;
+
+    /// <summary>「AI 로 맞추기」를 쓸 수 없는 까닭(방법 목록에 없을 때의 안내). 쓸 수 있으면 빈 글.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAiNote))]
+    private string _aiNote = string.Empty;
+
+    public bool HasAiNote => AiNote.Length > 0;
+
+    // ---------- 브랜치 ----------
+
+    public string Branch
+    {
+        get => _branch;
+        set
+        {
+            value ??= string.Empty;
+            if (!SetProperty(ref _branch, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(BranchError));
+            OnPropertyChanged(nameof(HasBranchError));
+            if (!_applying)
+            {
+                Invalidate();
+            }
+
+            PreviewCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    public string BranchError => TeamShareNames.IsValidBranch(Branch) ? string.Empty : WikiText.F(TeamText.BadBranch, Branch);
+
+    public bool HasBranchError => BranchError.Length > 0;
+
+    // ---------- 쿼리·검사·미리 보기 ----------
+
+    public ObservableCollection<TeamShareRow> Rows { get; } = [];
+
+    public string QueriesHeader => WikiText.F(TeamShareWindowText.QueriesHeader, _items.Count);
+
+    public ObservableCollection<TeamCheckRow> Checks { get; } = [];
+
+    public bool HasChecks => Checks.Count > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPreview))]
+    private string _changesText = string.Empty;
+
+    [ObservableProperty]
+    private string _changesHeader = string.Empty;
+
+    [ObservableProperty]
+    private string _diff = string.Empty;
+
+    public bool HasPreview => ChangesText.Length > 0;
+
+    public string StepCommit => WikiText.F(TeamShareWindowText.StepCommit, _items.Count);
+
+    public string StepMerge => WikiText.L(IsGraphify ? TeamShareWindowText.StepMergeGraphify : TeamShareWindowText.StepMergeKarpathy);
+
+    // ---------- 상태 ----------
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIdle))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCommand), nameof(PushCommand), nameof(CancelCommand))]
+    private bool _isBusy;
+
+    public bool IsIdle => !IsBusy;
+
+    [ObservableProperty]
+    private string _status = string.Empty;
+
+    /// <summary>준비 거부·push 실패 등 마지막 결과(없으면 빈 글).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNotice))]
+    private string _notice = string.Empty;
+
+    [ObservableProperty]
+    private bool _noticeIsError;
+
+    public bool HasNotice => Notice.Length > 0;
+
+    /// <summary>push 에 성공했다(창을 닫은 뒤 내 위키 쿼리 목록을 새로 고친다).</summary>
+    public bool Pushed { get; private set; }
+
+    /// <summary>지금 준비(미리 보기) 결과. 없으면 null.</summary>
+    public TeamSharePlan? Plan
+    {
+        get => _plan;
+        private set
+        {
+            if (SetProperty(ref _plan, value))
+            {
+                PushCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    // ---------- 팀 위키 고르기 후보 ----------
+
+    /// <summary>
+    /// 팀 위키 후보: 업무 설정의 <paramref name="mainWikiFolder"/> + 붙인 위키 항목 중 업무 SQL 위키가 아닌 것(같은 폴더는 한 번).
+    /// 처음 = 업무 설정의 팀 위키, 없으면 지금 접속의 주 위키, 없으면 첫 것. 하나도 없으면 빈 목록과 null.
+    /// </summary>
+    public static (IReadOnlyList<TeamWikiChoice> Choices, TeamWikiChoice? Initial) WikiChoices(AiWikiSettings wiki, string? mainWikiFolder, Guid? connectionId)
+    {
+        ArgumentNullException.ThrowIfNull(wiki);
+        var entries = wiki.Entries.Where(e => !string.IsNullOrWhiteSpace(e.Folder) && !WikiScopePlanner.IsAreaEntry(wiki, e)).ToList();
+        var active = wiki.ActiveFor(connectionId);
+        var main = string.IsNullOrWhiteSpace(mainWikiFolder) ? null : mainWikiFolder.Trim();
+        var folders = new List<string>();
+        if (main is not null)
+        {
+            folders.Add(main);
+        }
+
+        foreach (var entry in entries.Where(e => !folders.Any(f => WikiNames.SameFolder(f, e.Folder))))
+        {
+            folders.Add(entry.Folder);
+        }
+
+        var choices = new List<TeamWikiChoice>();
+        TeamWikiChoice? mainChoice = null;
+        TeamWikiChoice? activeChoice = null;
+        foreach (var folder in folders)
+        {
+            var entry = entries.FirstOrDefault(e => WikiNames.SameFolder(e.Folder, folder));
+            var isMain = main is not null && WikiNames.SameFolder(folder, main);
+            var isActive = active is not null && entry is not null && WikiNames.SameFolder(active.Folder, folder);
+            var tags = new List<string>();
+            if (isMain)
+            {
+                tags.Add(WikiText.L(TeamShareWindowText.TagMain));
+            }
+
+            if (isActive)
+            {
+                tags.Add(WikiText.L(TeamShareWindowText.TagActive));
+            }
+
+            var name = entry?.Name ?? WikiText.L(TeamShareWindowText.MainWikiName);
+            var label = $"{name} · {Shorten(folder)}" + (tags.Count > 0 ? $" ({string.Join(", ", tags)})" : string.Empty);
+            var choice = new TeamWikiChoice(label, folder);
+            choices.Add(choice);
+            mainChoice ??= isMain ? choice : null;
+            activeChoice ??= isActive ? choice : null;
+        }
+
+        return (choices, mainChoice ?? activeChoice ?? choices.FirstOrDefault());
+    }
+
+    /// <summary>집 폴더 앞머리를 <c>~</c> 로 줄인 표시용 경로.</summary>
+    private static string Shorten(string folder)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return home.Length > 1 && folder.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? "~" + folder[home.Length..] : folder;
+    }
+
+    // ---------- 일 ----------
+
+    /// <summary>처음 고른 팀 위키를 살핀다(창을 열 때 한 번).</summary>
+    public Task LoadAsync()
+    {
+        InspectTask = InspectAsync();
+        return InspectTask;
+    }
+
+    private async Task InspectAsync()
+    {
+        var choice = SelectedWiki;
+        ApplyTarget(null);
+        TargetError = string.Empty;
+        if (choice is null)
+        {
+            return;
+        }
+
+        TeamShareTarget? target;
+        IsBusy = true;
+        Status = WikiText.L(TeamShareWindowText.Inspecting);
+        try
+        {
+            target = await _actions.InspectAsync(choice.Folder, _lifetime.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            if (ReferenceEquals(choice, SelectedWiki))
+            {
+                TargetError = WikiText.F(TeamShareWindowText.InspectFailed, TeamShareNames.ScrubText(ex.Message));
+            }
+
+            return;
+        }
+        finally
+        {
+            IsBusy = false;
+            Status = string.Empty;
+        }
+
+        if (!ReferenceEquals(choice, SelectedWiki) || _closed)
+        {
+            return; // 살피는 동안 다른 팀 위키를 골랐다
+        }
+
+        if (target is null)
+        {
+            TargetError = WikiText.F(TeamShareWindowText.NotRepository, choice.Folder);
+            return;
+        }
+
+        ApplyTarget(target);
+    }
+
+    private void ApplyTarget(TeamShareTarget? target)
+    {
+        _target = target;
+        _applying = true;
+        try
+        {
+            Methods.Clear();
+            AiNote = string.Empty;
+            if (target is not null)
+            {
+                if (target.Config.RegisterCommand is { Count: > 0 } command)
+                {
+                    Methods.Add(new TeamMethodChoice(TeamShareMethod.RegisterCommand, WikiText.L(TeamShareWindowText.MethodRegister),
+                        WikiText.F(TeamShareWindowText.MethodRegisterNote, CommandName(command))));
+                }
+
+                var aiBlocked = _actions.AiBlockedReason(target);
+                if (aiBlocked is null)
+                {
+                    Methods.Add(new TeamMethodChoice(TeamShareMethod.AiAdapt, WikiText.L(TeamShareWindowText.MethodAi), WikiText.L(TeamShareWindowText.MethodAiNote)));
+                }
+                else
+                {
+                    AiNote = aiBlocked;
+                }
+
+                Methods.Add(new TeamMethodChoice(TeamShareMethod.PlainCopy, WikiText.L(TeamShareWindowText.MethodCopy), WikiText.L(TeamShareWindowText.MethodCopyNote)));
+            }
+
+            SelectedMethod = Methods.FirstOrDefault(m => m.Method == target?.Method) ?? Methods.LastOrDefault();
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        OnPropertyChanged(nameof(HasTarget));
+        OnPropertyChanged(nameof(RemoteText));
+        OnPropertyChanged(nameof(KindText));
+        OnPropertyChanged(nameof(KindNote));
+        OnPropertyChanged(nameof(StepMerge));
+        ResetRows();
+        PreviewCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>등록 명령의 보일 이름: 마지막 인자(옵션 아닌 것)의 파일 이름. 예: <c>register.py</c>.</summary>
+    private static string CommandName(IReadOnlyList<string> command)
+    {
+        var last = command.LastOrDefault(a => !a.StartsWith('-')) ?? command[^1];
+        var name = Path.GetFileName(last.Replace('\\', '/').TrimEnd('/').Split('/')[^1]);
+        return name.Length > 0 ? name : last;
+    }
+
+    private bool CanPreview() =>
+        !IsBusy && _target is not null && SelectedMethod is not null && _items.Count > 0 && !HasBranchError && !_closed;
+
+    /// <summary>「바뀐 파일 미리 보기」: 전용 worktree 에 바꾸고 검사·diff 를 본다. UI 문맥에서 서비스를 바로 부른다(AI 맞춤 사용 확인 창).</summary>
+    [RelayCommand(CanExecute = nameof(CanPreview))]
+    private async Task PreviewAsync()
+    {
+        if (_target is not { } target || SelectedMethod is not { } method)
+        {
+            return;
+        }
+
+        Invalidate();
+        Notice = string.Empty;
+        IsBusy = true;
+        Status = WikiText.L(TeamShareWindowText.Fetching);
+
+        // 앞선 미리 보기의 worktree·브랜치를 다 지운 뒤 준비한다(같은 이름을 두고 다투지 않게). 지우기는 던지지 않는다.
+        await CancelTask.ConfigureAwait(true);
+        var progress = new StageProgress(stage => Status = WikiText.L(stage == TeamShareStage.Converting ? TeamShareWindowText.Converting : TeamShareWindowText.Fetching));
+        TeamSharePlan plan;
+        try
+        {
+            plan = await _actions.PrepareAsync(target with { Method = method.Method }, _area, _items, _author, Branch, progress, _lifetime.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // 창을 닫았다: 서비스가 worktree 를 지웠다
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ShowNotice(WikiText.F(TeamText.PrepareFailed, TeamShareNames.ScrubText(ex.Message)), error: true);
+            return;
+        }
+        finally
+        {
+            IsBusy = false;
+            Status = string.Empty;
+        }
+
+        if (_closed)
+        {
+            CancelInBackground(plan); // 준비가 끝나기 전에 창을 닫았다
+            return;
+        }
+
+        ApplyPlan(plan);
+    }
+
+    private void ApplyPlan(TeamSharePlan plan)
+    {
+        Plan = plan;
+        _applying = true;
+        try
+        {
+            Branch = plan.Branch; // 겹치면 서비스가 -2… 를 붙였다
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        Checks.Clear();
+        foreach (var check in plan.Checks)
+        {
+            Checks.Add(new TeamCheckRow(check.Level, WikiText.L(Badge(check.Level)), check.Message, QuestionOf(check.Source)));
+        }
+
+        OnPropertyChanged(nameof(HasChecks));
+        ResetRows();
+        ChangesHeader = WikiText.F(TeamShareWindowText.ChangesHeader, plan.Changes.Count);
+        ChangesText = string.Join("\n", plan.Changes.Select(c => $"{c.Status}  {c.Path}"));
+        Diff = plan.Diff;
+        if (plan.Refusal is { Length: > 0 } refusal)
+        {
+            ShowNotice(refusal, error: true);
+        }
+    }
+
+    private static string Badge(string level) => level switch
+    {
+        "ok" => TeamShareWindowText.BadgeOk,
+        "warn" => TeamShareWindowText.BadgeWarn,
+        _ => TeamShareWindowText.BadgeError,
+    };
+
+    private string? QuestionOf(string? source) =>
+        source is null ? null : _items.FirstOrDefault(i => string.Equals(i.RelativePath, source, StringComparison.Ordinal)) is { } item
+            ? item.Document?.Question ?? item.RelativePath
+            : source;
+
+    private bool CanPush() => !IsBusy && !Pushed && !_closed && Plan is { CanPush: true };
+
+    /// <summary>「올리고 머지 요청 열기」: 기록·push 뒤 머지 요청 주소를 열고 창을 닫는다. 실패면 까닭을 보이고 창을 남겨 다시 올릴 수 있다.</summary>
+    [RelayCommand(CanExecute = nameof(CanPush))]
+    private async Task PushAsync()
+    {
+        if (Plan is not { CanPush: true } plan)
+        {
+            return;
+        }
+
+        Notice = string.Empty;
+        _pushing = true;
+        IsBusy = true;
+        Status = WikiText.L(TeamShareWindowText.Pushing);
+        TeamShareResult result;
+        try
+        {
+            // 원격에 올리는 중에는 창을 닫아도 멈추지 않는다(반쯤 올린 채 남기지 않는다).
+            result = await _actions.PushAsync(plan, _area, _author, CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            result = new TeamShareResult(false, WikiText.F(TeamText.PushFailed, TeamShareNames.ScrubText(ex.Message)), null);
+        }
+        finally
+        {
+            _pushing = false;
+            IsBusy = false;
+            Status = string.Empty;
+        }
+
+        if (!result.Ok)
+        {
+            if (_closed)
+            {
+                Notify?.Invoke(result.Message, true);
+                CancelInBackground(plan);
+                return;
+            }
+
+            ShowNotice(result.Message, error: true);
+            return;
+        }
+
+        Pushed = true;
+        Plan = null; // 서비스가 worktree 를 지웠다: 닫을 때 다시 지우지 않는다
+        var lines = result.Message.Split('\n', 2);
+        var extra = lines.Length > 1 ? lines[1].Trim() : string.Empty;
+        var opened = result.MergeRequestUrl is { } url && OpenUrl(url);
+        var text = opened ? lines[0] : WikiText.F(TeamShareWindowText.NoUrl, plan.Branch);
+        if (extra.Length > 0)
+        {
+            text += "\n" + extra;
+        }
+
+        ShowNotice(text, error: extra.Length > 0);
+        Notify?.Invoke(text, extra.Length > 0);
+        if (AfterPush is { } after)
+        {
+            AfterPushTask = AfterPushQuietlyAsync(after);
+        }
+
+        if (!_closed)
+        {
+            Close?.Invoke();
+        }
+    }
+
+    private static async Task AfterPushQuietlyAsync(Func<Task> after)
+    {
+        try
+        {
+            await after().ConfigureAwait(true);
+        }
+#pragma warning disable CA1031 // 올린 뒤 목록 새로 고침: 실패해도 올림은 끝났다. 기록만 남긴다.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            System.Diagnostics.Trace.TraceWarning("팀에 올린 뒤 내 위키 쿼리 목록을 새로 고치지 못했습니다: {0}", ex.GetType().Name);
+        }
+    }
+
+    private bool CanCancel() => !_pushing;
+
+    /// <summary>「취소」: 창을 닫는다(닫힘이 준비를 지운다). 올리는 중에는 꺼진다.</summary>
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    private void Cancel() => Close?.Invoke();
+
+    /// <summary>
+    /// 창이 닫혔다. 준비 중이면 멈추고(서비스가 worktree 를 지운다), 미리 보고 올리지 않았으면 준비를 지운다.
+    /// push 중이면 끝까지 두고 실패했을 때만 지운다.
+    /// </summary>
+    public void OnClosed()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _closed = true;
+        _lifetime.Cancel();
+        PreviewCommand.NotifyCanExecuteChanged();
+        PushCommand.NotifyCanExecuteChanged();
+        if (_pushing || Pushed || Plan is not { } plan)
+        {
+            return;
+        }
+
+        Plan = null;
+        CancelInBackground(plan);
+    }
+
+    /// <summary>미리 본 것을 버린다(팀 위키·방법·브랜치가 바뀌었다): worktree 를 지우고 검사·diff 를 비운다.</summary>
+    private void Invalidate()
+    {
+        if (Plan is { } plan)
+        {
+            Plan = null;
+            CancelInBackground(plan);
+        }
+
+        Checks.Clear();
+        OnPropertyChanged(nameof(HasChecks));
+        ChangesText = string.Empty;
+        ChangesHeader = string.Empty;
+        Diff = string.Empty;
+        if (NoticeIsError)
+        {
+            Notice = string.Empty;
+        }
+
+        ResetRows();
+    }
+
+    private void CancelInBackground(TeamSharePlan plan)
+    {
+        if (!plan.CanPush)
+        {
+            return; // 거부한 계획은 서비스가 이미 지웠다
+        }
+
+        CancelTask = CancelQuietlyAsync(plan);
+    }
+
+    private async Task CancelQuietlyAsync(TeamSharePlan plan)
+    {
+        try
+        {
+            await _actions.CancelAsync(plan, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // 창을 닫으며 뒤에서 지운다: 어떤 실패도 화면을 멈추지 않고 기록만 남긴다(남은 폴더는 다음 준비가 치운다).
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            System.Diagnostics.Trace.TraceWarning("팀 올리기 준비를 지우지 못했습니다: {0}", ex.GetType().Name);
+        }
+    }
+
+    private void ResetRows()
+    {
+        Rows.Clear();
+        var contrib = _target is { } t ? t.Config.ContribFolderFor(_author).TrimEnd('/') + "/" : string.Empty;
+        foreach (var item in _items)
+        {
+            var teamPath = Plan?.Mapping.FirstOrDefault(m => string.Equals(m.RelativePath, item.RelativePath, StringComparison.Ordinal)).TeamPath;
+            var target = teamPath is { Length: > 0 } ? teamPath : contrib;
+            Rows.Add(new TeamShareRow(item.Document?.Question ?? item.RelativePath, target.Length > 0 ? "→ " + target : string.Empty));
+        }
+    }
+
+    private void ShowNotice(string text, bool error)
+    {
+        NoticeIsError = error;
+        Notice = text;
+    }
+
+    /// <summary>
+    /// 준비 단계 알림: 만든 문맥(UI)이 있으면 거기로 넘기고, 없으면(시험) 바로 부른다.
+    /// <see cref="Progress{T}"/> 는 문맥이 없으면 스레드 풀로 보내 순서가 흔들린다.
+    /// </summary>
+    private sealed class StageProgress(Action<TeamShareStage> handler) : IProgress<TeamShareStage>
+    {
+        private readonly SynchronizationContext? _context = SynchronizationContext.Current;
+
+        public void Report(TeamShareStage value)
+        {
+            if (_context is null || SynchronizationContext.Current == _context)
+            {
+                handler(value);
+            }
+            else
+            {
+                _context.Post(_ => handler(value), null);
+            }
+        }
+    }
+}

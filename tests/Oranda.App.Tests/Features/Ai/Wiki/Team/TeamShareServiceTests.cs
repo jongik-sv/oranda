@@ -307,6 +307,39 @@ public sealed class TeamShareServiceTests : IDisposable
         Assert.False(string.IsNullOrEmpty(target.BlockedReason));
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task Ai_gate_is_reported_even_when_a_register_command_wins(bool aiOn, bool consented, bool available)
+    {
+        var rig = Make(RegisterConfig, aiOn: aiOn, consented: consented);
+
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+
+        Assert.Equal(TeamShareMethod.RegisterCommand, target.Method);
+        Assert.Null(target.BlockedReason);
+        Assert.Equal(available, rig.Service.AiBlockedReasonFor(target) is null);
+    }
+
+    [Fact]
+    public async Task Prepare_reports_fetching_then_converting()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var stages = new List<TeamShareStage>();
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default, new SyncProgress(stages.Add));
+
+        Assert.True(plan.CanPush, plan.Refusal);
+        Assert.Equal([TeamShareStage.Fetching, TeamShareStage.Converting], stages);
+    }
+
+    private sealed class SyncProgress(Action<TeamShareStage> report) : IProgress<TeamShareStage>
+    {
+        public void Report(TeamShareStage value) => report(value);
+    }
+
     // ---------- 준비: 거부 ----------
 
     [Fact]

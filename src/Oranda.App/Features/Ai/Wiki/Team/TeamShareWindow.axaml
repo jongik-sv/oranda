@@ -1,0 +1,204 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Team"
+        x:Class="Oranda.App.Features.Ai.Wiki.Team.TeamShareWindow"
+        x:DataType="vm:TeamShareViewModel"
+        Title="팀에 올리기"
+        Width="780" Height="760" MinWidth="600" MinHeight="480"
+        WindowStartupLocation="CenterScreen"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 설계 시안 ③: 팀 위키·원격·종류와 맞춤·새 브랜치, 올릴 쿼리, 팀 위키 검사, 바뀐 파일·diff, 하는 일, [바뀐 파일 미리 보기] [취소] [올리고 머지 요청 열기]. -->
+  <Window.Styles>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.note">
+      <Setter Property="Opacity" Value="0.7" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+    </Style>
+    <Style Selector="TextBlock.danger">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.badge">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.badge.ok">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaSuccessForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.badge.warn">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaWarningForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaSeparatorBrush}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="8,1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.box">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaSeparatorBrush}" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+  </Window.Styles>
+
+  <Grid Margin="16" RowDefinitions="*,Auto">
+    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14" Margin="0,0,8,0">
+        <!-- 팀 위키 · 원격 · 종류와 맞춤 · 새 브랜치 -->
+        <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="10">
+          <TextBlock Grid.Row="0" Classes="label" Text="팀 위키" />
+          <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+            <ComboBox x:Name="WikiPicker" HorizontalAlignment="Stretch" ItemsSource="{Binding Wikis}" SelectedItem="{Binding SelectedWiki, Mode=TwoWay}"
+                      IsEnabled="{Binding IsIdle}" IsVisible="{Binding HasWikis}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TeamWikiChoice">
+                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock x:Name="NoWikiText" Classes="danger" Text="{Binding NoWikiText}" IsVisible="{Binding !HasWikis}" />
+            <TextBlock x:Name="TargetErrorText" Classes="danger" Text="{Binding TargetError}" IsVisible="{Binding HasTargetError}" />
+          </StackPanel>
+
+          <TextBlock Grid.Row="1" Classes="label" Text="원격" IsVisible="{Binding HasTarget}" />
+          <TextBlock x:Name="RemoteText" Grid.Row="1" Grid.Column="1" Text="{Binding RemoteText}" IsVisible="{Binding HasTarget}" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+
+          <TextBlock Grid.Row="2" Classes="label" Text="종류 · 맞춤" IsVisible="{Binding HasTarget}" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6" IsVisible="{Binding HasTarget}">
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+              <Border Classes="chip">
+                <TextBlock x:Name="KindText" Text="{Binding KindText}" FontWeight="SemiBold" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+              </Border>
+              <TextBlock Text="{Binding KindNote}" Classes="note" VerticalAlignment="Center" />
+            </WrapPanel>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <ComboBox x:Name="MethodPicker" ItemsSource="{Binding Methods}" SelectedItem="{Binding SelectedMethod, Mode=TwoWay}" IsEnabled="{Binding IsIdle}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:TeamMethodChoice">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <TextBlock x:Name="MethodNoteText" Grid.Column="1" Text="{Binding MethodNote}" Classes="note" VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock x:Name="AiNoteText" Text="{Binding AiNote}" Classes="note" IsVisible="{Binding HasAiNote}" />
+          </StackPanel>
+
+          <TextBlock Grid.Row="3" Classes="label" Text="새 브랜치" />
+          <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
+            <TextBox x:Name="BranchBox" Text="{Binding Branch, Mode=TwoWay}" IsEnabled="{Binding IsIdle}"
+                     FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <TextBlock x:Name="BranchErrorText" Classes="danger" Text="{Binding BranchError}" IsVisible="{Binding HasBranchError}"
+                       FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 올릴 쿼리 -->
+        <StackPanel Spacing="6">
+          <TextBlock x:Name="QueriesHeader" Classes="section" Text="{Binding QueriesHeader}" />
+          <Border Classes="box">
+            <ItemsControl x:Name="QueryList" ItemsSource="{Binding Rows}" MaxHeight="140">
+              <ItemsControl.Template>
+                <ControlTemplate>
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter />
+                  </ScrollViewer>
+                </ControlTemplate>
+              </ItemsControl.Template>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TeamShareRow">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="6,3">
+                    <TextBlock Text="{Binding Question}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Question}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Target}" TextTrimming="CharacterEllipsis" Opacity="0.75" ToolTip.Tip="{Binding Target}"
+                               FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+          <TextBlock Classes="note"
+                     Text="위키 페이지(concepts/·tables/)는 올리지 않습니다. 「검토 대기」 쿼리는 고를 수 없습니다. 쿼리 파일만 팀 위키 규칙(oranda-wiki.json)에 맞춰 넣습니다." />
+        </StackPanel>
+
+        <!-- 팀 위키 검사 -->
+        <StackPanel Spacing="6">
+          <TextBlock Classes="section" Text="팀 위키 검사" />
+          <TextBlock x:Name="ChecksEmptyText" Classes="note" IsVisible="{Binding !HasChecks}"
+                     Text="「바뀐 파일 미리 보기」를 누르면 팀 위키 규칙으로 검사한 결과가 여기에 나옵니다." />
+          <Border Classes="box" IsVisible="{Binding HasChecks}">
+            <ItemsControl x:Name="CheckList" ItemsSource="{Binding Checks}" MaxHeight="160">
+              <ItemsControl.Template>
+                <ControlTemplate>
+                  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter />
+                  </ScrollViewer>
+                </ControlTemplate>
+              </ItemsControl.Template>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TeamCheckRow">
+                  <Grid ColumnDefinitions="48,*" ColumnSpacing="8" Margin="6,3">
+                    <TextBlock Text="{Binding Badge}" Classes="badge" Classes.ok="{Binding IsOk}" Classes.warn="{Binding IsWarn}" />
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Query}" Classes="note" IsVisible="{Binding HasQuery}" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
+
+        <!-- 바뀐 파일 · diff (미리 본 뒤) -->
+        <StackPanel Spacing="6" IsVisible="{Binding HasPreview}">
+          <TextBlock x:Name="ChangesHeaderText" Classes="section" Text="{Binding ChangesHeader}" />
+          <TextBlock x:Name="ChangesText" Text="{Binding ChangesText}" TextWrapping="Wrap"
+                     FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBox x:Name="DiffBox" Text="{Binding Diff}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" MaxHeight="240"
+                   ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                   FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+
+        <!-- 하는 일 -->
+        <StackPanel Spacing="4">
+          <TextBlock Classes="section" Text="하는 일" />
+          <Grid ColumnDefinitions="20,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="3">
+            <TextBlock Grid.Row="0" Text="1." Classes="note" />
+            <TextBlock x:Name="StepFetchText" Grid.Row="0" Grid.Column="1" Classes="note"
+                       Text="origin 받기 → 앱 전용 작업 폴더에서 새 브랜치 (팀 위키 폴더의 작업은 건드리지 않음)" />
+            <TextBlock Grid.Row="1" Text="2." Classes="note" />
+            <TextBlock x:Name="StepCommitText" Grid.Row="1" Grid.Column="1" Text="{Binding StepCommit}" Classes="note" />
+            <TextBlock Grid.Row="2" Text="3." Classes="note" />
+            <TextBlock x:Name="StepMergeText" Grid.Row="2" Grid.Column="1" Text="{Binding StepMerge}" Classes="note" />
+          </Grid>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- 상태 · 단추 -->
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8" Margin="0,12,0,0">
+      <TextBlock x:Name="NoticeText" Grid.ColumnSpan="3" Text="{Binding Notice}" TextWrapping="Wrap" IsVisible="{Binding HasNotice}"
+                 Classes.danger="{Binding NoticeIsError}" />
+      <Button x:Name="PreviewButton" Grid.Row="1" Content="바뀐 파일 미리 보기" Command="{Binding PreviewCommand}" />
+      <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0">
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="80" Height="3" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" Text="{Binding Status}" VerticalAlignment="Center" Opacity="0.8" />
+      </StackPanel>
+      <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="CancelButton" Content="취소" Command="{Binding CancelCommand}" IsCancel="True" />
+        <Button x:Name="PushButton" Classes="accent" Content="올리고 머지 요청 열기" Command="{Binding PushCommand}" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

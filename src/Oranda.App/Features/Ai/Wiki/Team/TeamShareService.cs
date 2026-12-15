@@ -27,6 +27,16 @@ public enum TeamShareMethod
     PlainCopy,
 }
 
+/// <summary>준비(<see cref="TeamShareService.PrepareAsync"/>)의 진행 단계(창의 상태 글).</summary>
+public enum TeamShareStage
+{
+    /// <summary>팀 위키(origin)를 받는 중.</summary>
+    Fetching,
+
+    /// <summary>전용 worktree 에서 팀 형식으로 바꾸는 중.</summary>
+    Converting,
+}
+
 /// <summary>팀 위키 검사 한 줄.</summary>
 /// <param name="Level"><c>ok</c> · <c>warn</c> · <c>error</c>.</param>
 /// <param name="Message">사용자에게 보일 글.</param>
@@ -122,7 +132,7 @@ public sealed class TeamShareService(
     /// 취소되면 worktree 를 지우고 <see cref="OperationCanceledException"/> 을 다시 던진다.
     /// UI 문맥(UI 스레드)에서 불러야 한다: AI 맞춤이면 첫 git 일 전에 위키 사용 확인 창(<see cref="IWikiConsentGate"/>)을 띄울 수 있다.
     /// </summary>
-    public async Task<TeamSharePlan> PrepareAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string author, string branch, CancellationToken ct)
+    public async Task<TeamSharePlan> PrepareAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string author, string branch, CancellationToken ct, IProgress<TeamShareStage>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(area);
@@ -170,6 +180,7 @@ public sealed class TeamShareService(
         }
 
         var root = target.Repo.Root;
+        progress?.Report(TeamShareStage.Fetching);
         var fetch = await git.FetchAsync(root, ct).ConfigureAwait(false);
         if (!fetch.Ok)
         {
@@ -201,6 +212,7 @@ public sealed class TeamShareService(
             }
 
             // 기여 폴더·등록 명령은 받은 기본 브랜치(worktree)의 설정을 따른다: 사용자 체크아웃에서 고친 설정으로 다른 명령을 돌리거나 검사를 넓히지 않는다.
+            progress?.Report(TeamShareStage.Converting);
             var config = TeamWikiConfig.Load(worktree);
             var contrib = Clean(config.ContribFolderFor(author));
             var checks = new List<TeamCheck>();
@@ -416,6 +428,16 @@ public sealed class TeamShareService(
     }
 
     // ---------- 방법 판별 ----------
+
+    /// <summary>
+    /// 이 팀 위키에 「AI 로 맞추기」를 쓸 수 없는 까닭(쓸 수 있으면 null). <see cref="InspectAsync"/> 는 등록 명령이 있으면 AI 를 살피지 않으므로
+    /// 창이 방법 고르기에 「AI 로 맞추기」를 보일지 정할 때 쓴다.
+    /// </summary>
+    internal string? AiBlockedReasonFor(TeamShareTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return AiBlockedReason(target.RepoFolder, target.Repo.Root);
+    }
 
     /// <summary>AI 맞춤을 쓸 수 없는 까닭. 전역 AI 가 막혔거나, 이 팀 폴더(또는 저장소 뿌리)를 붙인 위키 항목 중 사용 확인을 받은 것이 없으면.</summary>
     private string? AiBlockedReason(string teamFolder, string root) =>
