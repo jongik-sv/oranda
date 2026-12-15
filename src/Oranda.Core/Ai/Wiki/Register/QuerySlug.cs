@@ -26,11 +26,11 @@ public static class QuerySlug
             sb.Append(ch);
         }
 
-        var cleaned = Trim(sb.ToString());
+        var cleaned = Trim(System.Text.RegularExpressions.Regex.Replace(sb.ToString(), "-{2,}", "-"));
         var cut = new StringBuilder();
         var e = StringInfo.GetTextElementEnumerator(cleaned);
         for (var n = 0; n < maxLength && e.MoveNext(); n++) cut.Append(e.GetTextElement());
-        var slug = Trim(cut.ToString());
+        var slug = Trim(System.Text.RegularExpressions.Regex.Replace(cut.ToString(), "-{2,}", "-"));
 
         if (slug.Length == 0) return "query";
         var stem = slug.Split('.')[0];

@@ -13,6 +13,8 @@ public class QuerySlugTests
     [InlineData("CON", "CON-q")]
     [InlineData("nul.", "nul-q")]
     [InlineData("???", "query")]
+    [InlineData("a - b", "a-b")]
+    [InlineData("a -/- b", "a-b")]
     public void Make_cleans(string q, string expected) => Assert.Equal(expected, QuerySlug.Make(q));
 
     [Fact]
