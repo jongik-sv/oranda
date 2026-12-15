@@ -1,0 +1,750 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Oranda.App.Features.Ai.Tuning;
+using Oranda.App.Shell.Settings;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Core.Composition;
+using Oranda.Core.Storage;
+using Oranda.Core.Transfer.Copy.ExternalLoad;
+using Oranda.Platform.Ai.Cli;
+
+namespace Oranda.App.Features.Ai.Wiki.Team;
+
+/// <summary>팀 형식에 맞추는 방법.</summary>
+public enum TeamShareMethod
+{
+    /// <summary>팀 설정(<c>oranda-wiki.json</c>)의 등록 명령으로 바꾼다.</summary>
+    RegisterCommand,
+
+    /// <summary>AI 가 팀 쿼리 문서 형식을 찾아 맞춘다.</summary>
+    AiAdapt,
+
+    /// <summary>개인 쿼리 파일을 그대로 넣는다.</summary>
+    PlainCopy,
+}
+
+/// <summary>팀 위키 검사 한 줄.</summary>
+/// <param name="Level"><c>ok</c> · <c>warn</c> · <c>error</c>.</param>
+/// <param name="Message">사용자에게 보일 글.</param>
+/// <param name="Source">해당 개인 쿼리(<c>queries/…</c>). 전체에 걸린 검사면 null.</param>
+public sealed record TeamCheck(string Level, string Message, string? Source);
+
+/// <summary>올릴 팀 위키.</summary>
+/// <param name="RepoFolder">사용자가 고른 팀 위키 폴더.</param>
+/// <param name="Repo">저장소 뿌리·origin·기본 브랜치.</param>
+/// <param name="Config">팀 설정(사용자 체크아웃에서 읽음).</param>
+/// <param name="Method">맞춤 방법.</param>
+/// <param name="BlockedReason">AI 맞춤을 쓸 수 없어 그대로 복사로 정한 까닭(화면 안내). 다른 방법이면 null.</param>
+public sealed record TeamShareTarget(string RepoFolder, TeamRepoInfo Repo, TeamWikiConfig Config, TeamShareMethod Method, string? BlockedReason);
+
+/// <summary>준비(변환·검사) 결과. <see cref="CanPush"/> 가 거짓이면 worktree·브랜치는 이미 지웠다.</summary>
+/// <param name="Target">올릴 팀 위키.</param>
+/// <param name="Branch">새 브랜치(겹치면 <c>-2</c>… 를 붙인 것).</param>
+/// <param name="WorktreePath">올리기 전용 worktree. worktree 를 만들기 전에 거부했으면 빈 글.</param>
+/// <param name="Changes">바뀐 파일.</param>
+/// <param name="Diff">담긴 변경의 diff.</param>
+/// <param name="Checks">팀 위키 검사.</param>
+/// <param name="Mapping">개인 쿼리 상대 경로 → 팀 저장소 경로.</param>
+/// <param name="CanPush">push 해도 된다.</param>
+/// <param name="Refusal">거부 까닭.</param>
+/// <param name="Questions">올리는 질문들(고른 순서). 기록 글·머지 요청 제목·본문에 쓴다.</param>
+public sealed record TeamSharePlan(
+    TeamShareTarget Target,
+    string Branch,
+    string WorktreePath,
+    IReadOnlyList<TeamChange> Changes,
+    string Diff,
+    IReadOnlyList<TeamCheck> Checks,
+    IReadOnlyList<(string RelativePath, string TeamPath)> Mapping,
+    bool CanPush,
+    string? Refusal,
+    IReadOnlyList<string>? Questions = null);
+
+/// <summary>push 결과. 성공이면 <see cref="MergeRequestUrl"/> 이 「새 머지 요청」 주소(알 수 없는 원격이면 null).</summary>
+public sealed record TeamShareResult(bool Ok, string Message, string? MergeRequestUrl);
+
+/// <summary>
+/// 개인 위키 쿼리를 팀 위키 저장소에 올린다. 사용자 체크아웃의 작업 트리·현재 브랜치는 건드리지 않고, 앱 데이터 폴더의 전용 worktree
+/// (<c>&lt;team-wiki&gt;/&lt;뿌리 경로 SHA-256 앞 8자&gt;/&lt;브랜치의 / → _&gt;</c>)에서 새 <c>contrib/…</c> 브랜치로만 한다.
+/// 순서: fetch → 새 브랜치 worktree → 방법별 변환(등록 명령 / AI 맞춤 / 그대로 복사) → 바뀐 파일·diff·검사 → (사용자가 본 뒤) 기록·push → 올림 표시 → worktree 지움.
+/// 바뀐 파일이 기여 폴더 밖에 있거나 오류 검사가 있으면 push 하지 않는다. 강제 push 는 하지 않는다.
+/// </summary>
+[OrandaService(typeof(TeamShareService))]
+public sealed class TeamShareService(
+    SettingsService settings,
+    ITeamGit git,
+    IExternalProcessRunner processes,
+    IWikiAgentRunner agent,
+    IAppDataPaths paths,
+    IWikiConsentGate? consent = null,
+    ITeamShareMarks? marks = null,
+    ILocalGit? localGit = null)
+{
+    private static readonly TimeSpan RegisterLimit = TimeSpan.FromSeconds(120);
+
+    private const int MaxBranchSuffix = 10;
+
+    /// <summary>조립 시험용: 컨테이너가 넣은 의존.</summary>
+    internal (ITeamGit Git, IExternalProcessRunner Processes, IWikiAgentRunner Agent, IAppDataPaths Paths, IWikiConsentGate? Consent, ITeamShareMarks? Marks, ILocalGit? LocalGit) Wiring
+        => (git, processes, agent, paths, consent, marks, localGit);
+
+    /// <summary>팀 위키 폴더를 살펴 올릴 곳과 방법을 정한다. 저장소가 아니거나 origin 이 없으면 null.</summary>
+    public async Task<TeamShareTarget?> InspectAsync(string teamFolder, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(teamFolder);
+        var repo = await git.InspectAsync(teamFolder, ct).ConfigureAwait(false);
+        if (repo is null)
+        {
+            return null;
+        }
+
+        var config = TeamWikiConfig.Load(repo.Root);
+        if (config.RegisterCommand is { Count: > 0 })
+        {
+            return new TeamShareTarget(teamFolder, repo, config, TeamShareMethod.RegisterCommand, null);
+        }
+
+        var blocked = AiBlockedReason(teamFolder, repo.Root);
+        return new TeamShareTarget(teamFolder, repo, config, blocked is null ? TeamShareMethod.AiAdapt : TeamShareMethod.PlainCopy, blocked);
+    }
+
+    /// <summary>
+    /// 올릴 변경을 전용 worktree 에 만들고 검사한다. 거부·오류면 worktree·브랜치를 지운 계획(<see cref="TeamSharePlan.CanPush"/> 거짓)을 돌려준다.
+    /// 취소되면 worktree 를 지우고 <see cref="OperationCanceledException"/> 을 다시 던진다.
+    /// </summary>
+    public async Task<TeamSharePlan> PrepareAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string author, string branch, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(author);
+        ArgumentNullException.ThrowIfNull(branch);
+
+        var questions = items.Select(i => OneLine(i.Document?.Question ?? i.RelativePath)).ToList();
+        TeamSharePlan Refuse(string name, string worktree, string refusal, IReadOnlyList<TeamCheck>? checks = null) =>
+            new(target, name, worktree, [], "", checks ?? [], [], false, refusal, questions);
+
+        if (items.Count == 0)
+        {
+            return Refuse(branch, "", WikiText.L(TeamText.NoItems));
+        }
+
+        if (items.FirstOrDefault(i => i.Document is null) is { } unreadable)
+        {
+            return Refuse(branch, "", WikiText.F(TeamText.Unreadable, unreadable.RelativePath));
+        }
+
+        if (items.FirstOrDefault(i => i.Document!.Status == QueryStatus.PendingReview) is { } pending)
+        {
+            return Refuse(branch, "", WikiText.F(TeamText.PendingReview, pending.Document!.Question));
+        }
+
+        if (items.FirstOrDefault(i => !File.Exists(SourcePath(area, i))) is { } missing)
+        {
+            return Refuse(branch, "", WikiText.F(TeamText.SourceMissing, missing.RelativePath));
+        }
+
+        if (!TeamShareNames.IsValidBranch(branch))
+        {
+            return Refuse(branch, "", WikiText.F(TeamText.BadBranch, branch));
+        }
+
+        var root = target.Repo.Root;
+        var fetch = await git.FetchAsync(root, ct).ConfigureAwait(false);
+        if (!fetch.Ok)
+        {
+            return Refuse(branch, "", WikiText.F(TeamText.FetchFailed, WikiText.L(fetch.Message)));
+        }
+
+        var name = await FreeBranchAsync(root, branch, ct).ConfigureAwait(false);
+        if (name is null)
+        {
+            return Refuse(branch, "", WikiText.F(TeamText.BranchTaken, branch));
+        }
+
+        var worktree = WorktreePath(root, name);
+        var startPoint = "origin/" + target.Repo.DefaultBranch;
+        try
+        {
+            if (Directory.Exists(worktree))
+            {
+                // 앞선 실행이 남긴 앱 소유 폴더(브랜치는 없다: 위에서 비어 있는 이름을 골랐다).
+                await git.RemoveWorktreeAsync(root, worktree, name, ct).ConfigureAwait(false);
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(worktree)!);
+            var add = await git.AddWorktreeAsync(root, worktree, name, startPoint, ct).ConfigureAwait(false);
+            if (!add.Ok)
+            {
+                await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+                return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, WikiText.L(add.Message)));
+            }
+
+            var contrib = Clean(target.Config.ContribFolderFor(author));
+            var checks = new List<TeamCheck>();
+            var mapping = new List<(string RelativePath, string TeamPath)>();
+            var adapted = false;
+            switch (target.Method)
+            {
+                case TeamShareMethod.RegisterCommand:
+                    await RunRegisterAsync(target.Config.RegisterCommand!, area, items, author, worktree, checks, mapping, ct).ConfigureAwait(false);
+                    break;
+                case TeamShareMethod.AiAdapt:
+                    var (ran, fallback) = await AdaptAsync(target, area, items, contrib, worktree, ct).ConfigureAwait(false);
+                    if (!ran)
+                    {
+                        checks.Add(new TeamCheck("warn", fallback!, null));
+                        if (fallback == WikiText.L(TeamText.AiFailed))
+                        {
+                            // 실패한 AI 가 반쯤 쓴 파일을 남기지 않게 worktree 를 새로 만든다(ITeamGit 에는 되돌리기가 없다).
+                            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+                            var again = await git.AddWorktreeAsync(root, worktree, name, startPoint, ct).ConfigureAwait(false);
+                            if (!again.Ok)
+                            {
+                                await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+                                return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, WikiText.L(again.Message)), checks);
+                            }
+                        }
+
+                        Copy(area, items, contrib, worktree, mapping);
+                    }
+
+                    adapted = ran;
+                    break;
+                default:
+                    Copy(area, items, contrib, worktree, mapping);
+                    break;
+            }
+
+            var changes = await git.ChangesAsync(worktree, ct).ConfigureAwait(false);
+            var diff = await git.DiffAsync(worktree, ct).ConfigureAwait(false);
+            if (adapted)
+            {
+                mapping.AddRange(MapAdapted(items, changes, contrib));
+            }
+
+            string? refusal = null;
+            if (changes.FirstOrDefault(c => !Inside(c.Path, contrib)) is { } outside)
+            {
+                refusal = WikiText.F(TeamText.OutsideContrib, outside.Path);
+            }
+            else if (checks.Any(c => c.Level == "error"))
+            {
+                refusal = WikiText.L(TeamText.HasErrors);
+            }
+            else if (changes.Count == 0)
+            {
+                refusal = WikiText.L(TeamText.NoChanges);
+            }
+
+            if (refusal is not null)
+            {
+                await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return new TeamSharePlan(target, name, worktree, changes, diff, checks, mapping, refusal is null, refusal, questions);
+        }
+        catch (OperationCanceledException)
+        {
+            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            return Refuse(name, "", WikiText.F(TeamText.PrepareFailed, ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// 준비한 변경을 기록하고 새 브랜치로 push 한다. push 가 실패하면 worktree 를 남겨 다시 시도할 수 있다(다시 시도는 기록을 또 하지 않는다).
+    /// 성공하면 개인 위키에 올림 표시를 남기고 worktree·로컬 브랜치를 지운 뒤 「새 머지 요청」 주소를 돌려준다.
+    /// </summary>
+    public async Task<TeamShareResult> PushAsync(TeamSharePlan plan, SqlWikiArea area, string author, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(author);
+        if (!plan.CanPush || string.IsNullOrEmpty(plan.WorktreePath) || !TeamShareNames.IsValidBranch(plan.Branch))
+        {
+            return new TeamShareResult(false, WikiText.L(TeamText.NotReady), null);
+        }
+
+        var questions = plan.Questions is { Count: > 0 } q ? q : [.. plan.Mapping.Select(m => m.RelativePath)];
+        var pending = await git.ChangesAsync(plan.WorktreePath, ct).ConfigureAwait(false);
+        if (pending.Count > 0)
+        {
+            var message = "share: " + (questions.Count > 0 ? questions[0] : plan.Branch) + (questions.Count > 1 ? $" (+{questions.Count - 1})" : "");
+            var commit = await git.CommitAsync(plan.WorktreePath, message, author, ct).ConfigureAwait(false);
+            if (!commit.Ok)
+            {
+                return new TeamShareResult(false, WikiText.F(TeamText.CommitFailed, WikiText.L(commit.Message)), null);
+            }
+        }
+
+        var push = await git.PushAsync(plan.WorktreePath, plan.Branch, ct).ConfigureAwait(false);
+        if (!push.Ok)
+        {
+            return new TeamShareResult(false, WikiText.F(TeamText.PushFailed, WikiText.L(push.Message)), null);
+        }
+
+        // 원격에는 이미 올라갔다: 아래 일은 취소하지 않고 끝까지 한다.
+        var result = WikiText.F(TeamText.Pushed, plan.Branch);
+        if (marks is not null && plan.Mapping.Count > 0)
+        {
+            var mark = await marks.MarkSharedAsync(area, plan.Mapping, author, CancellationToken.None).ConfigureAwait(false);
+            if (!mark.Ok)
+            {
+                result += "\n" + WikiText.F(TeamText.MarkFailed, WikiText.L(mark.Message));
+            }
+        }
+
+        var repo = plan.Target.Repo;
+        await git.RemoveWorktreeAsync(repo.Root, plan.WorktreePath, plan.Branch, CancellationToken.None).ConfigureAwait(false);
+        var url = TeamShareNames.MergeRequestUrl(repo.OriginUrl, plan.Branch, repo.DefaultBranch, Title(questions), Description(plan.Target.Config, questions));
+        return new TeamShareResult(true, result, url);
+    }
+
+    /// <summary>준비만 하고 올리지 않을 때: worktree·로컬 브랜치를 지운다. worktree 를 만들기 전에 거부한 계획이면 아무것도 하지 않는다.</summary>
+    public async Task CancelAsync(TeamSharePlan plan, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (string.IsNullOrEmpty(plan.WorktreePath) || !TeamShareNames.IsValidBranch(plan.Branch))
+        {
+            return;
+        }
+
+        await git.RemoveWorktreeAsync(plan.Target.Repo.Root, plan.WorktreePath, plan.Branch, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// fetch 뒤, 개인 위키의 올린(shared) 쿼리 가운데 팀 경로가 <c>origin/&lt;기본&gt;</c> 에 있는 것을 반영됨(merged)으로 표시한다. 바꾼 수를 돌려준다.
+    /// fetch 가 실패해도 마지막으로 받은 원격 상태로 확인한다.
+    /// </summary>
+    public async Task<int> RefreshMergedAsync(string teamFolder, SqlWikiArea area, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(teamFolder);
+        ArgumentNullException.ThrowIfNull(area);
+        var repo = await git.InspectAsync(teamFolder, ct).ConfigureAwait(false);
+        if (repo is null)
+        {
+            return 0;
+        }
+
+        await git.FetchAsync(repo.Root, ct).ConfigureAwait(false);
+        var merged = new List<string>();
+        foreach (var item in SqlWikiCatalog.Queries(area.SqlFolder))
+        {
+            if (item.Document is { Status: QueryStatus.Shared, TeamPath: { Length: > 0 } teamPath }
+                && await git.ExistsOnBranchAsync(repo.Root, repo.DefaultBranch, teamPath, ct).ConfigureAwait(false))
+            {
+                merged.Add(item.RelativePath);
+            }
+        }
+
+        if (merged.Count == 0 || marks is null)
+        {
+            return 0;
+        }
+
+        var author = (localGit is null ? null : await localGit.UserNameAsync(ct).ConfigureAwait(false)) ?? Environment.UserName;
+        var outcome = await marks.MarkMergedAsync(area, merged, author, ct).ConfigureAwait(false);
+        return outcome.Ok ? merged.Count : 0;
+    }
+
+    // ---------- 방법 판별 ----------
+
+    /// <summary>AI 맞춤을 쓸 수 없는 까닭. 전역 AI 가 막혔거나, 이 팀 폴더(또는 저장소 뿌리)를 붙인 위키 항목 중 사용 확인을 받은 것이 없으면.</summary>
+    private string? AiBlockedReason(string teamFolder, string root) =>
+        WikiAttachFlow.BlockedReason(settings.Current.Ai, "")
+        ?? (TeamEntry(teamFolder, root) is null ? WikiText.L(TeamText.NoTeamWikiEntry) : null);
+
+    private AiWikiEntry? TeamEntry(string teamFolder, string root) =>
+        settings.Current.Ai.Wiki.Entries.FirstOrDefault(e => e.ConsentHash is not null && (WikiNames.SameFolder(e.Folder, teamFolder) || WikiNames.SameFolder(e.Folder, root)));
+
+    // ---------- 이름·경로 ----------
+
+    private async Task<string?> FreeBranchAsync(string root, string branch, CancellationToken ct)
+    {
+        if (!await git.BranchExistsAsync(root, branch, ct).ConfigureAwait(false))
+        {
+            return branch;
+        }
+
+        for (var n = 2; n <= MaxBranchSuffix; n++)
+        {
+            var candidate = $"{branch}-{n}";
+            if (!await git.BranchExistsAsync(root, candidate, ct).ConfigureAwait(false))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private string WorktreePath(string root, string branch)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root))).ToLowerInvariant()[..8];
+        return Path.Combine(paths.TeamWikiDirectory, hash, branch.Replace('/', '_'));
+    }
+
+    private static string SourcePath(SqlWikiArea area, WikiQueryItem item) =>
+        Path.Combine(area.SqlFolder, item.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    private static string Clean(string repoPath) => repoPath.Replace('\\', '/').Trim('/').Normalize(NormalizationForm.FormC);
+
+    /// <summary>저장소 상대 경로(<c>/</c>)가 기여 폴더 안이다. 한글 작성자 이름이 NFD 로 올 수 있어 NFC 로 견준다.</summary>
+    private static bool Inside(string repoPath, string contrib) =>
+        Clean(repoPath).StartsWith(contrib + "/", StringComparison.Ordinal);
+
+    private static StringComparison PathComparison => OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+
+    /// <summary>견주기용 절대 경로: 전체 경로, <c>/</c> 구분, macOS 의 <c>/private</c> 앞머리(임시 폴더의 실제 경로) 없앰, NFC.</summary>
+    private static string Comparable(string path)
+    {
+        var full = Path.GetFullPath(path).Replace('\\', '/').TrimEnd('/');
+        if (full.StartsWith("/private/", StringComparison.Ordinal) && (full.StartsWith("/private/var/", StringComparison.Ordinal) || full.StartsWith("/private/tmp/", StringComparison.Ordinal)))
+        {
+            full = full["/private".Length..];
+        }
+
+        return full.Normalize(NormalizationForm.FormC);
+    }
+
+    /// <summary>등록 명령이 준 대상 경로 → 저장소 상대 경로(<c>/</c>). worktree 밖이면 null.</summary>
+    private static string? RepoPath(string worktree, string target)
+    {
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return null;
+        }
+
+        if (Path.IsPathRooted(target))
+        {
+            var full = Comparable(target);
+            var tree = Comparable(worktree);
+            return full.StartsWith(tree + "/", PathComparison) ? full[(tree.Length + 1)..] : null;
+        }
+
+        var relative = Clean(target);
+        while (relative.StartsWith("./", StringComparison.Ordinal))
+        {
+            relative = relative[2..];
+        }
+
+        return relative.Length == 0 || relative.Split('/').Contains("..") ? null : relative;
+    }
+
+    // ---------- 그대로 복사 ----------
+
+    /// <summary>개인 쿼리 파일을 기여 폴더에 원래 이름(겹치면 <c>-2</c>…)으로 복사하고 <c>status</c> 줄만 <c>shared</c> 로 바꾼다.</summary>
+    private static void Copy(SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string contrib, string worktree, List<(string RelativePath, string TeamPath)> mapping)
+    {
+        var folder = Path.Combine(worktree, contrib.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(folder);
+        foreach (var item in items)
+        {
+            var text = MarkShared(File.ReadAllText(SourcePath(area, item)));
+            var file = QuerySlug.UniqueFileName(folder, Path.GetFileNameWithoutExtension(item.RelativePath));
+            File.WriteAllText(Path.Combine(folder, file), text, new UTF8Encoding(false));
+            mapping.Add((item.RelativePath, contrib + "/" + file));
+        }
+    }
+
+    /// <summary>앞머리 안의 첫 <c>status:</c> 줄만 <c>status: shared</c> 로 바꾼다. 나머지 글은 그대로(줄 끝 포함).</summary>
+    private static string MarkShared(string text)
+    {
+        var lines = text.Split('\n');
+        if (lines.Length == 0 || lines[0].TrimEnd('\r').TrimEnd() != "---")
+        {
+            return text;
+        }
+
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd('\r');
+            if (line.TrimEnd() == "---")
+            {
+                break;
+            }
+
+            if (line.StartsWith("status:", StringComparison.Ordinal))
+            {
+                lines[i] = "status: shared" + (lines[i].EndsWith('\r') ? "\r" : "");
+                break;
+            }
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    // ---------- 등록 명령 ----------
+
+    /// <summary>
+    /// 팀 등록 명령: <c>&lt;명령…&gt; --author &lt;이름&gt; &lt;절대 경로.md&gt;…</c>, 작업 폴더 = worktree, 120초. 첫 마디가 저장소 상대 경로면 worktree 기준 절대 경로로,
+    /// 이름만이면 PATH 에서 찾는다. 답(JSON)의 검사·대상 경로를 모은다. JSON 이 아니거나 사용 오류·실행 실패·시간 초과면 오류 검사 한 줄.
+    /// </summary>
+    private async Task RunRegisterAsync(
+        IReadOnlyList<string> command,
+        SqlWikiArea area,
+        IReadOnlyList<WikiQueryItem> items,
+        string author,
+        string worktree,
+        List<TeamCheck> checks,
+        List<(string RelativePath, string TeamPath)> mapping,
+        CancellationToken ct)
+    {
+        var exe = command[0];
+        if ((exe.Contains('/', StringComparison.Ordinal) || exe.Contains('\\', StringComparison.Ordinal)) && !Path.IsPathRooted(exe))
+        {
+            exe = Path.GetFullPath(Path.Combine(worktree, exe.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)));
+        }
+
+        var sources = items.Select(i => SourcePath(area, i)).ToList();
+        List<string> args = [.. command.Skip(1), "--author", author, .. sources];
+        var env = new Dictionary<string, string?>();
+        if (LoginShellPath.Current() is { } path)
+        {
+            env["PATH"] = path;
+        }
+
+        ExternalProcessResult result;
+        try
+        {
+            result = await processes.RunAsync(new ExternalProcessStart(exe, args, worktree, env, null, RegisterLimit), ct).ConfigureAwait(false);
+        }
+        catch (ExternalProcessException ex)
+        {
+            checks.Add(Error(WikiText.F(TeamText.RegisterStartFailed, ex.Message)));
+            return;
+        }
+
+        if (result.TimedOut)
+        {
+            checks.Add(Error(WikiText.L(TeamText.RegisterTimedOut)));
+            return;
+        }
+
+        var lastError = LastLine(result.StandardError);
+        JsonDocument? json = null;
+        try
+        {
+            var text = result.StandardOutput.Trim();
+            if (text.StartsWith('{'))
+            {
+                json = JsonDocument.Parse(text);
+            }
+        }
+        catch (JsonException)
+        {
+            json = null;
+        }
+
+        if (json is null || json.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            json?.Dispose();
+            checks.Add(Error(WikiText.F(TeamText.RegisterBadOutput, lastError ?? LastLine(result.StandardOutput) ?? WikiText.F(TeamText.RegisterFailed, result.ExitCode))));
+            return;
+        }
+
+        using (json)
+        {
+            var root = json.RootElement;
+            if (Str(root, "error") is { Length: > 0 } usage)
+            {
+                checks.Add(Error(WikiText.F(TeamText.RegisterUsage, usage)));
+            }
+
+            if (root.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var file in files.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.Object))
+                {
+                    var source = Str(file, "source") ?? "";
+                    var relative = MatchSource(source, area, items);
+                    if (relative is not null && RepoPath(worktree, Str(file, "target") ?? "") is { } teamPath)
+                    {
+                        mapping.Add((relative, teamPath));
+                    }
+
+                    if (file.TryGetProperty("checks", out var list) && list.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var check in list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.Object))
+                        {
+                            var level = Str(check, "level") is "ok" or "warn" or "error" ? Str(check, "level")! : "warn";
+                            checks.Add(new TeamCheck(level, Str(check, "message") ?? "", relative ?? (source.Length > 0 ? source : null)));
+                        }
+                    }
+                }
+            }
+        }
+
+        if (result.ExitCode != 0 && !checks.Any(c => c.Level == "error"))
+        {
+            checks.Add(Error(lastError is null ? WikiText.F(TeamText.RegisterFailed, result.ExitCode) : WikiText.F(TeamText.RegisterFailedWith, lastError)));
+        }
+    }
+
+    /// <summary>등록 명령 답의 <c>source</c>(보낸 절대 경로, 또는 <c>queries/…</c>)에 맞는 개인 쿼리 상대 경로.</summary>
+    private static string? MatchSource(string source, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items)
+    {
+        if (source.Length == 0)
+        {
+            return null;
+        }
+
+        if (!Path.IsPathRooted(source))
+        {
+            var relative = Clean(source);
+            return items.FirstOrDefault(i => string.Equals(i.RelativePath, relative, StringComparison.Ordinal))?.RelativePath;
+        }
+
+        var wanted = Comparable(source);
+        return items.FirstOrDefault(i => string.Equals(Comparable(SourcePath(area, i)), wanted, PathComparison))?.RelativePath;
+    }
+
+    // ---------- AI 맞춤 ----------
+
+    /// <summary>
+    /// AI 로 팀 형식에 맞춘다. 돌리지 못했으면 (false, 경고 글): 전역 AI 차단·사용 확인 받은 항목 없음, 사용 확인 거절, 실패·시간 초과(<see cref="TeamText.AiFailed"/>).
+    /// 개인 쿼리 파일은 첨부 파일로 보낸다(실행기가 위키 폴더 밖 임시 폴더에 쓴다): 개인 위키 폴더를 AI 에게 열지 않는다.
+    /// </summary>
+    private async Task<(bool Ran, string? Fallback)> AdaptAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string contrib, string worktree, CancellationToken ct)
+    {
+        var entry = TeamEntry(target.RepoFolder, target.Repo.Root);
+        if (WikiAttachFlow.BlockedReason(settings.Current.Ai, "") is not null || entry is null)
+        {
+            return (false, WikiText.L(TeamText.AiUnavailable));
+        }
+
+        if (consent is null || !await consent.EnsureConsentAsync(entry, ct).ConfigureAwait(false))
+        {
+            return (false, WikiText.L(TeamText.AiConsentRefused));
+        }
+
+        var files = new List<AiFileAttachment>();
+        foreach (var item in items)
+        {
+            var path = SourcePath(area, item);
+            var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+            files.Add(new AiFileAttachment(Path.GetFileName(path), AiFileKind.Text, new FileInfo(path).Length, text));
+        }
+
+        var seconds = settings.Current.Ai.Wiki.TimeoutSeconds;
+        var timeout = TimeSpan.FromSeconds(seconds);
+        var request = new WikiRunRequest(
+            worktree,
+            WikiMode.Skill,
+            TeamSharePrompts.Adapt(contrib, [.. files.Select(f => f.Name)]),
+            null,
+            timeout,
+            Files: files,
+            Profile: WikiToolProfile.Ingest);
+
+        var finished = false;
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timer.CancelAfter(timeout);
+        try
+        {
+            await foreach (var e in agent.RunAsync(request, timer.Token).ConfigureAwait(false))
+            {
+                if (e is AiError)
+                {
+                    break;
+                }
+
+                if (e is AiFinal)
+                {
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            finished = false; // 시간 초과
+        }
+#pragma warning disable CA1031 // AI 실행이 어떻게 실패하든 그대로 복사로 이어 간다.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            finished = false;
+        }
+
+        return finished ? (true, null) : (false, WikiText.L(TeamText.AiFailed));
+    }
+
+    /// <summary>
+    /// AI 가 새로 쓴 파일(기여 폴더 안, A)을 개인 쿼리에 잇는다(최선): 먼저 같은 파일 이름끼리, 남은 것은 수가 같으면 고른 순서·경로 순서대로,
+    /// 다르면 남은 쿼리의 팀 경로를 기여 폴더로 둔다(반영 확인은 폴더가 기본 브랜치에 생기면 반영으로 본다).
+    /// </summary>
+    private static IEnumerable<(string RelativePath, string TeamPath)> MapAdapted(IReadOnlyList<WikiQueryItem> items, IReadOnlyList<TeamChange> changes, string contrib)
+    {
+        var added = changes.Where(c => c.Status == "A" && Inside(c.Path, contrib)).Select(c => Clean(c.Path)).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        var left = new List<WikiQueryItem>();
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var name = Path.GetFileName(item.RelativePath);
+            var same = added.FirstOrDefault(p => string.Equals(p[(p.LastIndexOf('/') + 1)..], name, StringComparison.Ordinal));
+            if (same is null)
+            {
+                left.Add(item);
+                continue;
+            }
+
+            added.Remove(same);
+            found[item.RelativePath] = same;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            found[left[i].RelativePath] = left.Count == added.Count ? added[i] : contrib;
+        }
+
+        return items.Where(i => found.ContainsKey(i.RelativePath)).Select(i => (i.RelativePath, found[i.RelativePath]));
+    }
+
+    // ---------- 머지 요청 ----------
+
+    private static string Title(IReadOnlyList<string> questions) =>
+        questions.Count switch
+        {
+            0 => "",
+            1 => questions[0],
+            _ => WikiText.F(TeamText.TitleMore, questions[0], questions.Count - 1),
+        };
+
+    private static string Description(TeamWikiConfig config, IReadOnlyList<string> questions)
+    {
+        var afterMerge = config.AfterMerge
+            ?? (config.Kind == "graphify" ? WikiText.L(TeamText.AfterMergeGraphify) : WikiText.L(TeamText.AfterMergeKarpathy));
+        var sb = new StringBuilder();
+        foreach (var q in questions)
+        {
+            sb.Append("- ").Append(q).Append('\n');
+        }
+
+        sb.Append('\n').Append(afterMerge).Append('\n').Append(WikiText.L(TeamText.FromOranda));
+        return sb.ToString();
+    }
+
+    // ---------- 작은 도움 ----------
+
+    private static TeamCheck Error(string message) => new("error", message, null);
+
+    private static string? Str(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string? LastLine(string? text)
+    {
+        var lines = (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return lines.Length == 0 ? null : lines[^1];
+    }
+
+    private static string OneLine(string text) => string.Join(' ', (text ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+}

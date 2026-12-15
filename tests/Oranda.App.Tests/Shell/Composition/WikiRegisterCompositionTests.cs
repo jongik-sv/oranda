@@ -42,6 +42,27 @@ public class WikiRegisterCompositionTests
     }
 
     [Fact]
+    public void Real_container_wires_the_team_share_service()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "oranda-teamshare-" + Guid.NewGuid().ToString("N"));
+        using var container = AppComposition.Create(new AppCompositionOptions { DataDirectory = dir });
+
+        var service = container.GetService<Oranda.App.Features.Ai.Wiki.Team.TeamShareService>();
+        Assert.NotNull(service);
+        var wiring = service.Wiring;
+        Assert.Equal("TeamGit", wiring.Git.GetType().Name);
+        Assert.Same(container.GetService<ITeamGit>(), wiring.Git);
+        Assert.NotNull(wiring.Processes);
+        Assert.IsAssignableFrom<IWikiAgentRunner>(wiring.Agent);
+        Assert.Equal(Path.Combine(dir, "team-wiki"), wiring.Paths.TeamWikiDirectory);
+        Assert.NotNull(wiring.Consent);
+        Assert.NotNull(wiring.LocalGit);
+
+        // 올림 표시(ITeamShareMarks)는 Task 3 의 WikiRegisterService.MarkSharedAsync 가 들어온 뒤 잇는다. 그때 이 줄을 NotNull 로 바꾼다.
+        Assert.Null(wiring.Marks);
+    }
+
+    [Fact]
     public void Real_container_wires_the_wiki_lint_flow()
     {
         var dir = Path.Combine(Path.GetTempPath(), "oranda-wikilint-" + Guid.NewGuid().ToString("N"));

@@ -64,7 +64,7 @@ public static class LoginShellPath
     /// 자식 PATH. 처음 부르면 읽기가 끝날 때까지(최대 <see cref="DefaultTimeout"/>) 기다리고, 그 뒤에는 캐시를 돌려준다.
     /// Windows 는 현재 PATH 그대로다.
     /// </summary>
-    internal static string? Current() =>
+    public static string? Current() =>
         OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("PATH") : Shared.Value.GetAwaiter().GetResult();
 
     /// <summary>쓸 셸: <c>$SHELL</c> 이 있는 절대 경로면 그것, 아니면 macOS 는 /bin/zsh, 그 밖은 /bin/bash.</summary>
