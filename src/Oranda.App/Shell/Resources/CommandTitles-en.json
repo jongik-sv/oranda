@@ -278,6 +278,7 @@
   "Cmd.oranda.ai.explainPlan": "Explain Plan",
   "Cmd.oranda.ai.explainSql": "Explain SQL",
   "Cmd.oranda.ai.fixError": "Fix Error",
+  "Cmd.oranda.ai.wikiRegister": "Register to Wiki…",
   "Cmd.oranda.view.changeJournal": "Change Journal",
   "Cmd.oranda.view.commandPalette": "Command Palette",
   "Cmd.oranda.view.compileErrors": "Compile Errors",

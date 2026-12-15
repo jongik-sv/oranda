@@ -83,6 +83,14 @@ public sealed class SqlWikiSetupTests : IDisposable
             await Drive(vm);
             return vm.Result;
         }
+
+        public Task<WikiRegisterResult?> RegisterAsync(WikiRegisterViewModel model, CancellationToken ct) => Task.FromResult<WikiRegisterResult?>(null);
+
+        public bool IsOpen(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab) => false;
+
+        public void Notify(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab, string text, bool failure)
+        {
+        }
     }
 
     private sealed record Rig(SettingsService Settings, FakeGit Git, FakeWikiDialogs Folders, FakeRegisterDialogs Dialogs, WikiRegisterFlow Flow)

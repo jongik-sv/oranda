@@ -1,3 +1,4 @@
+using Oranda.App.Features.SqlEditor;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
 
@@ -36,4 +37,13 @@ public interface IWikiRegisterDialogs
 {
     /// <summary>SQL 위키 준비 창(⓪-1 준비 · ⓪-2 설정). 취소하면 null.</summary>
     Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct);
+
+    /// <summary>등록 창(모달). [등록] 이면 결과, 취소·닫기면 null. 창이 떠 있는 동안 AI 채우기가 모델을 채울 수 있다.</summary>
+    Task<WikiRegisterResult?> RegisterAsync(WikiRegisterViewModel model, CancellationToken ct);
+
+    /// <summary>편집기 탭이 아직 열려 있는가(닫혔으면 그 탭의 알림을 건너뛴다).</summary>
+    bool IsOpen(SqlEditorViewModel tab);
+
+    /// <summary>편집기 탭에서 시작한 등록의 진행 알림(「개인 위키 정리 중…」 등). <paramref name="failure"/> 면 오류 색.</summary>
+    void Notify(SqlEditorViewModel tab, string text, bool failure);
 }

@@ -22,6 +22,16 @@ internal static class RegisterText
     public const string CommitFailedAfterIngest = "넣기는 끝났으나 기록하지 못했습니다: {0}";
     public const string ResetAlsoFailed = "{0} (되돌리기도 실패: {1})";
     public const string PreCommitFailed = "git 기록을 남기지 못해 정리를 건너뜁니다: {0}";
+    public const string NoSql = "등록할 SQL 이 없습니다";
+    public const string Ingesting = "개인 위키 정리 중…";
+    public const string IngestDone = "개인 위키 정리 끝";
+    public const string IngestFailed = "개인 위키 정리 실패: {0}";
+    public const string SaveFailed = "위키에 등록하지 못했습니다: {0}";
+    public const string FillRunning = "AI 가 위키를 읽고 칸을 채우는 중…";
+    public const string FillDone = "AI 가 위키를 읽고 채웠습니다. 확인하고 고칠 것만 고치세요.";
+    public const string FillFailed = "AI 가 채우지 못했습니다";
+    public const string BadBindName = "바인드 이름은 영문자나 _ 로 시작하고 영문자·숫자·_·$·# 만 쓸 수 있습니다";
+    public const string ValuesSummary = "리터럴 {0}개 · 체크한 것을 바인드로 바꿉니다";
 }
 
 /// <summary>등록을 이어 갈 수 없을 때(홈 폴더가 없는 등). 메시지는 사용자에게 그대로 보인다.</summary>
@@ -174,16 +184,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
 
     private int ReadTimeoutSeconds(SqlWikiArea area)
     {
-        try
-        {
-            var path = Path.Combine(area.SqlFolder, SqlWikiLayout.ConfigFile);
-            if (File.Exists(path) && SqlWikiConfig.Read(File.ReadAllText(path)) is { } config) return config.TimeoutSeconds;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-
-        return settings.Current.Ai.Wiki.TimeoutSeconds;
+        return SqlWikiConfigFile.Read(area) is { } config ? config.TimeoutSeconds : settings.Current.Ai.Wiki.TimeoutSeconds;
     }
 
     private static WikiIngestOutcome Report(IProgress<WikiIngestOutcome>? progress, WikiIngestState state, string message)

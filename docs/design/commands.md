@@ -435,6 +435,7 @@
 | `oranda.txn.commit` | 커밋 | - | `!readOnlySession \|\| txnPending`(조회 전용·읽기 전용 접속에서는 미커밋이 있을 때만 메뉴·툴바에 보임, D-022) | `(hasSession \|\| dedicatedSession) && txnPending && !sessionBusy` | TSK-06-02, TSK-09-04 |
 | `oranda.txn.rollback` | 롤백 | - | `!readOnlySession \|\| txnPending`(조회 전용·읽기 전용 접속에서는 미커밋이 있을 때만 메뉴·툴바에 보임, D-022) | `(hasSession \|\| dedicatedSession) && txnPending && !sessionBusy` | TSK-06-02, TSK-09-04 |
 | `oranda.txn.toggleAutoCommit` | 자동 커밋 켜기/끄기 (이번 실행) | - | 전역 | `(hasSession \|\| dedicatedSession) && !readOnlySession` | TSK-06-02 |
+| `oranda.ai.wikiRegister` | 위키에 등록… | - | `sqlDocFocus` | 항상(AI 설정이 없으면 채우기·넣기만 건너뜀) | 위키 쿼리 등록 2026-12-15 (`menu:sql/wikiRegister@126`, `context:editor/wikiRegister@1040`, 선택 글 또는 커서 문장을 업무 SQL 위키에 등록하는 모달 창. aiTuning 이 꺼지면 숨음. DB 에 아무것도 실행하지 않음) |
 | `oranda.plan.explain` | 예상 실행 계획 | `Ctrl+E` | `sqlDocFocus` | `(hasSession \|\| dedicatedSession) && !sessionBusy && !mybatisDocActive` | TSK-07-01 |
 | `oranda.plan.actual` | 실제 실행 계획(마지막 실행) | `Ctrl+Shift+E` | `sqlDocFocus` | `(hasSession \|\| dedicatedSession) && hasLastSqlId && !mybatisDocActive` | TSK-07-01 |
 | `oranda.plan.runActual` | 실행하고 실제 계획(A-Rows) | `Ctrl+Alt+Shift+E` | `sqlDocFocus` | `(hasSession \|\| dedicatedSession) && !sessionBusy && !mybatisDocActive` | plan-arows (`toolbar:main/explain@231`·`menu:tuning/runActualPlan@25`; 조회만 힌트 사본으로 끝까지 읽음, 탭 기록(LastRun)은 남기지 않음) |

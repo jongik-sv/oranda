@@ -181,7 +181,7 @@ public class CommandGradeTableTests
 
         // 바뀌면: 어떤 명령의 등급이 옮겨 갔는지 확인하고 이 수를 고친다.
         Assert.Equal(
-            "now=167 confirm=16 deny=134", // + oranda.tools.dataCompare(창만 연다), + oranda.ai.settings.open(「oranda.ai.」 규칙 거부, ai-settings-one-place), + oranda.help.installVersion(창만 연다)
+            "now=167 confirm=16 deny=135", // + oranda.ai.wikiRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 등록), + oranda.tools.dataCompare(창만 연다), + oranda.ai.settings.open(「oranda.ai.」 규칙 거부, ai-settings-one-place), + oranda.help.installVersion(창만 연다)
             $"now={counts.GetValueOrDefault(CommandGrade.Now)} confirm={counts.GetValueOrDefault(CommandGrade.Confirm)} deny={counts.GetValueOrDefault(CommandGrade.Deny)}");
     }
 

@@ -1,0 +1,440 @@
+using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using Oranda.App.Features.Ai.Wiki;
+using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Features.SqlEditor;
+using Oranda.App.Shell.Settings;
+using Oranda.App.Tests.Shell.Headless;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Core.Connection;
+using Oranda.Core.Text;
+using Oranda.Core.Settings;
+using Oranda.Core.Storage;
+using Oranda.Language.Ai.Wiki.Register;
+using Oranda.Testing;
+
+namespace Oranda.App.Tests.Features.Ai.Wiki.Register;
+
+/// <summary>「위키에 등록…」: 편집기에서 SQL 읽기, 채우기·저장·넣기 흐름, 창. 실제 git·claude·DB 는 부르지 않는다.</summary>
+public sealed class WikiRegisterCommandTests : IDisposable
+{
+    private static readonly Guid Conn = Guid.Parse("11111111-2222-3333-4444-555555555555");
+
+    private static readonly string[] ControlNames = ["AreaBox", "QuestionBox", "ValuesGrid", "PreviewBox", "RegisterButton"];
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "oranda-regcmd-" + Guid.NewGuid().ToString("N"));
+
+    public WikiRegisterCommandTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+    }
+
+    // ---- 편집기에서 읽기 ----
+
+    [Fact]
+    public void ReadEditor_uses_statement_at_caret()
+    {
+        const string Text = "SELECT 1 FROM DUAL;\nSELECT * FROM EMP;";
+        var editor = new SqlEditorViewModel(Guid.NewGuid(), Text) { ConnectionProfileId = Conn };
+        editor.CaretOffset = Text.IndexOf("EMP", StringComparison.Ordinal);
+
+        var source = WikiRegisterFlow.ReadEditor(editor, out var notice);
+
+        Assert.Null(notice);
+        Assert.NotNull(source);
+        Assert.Equal("SELECT * FROM EMP", source.Sql);
+        Assert.Equal(Conn, source.ConnectionId);
+        Assert.Null(source.WikiQuestion);
+    }
+
+    [Fact]
+    public void ReadEditor_uses_selection()
+    {
+        const string Text = "SELECT 1 FROM DUAL;\nSELECT * FROM EMP WHERE DEPTNO = 10;";
+        var editor = new SqlEditorViewModel(Guid.NewGuid(), Text);
+        editor.SelectionStart = Text.IndexOf("SELECT * FROM EMP", StringComparison.Ordinal);
+        editor.SelectionLength = "SELECT * FROM EMP".Length;
+
+        var source = WikiRegisterFlow.ReadEditor(editor, out var notice);
+
+        Assert.Null(notice);
+        Assert.Equal("SELECT * FROM EMP", source!.Sql);
+    }
+
+    [Fact]
+    public void ReadEditor_rejects_multi_piece_selection()
+    {
+        var editor = new SqlEditorViewModel(Guid.NewGuid(), "SELECT 1 FROM DUAL\nSELECT 2 FROM DUAL")
+        {
+            Surface = new PiecesSurface(new TextRange(0, 6), new TextRange(19, 6)),
+            SelectionStart = 0,
+            SelectionLength = 25,
+        };
+
+        var source = WikiRegisterFlow.ReadEditor(editor, out var notice);
+
+        Assert.Null(source);
+        Assert.Equal(SqlEditorViewModel.BlockSelectionNotice, notice);
+    }
+
+    [Fact]
+    public void ReadEditor_rejects_empty_text()
+    {
+        var editor = new SqlEditorViewModel(Guid.NewGuid(), "   \n");
+
+        Assert.Null(WikiRegisterFlow.ReadEditor(editor, out var notice));
+        Assert.Equal(WikiText.L(RegisterText.NoSql), notice);
+    }
+
+    // ---- 흐름 ----
+
+    [Fact]
+    public async Task Run_saves_then_ingests()
+    {
+        var rig = Make(claude: true);
+        var editor = rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'");
+
+        await rig.Flow.RunAsync(editor, CancellationToken.None);
+
+        Assert.Single(rig.Git.Calls, c => c.StartsWith("commit:register: ", StringComparison.Ordinal));
+        var fill = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.Equal(WikiMode.Index, fill.Mode);
+        Assert.Equal(rig.Area.SqlFolder, fill.Folder);
+        Assert.Equal(WikiAgentKind.ClaudeCode, fill.Agent);
+        Assert.Null(fill.ReadDirectories); // 주 위키 폴더가 없다
+        Assert.Contains("'P100'", fill.Prompt, StringComparison.Ordinal); // 개발 접속·가림 설정 끔: 값을 가리지 않는 대화와 같다
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.Equal([WikiText.L(RegisterText.Ingesting), WikiText.L(RegisterText.IngestDone)], rig.Dialogs.Notices.Select(n => n.Text));
+        Assert.All(rig.Dialogs.Notices, n => Assert.Same(editor, n.Tab));
+
+        var saved = Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md");
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(saved)))!;
+        Assert.Equal("공장별 반품 건수", doc.Question); // AI 가 채운 질문
+        Assert.Equal("m26", doc.Module);
+        Assert.Contains(":PLANT_CD", doc.Sql, StringComparison.Ordinal);
+        Assert.Equal("oracle", doc.Db);
+        Assert.Equal("tester", doc.Author);
+    }
+
+    [Fact]
+    public async Task Run_without_ai_skips_fill_and_ingest()
+    {
+        var rig = Make(claude: false);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md"));
+        Assert.False(rig.Dialogs.Shown!.IsFilling);
+        Assert.Equal("", rig.Dialogs.Shown.FillStatus); // AI 이야기는 띠에 없다
+        Assert.DoesNotContain(rig.Dialogs.Notices, n => n.Text == WikiText.L(RegisterText.Ingesting));
+    }
+
+    [Fact]
+    public async Task Run_masks_literals_for_production_connection()
+    {
+        var rig = Make(claude: true, environment: ConnectionEnvironment.Production, masker: new MaskerFake());
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'"), CancellationToken.None);
+
+        var fill = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.DoesNotContain("P100", fill.Prompt, StringComparison.Ordinal);
+        Assert.Contains(":v1", fill.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Run_skips_fill_when_masking_is_impossible()
+    {
+        var rig = Make(claude: true, environment: ConnectionEnvironment.Production, masker: null);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'"), CancellationToken.None);
+
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest); // 등록 파일은 값을 바인드로 바꿨다
+    }
+
+    [Fact]
+    public async Task Run_skips_fill_when_connection_is_unknown()
+    {
+        var rig = Make(claude: true, masker: null, profiles: []);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'"), CancellationToken.None);
+
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly); // 알 수 없는 접속은 가리는 쪽: 가림이 없으면 싣지 않는다
+    }
+
+    [Fact]
+    public async Task Run_uses_main_wiki_folder_as_read_directory_and_tibero_db()
+    {
+        var main = Path.Combine(_root, "team-wiki");
+        Directory.CreateDirectory(main);
+        var rig = Make(claude: true, mainWiki: main, dbms: Dbms.Tibero);
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        var fill = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.Equal([main], fill.ReadDirectories);
+        Assert.Contains("DB: tibero", fill.Prompt, StringComparison.Ordinal);
+        Assert.Equal("tibero", rig.Dialogs.Shown!.BuildDocument().Db);
+    }
+
+    [Fact]
+    public async Task Cancel_saves_nothing_and_skips_notices()
+    {
+        var rig = Make(claude: true);
+        rig.Dialogs.Cancel = true;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Empty(rig.Git.Calls);
+        Assert.Empty(rig.Dialogs.Notices);
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    [Fact]
+    public async Task Closed_tab_gets_no_notice()
+    {
+        var rig = Make(claude: true);
+        rig.Dialogs.TabOpen = false;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest); // 넣기는 한다
+        Assert.Empty(rig.Dialogs.Notices);
+    }
+
+    [Fact]
+    public Task Window_renders_headless() => HeadlessHost.Run(async () =>
+    {
+        var home = ReadyHome("반품");
+        var area = new SqlWikiArea(Guid.NewGuid(), "반품", home);
+        var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
+        var vm = new WikiRegisterViewModel(
+            new WikiRegisterSource("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'", Conn, "DEV", "oracle", false, null), area, [area], config, "tester", new DateOnly(2026, 12, 15));
+        var window = new WikiRegisterWindow { DataContext = vm };
+        window.Show();
+        await Task.Yield();
+        HeadlessHost.Settle(window);
+
+        foreach (var name in ControlNames)
+        {
+            Assert.NotNull(window.FindControl<Control>(name));
+        }
+
+        Assert.False(window.FindControl<Button>("RegisterButton")!.IsEffectivelyEnabled); // 질문이 비었다
+        vm.Question = "공장별 반품";
+        HeadlessHost.Settle(window);
+        Assert.True(window.FindControl<Button>("RegisterButton")!.IsEffectivelyEnabled);
+        Assert.Contains("question: 공장별 반품", window.FindControl<TextBox>("PreviewBox")!.Text, StringComparison.Ordinal);
+        window.Close();
+    });
+
+    // ---- 꾸러미 ----
+
+    private string ReadyHome(string name)
+    {
+        var home = Path.Combine(_root, name);
+        SqlWikiScaffold.Create(new SqlWikiSetup(name, home, WikiAgentKind.ClaudeCode, WikiMode.Skill, "oracle", ["m26"], null, 600, null), new DateOnly(2026, 12, 15));
+        return home;
+    }
+
+    private sealed record Rig(WikiRegisterFlow Flow, FakeDialogs Dialogs, FakeGit Git, FakeRunner Runner, SqlWikiArea Area)
+    {
+#pragma warning disable CA1822 // 꾸러미에서 부르는 쪽이 읽기 쉽게 인스턴스로 둔다.
+        public SqlEditorViewModel Editor(string text) => new(Guid.NewGuid(), text) { ConnectionProfileId = Conn };
+#pragma warning restore CA1822
+    }
+
+    private Rig Make(
+        bool claude,
+        ConnectionEnvironment environment = ConnectionEnvironment.Development,
+        ISqlLiteralMasker? masker = null,
+        IReadOnlyList<ConnectionProfile>? profiles = null,
+        string? mainWiki = null,
+        Dbms dbms = Dbms.Oracle)
+    {
+        var home = ReadyHome("반품");
+        if (mainWiki is not null)
+        {
+            var path = Path.Combine(home, SqlWikiLayout.FolderName, SqlWikiLayout.ConfigFile);
+            var config = SqlWikiConfig.Read(File.ReadAllText(path))!;
+            File.WriteAllText(path, SqlWikiConfig.Write(config with { MainWikiFolder = mainWiki }));
+        }
+
+        var area = new SqlWikiArea(Guid.NewGuid(), "반품", home);
+        var ai = new AiSettings
+        {
+            Driver = claude ? AiDriverKind.ClaudeCode : AiDriverKind.None,
+            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id),
+        };
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai } };
+        var settings = new SettingsService(store);
+        settings.LoadAsync().GetAwaiter().GetResult();
+
+        var git = new FakeGit();
+        var runner = new FakeRunner();
+        var dialogs = new FakeDialogs();
+        var connections = new FakeConnections(profiles ?? [new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, Dbms: dbms)]);
+        var service = new WikiRegisterService(settings, git, runner);
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections);
+        return new Rig(flow, dialogs, git, runner, area);
+    }
+
+    internal sealed class FakeDialogs : IWikiRegisterDialogs
+    {
+        public List<(SqlEditorViewModel Tab, string Text, bool Failure)> Notices { get; } = [];
+
+        public WikiRegisterViewModel? Shown { get; private set; }
+
+        public string? Question { get; set; }
+
+        public bool Cancel { get; set; }
+
+        public bool TabOpen { get; set; } = true;
+
+        public Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct) => Task.FromResult<SqlWikiSetupResult?>(null);
+
+        public async Task<WikiRegisterResult?> RegisterAsync(WikiRegisterViewModel model, CancellationToken ct)
+        {
+            Shown = model;
+            var until = DateTime.UtcNow.AddSeconds(10);
+            while (model.IsFilling && DateTime.UtcNow < until)
+            {
+                await Task.Delay(10, ct);
+            }
+
+            if (Cancel)
+            {
+                return null;
+            }
+
+            if (Question is not null)
+            {
+                model.Question = Question;
+            }
+
+            return model.CanRegister ? new WikiRegisterResult(model.BuildDocument(), model.Area) : null;
+        }
+
+        public bool IsOpen(SqlEditorViewModel tab) => TabOpen;
+
+        public void Notify(SqlEditorViewModel tab, string text, bool failure) => Notices.Add((tab, text, failure));
+    }
+
+    internal sealed class FakeGit : ILocalGit
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<GitOutcome> CommitAllAsync(string folder, string message, string author, CancellationToken ct)
+        {
+            lock (Calls) Calls.Add("commit:" + message);
+            return Task.FromResult(new GitOutcome(true, ""));
+        }
+
+        public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<string?> UserNameAsync(CancellationToken ct) => Task.FromResult<string?>("tester");
+    }
+
+    internal sealed class FakeRunner : IWikiAgentRunner
+    {
+        private static readonly string FillAnswer =
+            "```" + SqlFillAnswer.Fence + "\n{\"question\":\"공장별 반품 건수\",\"description\":\"확정 건만\",\"module\":\"M26\",\"concepts\":[\"반품\"],\"newConcepts\":[]}\n```";
+
+        public List<WikiRunRequest> Requests { get; } = [];
+
+        public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
+        {
+            lock (Requests) Requests.Add(request);
+            await Task.Yield();
+            yield return new AiStarted(null);
+            yield return new AiFinal(request.Profile == WikiToolProfile.ReadOnly ? FillAnswer : "ok", null, null);
+        }
+    }
+
+    private sealed class FakeConnections(IReadOnlyList<ConnectionProfile> profiles) : IConnectionStore
+    {
+        public Task<StoredDocument<ConnectionsDocument>> LoadAsync(CancellationToken ct) =>
+            Task.FromResult(new StoredDocument<ConnectionsDocument>(new ConnectionsDocument { Profiles = profiles }));
+
+        public Task SaveAsync(ConnectionsDocument document, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    /// <summary>작은따옴표 문자열을 <c>:v1</c>… 로 가리는 시험용 가림.</summary>
+    private sealed class MaskerFake : ISqlLiteralMasker
+    {
+        public LiteralVault CreateVault(string statementText) => new();
+
+        public SqlMaskResult Mask(string sql, LiteralVault vault)
+        {
+            var n = 0;
+            return SqlMaskResult.Ok(System.Text.RegularExpressions.Regex.Replace(sql, "'[^']*'", _ => ":v" + ++n));
+        }
+
+        public SqlRestoreResult Restore(string sql, LiteralVault vault) => throw new NotSupportedException();
+
+        public string MaskPredicate(string predicate, LiteralVault vault) => predicate;
+    }
+
+    private sealed class PiecesSurface(params TextRange[] pieces) : IEditorSurface
+    {
+        public int CursorCount => 1;
+
+        public bool HasExtraSelection => false;
+
+        public IReadOnlyList<TextRange> SelectionSegments { get; } = pieces;
+
+        public int FirstVisibleLine => 1;
+
+        public void Cut()
+        {
+        }
+
+        public void Copy()
+        {
+        }
+
+        public void Paste()
+        {
+        }
+
+        public void SelectAll()
+        {
+        }
+
+        public void SelectRange(int start, int length)
+        {
+        }
+
+        public void ScrollToLine(int line)
+        {
+        }
+
+        public void Fold(FoldAction action)
+        {
+        }
+
+        public void AddCursor(int direction)
+        {
+        }
+
+        public void ShowFind(bool replace)
+        {
+        }
+
+        public void FocusEditor()
+        {
+        }
+    }
+}

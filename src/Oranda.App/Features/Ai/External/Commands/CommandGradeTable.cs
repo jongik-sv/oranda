@@ -363,6 +363,7 @@ public static class CommandGradeTable
         "oranda.ai.setup.open", // 「oranda.ai.」 앞머리 규칙으로 거부(에이전트가 연결 도우미를 열지 않게)
         "oranda.ai.tune",
         "oranda.ai.tuneStatement",
+        "oranda.ai.wikiRegister", // 「oranda.ai.」 앞머리 규칙으로 거부(등록 창·업무 위키 쓰기는 사람이 한다)
 
         "oranda.conn.changePassword",
         "oranda.conn.disconnect",
