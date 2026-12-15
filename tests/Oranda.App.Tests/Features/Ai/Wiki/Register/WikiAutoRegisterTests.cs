@@ -379,6 +379,44 @@ public sealed class WikiAutoRegisterTests : IDisposable
         Assert.StartsWith(blocked, vm.Summary, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Access_off_without_an_area_opens_no_setup_and_writes_nothing()
+    {
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = new AiSettings { Driver = AiDriverKind.ClaudeCode } } };
+        var settings = new SettingsService(store);
+        await settings.LoadAsync();
+        var before = settings.Current;
+        var dialogs = new WikiRegisterCommandTests.FakeDialogs();
+        var profile = new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, AiAccess: AiAccessLevel.Off);
+        var runner = new AutoRunner();
+        var git = new WikiRegisterCommandTests.FakeGit();
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), new WikiRegisterService(settings, git, runner), runner, null, git, new FakeConnections([profile]));
+
+        var vm = await flow.CreateAutoRegisterAsync(Conn, CancellationToken.None);
+
+        Assert.Null(vm); // 창을 열지 않는다
+        Assert.Equal(0, dialogs.SetupCalls); // 쓸 수 없는 업무를 만들러 준비 창을 띄우지 않는다
+        Assert.Same(before, settings.Current); // 설정을 쓰지 않았다
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_root)); // 업무 홈 폴더도 만들지 않았다
+        Assert.Equal([(WikiText.L(RegisterText.AccessOffBlocked), true)], dialogs.Messages); // 까닭은 앱 공통 알림으로
+        Assert.Empty(dialogs.Notices);
+    }
+
+    [Fact]
+    public void Blocked_window_for_another_connection_is_replaced()
+    {
+        var area = new SqlWikiArea(Guid.NewGuid(), "반품", Path.Combine(_root, "반품"));
+        var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
+        WikiAutoRegisterViewModel Window(bool blocked) => new(area, config, "tester", new DateOnly(2026, 12, 15), false) { ConnectionId = Conn, Blocked = blocked };
+        var other = Guid.NewGuid();
+
+        Assert.True(WikiAutoRegisterCommands.Replaces(Window(blocked: true), other)); // 활성 접속이 바뀌었다
+        Assert.True(WikiAutoRegisterCommands.Replaces(Window(blocked: true), null)); // 접속 없는 탭으로 바뀌었다
+        Assert.False(WikiAutoRegisterCommands.Replaces(Window(blocked: true), Conn)); // 같은 접속이면 그 창을 앞으로
+        Assert.False(WikiAutoRegisterCommands.Replaces(Window(blocked: false), other)); // 등록할 수 있는 창은 진행 중인 일을 지킨다
+        Assert.False(WikiAutoRegisterCommands.Replaces(null, other));
+    }
+
     // ---- 위키 사용 확인(I2) ----
 
     [Fact]

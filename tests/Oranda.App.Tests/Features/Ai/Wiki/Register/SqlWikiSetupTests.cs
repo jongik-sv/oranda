@@ -98,6 +98,10 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         public bool IsOpen(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab) => false;
 
+        public void Message(string text, bool failure)
+        {
+        }
+
         public void Notify(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab, string text, bool failure)
         {
         }

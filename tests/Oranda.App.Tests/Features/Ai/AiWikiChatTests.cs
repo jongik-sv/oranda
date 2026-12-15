@@ -1365,7 +1365,7 @@ public class AiWikiChatTests
     {
         var h = new Harness(new SqlLiteralMasker());
         h.Settings = h.Settings with { Wiki = h.Settings.Wiki.WithActive(ConnectionB, IndexWiki.Id) };
-        h.Scope = new AiGeneralScope(null, Masking: false, UnsafeBinding: true, Bound: new AiBoundConnection(ConnectionB, null, false, null, null));
+        h.Scope = new AiGeneralScope(null, Masking: false, UnsafeBinding: true, Bound: new AiBoundConnection(ConnectionB, null, false, null, null, AiAccessLevel.Off));
         h.Editor.ConnectionProfileId = ConnectionB;
         h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT ename FROM EMP\n```");
 
@@ -1455,7 +1455,7 @@ public class AiWikiChatTests
 
     private static AiGeneralScope BoundScope(bool masking) => new(
         null, Masking: false,
-        Bound: new AiBoundConnection(ConnectionB, new AiContext("DEV-B", ConnectionEnvironment.Development, AiAccessLevel.Off), masking, Dbms.Oracle, "SCOTT"));
+        Bound: new AiBoundConnection(ConnectionB, new AiContext("DEV-B", ConnectionEnvironment.Development, AiAccessLevel.Off), masking, Dbms.Oracle, "SCOTT", AiAccessLevel.Query));
 
     [Fact]
     public async Task A_tab_bound_to_a_development_connection_that_is_not_connected_uses_that_connection()

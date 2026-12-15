@@ -50,6 +50,9 @@ public interface IWikiRegisterDialogs
     /// <summary>편집기 탭에서 시작한 등록의 진행 알림(「개인 위키 정리 중…」 등). <paramref name="failure"/> 면 오류 색.</summary>
     void Notify(SqlEditorViewModel tab, string text, bool failure);
 
+    /// <summary>편집기 탭 없이 시작한 일(「SQL 파일로 자동 등록…」)의 알림. <paramref name="failure"/> 면 오류 색.</summary>
+    void Message(string text, bool failure);
+
     /// <summary>「SQL 파일로 자동 등록」 의 「파일 더하기…」: <c>.sql</c> 파일을 여럿 고른다. <paramref name="owner"/> 위에 띄운다(null 이면 주 창). 취소하면 빈 목록.</summary>
     Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct);
 

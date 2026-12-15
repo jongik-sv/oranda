@@ -262,8 +262,8 @@ public sealed class WikiRegisterFlow
     /// <summary>
     /// 「SQL 파일로 자동 등록…」 창의 모델을 만든다(설계 §6 여러 건). 접속(활성 편집기 탭의 접속, 없으면 null)으로 업무를 정하고(<see cref="EnsureAreaAsync"/>),
     /// 취소하면 null(창을 열지 않는다). 운영 여부는 한 건 등록과 같다: 운영 표시 접속이거나 알 수 없는 접속이면 모든 리터럴을 바인드로 바꾼다.
-    /// 알고 있는 접속의 AI 허용이 「끔」 이면 등록할 수 없는 창(<see cref="WikiAutoRegisterViewModel.Blocked"/>: 「시작」 꺼짐, 요약에 까닭)을 연다.
-    /// 이때 접속의 업무(<see cref="AiWikiSettings.AreaFor"/>)가 있으면 준비 창을 띄우지 않고 그것을 보인다.
+    /// 알고 있는 접속의 AI 허용이 「끔」 이면 준비 창을 띄우지 않는다(쓸 수 없는 업무 홈·설정을 만들지 않게): 접속의 업무(<see cref="AiWikiSettings.AreaFor"/>)가 있으면
+    /// 그것으로 등록할 수 없는 창(<see cref="WikiAutoRegisterViewModel.Blocked"/>: 「시작」 꺼짐, 요약에 까닭)을 열고, 없으면 그 까닭만 알리고 null.
     /// </summary>
     public async Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, CancellationToken ct)
     {
@@ -275,8 +275,17 @@ public sealed class WikiRegisterFlow
         var (profile, known) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
         var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
         var blocked = WikiAiGate.AccessOff(profile);
-        var area = blocked && Current.AreaFor(connectionId) is { } shown ? shown : await EnsureAreaAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true);
-        if (area is null)
+        SqlWikiArea? area;
+        if (blocked)
+        {
+            area = Current.AreaFor(connectionId);
+            if (area is null)
+            {
+                _dialogs.Message(WikiText.L(RegisterText.AccessOffBlocked), failure: true); // 편집기 탭 없이 연 창: 앱 공통 알림
+                return null;
+            }
+        }
+        else if ((area = await EnsureAreaAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true)) is null)
         {
             return null;
         }

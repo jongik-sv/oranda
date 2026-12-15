@@ -757,6 +757,10 @@ public sealed class WikiRegisterCommandTests : IDisposable
         public bool IsOpen(SqlEditorViewModel tab) => TabOpen;
 
         public void Notify(SqlEditorViewModel tab, string text, bool failure) => Notices.Add((tab, text, failure));
+
+        public List<(string Text, bool Failure)> Messages { get; } = [];
+
+        public void Message(string text, bool failure) => Messages.Add((text, failure));
     }
 
     internal sealed class FakeGit : ILocalGit

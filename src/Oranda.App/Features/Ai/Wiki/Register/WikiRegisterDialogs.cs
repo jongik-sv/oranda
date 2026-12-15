@@ -82,6 +82,9 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
     public bool IsOpen(SqlEditorViewModel tab) => SqlEditorHost.Current.Workspaces.Any(w => w.Tabs.Contains(tab));
 
     /// <summary>상태 표시줄 알림(설계 §5.8 「상태 표시에 개인 위키 정리 중」). 편집기 탭에 따로 알림 칸이 없어 앱 공통 알림을 쓴다.</summary>
-    public void Notify(SqlEditorViewModel tab, string text, bool failure) =>
+    public void Notify(SqlEditorViewModel tab, string text, bool failure) => Message(text, failure);
+
+    /// <summary>편집기 탭 없는 알림: 같은 앱 공통 알림(상태 표시줄).</summary>
+    public void Message(string text, bool failure) =>
         SaveFeedback.Show(new SaveNotice(text, failure ? SaveFeedbackKind.Failure : SaveFeedbackKind.Success));
 }

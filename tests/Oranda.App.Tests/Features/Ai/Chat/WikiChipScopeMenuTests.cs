@@ -64,6 +64,10 @@ public class WikiChipScopeMenuTests
 
         public bool IsOpen(SqlEditorViewModel tab) => false;
 
+        public void Message(string text, bool failure)
+        {
+        }
+
         public void Notify(SqlEditorViewModel tab, string text, bool failure)
         {
         }

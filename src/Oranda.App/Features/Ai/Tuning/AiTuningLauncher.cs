@@ -479,7 +479,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
             // 그 접속은 위키로 보내기만 쓰게 따로 싣는다(사용자 문제 제보 2026-12-11: DB·스키마 「모름」, 접속 없음의 위키). 닫아야 하는 접속은 id 만.
             var (unsafeBinding, missingId, bound) = await ShownMissingAsync(ct).ConfigureAwait(true);
             return new AiGeneralScope(null, globalMask, UnsafeBinding: unsafeBinding, Bound: missingId is not { } boundId ? null : bound is null
-                ? new AiBoundConnection(boundId, null, globalMask, null, null)
+                ? new AiBoundConnection(boundId, null, globalMask, null, null, AiAccessLevel.Off) // 닫아야 하는 접속: 위키 고르기에만 쓴다
                 : new AiBoundConnection(
                     boundId,
                     new AiContext(bound.Name, bound.Environment, AiAccessLevel.Off),

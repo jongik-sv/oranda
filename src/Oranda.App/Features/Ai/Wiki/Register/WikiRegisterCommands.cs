@@ -51,14 +51,21 @@ public static class WikiAutoRegisterCommands
     /// <summary>
     /// 이미 열린 창이 있으면 앞으로 가져온다. 없으면 활성 SQL 편집기 탭의 접속(없으면 접속 없음)으로 업무를 정하고(필요하면 SQL 위키 준비 창), 창을 연다.
     /// 업무를 정하지 않았으면(준비 창 취소) 열지 않는다. 창을 닫으면 실행 중인 등록을 멈춘다(저장한 것은 그대로 넣는다).
+    /// 열린 창이 등록할 수 없는 창(AI 허용 「끔」)이고 활성 접속이 바뀌었으면 그 창을 닫고 새 접속으로 다시 연다(<see cref="Replaces"/>).
     /// </summary>
     public static async Task<WikiAutoRegisterWindow?> ShowAsync(IServiceProvider services, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (_window is { } open)
         {
-            open.Activate();
-            return open;
+            if (!Replaces(open.DataContext as WikiAutoRegisterViewModel, SqlEditorHost.Current.Active?.ConnectionProfileId))
+            {
+                open.Activate();
+                return open;
+            }
+
+            open.Close(); // Closed 가 _window 를 비운다
+            _window = null;
         }
 
         if (services.GetService(typeof(WikiRegisterFlow)) is not WikiRegisterFlow flow
@@ -88,6 +95,13 @@ public static class WikiAutoRegisterCommands
         window.Show();
         return window;
     }
+
+    /// <summary>
+    /// 열린 창(<paramref name="open"/>)을 닫고 새로 열어야 하는가: 등록할 수 없는 창(<see cref="WikiAutoRegisterViewModel.Blocked"/>)이 다른 접속(<paramref name="activeConnectionId"/>)에 남아 있을 때.
+    /// 등록할 수 있는 창은 진행 중인 일을 지키려고 그대로 앞으로 가져온다.
+    /// </summary>
+    internal static bool Replaces(WikiAutoRegisterViewModel? open, Guid? activeConnectionId) =>
+        open is { Blocked: true } && open.ConnectionId != activeConnectionId;
 }
 
 /// <summary>

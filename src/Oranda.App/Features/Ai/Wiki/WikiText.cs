@@ -90,7 +90,7 @@ public static class WikiText
     /// <summary>칩 메뉴 줄이자 대화의 사용자 줄.</summary>
     public const string MenuLint = "위키 점검";
     public const string LintTip = "이 접속의 기본 업무 SQL 위키를 읽기만 하며 점검해 대화에 보고합니다. 파일은 고치지 않습니다.";
-    public const string LintNoArea = "이 접속의 기본 업무가 없어 위키 점검을 하지 않았습니다. 「위키에 등록…」 으로 업무를 먼저 정하세요.";
+    public const string LintNoArea = "이 접속에 정해 둔 업무가 없습니다. 칩에서 「내 SQL 위키만」을 고르거나, 등록할 때 「이 접속의 기본 업무로」를 체크하세요";
     public const string LintNoFolder = "기본 업무의 SQL 위키 폴더를 찾을 수 없어 위키 점검을 하지 않았습니다: {0}";
     public const string LintNoEntry = "기본 업무의 SQL 위키가 위키 목록에 없어 위키 점검을 하지 않았습니다. 「위키 붙이기…」 로 그 폴더를 붙이세요.";
     public const string LintAccessOff = "AI 허용이 꺼진 접속이라 위키 점검을 하지 않았습니다.";
