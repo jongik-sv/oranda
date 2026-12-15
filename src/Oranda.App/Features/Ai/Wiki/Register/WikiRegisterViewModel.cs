@@ -170,6 +170,9 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     [ObservableProperty]
     private bool _makeDefaultForConnection;
 
+    /// <summary>「이 접속의 기본 업무로」 를 보이는가: 편집기 탭에 접속이 있을 때만(접속이 없으면 기본 업무로 삼을 접속이 없다).</summary>
+    public bool CanMakeDefault => _source.ConnectionId is { } id && id != Guid.Empty;
+
     /// <summary>업무 홈의 SQL 위키를 쓸 수 없다(홈이 없거나 설정 파일이 없음). 그러면 등록할 수 없다.</summary>
     [ObservableProperty]
     private bool _areaMissing;

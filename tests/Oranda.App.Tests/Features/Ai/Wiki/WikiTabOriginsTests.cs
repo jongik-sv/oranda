@@ -138,6 +138,27 @@ public sealed class WikiTabOriginsTests
     }
 
     [Fact]
+    public async Task Card_says_so_when_the_register_window_cannot_open()
+    {
+        using var f = Create();
+        var tabs = new HostWikiSqlTabs(new NoServices()) { HostSource = () => f.Rig.Host }; // 등록 흐름이 없다: 등록이 false
+        var id = tabs.Open("사원", Sql, f.Rig.Profile.Id, new Dictionary<string, string>(), Question)!.Value;
+        var card = AiTuningFlow.RunCard(tabs, id, "사원");
+
+        await card.RegisterCommand.ExecuteAsync(null);
+
+        Assert.Equal(WikiChatText.L(WikiChatText.CardRegisterFailed), card.Status);
+        Assert.True(card.HasStatus);
+        Assert.True(card.TabOpen); // 탭은 열려 있다: 다시 누를 수 있다
+        Assert.True(card.RegisterCommand.CanExecute(null));
+
+        // 열었으면 앞의 실패 알림을 지운다.
+        var opened = new WikiSqlRunCard("사원", _ => Task.FromResult<bool?>(true), _ => Task.FromResult<bool?>(true)) { Status = "이전 알림" };
+        await opened.RegisterCommand.ExecuteAsync(null);
+        Assert.Equal("", opened.Status);
+    }
+
+    [Fact]
     public Task Edited_wiki_tab_run_suggests_register_once() => HeadlessHost.Run(async () => // 실행 뒤 이어지는 일(탭 글 읽기)이 앱처럼 UI 스레드에서 돈다
     {
         using var f = Create();

@@ -62,10 +62,18 @@ public sealed partial class WikiSqlRunCard : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRegister))]
     private async Task RegisterAsync(CancellationToken ct)
     {
-        if (await _register!(ct).ConfigureAwait(true) is null)
+        switch (await _register!(ct).ConfigureAwait(true))
         {
-            TabOpen = false;
-            Status = WikiChatText.L(WikiChatText.CardRegisterTabClosed);
+            case null:
+                TabOpen = false;
+                Status = WikiChatText.L(WikiChatText.CardRegisterTabClosed);
+                break;
+            case false:
+                Status = WikiChatText.L(WikiChatText.CardRegisterFailed); // 취소·예외·등록 흐름 없음: 아무 말 없이 끝나지 않게
+                break;
+            case true:
+                Status = string.Empty; // 열었다(앞의 실패 알림을 지운다)
+                break;
         }
     }
 }
@@ -83,6 +91,9 @@ public static class WikiChatText
 
     /// <summary>「위키에 등록」 을 눌렀는데 탭이 닫혔다.</summary>
     public const string CardRegisterTabClosed = "탭이 닫혀 위키에 등록할 수 없습니다.";
+
+    /// <summary>「위키에 등록」 을 눌렀는데 등록 창을 열지 못했다(등록 흐름이 없거나 실패).</summary>
+    public const string CardRegisterFailed = "등록 창을 열 수 없습니다";
 
     /// <summary>답이 준 바인드 값 한 줄: 「바인드: FR_DD=20261201, TO_DD=20261210」.</summary>
     public const string BindsUsed = "바인드: {0}";
@@ -123,7 +134,7 @@ public static class WikiChatText
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        CardTitle, CardRan, CardNotRun, CardTabClosed, CardRegisterTabClosed, BindsUsed, BindsMissing,
+        CardTitle, CardRan, CardNotRun, CardTabClosed, CardRegisterTabClosed, CardRegisterFailed, BindsUsed, BindsMissing,
         LastTabBindsChanged, LastTabNoMatchingBinds, LastTabClosed, NoLastTab, LastTabRan, LastTabRunStopped, LastTabSameSql, BasedOn,
         UnknownPlaceholders, RestoreFailed,
     ];

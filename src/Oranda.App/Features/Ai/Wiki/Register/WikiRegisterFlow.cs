@@ -117,7 +117,8 @@ public sealed class WikiRegisterFlow
 
     /// <summary>
     /// 「위키에 등록…」 한 번. 편집기 글 → 업무 → 위키 사용 확인 → 등록 창(뒤에서 AI 채우기) → [등록] 이면 파일 쓰기·기록 → 탭 알림 「개인 위키 정리 중…」 → 넣기 → 「개인 위키 정리 끝」 또는 실패 까닭.
-    /// AI 를 쓸 수 없으면(<see cref="WikiAttachFlow.BlockedReason"/>) 채우기·넣기만 건너뛴다. 접속의 AI 허용이 「끔」 이면 채우기를 하지 않고, 저장 뒤 넣기 대신 그 까닭을 알린다.
+    /// AI 를 쓸 수 없으면(<see cref="WikiAttachFlow.BlockedReason"/>) 채우기·넣기만 건너뛴다. 알고 있는 접속의 AI 허용이 「끔」 이면 업무를 정하거나 창을 열지 않고
+    /// 「AI 허용이 꺼진 접속의 쿼리는 위키에 등록할 수 없습니다」 를 알린다(<see cref="RegisterText.AccessOffBlocked"/>).
     /// AI 를 쓸 때는 창을 열기 전에 업무 SQL 위키의 위키 항목으로 사용 확인(<see cref="IWikiConsentGate"/>)을 받는다. 받지 못하면(거절·항목 없음) 채우기·넣기를 하지 않고 파일만 저장한다.
     /// 값을 가리는 접속이면 저장한 SQL 에 리터럴·값 든 주석이 남은 파일은 넣기에서 뺀다(<see cref="Ingestable"/>). SQL 위키 폴더에 <c>.git</c> 이 없으면 넣기를 건너뛴다.
     /// 편집기 탭이 닫혔으면 알림만 건너뛴다.
@@ -137,6 +138,12 @@ public sealed class WikiRegisterFlow
         }
 
         var (profile, known) = await ProfileAsync(source.ConnectionId, ct).ConfigureAwait(true);
+        if (WikiAiGate.AccessOff(profile))
+        {
+            _dialogs.Notify(editor, WikiText.L(RegisterText.AccessOffBlocked), failure: true); // 이 접속의 쿼리는 AI 에 보이지 않는다: 위키(AI 가 읽는 곳)에 넣지 않는다
+            return;
+        }
+
         source = source with
         {
             ConnectionName = profile?.Name,
@@ -199,13 +206,7 @@ public sealed class WikiRegisterFlow
         // 등록한 업무를 기억한다: 마지막 업무는 늘, 이 접속의 기본 업무는 체크했을 때(접속을 알 때)만.
         var chosenId = result.Area.Id;
         var makeDefault = result.MakeDefaultForConnection && source.ConnectionId is { } cid && cid != Guid.Empty;
-        await UpdateWikiAsync(w => makeDefault ? w.WithAreaFor(source.ConnectionId, chosenId) : w with { LastAreaId = chosenId }, ct).ConfigureAwait(true);
-
-        if (WikiAiGate.AccessOff(profile))
-        {
-            Notify(editor, WikiText.L(RegisterText.AccessOffSkip), failure: false); // 이 접속의 쿼리는 AI 에 보이지 않는다: 넣기를 하지 않는다
-            return;
-        }
+        await UpdateWikiAsync(w => makeDefault ? WithDefaultArea(w, source.ConnectionId, result.Area) : w with { LastAreaId = chosenId }, ct).ConfigureAwait(true);
 
         var aiOn = AiOn;
         IReadOnlyList<string> paths = [saved.RelativePath];
@@ -261,6 +262,8 @@ public sealed class WikiRegisterFlow
     /// <summary>
     /// 「SQL 파일로 자동 등록…」 창의 모델을 만든다(설계 §6 여러 건). 접속(활성 편집기 탭의 접속, 없으면 null)으로 업무를 정하고(<see cref="EnsureAreaAsync"/>),
     /// 취소하면 null(창을 열지 않는다). 운영 여부는 한 건 등록과 같다: 운영 표시 접속이거나 알 수 없는 접속이면 모든 리터럴을 바인드로 바꾼다.
+    /// 알고 있는 접속의 AI 허용이 「끔」 이면 등록할 수 없는 창(<see cref="WikiAutoRegisterViewModel.Blocked"/>: 「시작」 꺼짐, 요약에 까닭)을 연다.
+    /// 이때 접속의 업무(<see cref="AiWikiSettings.AreaFor"/>)가 있으면 준비 창을 띄우지 않고 그것을 보인다.
     /// </summary>
     public async Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, CancellationToken ct)
     {
@@ -271,7 +274,9 @@ public sealed class WikiRegisterFlow
 
         var (profile, known) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
         var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
-        if (await EnsureAreaAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true) is not { } area)
+        var blocked = WikiAiGate.AccessOff(profile);
+        var area = blocked && Current.AreaFor(connectionId) is { } shown ? shown : await EnsureAreaAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true);
+        if (area is null)
         {
             return null;
         }
@@ -289,6 +294,7 @@ public sealed class WikiRegisterFlow
         {
             ConnectionId = connectionId,
             Db = db,
+            Blocked = blocked,
             Work = CreateAutoWork(area, config, profile, known),
             PickFiles = pickCt => _dialogs.PickSqlFilesAsync(null, pickCt),
             ReadTabs = _dialogs.OpenSqlTabs,
@@ -433,9 +439,7 @@ public sealed class WikiRegisterFlow
             return false;
         }
 
-        var entries = Current.Entries.Where(e => WikiNames.SameFolder(e.Folder, area.SqlFolder)).ToList();
-        var entry = entries.FirstOrDefault(e => e.ConsentHash is not null) ?? entries.FirstOrDefault();
-        return entry is not null && await _consent.EnsureConsentAsync(entry, ct).ConfigureAwait(true);
+        return WikiAiGate.EntryFor(Current, area) is { } entry && await _consent.EnsureConsentAsync(entry, ct).ConfigureAwait(true);
     }
 
     /// <summary>접속 프로필(<see cref="WikiAiGate.ProfileAsync"/>).</summary>
@@ -647,12 +651,12 @@ public sealed class WikiRegisterFlow
 
         await UpdateWikiAsync(wiki =>
         {
-            var next = wiki.WithArea(area);
-            if (result.DefaultForConnection)
-            {
-                next = next.WithAreaFor(connectionId, area.Id);
-            }
+            var next = WithEntry(wiki.WithArea(area));
+            return result.DefaultForConnection ? WithDefaultArea(next, connectionId, area) : next; // 위키 항목을 더한 뒤 옮겨야 새 업무의 항목으로 옮긴다
+        }, ct).ConfigureAwait(true);
 
+        AiWikiSettings WithEntry(AiWikiSettings next)
+        {
             if (method is not { } chosen)
             {
                 return next; // 질문에 쓸 스킬도 index.md 도 없다(사용자가 지운 등): 업무만 저장한다
@@ -668,7 +672,21 @@ public sealed class WikiRegisterFlow
             var name = WikiNames.Unique(area.Name + " · SQL", next.Entries, null);
             var entry = new AiWikiEntry(Guid.NewGuid(), name, scan.Folder, chosen.Mode, chosen.Skill?.Name, agent, hash);
             return next with { Entries = [.. next.Entries, entry] };
-        }, ct).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// 이 접속의 기본 업무를 <paramref name="area"/> 로 정한 사본(<see cref="AiWikiSettings.WithAreaFor"/>). 칩에서 업무 SQL 위키(「내 SQL 위키만」)를 골라 두었으면
+    /// 그것도 새 기본 업무의 위키 항목(<see cref="WikiAiGate.EntryFor"/>)으로 옮긴다: 옛 업무 SQL 위키에서 계속 묻지 않게. 그 항목이 없으면 고른 위키는 그대로 둔다. 주 위키(팀)를 골랐으면 건드리지 않는다.
+    /// </summary>
+    internal static AiWikiSettings WithDefaultArea(AiWikiSettings wiki, Guid? connectionId, SqlWikiArea area)
+    {
+        ArgumentNullException.ThrowIfNull(wiki);
+        ArgumentNullException.ThrowIfNull(area);
+        var next = wiki.WithAreaFor(connectionId, area.Id);
+        return next.ActiveFor(connectionId) is { } active && WikiScopePlanner.IsAreaEntry(next, active) && WikiAiGate.EntryFor(next, area) is { } entry
+            ? next.WithActive(connectionId, entry.Id)
+            : next;
     }
 
     /// <summary>고른 방식으로 쓸 것: ① 이면 Claude Code 의 <c>sql</c> 스킬(없으면 ②), ② 면 맨 위 index.md. 둘 다 없으면 null.</summary>

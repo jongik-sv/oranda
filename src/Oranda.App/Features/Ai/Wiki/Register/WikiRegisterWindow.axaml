@@ -39,7 +39,7 @@
           <Button x:Name="AddAreaButton" Grid.Column="3" Content="업무 추가…" Command="{Binding AddAreaCommand}" />
         </Grid>
         <CheckBox x:Name="MakeDefaultBox" Content="이 접속의 기본 업무로" IsChecked="{Binding MakeDefaultForConnection, Mode=TwoWay}"
-                  AutomationProperties.Name="이 접속의 기본 업무로" />
+                  IsVisible="{Binding CanMakeDefault}" AutomationProperties.Name="이 접속의 기본 업무로" />
         <TextBlock x:Name="AreaMissingText" Text="업무 홈의 SQL 위키를 찾을 수 없습니다. 다른 업무를 고르거나 「업무 추가…」로 다시 연결하세요." TextWrapping="Wrap"
                    IsVisible="{Binding AreaMissing}" Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
 

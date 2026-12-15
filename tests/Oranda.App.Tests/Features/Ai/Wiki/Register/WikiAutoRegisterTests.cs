@@ -352,16 +352,31 @@ public sealed class WikiAutoRegisterTests : IDisposable
     }
 
     [Fact]
-    public async Task Access_off_skips_fill_and_ingest_but_saves()
+    public async Task Access_off_window_cannot_start_and_saves_nothing()
     {
         var rig = Make(access: AiAccessLevel.Off);
-        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
+        var blocked = WikiText.L(RegisterText.AccessOffBlocked);
 
-        await rig.Vm.RunAsync(CancellationToken.None);
+        var vm = await rig.Flow.CreateAutoRegisterAsync(Conn, CancellationToken.None);
+
+        Assert.NotNull(vm);
+        Assert.True(vm.Blocked);
+        Assert.Equal(rig.Area, vm.Area);
+        Assert.Equal(0, rig.Dialogs.SetupCalls); // 접속의 업무를 그대로 보인다
+        Assert.Equal(blocked, vm.Summary);
+
+        vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
+        vm.AddTabs([new WikiAutoRegisterTab(Guid.NewGuid(), "다른 접속", "SELECT * FROM EMP", Guid.NewGuid())]);
+        Assert.Equal(2, vm.Items.Count(i => i.IsPending));
+        Assert.False(vm.StartCommand.CanExecute(null));
+        Assert.StartsWith(blocked, vm.Summary, StringComparison.Ordinal); // 다른 안내가 와도 까닭은 남는다
+
+        await vm.RunAsync(CancellationToken.None);
 
         Assert.Empty(rig.Runner.Requests);
-        Assert.Equal(2, SavedFiles(rig).Length);
-        Assert.Contains(WikiText.L(RegisterText.AccessOffSkip), rig.Vm.Summary, StringComparison.Ordinal);
+        Assert.Empty(SavedFiles(rig));
+        Assert.Empty(rig.Git.Calls);
+        Assert.StartsWith(blocked, vm.Summary, StringComparison.Ordinal);
     }
 
     // ---- 위키 사용 확인(I2) ----
@@ -460,6 +475,8 @@ public sealed class WikiAutoRegisterTests : IDisposable
         Assert.NotNull(vm);
         Assert.Equal(rig.Area, vm.Area);
         Assert.Equal(0, rig.Dialogs.SetupCalls);
+        Assert.False(vm.Blocked); // 허용이 꺼지지 않은 접속은 막지 않는다
+        Assert.Equal("", vm.Summary);
         Assert.NotNull(vm.Work);
         Assert.NotNull(vm.PickFiles);
         Assert.NotNull(vm.ReadTabs);

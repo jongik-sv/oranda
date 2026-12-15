@@ -186,6 +186,25 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     /// <summary>파일에 적을 DB 종류(<c>oracle</c> 또는 <c>tibero</c>).</summary>
     public string Db { get; init; }
 
+    /// <summary>
+    /// 이 창의 접속은 AI 허용이 「끔」 이라 등록할 수 없다(<see cref="RegisterText.AccessOffBlocked"/>): 「시작」 이 꺼지고 요약에 그 까닭이 늘 보이며 아무것도 저장하지 않는다.
+    /// </summary>
+    public bool Blocked
+    {
+        get => _blocked;
+        init
+        {
+            _blocked = value;
+            Summary = value ? WikiText.L(RegisterText.AccessOffBlocked) : "";
+        }
+    }
+
+    private readonly bool _blocked;
+
+    /// <summary>요약에 안내를 쓴다. 등록할 수 없는 창이면 그 까닭을 앞에 남긴다.</summary>
+    private void Note(string text) =>
+        Summary = _blocked ? WikiText.L(RegisterText.AccessOffBlocked) + "\n" + text : text;
+
     /// <summary>채우기·저장·넣기. null 이면 시작할 수 없다.</summary>
     public IWikiAutoRegisterWork? Work { get; init; }
 
@@ -262,7 +281,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Summary = WikiText.F(AutoRegisterText.ReadFailed, ex.Message);
+                Note(WikiText.F(AutoRegisterText.ReadFailed, ex.Message));
                 continue;
             }
 
@@ -297,7 +316,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
 
         if (others > 0)
         {
-            Summary = WikiText.F(AutoRegisterText.OtherConnectionTabs, others);
+            Note(WikiText.F(AutoRegisterText.OtherConnectionTabs, others));
         }
 
         Classify();
@@ -414,9 +433,9 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
-        if (Work is not { } work || IsRunning)
+        if (Work is not { } work || IsRunning || _blocked)
         {
-            return;
+            return; // 등록할 수 없는 접속이면 아무것도 저장하지 않는다
         }
 
         IsRunning = true;
@@ -545,7 +564,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             item.BoundSql);
     }
 
-    private bool CanStart() => !IsRunning && Work is not null && Items.Any(i => i.IsPending);
+    private bool CanStart() => !IsRunning && !_blocked && Work is not null && Items.Any(i => i.IsPending);
 
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task StartAsync()

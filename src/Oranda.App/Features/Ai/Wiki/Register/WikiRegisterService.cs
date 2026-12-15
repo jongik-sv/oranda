@@ -37,6 +37,9 @@ internal static class RegisterText
     public const string FillFailed = "AI 가 채우지 못했습니다";
     public const string BadBindName = "바인드 이름은 영문자나 _ 로 시작하고 영문자·숫자·_·$·# 만 쓸 수 있습니다";
     public const string AccessOffSkip = "AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다";
+
+    /// <summary>AI 허용이 「끔」 인 접속의 쿼리는 등록하지 않는다(한 건 등록·자동 등록).</summary>
+    public const string AccessOffBlocked = "AI 허용이 꺼진 접속의 쿼리는 위키에 등록할 수 없습니다";
     public const string ValuesSummary = "리터럴 {0}개 · 체크한 것을 바인드로 바꿉니다";
     public const string EditedRunSuggestion = "고친 쿼리를 위키에 등록하려면 「위키에 등록…」을 누르세요";
 }

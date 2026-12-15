@@ -154,6 +154,68 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.Equal(rig.Other.Id, wiki.LastAreaId);
     }
 
+    [Fact]
+    public async Task Register_with_default_checked_moves_my_sql_only_to_the_new_area()
+    {
+        // 칩에서 「내 SQL 위키만」(반품 SQL 위키)을 골라 두었다. 물류를 이 접속의 기본으로 등록하면 물류 SQL 위키(확인한 항목)로 옮긴다.
+        var rig = Make(claude: false);
+        var otherEntries = new[]
+        {
+            new AiWikiEntry(Guid.NewGuid(), "물류 · SQL", rig.Other.SqlFolder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null),
+            new AiWikiEntry(Guid.NewGuid(), "물류 · SQL 2", rig.Other.SqlFolder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, "hash"),
+        };
+        var areaEntry = rig.Settings.Current.Ai.Wiki.Entries.Single();
+        await rig.Settings.UpdateAsync(
+            st => st with { Ai = st.Ai with { Wiki = st.Ai.Wiki.WithActive(Conn, areaEntry.Id) with { Entries = [.. st.Ai.Wiki.Entries, .. otherEntries] } } }, CancellationToken.None);
+        rig.Dialogs.Question = "물류 반품";
+        rig.Dialogs.PickArea = rig.Other;
+        rig.Dialogs.MakeDefault = true;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        var wiki = rig.Settings.Current.Ai.Wiki;
+        Assert.Equal(rig.Other.Id, wiki.AreaByConnection[Conn]);
+        Assert.Equal(otherEntries[1].Id, wiki.ActiveFor(Conn)?.Id);
+    }
+
+    [Fact]
+    public async Task Register_without_default_keeps_other_connections_scope()
+    {
+        // 접속 A 에서 기본으로 삼지 않고 물류에 등록했다: 접속 B(정해 둔 업무 없음)의 켠 업무·질문 범위는 그대로다.
+        var connectionB = Guid.Parse("99999999-2222-3333-4444-555555555555");
+        var rig = Make(claude: false);
+        var before = rig.Settings.Current.Ai.Wiki;
+        rig.Dialogs.Question = "물류 반품";
+        rig.Dialogs.PickArea = rig.Other;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        var after = rig.Settings.Current.Ai.Wiki;
+        Assert.Equal(rig.Other.Id, after.LastAreaId);
+        Assert.Equal(before.AreasOnFor(connectionB), after.AreasOnFor(connectionB));
+        Assert.Empty(after.AreasOnFor(connectionB));
+        Assert.Equal([rig.Area], after.AreasOnFor(Conn));
+        Assert.Null(after.ExplicitAreaFor(connectionB));
+    }
+
+    [Fact]
+    public void WithDefaultArea_moves_only_an_area_entry_and_only_when_the_new_area_has_one()
+    {
+        var a = new SqlWikiArea(Guid.NewGuid(), "반품", "/example/a");
+        var b = new SqlWikiArea(Guid.NewGuid(), "물류", "/example/b");
+        var c = new SqlWikiArea(Guid.NewGuid(), "품질", "/example/c");
+        var aSql = new AiWikiEntry(Guid.NewGuid(), "반품 · SQL", a.SqlFolder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        var bSql = new AiWikiEntry(Guid.NewGuid(), "물류 · SQL", b.SqlFolder, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        var team = new AiWikiEntry(Guid.NewGuid(), "팀 위키", "/example/team", WikiMode.Index, null, WikiAgentKind.ClaudeCode, null);
+        var wiki = new AiWikiSettings { Entries = [aSql, bSql, team], Areas = [a, b, c] }.WithAreaFor(Conn, a.Id);
+
+        Assert.Equal(bSql.Id, WikiRegisterFlow.WithDefaultArea(wiki.WithActive(Conn, aSql.Id), Conn, b).ActiveFor(Conn)?.Id); // 업무 SQL 위키는 옮긴다
+        Assert.Equal(aSql.Id, WikiRegisterFlow.WithDefaultArea(wiki.WithActive(Conn, aSql.Id), Conn, c).ActiveFor(Conn)?.Id); // 새 업무에 항목이 없으면 그대로
+        Assert.Equal(team.Id, WikiRegisterFlow.WithDefaultArea(wiki.WithActive(Conn, team.Id), Conn, b).ActiveFor(Conn)?.Id); // 주 위키는 건드리지 않는다
+        Assert.Null(WikiRegisterFlow.WithDefaultArea(wiki, Conn, b).ActiveFor(Conn)); // 「없음」 도 그대로
+        Assert.Equal(b, WikiRegisterFlow.WithDefaultArea(wiki, Conn, b).ExplicitAreaFor(Conn));
+    }
+
     // ---- 위키 답이 연 탭(2c 작업 6) ----
 
     [Fact]
@@ -258,31 +320,38 @@ public sealed class WikiRegisterCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task Run_skips_fill_when_ai_access_off()
+    public async Task Run_refuses_to_register_when_ai_access_off()
     {
         var rig = Make(claude: true, access: AiAccessLevel.Off);
         rig.Dialogs.Question = "공장별 반품";
+        var editor = rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'");
 
-        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'"), CancellationToken.None);
+        await rig.Flow.RunAsync(editor, CancellationToken.None);
 
-        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
-        Assert.Equal("", rig.Dialogs.Shown!.FillStatus); // 띠는 비운 채
-        Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md")); // 파일은 저장한다
+        Assert.Null(rig.Dialogs.Shown); // 등록 창을 열지 않는다
+        Assert.Equal(0, rig.Dialogs.SetupCalls);
+        Assert.Equal(0, rig.Consent.Confirms);
+        Assert.Empty(rig.Runner.Requests); // 채우기도 넣기도 없다
+        Assert.Empty(rig.Git.Calls);
+        var queries = Path.Combine(rig.Area.SqlFolder, "queries");
+        Assert.True(!Directory.Exists(queries) || Directory.GetFiles(queries, "*.md", SearchOption.AllDirectories).Length == 0); // 파일도 쓰지 않는다
+        var notice = Assert.Single(rig.Dialogs.Notices);
+        Assert.Equal(WikiText.L(RegisterText.AccessOffBlocked), notice.Text);
+        Assert.Same(editor, notice.Tab);
+        Assert.True(notice.Failure);
     }
 
     [Fact]
-    public async Task Run_skips_ingest_when_ai_access_off()
+    public async Task Run_refuses_on_ai_access_off_even_when_the_ai_is_not_set_up()
     {
-        var rig = Make(claude: true, access: AiAccessLevel.Off);
+        var rig = Make(claude: false, access: AiAccessLevel.Off);
         rig.Dialogs.Question = "공장별 반품";
 
         await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
 
-        Assert.Empty(rig.Runner.Requests); // 채우기도 넣기도 없다
-        Assert.Single(rig.Git.Calls, c => c.StartsWith("commit:register: ", StringComparison.Ordinal));
-        var notice = Assert.Single(rig.Dialogs.Notices);
-        Assert.Equal(WikiText.L(RegisterText.AccessOffSkip), notice.Text);
-        Assert.False(notice.Failure);
+        Assert.Null(rig.Dialogs.Shown);
+        Assert.Empty(rig.Git.Calls);
+        Assert.Equal(WikiText.L(RegisterText.AccessOffBlocked), Assert.Single(rig.Dialogs.Notices).Text);
     }
 
     // ---- 위키 사용 확인(I2) ----
@@ -509,6 +578,26 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.True(window.FindControl<Button>("RegisterButton")!.IsEffectivelyEnabled);
         Assert.Contains("question: 공장별 반품", window.FindControl<TextBox>("PreviewBox")!.Text, StringComparison.Ordinal);
         window.Close();
+    });
+
+    [Fact]
+    public Task Make_default_box_is_hidden_without_a_connection() => HeadlessHost.Run(async () =>
+    {
+        var home = ReadyHome("반품");
+        var area = new SqlWikiArea(Guid.NewGuid(), "반품", home);
+        var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
+        foreach (var (connection, visible) in new (Guid?, bool)[] { (Conn, true), (null, false), (Guid.Empty, false) })
+        {
+            var vm = new WikiRegisterViewModel(
+                new WikiRegisterSource("SELECT * FROM TB_RTN_HDR", connection, null, "oracle", false, null), area, [area], config, "tester", new DateOnly(2026, 12, 15));
+            Assert.Equal(visible, vm.CanMakeDefault);
+            var window = new WikiRegisterWindow { DataContext = vm };
+            window.Show();
+            await Task.Yield();
+            HeadlessHost.Settle(window);
+            Assert.Equal(visible, window.FindControl<CheckBox>("MakeDefaultBox")!.IsVisible);
+            window.Close();
+        }
     });
 
     // ---- 꾸러미 ----
