@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using Oranda.Core.Language;
 using Oranda.Core.Metadata;
 using Oranda.Language.Completion;
@@ -85,6 +88,38 @@ public class JoinCompletionTests
         var c = Ctx("SELECT * FROM scott.emp JOIN dept d ON emp.deptno = d.deptno LEFT JOIN |");
         Assert.Equal([new TableReference("SCOTT.EMP", null), new TableReference("DEPT", "D")], c.Join!.Tables);
         Assert.Equal("EMP", c.Join.Tables[0].Qualifier);
+    }
+
+    /// <summary>조인 자리 판정은 문장 토큰을 한 번만 훑는다: 조인 5천 개짜리 한 문장 끝에서도 1만 줄 문맥 한도(Debug 100 ms) 안.</summary>
+    [Trait("Category", "Perf")]
+    [Fact]
+    public void Join_context_on_a_huge_statement_is_fast()
+    {
+        var sb = new StringBuilder("SELECT *\n  FROM t0 a0\n");
+        for (int i = 1; i <= 5_000; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"  JOIN t{i} a{i} ON a{i - 1}.id = a{i}.id\n");
+        }
+
+        sb.Append("  JOIN ");
+        var text = sb.ToString();
+        for (int i = 0; i < 3; i++)
+        {
+            Language.GetCompletionContext(text, text.Length);
+        }
+
+        long best = long.MaxValue;
+        CompletionContext c = CompletionContext.None;
+        for (int i = 0; i < 5; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            c = Language.GetCompletionContext(text, text.Length);
+            sw.Stop();
+            best = Math.Min(best, sw.ElapsedMilliseconds);
+        }
+
+        Assert.Equal(5_001, c.Join!.Tables.Count);
+        Assert.True(best <= 100, $"{best} ms");
     }
 
     // ---- 후보 ---------------------------------------------------------------------------------
