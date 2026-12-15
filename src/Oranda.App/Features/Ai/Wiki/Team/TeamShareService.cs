@@ -52,6 +52,7 @@ public sealed record TeamShareTarget(string RepoFolder, TeamRepoInfo Repo, TeamW
 /// <param name="CanPush">push 해도 된다.</param>
 /// <param name="Refusal">거부 까닭.</param>
 /// <param name="Questions">올리는 질문들(고른 순서). 기록 글·머지 요청 제목·본문에 쓴다.</param>
+/// <param name="ContribFolder">이 계획의 기여 폴더(worktree 의 팀 설정으로 채운 것, <c>/</c> 구분). push 직전 검사에 쓴다.</param>
 public sealed record TeamSharePlan(
     TeamShareTarget Target,
     string Branch,
@@ -62,7 +63,8 @@ public sealed record TeamSharePlan(
     IReadOnlyList<(string RelativePath, string TeamPath)> Mapping,
     bool CanPush,
     string? Refusal,
-    IReadOnlyList<string>? Questions = null);
+    IReadOnlyList<string>? Questions = null,
+    string? ContribFolder = null);
 
 /// <summary>push 결과. 성공이면 <see cref="MergeRequestUrl"/> 이 「새 머지 요청」 주소(알 수 없는 원격이면 null).</summary>
 public sealed record TeamShareResult(bool Ok, string Message, string? MergeRequestUrl);
@@ -74,7 +76,7 @@ public sealed record TeamShareResult(bool Ok, string Message, string? MergeReque
 /// 바뀐 파일이 기여 폴더 밖에 있거나 오류 검사가 있으면 push 하지 않는다. 강제 push 는 하지 않는다.
 /// </summary>
 [OrandaService(typeof(TeamShareService))]
-public sealed class TeamShareService(
+public sealed partial class TeamShareService(
     SettingsService settings,
     ITeamGit git,
     IExternalProcessRunner processes,
@@ -87,6 +89,9 @@ public sealed class TeamShareService(
     private static readonly TimeSpan RegisterLimit = TimeSpan.FromSeconds(120);
 
     private const int MaxBranchSuffix = 10;
+
+    /// <summary>앞선 push 시도에서 이미 기록(commit)한 worktree. 다시 시도할 때 담긴 변경이 없는 것이 정상인지 가린다.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _committed = new(StringComparer.Ordinal);
 
     /// <summary>조립 시험용: 컨테이너가 넣은 의존.</summary>
     internal (ITeamGit Git, IExternalProcessRunner Processes, IWikiAgentRunner Agent, IAppDataPaths Paths, IWikiConsentGate? Consent, ITeamShareMarks? Marks, ILocalGit? LocalGit) Wiring
@@ -115,6 +120,7 @@ public sealed class TeamShareService(
     /// <summary>
     /// 올릴 변경을 전용 worktree 에 만들고 검사한다. 거부·오류면 worktree·브랜치를 지운 계획(<see cref="TeamSharePlan.CanPush"/> 거짓)을 돌려준다.
     /// 취소되면 worktree 를 지우고 <see cref="OperationCanceledException"/> 을 다시 던진다.
+    /// UI 문맥(UI 스레드)에서 불러야 한다: AI 맞춤이면 첫 git 일 전에 위키 사용 확인 창(<see cref="IWikiConsentGate"/>)을 띄울 수 있다.
     /// </summary>
     public async Task<TeamSharePlan> PrepareAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string author, string branch, CancellationToken ct)
     {
@@ -154,7 +160,14 @@ public sealed class TeamShareService(
         }
 
         // 사용 확인 창은 UI 스레드에서 떠야 한다: 아래 await 들이 스레드 풀로 넘어가기 전에(호출한 UI 문맥에서) 먼저 묻는다.
-        var aiFallback = target.Method == TeamShareMethod.AiAdapt ? await AiConsentAsync(target, ct).ConfigureAwait(true) : null;
+        // 값을 가리는 설정이면 리터럴·값 든 주석이 남은 쿼리가 하나라도 있을 때 AI 에 보내지 않는다(등록의 넣기와 같은 관문).
+        string? aiFallback = null;
+        if (target.Method == TeamShareMethod.AiAdapt)
+        {
+            var mask = settings.Current.Ai.MaskLiterals;
+            var (_, left) = Register.WikiRegisterFlow.Ingestable(area, [.. items.Select(i => i.RelativePath)], mask);
+            aiFallback = left > 0 ? WikiText.L(TeamText.AiValuesLeft) : await AiConsentAsync(target, ct).ConfigureAwait(true);
+        }
 
         var root = target.Repo.Root;
         var fetch = await git.FetchAsync(root, ct).ConfigureAwait(false);
@@ -187,14 +200,24 @@ public sealed class TeamShareService(
                 return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, WikiText.L(add.Message)));
             }
 
-            var contrib = Clean(target.Config.ContribFolderFor(author));
+            // 기여 폴더·등록 명령은 받은 기본 브랜치(worktree)의 설정을 따른다: 사용자 체크아웃에서 고친 설정으로 다른 명령을 돌리거나 검사를 넓히지 않는다.
+            var config = TeamWikiConfig.Load(worktree);
+            var contrib = Clean(config.ContribFolderFor(author));
             var checks = new List<TeamCheck>();
             var mapping = new List<(string RelativePath, string TeamPath)>();
             var adapted = false;
             switch (target.Method)
             {
                 case TeamShareMethod.RegisterCommand:
-                    await RunRegisterAsync(target.Config.RegisterCommand!, area, items, author, worktree, checks, mapping, ct).ConfigureAwait(false);
+                    if (config.RegisterCommand is { Count: > 0 } command)
+                    {
+                        await RunRegisterAsync(command, area, items, author, worktree, checks, mapping, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        checks.Add(Error(WithHint(WikiText.L(TeamText.RegisterNoCommand))));
+                    }
+
                     break;
                 case TeamShareMethod.AiAdapt:
                     var (ran, fallback) = aiFallback is not null ? (false, aiFallback) : await AdaptAsync(area, items, contrib, worktree, ct).ConfigureAwait(false);
@@ -243,13 +266,17 @@ public sealed class TeamShareService(
             {
                 refusal = WikiText.L(TeamText.NoChanges);
             }
+            else if (diff.Length == 0)
+            {
+                refusal = WikiText.L(TeamText.NoPreview); // 보지 못한 변경은 올리지 않는다
+            }
 
             if (refusal is not null)
             {
                 await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
             }
 
-            return new TeamSharePlan(target, name, worktree, changes, diff, checks, mapping, refusal is null, refusal, questions);
+            return new TeamSharePlan(target, name, worktree, changes, diff, checks, mapping, refusal is null, refusal, questions, contrib);
         }
         catch (OperationCanceledException)
         {
@@ -284,15 +311,33 @@ public sealed class TeamShareService(
         }
 
         var questions = plan.Questions is { Count: > 0 } q ? q : [.. plan.Mapping.Select(m => m.RelativePath)];
+        var contrib = plan.ContribFolder is { Length: > 0 } folder ? Clean(folder) : Clean(TeamWikiConfig.Load(plan.WorktreePath).ContribFolderFor(author));
         var pending = await git.ChangesAsync(plan.WorktreePath, ct).ConfigureAwait(false);
+        if (pending.Count == 0 && !_committed.ContainsKey(plan.WorktreePath))
+        {
+            return new TeamShareResult(false, WikiText.L(TeamText.NothingCommitted), null); // 변경 목록을 읽지 못했거나 사라졌다: 빈 브랜치를 올리지 않는다
+        }
+
         if (pending.Count > 0)
         {
+            if (pending.FirstOrDefault(c => !Inside(c.Path, contrib)) is { } outside)
+            {
+                return new TeamShareResult(false, WikiText.F(TeamText.OutsideContrib, outside.Path), null);
+            }
+
+            if (!SameChanges(pending, plan.Changes))
+            {
+                return new TeamShareResult(false, WikiText.L(TeamText.ChangedSincePreview), null);
+            }
+
             var message = "share: " + (questions.Count > 0 ? questions[0] : plan.Branch) + (questions.Count > 1 ? $" (+{questions.Count - 1})" : "");
             var commit = await git.CommitAsync(plan.WorktreePath, message, author, ct).ConfigureAwait(false);
             if (!commit.Ok)
             {
                 return new TeamShareResult(false, WikiText.F(TeamText.CommitFailed, WikiText.L(commit.Message)), null);
             }
+
+            _committed[plan.WorktreePath] = true;
         }
 
         var push = await git.PushAsync(plan.WorktreePath, plan.Branch, ct).ConfigureAwait(false);
@@ -314,25 +359,30 @@ public sealed class TeamShareService(
 
         var repo = plan.Target.Repo;
         await git.RemoveWorktreeAsync(repo.Root, plan.WorktreePath, plan.Branch, CancellationToken.None).ConfigureAwait(false);
+        _committed.TryRemove(plan.WorktreePath, out _);
         var url = TeamShareNames.MergeRequestUrl(repo.OriginUrl, plan.Branch, repo.DefaultBranch, Title(questions), Description(plan.Target.Config, questions));
         return new TeamShareResult(true, result, url);
     }
 
-    /// <summary>준비만 하고 올리지 않을 때: worktree·로컬 브랜치를 지운다. worktree 를 만들기 전에 거부한 계획이면 아무것도 하지 않는다.</summary>
+    /// <summary>
+    /// 준비만 하고 올리지 않을 때: worktree·로컬 브랜치를 지운다. 거부한 계획은 준비가 이미 지웠으므로(또는 만들지 않았으므로) 아무것도 하지 않는다.
+    /// 지우기는 취소하지 않는다(<paramref name="ct"/> 를 쓰지 않는다): 창을 닫으며 부르므로 반쯤 지운 채 남기지 않는다.
+    /// </summary>
     public async Task CancelAsync(TeamSharePlan plan, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (string.IsNullOrEmpty(plan.WorktreePath) || !TeamShareNames.IsValidBranch(plan.Branch))
+        if (!plan.CanPush || string.IsNullOrEmpty(plan.WorktreePath) || !TeamShareNames.IsValidBranch(plan.Branch))
         {
             return;
         }
 
-        await git.RemoveWorktreeAsync(plan.Target.Repo.Root, plan.WorktreePath, plan.Branch, ct).ConfigureAwait(false);
+        await git.RemoveWorktreeAsync(plan.Target.Repo.Root, plan.WorktreePath, plan.Branch, CancellationToken.None).ConfigureAwait(false);
+        _committed.TryRemove(plan.WorktreePath, out _);
     }
 
     /// <summary>
     /// fetch 뒤, 개인 위키의 올린(shared) 쿼리 가운데 팀 경로가 <c>origin/&lt;기본&gt;</c> 에 있는 것을 반영됨(merged)으로 표시한다. 바꾼 수를 돌려준다.
-    /// fetch 가 실패해도 마지막으로 받은 원격 상태로 확인한다.
+    /// fetch 가 실패해도 마지막으로 받은 원격 상태로 확인한다. 팀 경로가 없는(맞춘 파일을 알 수 없던) 쿼리는 건너뛴다.
     /// </summary>
     public async Task<int> RefreshMergedAsync(string teamFolder, SqlWikiArea area, CancellationToken ct)
     {
@@ -529,7 +579,8 @@ public sealed class TeamShareService(
         }
         catch (ExternalProcessException ex)
         {
-            checks.Add(Error(WikiText.F(TeamText.RegisterStartFailed, ex.Message)));
+            // 명령을 띄우지 못했다(없음·권한·Windows 에서 sh 스크립트 등): 다른 방법으로 올릴 수 있다고 알린다.
+            checks.Add(Error(WithHint(WikiText.F(TeamText.RegisterStartFailed, Scrub(ex.Message)))));
             return;
         }
 
@@ -539,45 +590,45 @@ public sealed class TeamShareService(
             return;
         }
 
-        var lastError = LastLine(result.StandardError);
-        JsonDocument? json = null;
-        try
+        var lastError = Scrub(LastLine(result.StandardError));
+        var json = ParseOutput(result.StandardOutput);
+        if (json is null)
         {
-            var text = result.StandardOutput.Trim();
-            if (text.StartsWith('{'))
-            {
-                json = JsonDocument.Parse(text);
-            }
-        }
-        catch (JsonException)
-        {
-            json = null;
-        }
-
-        if (json is null || json.RootElement.ValueKind != JsonValueKind.Object)
-        {
-            json?.Dispose();
-            checks.Add(Error(WikiText.F(TeamText.RegisterBadOutput, lastError ?? LastLine(result.StandardOutput) ?? WikiText.F(TeamText.RegisterFailed, result.ExitCode))));
+            var detail = lastError ?? Scrub(LastLine(result.StandardOutput)) ?? WikiText.F(TeamText.RegisterFailed, result.ExitCode);
+            var message = WikiText.F(TeamText.RegisterBadOutput, detail);
+            checks.Add(Error(result.ExitCode is 126 or 127 ? WithHint(message) : message)); // 126·127: 셸이 명령을 찾지 못했거나 실행할 수 없다
             return;
         }
 
+        bool? ok;
         using (json)
         {
             var root = json.RootElement;
+            ok = root.TryGetProperty("ok", out var okValue) && okValue.ValueKind is JsonValueKind.True or JsonValueKind.False ? okValue.GetBoolean() : null;
             if (Str(root, "error") is { Length: > 0 } usage)
             {
-                checks.Add(Error(WikiText.F(TeamText.RegisterUsage, usage)));
+                checks.Add(Error(WikiText.F(TeamText.RegisterUsage, Scrub(usage))));
             }
 
             if (root.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
             {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var file in files.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.Object))
                 {
                     var source = Str(file, "source") ?? "";
                     var relative = MatchSource(source, area, items);
-                    if (relative is not null && RepoPath(worktree, Str(file, "target") ?? "") is { } teamPath)
+                    if (relative is not null)
                     {
-                        mapping.Add((relative, teamPath));
+                        seen.Add(relative);
+                        var target = Str(file, "target") ?? "";
+                        if (RepoPath(worktree, target) is { } teamPath)
+                        {
+                            mapping.Add((relative, teamPath));
+                        }
+                        else
+                        {
+                            checks.Add(new TeamCheck("warn", WikiText.F(TeamText.RegisterTargetOutside, Scrub(target)), relative));
+                        }
                     }
 
                     if (file.TryGetProperty("checks", out var list) && list.ValueKind == JsonValueKind.Array)
@@ -585,18 +636,63 @@ public sealed class TeamShareService(
                         foreach (var check in list.EnumerateArray().Where(c => c.ValueKind == JsonValueKind.Object))
                         {
                             var level = Str(check, "level") is "ok" or "warn" or "error" ? Str(check, "level")! : "warn";
-                            checks.Add(new TeamCheck(level, Str(check, "message") ?? "", relative ?? (source.Length > 0 ? source : null)));
+                            checks.Add(new TeamCheck(level, Scrub(Str(check, "message")) ?? "", relative ?? (source.Length > 0 ? Scrub(source) : null)));
                         }
                     }
+                }
+
+                foreach (var item in items.Where(i => !seen.Contains(i.RelativePath)))
+                {
+                    checks.Add(new TeamCheck("warn", WikiText.L(TeamText.RegisterMissingFile), item.RelativePath));
                 }
             }
         }
 
-        if (result.ExitCode != 0 && !checks.Any(c => c.Level == "error"))
+        if ((result.ExitCode != 0 || ok == false) && !checks.Any(c => c.Level == "error"))
         {
             checks.Add(Error(lastError is null ? WikiText.F(TeamText.RegisterFailed, result.ExitCode) : WikiText.F(TeamText.RegisterFailedWith, lastError)));
         }
     }
+
+    /// <summary>등록 명령 답: stdout 전체가 JSON 객체면 그것, 아니면 <c>{</c> 로 시작하는 마지막 줄(앞에 다른 출력이 섞인 경우). 못 읽으면 null.</summary>
+    private static JsonDocument? ParseOutput(string? stdout)
+    {
+        var text = (stdout ?? "").Trim();
+        var candidates = new List<string> { text };
+        var last = text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith('{'));
+        if (last is not null && last != text)
+        {
+            candidates.Add(last);
+        }
+
+        foreach (var candidate in candidates.Where(c => c.StartsWith('{')))
+        {
+            try
+            {
+                var doc = JsonDocument.Parse(candidate);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    return doc;
+                }
+
+                doc.Dispose();
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>화면에 보일 명령 출력에서 주소의 <c>사용자:비밀번호@</c> 를 지운다(<see cref="TeamShareNames.Redact"/> 와 같은 규칙, 글 가운데 주소에도).</summary>
+    private static string? Scrub(string? text) =>
+        text is null ? null : UserInfo().Replace(text, "$1");
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"([A-Za-z][A-Za-z0-9+.\-]*://)[^/@\s]*@")]
+    private static partial System.Text.RegularExpressions.Regex UserInfo();
+
+    private static string WithHint(string message) => message + " " + WikiText.L(TeamText.RegisterOtherMethods);
 
     /// <summary>등록 명령 답의 <c>source</c>(보낸 절대 경로, 또는 <c>queries/…</c>)에 맞는 개인 쿼리 상대 경로.</summary>
     private static string? MatchSource(string source, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items)
@@ -711,7 +807,7 @@ public sealed class TeamShareService(
 
     /// <summary>
     /// AI 가 새로 쓴 파일(기여 폴더 안, A)을 개인 쿼리에 잇는다(최선): 먼저 같은 파일 이름끼리, 남은 것은 수가 같으면 고른 순서·경로 순서대로,
-    /// 다르면 남은 쿼리의 팀 경로를 기여 폴더로 둔다(반영 확인은 폴더가 기본 브랜치에 생기면 반영으로 본다).
+    /// 다르면 남은 쿼리의 팀 경로를 빈 글로 둔다(올림 표시는 <c>team:</c> 줄 없이 남고, 반영 확인은 빈 팀 경로를 건너뛴다).
     /// </summary>
     private static IEnumerable<(string RelativePath, string TeamPath)> MapAdapted(IReadOnlyList<WikiQueryItem> items, IReadOnlyList<TeamChange> changes, string contrib)
     {
@@ -734,10 +830,19 @@ public sealed class TeamShareService(
 
         for (var i = 0; i < left.Count; i++)
         {
-            found[left[i].RelativePath] = left.Count == added.Count ? added[i] : contrib;
+            found[left[i].RelativePath] = left.Count == added.Count ? added[i] : "";
         }
 
         return items.Where(i => found.ContainsKey(i.RelativePath)).Select(i => (i.RelativePath, found[i.RelativePath]));
+    }
+
+    /// <summary>push 직전 담긴 변경이 미리 본 변경과 같은가(상태·경로 집합).</summary>
+    private static bool SameChanges(IReadOnlyList<TeamChange> now, IReadOnlyList<TeamChange> previewed)
+    {
+        static string Key(TeamChange c) => c.Status + "\t" + Clean(c.Path);
+        var a = now.Select(Key).ToHashSet(StringComparer.Ordinal);
+        var b = previewed.Select(Key).ToHashSet(StringComparer.Ordinal);
+        return a.SetEquals(b);
     }
 
     // ---------- 머지 요청 ----------

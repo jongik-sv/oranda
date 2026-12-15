@@ -57,6 +57,17 @@ public sealed class TeamShareServiceTests : IDisposable
 
         public string? StartPoint { get; private set; }
 
+        /// <summary>origin 기본 브랜치의 <c>oranda-wiki.json</c>(worktree 에 놓인다). null 이면 사용자 체크아웃의 것을 그대로 쓴다.</summary>
+        public string? WorktreeConfig { get; set; }
+
+        /// <summary>파일 목록 밖의 변경(지움·고침 등).</summary>
+        public List<TeamChange> Extra { get; } = [];
+
+        /// <summary>true 면 ChangesAsync 가 조용히 실패한다(빈 목록).</summary>
+        public bool ChangesFail { get; set; }
+
+        public string Diff { get; set; } = "diff --git a b";
+
         public Task<TeamRepoInfo?> InspectAsync(string folder, CancellationToken ct) => Task.FromResult(Info);
 
         public Task<GitOutcome> FetchAsync(string r, CancellationToken ct)
@@ -71,6 +82,8 @@ public sealed class TeamShareServiceTests : IDisposable
         {
             Calls.Add("add:" + branch);
             Directory.CreateDirectory(path);
+            var config = WorktreeConfig ?? (File.Exists(Path.Combine(root, TeamWikiConfig.FileName)) ? File.ReadAllText(Path.Combine(root, TeamWikiConfig.FileName)) : null);
+            if (config is not null) File.WriteAllText(Path.Combine(path, TeamWikiConfig.FileName), config);
             WorktreePath = path;
             StartPoint = startPoint;
             Committed = false;
@@ -79,15 +92,17 @@ public sealed class TeamShareServiceTests : IDisposable
 
         public Task<IReadOnlyList<TeamChange>> ChangesAsync(string worktree, CancellationToken ct)
         {
-            if (Committed || !Directory.Exists(worktree)) return Task.FromResult<IReadOnlyList<TeamChange>>([]);
+            if (ChangesFail || Committed || !Directory.Exists(worktree)) return Task.FromResult<IReadOnlyList<TeamChange>>([]);
             IReadOnlyList<TeamChange> list = [.. Directory.EnumerateFiles(worktree, "*", SearchOption.AllDirectories)
                 .Select(f => Path.GetRelativePath(worktree, f).Replace('\\', '/'))
+                .Where(p => p != TeamWikiConfig.FileName) // 받은 기본 브랜치에 이미 있는 파일
                 .OrderBy(p => p, StringComparer.Ordinal)
-                .Select(p => new TeamChange("A", p))];
+                .Select(p => new TeamChange("A", p))
+                .Concat(Extra)];
             return Task.FromResult(list);
         }
 
-        public Task<string> DiffAsync(string worktree, CancellationToken ct) => Task.FromResult("diff --git a b");
+        public Task<string> DiffAsync(string worktree, CancellationToken ct) => Task.FromResult(Diff);
 
         public Task<GitOutcome> CommitAsync(string worktree, string message, string author, CancellationToken ct)
         {
@@ -107,6 +122,7 @@ public sealed class TeamShareServiceTests : IDisposable
 
         public Task<GitOutcome> RemoveWorktreeAsync(string r, string path, string branch, CancellationToken ct)
         {
+            ct.ThrowIfCancellationRequested();
             Calls.Add("remove:" + branch);
             if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
             return Task.FromResult(new GitOutcome(true, ""));
@@ -206,14 +222,14 @@ public sealed class TeamShareServiceTests : IDisposable
 
     private sealed record Rig(TeamShareService Service, FakeTeamGit Git, FakeProcess Process, FakeAgent Agent, FakeConsent Consent, FakeMarks Marks, SqlWikiArea Area);
 
-    private Rig Make(string? config = null, bool aiOn = true, bool consented = true, bool allowConsent = true)
+    private Rig Make(string? config = null, bool aiOn = true, bool consented = true, bool allowConsent = true, bool mask = false)
     {
         Directory.CreateDirectory(TeamFolder);
         if (config is not null) File.WriteAllText(Path.Combine(TeamFolder, TeamWikiConfig.FileName), config);
         var entries = consented
             ? new[] { new AiWikiEntry(Guid.NewGuid(), "팀 위키", TeamFolder, WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode, "hash") }
             : [new AiWikiEntry(Guid.NewGuid(), "팀 위키", TeamFolder, WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode, null)];
-        var ai = new AiSettings { Driver = aiOn ? AiDriverKind.ClaudeCode : AiDriverKind.None, Wiki = new AiWikiSettings { Entries = entries, TimeoutSeconds = 300 } };
+        var ai = new AiSettings { Driver = aiOn ? AiDriverKind.ClaudeCode : AiDriverKind.None, Wiki = new AiWikiSettings { Entries = entries, TimeoutSeconds = 300 }, MaskLiterals = mask };
         var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai } };
         var settings = new SettingsService(store);
         settings.LoadAsync().GetAwaiter().GetResult();
@@ -227,9 +243,9 @@ public sealed class TeamShareServiceTests : IDisposable
         return new Rig(service, git, process, agent, consent, marks, area);
     }
 
-    private static WikiQueryItem Query(SqlWikiArea area, string question = "지난달 공장별 반품 건수", string file = "monthly-returns.md", QueryStatus status = QueryStatus.Personal)
+    private static WikiQueryItem Query(SqlWikiArea area, string question = "지난달 공장별 반품 건수", string file = "monthly-returns.md", QueryStatus status = QueryStatus.Personal, string sql = "SELECT COUNT(*) FROM TB_RTN_HDR")
     {
-        var doc = new QueryDocument(question, "설명", "m26", ["TB_RTN_HDR"], [], [], "tester", new DateOnly(2026, 12, 15), "editor", "oracle", status, "SELECT COUNT(*) FROM TB_RTN_HDR");
+        var doc = new QueryDocument(question, "설명", "m26", ["TB_RTN_HDR"], [], [], "tester", new DateOnly(2026, 12, 15), "editor", "oracle", status, sql);
         var folder = Path.Combine(area.SqlFolder, "queries", "m26");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, file), QueryDocumentFormat.Write(doc), new UTF8Encoding(false));
@@ -731,6 +747,330 @@ public sealed class TeamShareServiceTests : IDisposable
 
         Assert.Equal(0, await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default));
         Assert.Empty(rig.Marks.Merged);
+    }
+
+    // ---------- 고침 1차 ----------
+
+    [Fact]
+    public async Task Ai_adapt_is_skipped_when_masking_finds_values()
+    {
+        var rig = Make(mask: true);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var item = Query(rig.Area, sql: "SELECT * FROM TB_RTN_HDR WHERE X = 'A01'");
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [item], "tester", Branch, default);
+
+        Assert.Empty(rig.Agent.Requests);
+        Assert.Empty(rig.Consent.Asked);
+        Assert.True(plan.CanPush, plan.Refusal);
+        Assert.Contains(plan.Checks, c => c.Level == "warn" && c.Message == TeamText.AiValuesLeft);
+        Assert.Equal([new TeamChange("A", "contrib/tester/monthly-returns.md")], plan.Changes);
+    }
+
+    [Fact]
+    public async Task Ai_adapt_with_masking_and_clean_sql_still_runs()
+    {
+        var rig = Make(mask: true);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        rig.Agent.Script = request =>
+        {
+            Directory.CreateDirectory(Path.Combine(request.Folder, "contrib", "tester"));
+            File.WriteAllText(Path.Combine(request.Folder, "contrib", "tester", "monthly-returns.md"), "x");
+            return [new AiFinal("ok", null, null)];
+        };
+
+        await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.Single(rig.Agent.Requests);
+    }
+
+    [Fact]
+    public async Task Ai_adapt_leaves_unmatched_queries_without_a_team_path()
+    {
+        var rig = Make();
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var a = Query(rig.Area, "가", "a.md");
+        var b = Query(rig.Area, "나", "b.md");
+        rig.Agent.Script = request =>
+        {
+            Directory.CreateDirectory(Path.Combine(request.Folder, "contrib", "tester"));
+            File.WriteAllText(Path.Combine(request.Folder, "contrib", "tester", "merged-doc.md"), "x");
+            return [new AiFinal("ok", null, null)];
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [a, b], "tester", Branch, default);
+
+        Assert.True(plan.CanPush, plan.Refusal);
+        Assert.Equal([("queries/m26/a.md", ""), ("queries/m26/b.md", "")], plan.Mapping);
+    }
+
+    [Fact]
+    public async Task Refresh_merged_never_marks_a_query_without_a_team_path()
+    {
+        var rig = Make();
+        Query(rig.Area, "나", "b.md", QueryStatus.Shared);
+        rig.Git.OnDefault.Add("contrib/tester");
+        rig.Git.OnDefault.Add("");
+
+        Assert.Equal(0, await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default));
+        Assert.Empty(rig.Marks.Merged);
+    }
+
+    [Fact]
+    public async Task Push_refuses_when_the_change_list_comes_back_empty_without_an_earlier_commit()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        rig.Git.ChangesFail = true;
+
+        var result = await rig.Service.PushAsync(plan, rig.Area, "tester", default);
+
+        Assert.False(result.Ok);
+        Assert.Equal(TeamText.NothingCommitted, result.Message);
+        Assert.DoesNotContain(rig.Git.Calls, c => c.StartsWith("push:", StringComparison.Ordinal) || c.StartsWith("commit:", StringComparison.Ordinal));
+        Assert.True(Directory.Exists(plan.WorktreePath));
+    }
+
+    [Fact]
+    public async Task Push_refuses_changes_outside_contrib_that_appeared_after_the_preview()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        File.WriteAllText(Path.Combine(plan.WorktreePath, "index.md"), "x");
+
+        var result = await rig.Service.PushAsync(plan, rig.Area, "tester", default);
+
+        Assert.False(result.Ok);
+        Assert.Equal(WikiTextF(TeamText.OutsideContrib, "index.md"), result.Message);
+        Assert.DoesNotContain(rig.Git.Calls, c => c.StartsWith("commit:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Push_refuses_contrib_changes_that_differ_from_the_preview()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        File.WriteAllText(Path.Combine(plan.WorktreePath, "contrib", "tester", "extra.md"), "x");
+
+        var result = await rig.Service.PushAsync(plan, rig.Area, "tester", default);
+
+        Assert.False(result.Ok);
+        Assert.Equal(TeamText.ChangedSincePreview, result.Message);
+        Assert.DoesNotContain(rig.Git.Calls, c => c.StartsWith("commit:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Prepare_refuses_when_the_preview_diff_is_empty()
+    {
+        var rig = Make(aiOn: false);
+        rig.Git.Diff = "";
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.False(plan.CanPush);
+        Assert.Equal(TeamText.NoPreview, plan.Refusal);
+        Assert.Contains("remove:" + Branch, rig.Git.Calls);
+        Assert.False(Directory.Exists(plan.WorktreePath));
+    }
+
+    [Fact]
+    public async Task Register_output_with_noise_before_the_json_is_read()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var item = Query(rig.Area);
+        rig.Process.Reply = start =>
+        {
+            var dir = Path.Combine(start.WorkingDirectory, "queries", "docs", "contrib", "tester");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "a.md"), "x");
+            return new ExternalProcessResult(0, "loading model...\n" + $$"""{"ok":true,"files":[{"source":{{Json(Abs(rig.Area, item))}},"target":"queries/docs/contrib/tester/a.md","checks":[]}]}""" + "\n", "");
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [item], "tester", Branch, default);
+
+        Assert.True(plan.CanPush, plan.Refusal);
+        Assert.Equal([("queries/m26/monthly-returns.md", "queries/docs/contrib/tester/a.md")], plan.Mapping);
+    }
+
+    [Fact]
+    public async Task Register_ok_false_with_exit_zero_is_an_error()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var item = Query(rig.Area);
+        rig.Process.Reply = _ =>
+        {
+            return new ExternalProcessResult(0, $$"""{"ok":false,"files":[{"source":{{Json(Abs(rig.Area, item))}},"target":"queries/docs/contrib/tester/a.md","checks":[]}]}""", "");
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [item], "tester", Branch, default);
+
+        Assert.False(plan.CanPush);
+        Assert.Single(plan.Checks, c => c.Level == "error");
+    }
+
+    [Fact]
+    public async Task Register_output_shown_in_checks_hides_credentials()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        rig.Process.Reply = _ => new ExternalProcessResult(1, "", "fatal: could not read https://kim:s3cret@gitlab.example.com/team/x.git\n");
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        var check = Assert.Single(plan.Checks);
+        Assert.DoesNotContain("s3cret", check.Message, StringComparison.Ordinal);
+        Assert.Contains("https://gitlab.example.com/team/x.git", check.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Register_warns_about_queries_missing_from_the_output_or_targets_outside_the_worktree()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var a = Query(rig.Area, "가", "a.md");
+        var b = Query(rig.Area, "나", "b.md");
+        rig.Process.Reply = start =>
+        {
+            Directory.CreateDirectory(Path.Combine(start.WorkingDirectory, "queries", "docs", "contrib", "tester"));
+            File.WriteAllText(Path.Combine(start.WorkingDirectory, "queries", "docs", "contrib", "tester", "a.md"), "x");
+            return new ExternalProcessResult(0, $$"""{"ok":true,"files":[{"source":{{Json(Abs(rig.Area, a))}},"target":"/elsewhere/a.md","checks":[]}]}""", "");
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [a, b], "tester", Branch, default);
+
+        Assert.Contains(plan.Checks, c => c.Level == "warn" && c.Source == "queries/m26/a.md" && c.Message.Contains("/elsewhere/a.md", StringComparison.Ordinal));
+        Assert.Contains(plan.Checks, c => c is { Level: "warn", Source: "queries/m26/b.md" } && c.Message == TeamText.RegisterMissingFile);
+        Assert.Empty(plan.Mapping);
+    }
+
+    [Fact]
+    public async Task Register_that_cannot_run_suggests_the_other_methods()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        rig.Process.Reply = _ => throw new ExternalProcessException("%1 is not a valid Win32 application");
+        var start = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        rig.Process.Reply = _ => new ExternalProcessResult(127, "", "sh: nl2sql/bin/py: not found\n");
+        var notFound = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.EndsWith(TeamText.RegisterOtherMethods, Assert.Single(start.Checks).Message, StringComparison.Ordinal);
+        Assert.EndsWith(TeamText.RegisterOtherMethods, Assert.Single(notFound.Checks).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Prepare_uses_the_team_config_of_the_fetched_default_branch()
+    {
+        var rig = Make(RegisterConfig);
+        rig.Git.WorktreeConfig = """{"contrib":{"folder":"team/{author}"},"register":{"command":["origin-register"]}}""";
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        rig.Process.Reply = start =>
+        {
+            Directory.CreateDirectory(Path.Combine(start.WorkingDirectory, "team", "tester"));
+            File.WriteAllText(Path.Combine(start.WorkingDirectory, "team", "tester", "a.md"), "x");
+            return new ExternalProcessResult(0, """{"ok":true,"files":[]}""", "");
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.Equal("origin-register", rig.Process.Starts.Single().FileName);
+        Assert.Equal("team/tester", plan.ContribFolder);
+        Assert.True(plan.CanPush, plan.Refusal);
+    }
+
+    [Fact]
+    public async Task Prepare_without_a_register_command_on_the_default_branch_is_an_error()
+    {
+        var rig = Make(RegisterConfig);
+        rig.Git.WorktreeConfig = """{"kind":"graphify"}""";
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.Empty(rig.Process.Starts);
+        Assert.False(plan.CanPush);
+        Assert.StartsWith(TeamText.RegisterNoCommand, Assert.Single(plan.Checks).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("D", false)]
+    [InlineData("M", false)]
+    [InlineData("D", true)]
+    [InlineData("M", true)]
+    public async Task Deleted_or_modified_files_outside_contrib_are_refused(string status, bool ai)
+    {
+        var rig = Make(aiOn: ai);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        rig.Agent.Script = request =>
+        {
+            Directory.CreateDirectory(Path.Combine(request.Folder, "contrib", "tester"));
+            File.WriteAllText(Path.Combine(request.Folder, "contrib", "tester", "monthly-returns.md"), "x");
+            return [new AiFinal("ok", null, null)];
+        };
+        rig.Git.Extra.Add(new TeamChange(status, "index.md"));
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.Equal(ai ? 1 : 0, rig.Agent.Requests.Count);
+        Assert.False(plan.CanPush);
+        Assert.Equal(WikiTextF(TeamText.OutsideContrib, "index.md"), plan.Refusal);
+        Assert.False(Directory.Exists(plan.WorktreePath));
+    }
+
+    [Fact]
+    public async Task Prepare_cancellation_removes_the_worktree()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        using var cts = new CancellationTokenSource();
+        string? worktree = null;
+        rig.Process.Reply = start =>
+        {
+            worktree = start.WorkingDirectory;
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, cts.Token));
+
+        Assert.NotNull(worktree);
+        Assert.False(Directory.Exists(worktree));
+        Assert.Equal("remove:" + Branch, rig.Git.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task Cancel_on_a_refused_plan_does_nothing()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var early = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area, status: QueryStatus.PendingReview)], "tester", Branch, default);
+        var late = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default); // 변경 없음 → 거부(이미 지움)
+        var before = rig.Git.Calls.Count;
+
+        await rig.Service.CancelAsync(early, default);
+        await rig.Service.CancelAsync(late, default);
+
+        Assert.False(late.CanPush);
+        Assert.Equal(before, rig.Git.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Cancel_removes_even_when_its_token_is_already_cancelled()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await rig.Service.CancelAsync(plan, cts.Token);
+
+        Assert.False(Directory.Exists(plan.WorktreePath));
     }
 
     // ---------- 글 ----------

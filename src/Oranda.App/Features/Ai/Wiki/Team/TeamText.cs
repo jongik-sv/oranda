@@ -34,4 +34,12 @@ public static class TeamText
     public const string FromOranda = "Oranda 에서 올림";
     public const string AfterMergeGraphify = "머지 뒤 graphify 재빌드가 필요합니다";
     public const string AfterMergeKarpathy = "머지 뒤 위키 넣기(ingest)가 필요합니다";
+    public const string RegisterOtherMethods = "「AI 로 맞추기」나 「그대로 복사」로 올릴 수 있습니다";
+    public const string RegisterMissingFile = "등록 명령 답에 이 쿼리가 없습니다";
+    public const string RegisterTargetOutside = "등록 명령이 준 대상 경로가 작업 폴더 밖이거나 비었습니다: {0}";
+    public const string RegisterNoCommand = "팀 위키 기본 브랜치의 설정에 등록 명령이 없습니다";
+    public const string AiValuesLeft = "값이 남은 쿼리가 있어 AI 맞춤 없이 그대로 복사했습니다";
+    public const string NoPreview = "미리 보기를 만들지 못했습니다";
+    public const string NothingCommitted = "올릴 변경을 찾지 못했습니다. 다시 미리 보세요";
+    public const string ChangedSincePreview = "미리 본 뒤 바뀐 파일이 달라졌습니다. 다시 미리 보세요";
 }
