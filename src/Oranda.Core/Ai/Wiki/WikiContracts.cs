@@ -1,4 +1,5 @@
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Wiki.Register;
 
 namespace Oranda.Core.Ai.Wiki;
 
@@ -205,6 +206,19 @@ public sealed record AiWikiSettings
 
     private readonly IReadOnlyDictionary<Guid, Guid> _byConnection = new Dictionary<Guid, Guid>();
 
+    /// <summary>쿼리를 모아 두는 업무(개인 SQL 위키). null 은 빈 목록, null 항목은 버린다.</summary>
+    public IReadOnlyList<SqlWikiArea> Areas { get => _areas; init => _areas = value is null ? [] : [.. value.Where(a => a is not null)]; }
+
+    private readonly IReadOnlyList<SqlWikiArea> _areas = [];
+
+    /// <summary>접속마다 고른 업무(접속 id → 업무 id).</summary>
+    public IReadOnlyDictionary<Guid, Guid> AreaByConnection { get => _areaByConnection; init => _areaByConnection = value is null ? new Dictionary<Guid, Guid>() : new Dictionary<Guid, Guid>(value); }
+
+    private readonly IReadOnlyDictionary<Guid, Guid> _areaByConnection = new Dictionary<Guid, Guid>();
+
+    /// <summary>마지막으로 고른 업무. 접속 칸이 없을 때의 기본.</summary>
+    public Guid? LastAreaId { get; init; }
+
     /// <summary>한 번 실행의 시간 제한(초).</summary>
     public int TimeoutSeconds { get; init; } = DefaultTimeoutSeconds;
 
@@ -246,6 +260,42 @@ public sealed record AiWikiSettings
         ByConnection = ByConnection.Where(p => p.Value != wikiId).ToDictionary(p => p.Key, p => p.Value),
     };
 
+    /// <summary>이 접속의 업무. 접속 칸이 있으면 그 업무, 없으면 <see cref="LastAreaId"/> 업무. 목록에 없으면 null.</summary>
+    public SqlWikiArea? AreaFor(Guid? connectionId)
+    {
+        Guid? areaId = connectionId is { } id && id != Guid.Empty && AreaByConnection.TryGetValue(id, out var mapped) ? mapped : LastAreaId;
+        return areaId is { } wanted ? Areas.FirstOrDefault(a => a.Id == wanted) : null;
+    }
+
+    /// <summary>업무 하나를 넣은 사본. 같은 id 는 바꾸고 없으면 붙인다.</summary>
+    public AiWikiSettings WithArea(SqlWikiArea area)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        var list = Areas.ToList();
+        var index = list.FindIndex(a => a.Id == area.Id);
+        if (index >= 0)
+        {
+            list[index] = area;
+        }
+        else
+        {
+            list.Add(area);
+        }
+
+        return this with { Areas = list };
+    }
+
+    /// <summary>이 접속(빈 값이 아니면)의 업무 칸을 적고, 언제나 마지막 업무를 바꾼 사본.</summary>
+    public AiWikiSettings WithAreaFor(Guid? connectionId, Guid areaId)
+    {
+        if (connectionId is { } id && id != Guid.Empty)
+        {
+            return this with { AreaByConnection = new Dictionary<Guid, Guid>(AreaByConnection) { [id] = areaId }, LastAreaId = areaId };
+        }
+
+        return this with { LastAreaId = areaId };
+    }
+
     private AiWikiEntry? Find(Guid? wikiId) => wikiId is { } id ? Entries.FirstOrDefault(e => e.Id == id) : null;
 
     public bool Equals(AiWikiSettings? other) =>
@@ -254,9 +304,13 @@ public sealed record AiWikiSettings
         && TimeoutSeconds == other.TimeoutSeconds
         && Entries.SequenceEqual(other.Entries)
         && ByConnection.Count == other.ByConnection.Count
-        && ByConnection.All(p => other.ByConnection.TryGetValue(p.Key, out var v) && v == p.Value);
+        && ByConnection.All(p => other.ByConnection.TryGetValue(p.Key, out var v) && v == p.Value)
+        && LastAreaId == other.LastAreaId
+        && Areas.SequenceEqual(other.Areas)
+        && AreaByConnection.Count == other.AreaByConnection.Count
+        && AreaByConnection.All(p => other.AreaByConnection.TryGetValue(p.Key, out var v) && v == p.Value);
 
-    public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count);
+    public override int GetHashCode() => HashCode.Combine(ActiveId, TimeoutSeconds, Entries.Count, Areas.Count);
 }
 
 /// <summary>
