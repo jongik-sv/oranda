@@ -26,6 +26,9 @@ public enum WikiMenuAction
 
     /// <summary>시간 제한…(위키 시간 제한 창, 모든 위키에 같이 적용. 사용자 제보 2026-12-11).</summary>
     Timeout,
+
+    /// <summary>위키 점검(접속의 기본 업무 SQL 위키를 읽기만 하며 점검해 대화에 보고한다).</summary>
+    Lint,
 }
 
 /// <summary>위키 칩 메뉴의 한 줄. 화면은 이 목록을 메뉴 항목으로 옮기기만 한다.</summary>
@@ -35,7 +38,8 @@ public enum WikiMenuAction
 /// <param name="IsChecked">지금 켜진 줄(체크 표시).</param>
 /// <param name="Tip">툴팁(위키 폴더 경로). 없으면 null.</param>
 /// <param name="Hint">이름 옆에 작게 보일 방식(「① 스킬 /sql」 등). 같은 폴더를 쓰는 위키가 둘 이상일 때만, 아니면 null.</param>
-public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null, string? Hint = null)
+/// <param name="IsEnabled">누를 수 있다. 거짓이면 화면이 흐리게 보인다(위키 점검: 기본 업무의 SQL 위키가 없을 때).</param>
+public sealed record WikiMenuChoice(WikiMenuAction Action, string Header, Guid? Id = null, bool IsChecked = false, string? Tip = null, string? Hint = null, bool IsEnabled = true)
 {
     public bool IsCheckable => Action is WikiMenuAction.Select or WikiMenuAction.None;
 }

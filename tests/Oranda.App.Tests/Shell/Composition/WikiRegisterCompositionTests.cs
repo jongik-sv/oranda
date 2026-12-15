@@ -1,3 +1,4 @@
+using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Shell.Composition;
 using Oranda.Core.Ai.Wiki;
@@ -32,5 +33,19 @@ public class WikiRegisterCompositionTests
         Assert.Equal("LocalGit", service.Wiring.Git.GetType().Name);
         Assert.IsAssignableFrom<IWikiAgentRunner>(service.Wiring.Runner);
         Assert.Same(container.GetService<ILocalGit>(), service.Wiring.Git);
+    }
+
+    [Fact]
+    public void Real_container_wires_the_wiki_lint_flow()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "oranda-wikilint-" + Guid.NewGuid().ToString("N"));
+        using var container = AppComposition.Create(new AppCompositionOptions { DataDirectory = dir });
+
+        var flow = container.GetService<WikiLintFlow>();
+        Assert.NotNull(flow);
+        var wiring = flow.Wiring;
+        Assert.True(wiring.Runner, "위키 실행기");
+        Assert.True(wiring.Connections, "접속 저장소");
+        Assert.True(wiring.Consent, "위키 사용 확인");
     }
 }

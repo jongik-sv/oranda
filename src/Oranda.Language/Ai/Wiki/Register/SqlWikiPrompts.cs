@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
 
 namespace Oranda.Language.Ai.Wiki.Register;
 
@@ -33,6 +35,13 @@ public static class SqlWikiPrompts
     /// <summary>넣기: <c>/sql-ingest</c> 스킬을 부른다. 경로는 공백에 나뉘지 않게 하나씩 큰따옴표로 감싼다.</summary>
     public static string Ingest(IReadOnlyList<string> queryRelativePaths) =>
         "/sql-ingest " + string.Join(' ', queryRelativePaths.Select(p => "\"" + p + "\"")) + "\n끝나면 한 줄로 무엇을 고쳤는지 답하라.";
+
+    /// <summary>
+    /// 위키 점검: ① 스킬 방식이면 <c>/sql-lint</c> 스킬을 부르고, ② index.md 방식이면 스킬이 없으므로 <c>sql-lint.SKILL.md</c> 틀(<see cref="SqlWikiScaffold.ReadTemplate"/>)을 그대로 지시로 넣는다.
+    /// 둘 다 보고만 하고 파일은 고치지 않는다(실행도 읽기 전용 도구로 돈다).
+    /// </summary>
+    public static string Lint(WikiMode mode) =>
+        mode == WikiMode.Skill ? "/sql-lint 위키를 점검하고 보고만 한다. 파일은 고치지 않는다." : SqlWikiScaffold.ReadTemplate("sql-lint.SKILL.md");
 
     /// <summary>채우기: 질문·설명·모듈·개념을 JSON 으로 답하게 한다.</summary>
     public static string Fill(SqlFillInput input)

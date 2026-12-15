@@ -5,7 +5,7 @@ using Oranda.Core.Ai.Wiki;
 namespace Oranda.App.Features.Ai.Chat;
 
 /// <summary>
-/// 입력칸의 위키 칩(설계 2026-12-10-llm-wiki-connection §4): 켜진 위키 이름 또는 「위키 ▾」, 누르면 메뉴(등록한 위키 · 위키 없이 · 위키 붙이기… · 방식 바꾸기 · 이름 바꾸기 · 지우기 · 시간 제한).
+/// 입력칸의 위키 칩(설계 2026-12-10-llm-wiki-connection §4): 켜진 위키 이름 또는 「위키 ▾」, 누르면 메뉴(등록한 위키 · 위키 없이 · 위키 붙이기… · 방식 바꾸기 · 이름 바꾸기 · 지우기 · 위키 점검 · 시간 제한).
 /// 위키는 접속마다 고른다(<see cref="AiWikiSettings.ByConnection"/>): 칩은 지금 보이는 접속(<see cref="ConnectionIdProvider"/>)의 위키를 보이고 바꾼다.
 /// 위키 상태는 <see cref="SettingsProvider"/> 의 <c>ai.wiki</c> 를 읽고, 바꾸는 일은 <see cref="Wiki"/>(<see cref="WikiAttachFlow"/>)가 설정에 저장한다.
 /// 위키 실행은 시스템 CLI 의 Claude Code 에서만 되므로 다른 대상이면 칩을 끄고 까닭을 툴팁에 보인다.
@@ -25,6 +25,9 @@ public sealed partial class AiChatViewModel
             RefreshWiki();
         }
     }
+
+    /// <summary>위키 점검 흐름. 대화 창이 앱에 붙을 때 화면이 앱 서비스에서 꺼내 넣는다(시험은 직접 넣는다). 없으면 메뉴에 「위키 점검」 이 없다.</summary>
+    public WikiLintFlow? WikiLint { get; set; }
 
     /// <summary>
     /// 지금 보이는 세션의 접속 id(일반 대화가 쓰는 접속과 같다). 접속이 없거나 모르면 null. 위키는 접속마다 고른다.
@@ -86,6 +89,7 @@ public sealed partial class AiChatViewModel
     /// 방식 바꾸기…는 방식 고르기 창을 다시 여는 것이라 늘 보인다(메뉴를 열 때 폴더를 살피지 않는다; 쓸 수 없는 방식은 창에서 꺼져 보인다).
     /// 같은 폴더를 쓰는 위키가 둘 이상이면 그 줄들에 방식을 작게 덧붙인다(<see cref="WikiMenuChoice.Hint"/>, 설계 결정 16).
     /// 맨 끝에 구분선과 「시간 제한: N분…」(모든 위키에 같이 적용, 사용자 제보 2026-12-11)이 늘 있다.
+    /// 위키 점검 흐름(<see cref="WikiLint"/>)이 있으면 그 사이(구분선 뒤, 시간 제한 앞)에 「위키 점검」 이 있고, 이 접속의 기본 업무 SQL 위키를 점검할 수 있을 때만 켜진다.
     /// </summary>
     public IReadOnlyList<WikiMenuChoice> BuildWikiMenu()
     {
@@ -110,6 +114,11 @@ public sealed partial class AiChatViewModel
         }
 
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
+        if (WikiLint is { } lint)
+        {
+            items.Add(new WikiMenuChoice(WikiMenuAction.Lint, WikiText.L(WikiText.MenuLint), Tip: WikiText.L(WikiText.LintTip), IsEnabled: lint.CanRun(wiki, ConnectionIdProvider())));
+        }
+
         items.Add(new WikiMenuChoice(WikiMenuAction.Timeout, WikiText.F(WikiText.MenuTimeout, WikiText.Timeout(wiki.TimeoutSeconds)), Tip: WikiText.L(WikiText.TimeoutHint)));
         return items;
     }
@@ -124,6 +133,16 @@ public sealed partial class AiChatViewModel
         }
 
         var connection = ConnectionIdProvider();
+        if (choice.Action == WikiMenuAction.Lint)
+        {
+            if (WikiLint is { } lint)
+            {
+                await RunLintAsync(lint, connection).ConfigureAwait(true);
+            }
+
+            return;
+        }
+
         await RunWikiAsync(async ct =>
         {
             switch (choice.Action)
@@ -209,6 +228,44 @@ public sealed partial class AiChatViewModel
         AddAssistantText(WikiText.F(WikiText.TimeoutRaised, WikiText.Timeout(seconds)));
         SubmitFollowUp(followUp);
         return true;
+    }
+
+    /// <summary>
+    /// 「위키 점검」: 사용자 줄 「위키 점검」 을 넣고 위키 질문과 같은 실행 중 표시로 점검을 돌린 뒤, 보고(또는 돌지 않은·실패한 까닭)를 AI 줄로 붙인다.
+    /// 점검 세션은 대화의 이어 말하기(<see cref="ResumeId"/>)를 바꾸지 않는다. 「멈춤」 은 점검을 멈춘다.
+    /// </summary>
+    private async Task RunLintAsync(WikiLintFlow lint, Guid? connection)
+    {
+        _wikiBusy = true;
+        OnPropertyChanged(nameof(WikiChipEnabled));
+        BeginTurn(WikiText.L(WikiText.MenuLint));
+        using var stop = new CancellationTokenSource();
+        void OnStop(object? sender, EventArgs e) => stop.Cancel();
+        StopRequested += OnStop;
+        try
+        {
+            var result = await lint.RunAsync(connection, stop.Token).ConfigureAwait(true);
+            _turnFailed = !result.Ran || result.Failed;
+            AddAssistantText(result.Text);
+        }
+        catch (OperationCanceledException)
+        {
+            _turnStopped = true;
+        }
+#pragma warning disable CA1031 // 메뉴 처리는 예외를 밖으로 내지 않고 대화에 알린다.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            _turnFailed = true;
+            AddAssistantText(WikiText.F(WikiText.LintFailed, ex.Message));
+        }
+        finally
+        {
+            StopRequested -= OnStop;
+            EndTurn();
+            _wikiBusy = false;
+            RefreshWiki();
+        }
     }
 
     private void ShowAttachResult(WikiAttachResult result)

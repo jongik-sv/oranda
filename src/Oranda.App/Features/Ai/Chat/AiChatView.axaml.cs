@@ -149,6 +149,7 @@ public partial class AiChatView : UserControl
         {
             Oranda.App.Features.Ai.Tuning.AiTuningLauncher.For(services).EnsureChat(vm);
             vm.Wiki ??= ResolveWiki(services);
+            vm.WikiLint ??= ResolveWikiLint(services);
             ConnectWikiConnection(vm, services);
         }
     }
@@ -219,6 +220,20 @@ public partial class AiChatView : UserControl
         }
     }
 
+    /// <summary>위키 점검 흐름을 앱 서비스에서 꺼낸다. 없으면 null(메뉴에 「위키 점검」 이 없다).</summary>
+    private static WikiLintFlow? ResolveWikiLint(IServiceProvider services)
+    {
+        try
+        {
+            return services.GetService(typeof(WikiLintFlow)) as WikiLintFlow;
+        }
+        catch (InvalidOperationException ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("위키 점검을 만들지 못했습니다: {0}", ex.Message);
+            return null;
+        }
+    }
+
     /// <summary>위키 칩 메뉴를 연다: 모델이 만든 줄을 메뉴 항목으로 옮긴다.</summary>
     private void OpenWikiMenu()
     {
@@ -241,6 +256,7 @@ public partial class AiChatView : UserControl
                 Header = WikiMenuHeader(choice),
                 ToggleType = choice.IsCheckable ? MenuItemToggleType.CheckBox : MenuItemToggleType.None,
                 IsChecked = choice.IsChecked,
+                IsEnabled = choice.IsEnabled,
             };
             if (choice.Tip is { } tip)
             {

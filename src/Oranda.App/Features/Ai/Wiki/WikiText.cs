@@ -64,6 +64,20 @@ public static class WikiText
     /// <summary>다시 보내려 했지만 실행 중이다.</summary>
     public const string RetryBusy = "실행 중이라 다시 보내지 않았습니다. 끝난 뒤 다시 누르세요.";
 
+    // ---- 위키 점검(설계 2c Task 5: 기본 업무 SQL 위키를 읽기만 하며 sql-lint 로 점검해 대화에 보고) ----
+
+    /// <summary>칩 메뉴 줄이자 대화의 사용자 줄.</summary>
+    public const string MenuLint = "위키 점검";
+    public const string LintTip = "이 접속의 기본 업무 SQL 위키를 읽기만 하며 점검해 대화에 보고합니다. 파일은 고치지 않습니다.";
+    public const string LintNoArea = "이 접속의 기본 업무가 없어 위키 점검을 하지 않았습니다. 「위키에 등록…」 으로 업무를 먼저 정하세요.";
+    public const string LintNoFolder = "기본 업무의 SQL 위키 폴더를 찾을 수 없어 위키 점검을 하지 않았습니다: {0}";
+    public const string LintNoEntry = "기본 업무의 SQL 위키가 위키 목록에 없어 위키 점검을 하지 않았습니다. 「위키 붙이기…」 로 그 폴더를 붙이세요.";
+    public const string LintAccessOff = "AI 허용이 꺼진 접속이라 위키 점검을 하지 않았습니다.";
+    public const string LintConsentRefused = "위키 사용 확인을 받지 못해 위키 점검을 하지 않았습니다.";
+    public const string LintNoRunner = "이 빌드에는 위키 실행기가 없어 위키 점검을 하지 않았습니다.";
+    public const string LintFailed = "위키 점검이 실패했습니다: {0}";
+    public const string LintEmpty = "위키 점검이 보고 없이 끝났습니다.";
+
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;

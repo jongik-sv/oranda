@@ -193,7 +193,7 @@ public sealed class WikiRegisterFlow
         var makeDefault = result.MakeDefaultForConnection && source.ConnectionId is { } cid && cid != Guid.Empty;
         await UpdateWikiAsync(w => makeDefault ? w.WithAreaFor(source.ConnectionId, chosenId) : w with { LastAreaId = chosenId }, ct).ConfigureAwait(true);
 
-        if (AccessOff(profile))
+        if (WikiAiGate.AccessOff(profile))
         {
             Notify(editor, WikiText.L(RegisterText.AccessOffSkip), failure: false); // 이 접속의 쿼리는 AI 에 보이지 않는다: 넣기를 하지 않는다
             return;
@@ -329,7 +329,7 @@ public sealed class WikiRegisterFlow
 
         public async Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct)
         {
-            if (AccessOff(profile))
+            if (WikiAiGate.AccessOff(profile))
             {
                 return new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.AccessOffSkip)); // 이 접속의 쿼리는 AI 에 보이지 않는다
             }
@@ -402,7 +402,7 @@ public sealed class WikiRegisterFlow
     private bool AiOn => WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null;
 
     /// <summary>이 접속의 등록이 AI(채우기·넣기)를 쓴다: AI 를 쓸 수 있고 접속의 AI 허용이 「끔」 이 아니다. 이때만 위키 사용 확인을 받는다.</summary>
-    private bool NeedsAi(ConnectionProfile? profile) => AiOn && !AccessOff(profile);
+    private bool NeedsAi(ConnectionProfile? profile) => AiOn && !WikiAiGate.AccessOff(profile);
 
     /// <summary>
     /// 값을 가리는 대화다(일반 대화·위키와 같은 판단): 알고 있는 접속이면 <see cref="AiAccessPolicy.MaskLiterals"/>, 접속이 없으면 가림 설정,
@@ -430,39 +430,8 @@ public sealed class WikiRegisterFlow
         return entry is not null && await _consent.EnsureConsentAsync(entry, ct).ConfigureAwait(true);
     }
 
-    /// <summary>알고 있는 접속의 AI 허용 수준이 「끔」 이다: 채우기·넣기를 하지 않는다. 접속이 없거나 알 수 없으면 거짓(가림으로 다룬다).</summary>
-    private static bool AccessOff(ConnectionProfile? profile) => profile is not null && AiAccessPolicy.Effective(profile) == AiAccessLevel.Off;
-
-    /// <summary>접속 프로필. 접속이 없으면 (null, 참). 저장소에 없거나 읽지 못하면 (null, 거짓) — 알 수 없는 접속(가리는 쪽·운영처럼).</summary>
-    private async Task<(ConnectionProfile? Profile, bool Known)> ProfileAsync(Guid? id, CancellationToken ct)
-    {
-        if (id is not { } connectionId)
-        {
-            return (null, true);
-        }
-
-        if (_connections is null)
-        {
-            return (null, false);
-        }
-
-        try
-        {
-            var document = await _connections.LoadAsync(ct).ConfigureAwait(true);
-            var profile = document.Value.Profiles.FirstOrDefault(p => p.Id == connectionId);
-            return (profile, profile is not null);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-#pragma warning disable CA1031 // 저장소를 못 읽으면 접속을 알 수 없는 쪽(가림·모든 값 체크)으로 이어 간다.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            return (null, false);
-        }
-    }
+    /// <summary>접속 프로필(<see cref="WikiAiGate.ProfileAsync"/>).</summary>
+    private Task<(ConnectionProfile? Profile, bool Known)> ProfileAsync(Guid? id, CancellationToken ct) => WikiAiGate.ProfileAsync(_connections, id, ct);
 
     /// <summary>등록 창의 「업무 추가…」: 준비 창을 띄우고 고른 업무를 설정에 저장한다.</summary>
     private async Task<SqlWikiArea?> AddAreaAsync(WikiRegisterSource source, CancellationToken ct)
@@ -512,7 +481,7 @@ public sealed class WikiRegisterFlow
 
     /// <summary>AI 채우기를 할 수 있다: 실행기가 있고, AI 를 쓸 수 있고(<see cref="WikiAttachFlow.BlockedReason"/>), 접속의 AI 허용이 「끔」 이 아니다.</summary>
     private bool CanFill(ConnectionProfile? profile) =>
-        _runner is not null && WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null && !AccessOff(profile);
+        _runner is not null && WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null && !WikiAiGate.AccessOff(profile);
 
     /// <summary>
     /// AI 채우기 한 번(한 건 등록·여러 건 자동 등록이 같이 쓴다). 업무 SQL 위키 폴더(<see cref="SqlWikiArea.SqlFolder"/>)에서 ② index.md 방식·읽기 전용 도구로 돌리고,
