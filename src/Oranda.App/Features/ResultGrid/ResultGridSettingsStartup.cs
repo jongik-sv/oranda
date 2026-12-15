@@ -25,6 +25,11 @@ public sealed class ResultGridSettingsStartup(SettingsService settings, IService
         ResultGridModel.CacheOptionsProvider = () => new ResultPageCacheOptions { MaxMemoryBytes = Math.Max(1, settings.Current.Grid.MemoryLimitMb) * 1024L * 1024 };
         SqlResultPaneViewModel.ColumnFilterDefaultProvider = () => settings.Current.Grid.ColumnFilterEnabled;
         SqlResultPaneViewModel.ColumnFilterDefaultSaver = on => settings.UpdateAsync(s => s with { Grid = s.Grid with { ColumnFilterEnabled = on } });
+        SqlResultPaneViewModel.CodeLookupDefaultProvider = production => production ? settings.Current.Grid.CodeLookupOnProduction : settings.Current.Grid.CodeLookupEnabled;
+        SqlResultPaneViewModel.CodeLookupDefaultSaver = (production, on) => settings.UpdateAsync(s => s with
+        {
+            Grid = production ? s.Grid with { CodeLookupOnProduction = on } : s.Grid with { CodeLookupEnabled = on },
+        });
         Oranda.App.Shell.ShellText.TitleOverride ??= GridRowTitles.For; // 행 명령 이름에 고른 행 수(TSK-11-01)
         if (services is not null)
         {

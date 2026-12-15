@@ -247,6 +247,7 @@ public static class ExecutionCommands
         ResultGrid.ResultGridCommands.Filter ??= (request, ct) => FilterRunner(container).RunAsync(request, ct);
         ResultGrid.ResultGridCommands.CountFiltered ??= (request, ct) => FilterRunner(container).CountAsync(request, ct);
         ResultGrid.ResultGridCommands.OpenRelatedRows ??= (request, ct) => RelatedRowsRunner.Create(container).OpenAsync(request, ct); // 외래키 따라가기(GRID-11)
+        ResultGrid.ResultGridCommands.CodeNames ??= CodeLookupRunner.Create(container); // 코드 값 풀이(idea §2.4): 읽은 이름을 앱이 켜져 있는 동안 기억한다
         ResultGrid.ResultGridCommands.RunFetch ??= (fetch, ct) => Resolve(container).FetchAsync(fetch, ct); // 「모두 가져오기」도 취소 명령이 끊는다
         ObjectDetail.ObjectDetailCommands.DataRunner ??= session => DataRunner(container, session);
 

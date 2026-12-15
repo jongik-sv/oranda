@@ -190,6 +190,11 @@ public sealed partial class ResultGridModel
         {
             RaiseChanged();
         }
+
+        if (page.RowCount > 0 && !_disposed)
+        {
+            PageArrived?.Invoke(this, page); // 코드 값 풀이가 받은 행의 키를 모은다(구독자가 없으면 비용 없음)
+        }
     }
 
     // ---- 셀 읽기 ----

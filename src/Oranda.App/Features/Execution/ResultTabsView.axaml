@@ -77,11 +77,15 @@
         </DataTemplate>
       </TabControl.ContentTemplate>
     </TabControl>
-    <!-- 탭 줄 오른쪽 단추 셋. 왼쪽부터 결과 편집 모드(oranda.exec.runForEdit 와 같은 다시 실행)·열 필터 켜기/끄기(oranda.grid.toggleColumnFilter)·
-         Excel 내보내기(oranda.grid.exportExcel). 결과 그리드가 없는 탭이면 꺼진다. 켜짐 표시는 코드 숨김이 선택한 결과 탭의 상태에 맞춘다. -->
+    <!-- 탭 줄 오른쪽 단추 넷. 왼쪽부터 결과 편집 모드(oranda.exec.runForEdit 와 같은 다시 실행)·코드 값 풀이(외래키 열 옆 부모 이름, idea §2.4)·
+         열 필터 켜기/끄기(oranda.grid.toggleColumnFilter)·Excel 내보내기(oranda.grid.exportExcel). 결과 그리드가 없는 탭이면 꺼진다.
+         켜짐 표시는 코드 숨김이 선택한 결과 탭의 상태에 맞춘다. -->
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,4,0">
       <ToggleButton x:Name="EditModeButton" Classes="toolbar" Focusable="False" Content="결과 편집 모드"
                     icons:ButtonIcon.Key="tableEdit" icons:ButtonIcon.IconOnly="True" />
+      <ToggleButton x:Name="CodeLookupButton" Classes="toolbar" Focusable="False" Content="코드 값 풀이"
+                    ToolTip.Tip="코드 값 풀이: 외래키 열 옆에 부모 테이블의 이름을 흐리게 보입니다 (복사·내보내기에는 들어가지 않음, 운영 접속은 따로 기억)"
+                    icons:ButtonIcon.Key="key" icons:ButtonIcon.IconOnly="True" />
       <ToggleButton x:Name="ColumnFilterButton" Classes="toolbar" Focusable="False" Content="열 필터"
                     icons:ButtonIcon.Key="filter" icons:ButtonIcon.IconOnly="True" />
       <Button x:Name="ExcelButton" Classes="toolbar" Focusable="False" Tag="oranda.grid.exportExcel" Content="Excel 로 내보내기"

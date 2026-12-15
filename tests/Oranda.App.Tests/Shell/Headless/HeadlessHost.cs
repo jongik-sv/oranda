@@ -198,6 +198,8 @@ internal sealed record StartupStatics(
     Func<Oranda.Core.Grid.ResultPageCacheOptions>? CacheOptionsProvider,
     Func<bool>? ColumnFilterDefaultProvider,
     Func<bool, Task>? ColumnFilterDefaultSaver,
+    Func<bool, bool>? CodeLookupDefaultProvider,
+    Func<bool, bool, Task>? CodeLookupDefaultSaver,
     Func<string, Oranda.App.Shell.IShellText, string?>? TitleOverride)
 {
     public static StartupStatics Capture() => new(
@@ -209,6 +211,8 @@ internal sealed record StartupStatics(
         Oranda.App.Features.ResultGrid.ResultGridModel.CacheOptionsProvider,
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.ColumnFilterDefaultProvider,
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.ColumnFilterDefaultSaver,
+        Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultProvider,
+        Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultSaver,
         Oranda.App.Shell.ShellText.TitleOverride);
 
     public void Restore()
@@ -221,6 +225,8 @@ internal sealed record StartupStatics(
         Oranda.App.Features.ResultGrid.ResultGridModel.CacheOptionsProvider = CacheOptionsProvider;
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.ColumnFilterDefaultProvider = ColumnFilterDefaultProvider;
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.ColumnFilterDefaultSaver = ColumnFilterDefaultSaver;
+        Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultProvider = CodeLookupDefaultProvider;
+        Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultSaver = CodeLookupDefaultSaver;
         Oranda.App.Shell.ShellText.TitleOverride = TitleOverride;
     }
 }

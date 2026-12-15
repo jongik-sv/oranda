@@ -114,6 +114,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _flashbackTrackEnabled;
 
+    /// <summary>코드 값 풀이(외래키 열 옆에 부모 이름, idea §2.4): 운영이 아닌 접속의 새 결과가 켠 채로 시작한다.</summary>
+    [ObservableProperty]
+    private bool _codeLookupEnabled;
+
+    /// <summary>코드 값 풀이: 운영 접속의 새 결과도 켠 채로 시작한다(기본 끔).</summary>
+    [ObservableProperty]
+    private bool _codeLookupOnProduction;
+
     /// <summary>변경 추적 기간이 「최근 N일」이면 true, 「가능한 전체 기간」이면 false.</summary>
     [NotifyPropertyChangedFor(nameof(FlashbackTrackAll))]
     [ObservableProperty]
@@ -326,6 +334,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _flashbackTrackEnabled = s.Grid.FlashbackTrackEnabled;
         _flashbackTrackRecent = s.Grid.FlashbackTrackRange != FlashbackTrackRange.All;
         _flashbackTrackDays = (decimal)s.Grid.FlashbackTrackDays;
+        _codeLookupEnabled = s.Grid.CodeLookupEnabled;
+        _codeLookupOnProduction = s.Grid.CodeLookupOnProduction;
         _gridFontFamily = string.IsNullOrWhiteSpace(s.Grid.FontFamily) ? FontChoices[0] : s.Grid.FontFamily;
         _gridFontSize = (decimal)s.Grid.FontSize;
         _historyEnabled = s.History.Enabled;
@@ -687,6 +697,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
                     FlashbackTrackEnabled = FlashbackTrackEnabled,
                     FlashbackTrackRange = FlashbackTrackRecent ? FlashbackTrackRange.RecentDays : FlashbackTrackRange.All,
                     FlashbackTrackDays = (double)Math.Clamp(FlashbackTrackDays, (decimal)GridSettings.MinFlashbackTrackDays, (decimal)GridSettings.MaxFlashbackTrackDays),
+                    CodeLookupEnabled = CodeLookupEnabled,
+                    CodeLookupOnProduction = CodeLookupOnProduction,
                     FontFamily = gridFamily,
                     FontSize = Math.Clamp((double)GridFontSize, SettingsService.MinEditorFontSize, SettingsService.MaxEditorFontSize),
                 },

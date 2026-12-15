@@ -236,6 +236,7 @@ public sealed partial class ResultGridControl
         var overHeader = p.Y < HeaderHeight && !_model.IsTextMode && p.X >= RowHeaderWidth;
         var (hitCol, hitEdge) = overHeader ? HitColumn(p.X) : (-1, double.MaxValue);
         SetHoverHeader(hitCol);
+        SetCodeNameTip(p, overHeader, hitCol);
         Cursor = overHeader && hitEdge <= ResizeGrip
             ? new Cursor(StandardCursorType.SizeWestEast)
             : new Cursor(StandardCursorType.Arrow);
@@ -245,6 +246,47 @@ public sealed partial class ResultGridControl
     {
         base.OnPointerExited(e);
         SetHoverHeader(-1);
+        ShowCodeNameTip(null);
+    }
+
+    private string? _codeNameTip;
+
+    /// <summary>
+    /// 코드 값 풀이 풍선 도움말: 풀이하는 열의 머리글이나 풀이한 칸 위면 출처(<c>코드 값 풀이: DEPT.DNAME</c>), 풀이하지 못한 열의 머리글이면 그 까닭.
+    /// 풀이가 없는 결과는 아무것도 하지 않는다.
+    /// </summary>
+    private void SetCodeNameTip(Point p, bool overHeader, int headerCol)
+    {
+        if (_model is not { CodeNames: not null } m)
+        {
+            ShowCodeNameTip(null);
+            return;
+        }
+
+        string? tip = null;
+        if (overHeader)
+        {
+            tip = headerCol >= 0 && headerCol < m.VisibleColumns.Count ? m.CodeNameTip(m.VisibleColumns[headerCol]) : null;
+        }
+        else if (!m.IsTextMode && p.Y >= HeaderHeight && p.X >= RowHeaderWidth && HitCell(p) is var (row, col)
+                 && col >= 0 && col < m.VisibleColumns.Count && row >= 0 && row < m.RowCount
+                 && m.TryGetCodeName(row, m.VisibleColumns[col], out _))
+        {
+            tip = m.CodeNameTip(m.VisibleColumns[col]);
+        }
+
+        ShowCodeNameTip(tip);
+    }
+
+    private void ShowCodeNameTip(string? tip)
+    {
+        if (string.Equals(_codeNameTip, tip, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _codeNameTip = tip;
+        ToolTip.SetTip(this, tip);
     }
 
     /// <summary>마우스가 올라간 머리글 열을 바꾸고, 바뀌었으면 ▾ 를 보이거나 감추려고 다시 그린다.</summary>

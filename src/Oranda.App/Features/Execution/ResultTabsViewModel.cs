@@ -312,14 +312,17 @@ public sealed partial class ResultTabsViewModel : ViewModelBase
 
     /// <summary>질의 결과 탭을 더한다. 결과 집합의 수명은 탭(결과 영역)이 가진다.</summary>
     /// <param name="elapsed">문장의 실행 시간. 주면 탭 머리에 보인다(<see cref="ResultTabItem.Header"/>).</param>
+    /// <param name="session">결과를 만든 세션. 주면 편집기 결과 탭이 그 세션으로 코드 값 풀이를 한다(활성 탭이 바뀌어도 다른 DB 를 읽지 않게).</param>
     public ResultTabItem AddQuery(IResultSet result, string title, SqlStatement? statement, GridDisplayOptions? display = null, bool closable = false,
-                                  IReadOnlyDictionary<string, BindValue>? runBinds = null, TimeSpan? elapsed = null)
+                                  IReadOnlyDictionary<string, BindValue>? runBinds = null, TimeSpan? elapsed = null,
+                                  Oranda.Core.Sessions.ISession? session = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         var pane = new SqlResultPaneViewModel { Statement = statement, RunBinds = runBinds };
         if (IsEditorResults)
         {
             pane.UseColumnFilterDefault(); // 편집기 결과 탭만 마지막으로 고른 열 필터 상태로 시작한다
+            pane.UseCodeLookup(session, ResultGridCommands.CodeNames); // 코드 값 풀이(운영 접속은 따로 기억, 기본 꺼짐)
             pane.EditorInserter = InsertIntoEditor; // 편집기 결과 탭만 머리글·값 더블클릭으로 편집기에 글을 넣는다
             pane.ConfirmDiscardEdits = ConfirmDiscardEditsAsync;
         }
@@ -342,7 +345,7 @@ public sealed partial class ResultTabsViewModel : ViewModelBase
     public ResultTabItem AddRelated(RelatedRowsResult related, SqlResultPaneViewModel? source = null)
     {
         ArgumentNullException.ThrowIfNull(related);
-        var tab = AddQuery(related.Result, related.Title, related.Statement, source?.Model?.Display, closable: true);
+        var tab = AddQuery(related.Result, related.Title, related.Statement, source?.Model?.Display, closable: true, session: source?.CodeLookupSession);
         tab.Pane!.UseStatementBinds(related.Binds);
         return tab;
     }

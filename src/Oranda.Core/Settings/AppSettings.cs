@@ -566,6 +566,15 @@ public sealed record GridSettings
     public bool ColumnFilterEnabled { get; init; } = true;
 
     /// <summary>
+    /// 편집기 결과 탭의 코드 값 풀이(idea §2.4): 외래키 열 옆에 부모 테이블의 이름 열을 흐리게 덧붙인다(<c>10 (영업부)</c>, 결과 탭 줄의 「코드 값 풀이」 단추).
+    /// 운영이 아닌 접속의 마지막으로 고른 상태. 운영 접속은 <see cref="CodeLookupOnProduction"/>. 새 키라 스키마 버전은 그대로, 키가 없는 옛 파일 = 기본값.
+    /// </summary>
+    public bool CodeLookupEnabled { get; init; } = true;
+
+    /// <summary>운영 접속(환경 라벨 Production) 결과에서의 코드 값 풀이. 기본 끔 — 운영 DB 에 앱이 대신 보내는 질의를 늘리지 않는다.</summary>
+    public bool CodeLookupOnProduction { get; init; }
+
+    /// <summary>
     /// 결과 그리드 「플래시백 ▸ 이 행 변경 이력」(변경 추적하기, TSK-13-44)을 쓴다. 끄면 그 명령만 메뉴·우클릭·팔레트·단축키에서 숨는다.
     /// </summary>
     public bool FlashbackTrackEnabled { get; init; } = true;

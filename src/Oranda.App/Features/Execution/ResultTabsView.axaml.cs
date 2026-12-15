@@ -25,6 +25,7 @@ public partial class ResultTabsView : UserControl
         ToolTip.SetTip(EditModeButton, "결과 편집 모드 (같은 쿼리를 편집 모드로 다시 실행, 다시 누르면 읽기 결과로 돌아갑니다)");
         ExcelButton.Click += async (_, _) => await ExportSelectedAsync();
         ColumnFilterButton.Click += async (_, _) => await ToggleColumnFilterAsync();
+        CodeLookupButton.Click += async (_, _) => await ToggleCodeLookupAsync();
         EditModeButton.Click += async (_, _) => await ToggleEditModeAsync();
         SyncButtons();
     }
@@ -51,6 +52,17 @@ public partial class ResultTabsView : UserControl
         }
 
         SyncButtons(); // 끌 수 없어 거부했으면 눌린 모양을 실제 상태로 되돌린다
+    }
+
+    /// <summary>탭 줄의 코드 값 풀이 단추: 선택한 결과 탭의 외래키 열 옆 부모 이름을 보이거나 지운다(바꾼 상태는 설정에 남는다).</summary>
+    private async Task ToggleCodeLookupAsync()
+    {
+        if (_pane is { CodeLookupAvailable: true } pane)
+        {
+            await pane.SetCodeLookupEnabledAsync(!pane.CodeLookupEnabled);
+        }
+
+        SyncButtons();
     }
 
     /// <summary>탭 줄의 편집 모드 단추: 선택한 결과 탭을 같은 쿼리의 편집 모드 결과로 다시 실행하거나, 편집 모드에서 읽기 결과로 돌아간다.</summary>
@@ -116,6 +128,8 @@ public partial class ResultTabsView : UserControl
         var hasResult = _pane is { Model.HasResult: true };
         ColumnFilterButton.IsEnabled = hasResult && _pane is { ColumnFilterToggleable: true };
         ColumnFilterButton.IsChecked = _pane?.ColumnFilterEnabled ?? true;
+        CodeLookupButton.IsEnabled = hasResult && _pane is { CodeLookupAvailable: true };
+        CodeLookupButton.IsChecked = _pane is { CodeLookupEnabled: true };
         EditModeButton.IsEnabled = _vm?.CanToggleEditMode ?? false;
         EditModeButton.IsChecked = _pane is { HasEditSession: true };
     }

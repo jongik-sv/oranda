@@ -40,6 +40,12 @@ public static class ResultGridCommands
     public static Func<RelatedRowsRequest, CancellationToken, Task<RelatedRowsResult?>>? OpenRelatedRows { get; set; }
 
     /// <summary>
+    /// 코드 값 풀이(idea §2.4)의 서버 쪽: 외래키 열의 부모 이름을 결과를 만든 세션으로 읽는다. 실행 화면(<c>ExecutionCommands.Install</c>)이 채운다.
+    /// 편집기 결과 탭이 결과를 만들 때 결과 영역에 넘긴다(<see cref="SqlResultPaneViewModel.UseCodeLookup"/>). 비어 있으면 풀이하지 않는다.
+    /// </summary>
+    public static ICodeNameSource? CodeNames { get; set; }
+
+    /// <summary>
     /// 「모두 가져오기」(<c>oranda.grid.fetchAll</c>)를 돌리는 곳. 실행 화면(<c>ExecutionCommands.Install</c>)이 채워 실행 상태로 돌린다:
     /// 그동안 취소 명령(Ctrl+Break)이 켜지고, 누르면 가져오기를 서버에서 끊는다(TSK-06-11). 비어 있으면 그냥 가져온다.
     /// </summary>

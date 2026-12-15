@@ -353,8 +353,17 @@ public sealed partial class ResultGridControl
                 var key = (r << 12) | (uint)(ord & 0xFFF) | (isNull ? 1L << 62 : 0) | (emphasized ? 1L << 61 : 0) | (warned ? 1L << 60 : 0) | (muted ? 1L << 59 : 0);
                 var brush = isNull || muted ? pal.NullText : emphasized ? pal.Danger : warned ? pal.Warning : pal.Text;
                 var t = _cells.Get(key, text, s => f.Create(s, brush));
-                var tx = m.IsRightAligned(ord) ? x + w - CellPadX - t.Width : x + CellPadX;
+
+                // 코드 값 풀이(idea §2.4): 값 뒤에 흐린 「 (영업부)」. 셀 글자(복사·내보내기·찾기)에는 들어가지 않는다.
+                GridText? suffix = null;
+                if (m.CodeNames is not null && !isNull && m.TryGetCodeName(r, ord, out var codeName))
+                {
+                    suffix = _cells.Get(key | (1L << 58), " (" + codeName + ")", s => f.Create(s, pal.NullText));
+                }
+
+                var tx = m.IsRightAligned(ord) ? x + w - CellPadX - t.Width - (suffix?.Width ?? 0) : x + CellPadX;
                 t.Draw(ctx, new Point(tx, y + (rh - t.Height) / 2));
+                suffix?.Draw(ctx, new Point(tx + t.Width, y + (rh - suffix.Height) / 2));
                 if (mark == GridRowMark.Deleted)
                 {
                     var mid = Snap(y + rh / 2, scale);
@@ -391,6 +400,12 @@ public sealed partial class ResultGridControl
 
             var t = _headers.Get(ord, label, s => f.Create(s, pal.Text));
             t.Draw(ctx, new Point(x + CellPadX, (hh - t.Height) / 2));
+            if (m.CodeNames is not null && m.HasCodeNameFailure(ord))
+            {
+                // 코드 값 풀이를 못 한 열: 흐린 「?」(까닭은 머리글 풍선 도움말).
+                var mark = _headers.Get(ord | (1L << 20), " ?", s => f.Create(s, pal.NullText));
+                mark.Draw(ctx, new Point(x + CellPadX + t.Width, (hh - mark.Height) / 2));
+            }
         }
 
         if (showFilter)

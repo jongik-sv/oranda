@@ -350,6 +350,8 @@
   "서로 다른 계획(plan_hash_value) 수": "Number of distinct plans (plan_hash_value)",
   "열 통계": "Column statistics",
   "열 필터": "Column filters",
+  "코드 값 풀이": "Code value names",
+  "코드 값 풀이: 외래키 열 옆에 부모 테이블의 이름을 흐리게 보입니다 (복사·내보내기에는 들어가지 않음, 운영 접속은 따로 기억)": "Code value names: show the parent table's name in grey next to foreign key columns (not included in copy or export; production connections are remembered separately)",
   "요약·열 통계·인덱스 통계를 탭으로 나눈 글로 복사합니다": "Copies the summary, column and index statistics as tab-separated text",
   "인덱스 통계": "Index statistics",
   "인덱스가 없습니다": "No indexes",

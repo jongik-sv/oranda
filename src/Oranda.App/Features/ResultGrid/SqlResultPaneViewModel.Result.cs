@@ -74,6 +74,7 @@ public sealed partial class SqlResultPaneViewModel
 
         FeatureStrip = null; // 앞 결과의 기능 자리(차이 요약 등)는 새 결과에 맞지 않는다
         ResultAttached?.Invoke(this, m);
+        StartCodeLookup(); // 코드 값 풀이(켜져 있고 결과를 만든 세션을 알 때만): 뒤에서 돌고 그리드를 막지 않는다
         UpdateStatus();
     }
 

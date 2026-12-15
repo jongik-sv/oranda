@@ -60,6 +60,7 @@ public sealed partial class SqlResultPaneViewModel
 
     private void Detach()
     {
+        StopCodeLookup(clear: false); // 앞 결과의 풀이 질의를 멈춘다(모델과 함께 그린 이름도 사라진다)
         DetachEditSession();
         ResetCount();
         ResetFilter();
