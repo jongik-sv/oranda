@@ -114,7 +114,7 @@
           <Button x:Name="RefreshMergedButton" Content="반영 확인" Command="{Binding RefreshMergedCommand}" IsVisible="{Binding CanShowRefreshMerged}"
                   ToolTip.Tip="팀 위키 기본 브랜치에 들어간 쿼리를 「반영됨」으로 바꿉니다" />
           <Button x:Name="AutoRegisterButton" Content="SQL 파일로 자동 등록…" Command="{Binding AutoRegisterCommand}" />
-          <Button x:Name="ShareButton" Classes="accent" Content="{Binding ShareText}" Command="{Binding ShareCommand}" IsVisible="{Binding CanShowShare}"
+          <Button x:Name="ShareButton" Classes="accent" Content="{Binding ShareText}" Command="{Binding ShareCommand}"
                   ToolTip.Tip="체크한 개인 쿼리를 팀 위키에 올립니다" />
         </StackPanel>
       </Grid>
