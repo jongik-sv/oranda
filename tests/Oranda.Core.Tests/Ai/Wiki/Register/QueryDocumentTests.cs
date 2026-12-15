@@ -155,4 +155,38 @@ public class QueryDocumentTests
         Assert.Equal(a, QueryDocumentFormat.SqlKey("SELECT A FROM T WHERE X='Ab'"));
         Assert.NotEqual(a, QueryDocumentFormat.SqlKey("SELECT A FROM T WHERE X='ab'"));
     }
+
+    [Theory]
+    [InlineData(QueryStatus.Shared, "shared")]
+    [InlineData(QueryStatus.Merged, "merged")]
+    public void Status_shared_and_merged_round_trip(QueryStatus status, string text)
+    {
+        var d = Sample() with { Status = status };
+        var written = QueryDocumentFormat.Write(d);
+        Assert.Contains("status: " + text + "\n", written);
+        Assert.Equal(written, QueryDocumentFormat.Write(QueryDocumentFormat.Read(written)!));
+        Assert.Equal(d.TeamPath, QueryDocumentFormat.Read(written)!.TeamPath);
+        Assert.Equal(d.Status, QueryDocumentFormat.Read(written)!.Status);
+    }
+
+    [Fact]
+    public void Team_path_round_trips_with_korean_and_spaces_and_follows_status()
+    {
+        var d = Sample() with { Status = QueryStatus.Shared, TeamPath = "queries/docs/contrib/홍 길동/반품 건수.md" };
+        var written = QueryDocumentFormat.Write(d);
+        Assert.Contains("status: shared\nteam: queries/docs/contrib/홍 길동/반품 건수.md\n---", written);
+        Assert.Equal(written, QueryDocumentFormat.Write(QueryDocumentFormat.Read(written)!));
+        Assert.Equal(d.TeamPath, QueryDocumentFormat.Read(written)!.TeamPath);
+        Assert.Equal(d.Status, QueryDocumentFormat.Read(written)!.Status);
+        var quoted = Sample() with { Status = QueryStatus.Shared, TeamPath = "a: b/#c.md" };
+        Assert.Equal("a: b/#c.md", QueryDocumentFormat.Read(QueryDocumentFormat.Write(quoted))!.TeamPath);
+    }
+
+    [Fact]
+    public void Old_file_without_team_reads_with_null_team_and_writes_no_team_line()
+    {
+        var written = QueryDocumentFormat.Write(Sample());
+        Assert.DoesNotContain("team:", written);
+        Assert.Null(QueryDocumentFormat.Read(written)!.TeamPath);
+    }
 }

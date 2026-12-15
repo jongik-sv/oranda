@@ -300,6 +300,61 @@ public sealed record AiWikiSettings
         ByConnection = ByConnection.Where(p => p.Value != wikiId).ToDictionary(p => p.Key, p => p.Value),
     };
 
+    /// <summary>
+    /// 업무 하나를 지운 사본. 그 업무 SQL 폴더의 위키 항목(<see cref="WithoutEntry"/> 와 같은 정리)과 접속별 업무 칸·켬·마지막 업무에서도 지운다.
+    /// </summary>
+    public AiWikiSettings WithoutArea(Guid areaId)
+    {
+        var area = Areas.FirstOrDefault(a => a.Id == areaId);
+        var next = this;
+        if (area is not null)
+        {
+            foreach (var entry in Entries.Where(e => WikiNames.SameFolder(e.Folder, area.SqlFolder)).ToList())
+            {
+                next = next.WithoutEntry(entry.Id);
+            }
+        }
+
+        return next with
+        {
+            Areas = [.. Areas.Where(a => a.Id != areaId)],
+            AreaByConnection = AreaByConnection.Where(p => p.Value != areaId).ToDictionary(p => p.Key, p => p.Value),
+            AreasOnByConnection = AreasOnByConnection
+                .Select(p => (p.Key, Ids: (IReadOnlyList<Guid>)[.. p.Value.Where(i => i != areaId)]))
+                .Where(p => p.Ids.Count > 0)
+                .ToDictionary(p => p.Key, p => p.Ids),
+            LastAreaId = LastAreaId == areaId ? null : LastAreaId,
+        };
+    }
+
+    /// <summary>
+    /// 같은 id 업무의 이름·홈을 바꾼 사본(없는 id 면 그대로). 그 업무 위키 항목(폴더가 옛 SQL 폴더인 것)은
+    /// 홈이 바뀌면 <c>Folder</c> 를 새 SQL 폴더로(동의 해시는 지워 다시 묻는다), 이름이 바뀌면 이름이 옛 「&lt;이름&gt; · SQL」 일 때만 새 이름으로 바꾼다(사용자가 고친 이름은 둔다).
+    /// </summary>
+    public AiWikiSettings WithAreaChanged(SqlWikiArea area)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        var old = Areas.FirstOrDefault(a => a.Id == area.Id);
+        if (old is null)
+        {
+            return this;
+        }
+
+        var folderChanged = !WikiNames.SameFolder(old.SqlFolder, area.SqlFolder);
+        var oldEntryName = old.Name + " · SQL";
+        var entries = Entries.Select(e =>
+        {
+            if (!WikiNames.SameFolder(e.Folder, old.SqlFolder))
+            {
+                return e;
+            }
+
+            var name = e.Name == oldEntryName && old.Name != area.Name ? area.Name + " · SQL" : e.Name;
+            return folderChanged ? e with { Name = name, Folder = area.SqlFolder, ConsentHash = null } : e with { Name = name };
+        }).ToList();
+        return WithArea(area) with { Entries = entries };
+    }
+
     /// <summary>이 접속의 업무. 접속 칸이 있으면 그 업무, 없으면 <see cref="LastAreaId"/> 업무. 목록에 없으면 null.</summary>
     public SqlWikiArea? AreaFor(Guid? connectionId)
     {

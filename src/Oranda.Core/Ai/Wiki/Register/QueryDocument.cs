@@ -14,6 +14,12 @@ public enum QueryStatus
 
     /// <summary>검토 필요(<c>pending-review</c>).</summary>
     PendingReview,
+
+    /// <summary>팀에 올렸다(<c>shared</c>).</summary>
+    Shared,
+
+    /// <summary>팀 저장소에 합쳐졌다(<c>merged</c>).</summary>
+    Merged,
 }
 
 /// <summary>등록 파일 하나가 담는 값.</summary>
@@ -29,7 +35,8 @@ public sealed record QueryDocument(
     string Source,
     string Db,
     QueryStatus Status,
-    string Sql);
+    string Sql,
+    string? TeamPath = null);
 
 /// <summary>등록 파일(YAML 앞머리 + 마크다운 본문) 읽기·쓰기. 정해진 모양만 다루는 손으로 쓴 구현이다.</summary>
 public static class QueryDocumentFormat
@@ -58,7 +65,8 @@ public static class QueryDocumentFormat
         sb.Append("created: ").Append(d.Created.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append('\n');
         sb.Append("source: ").Append(Scalar(d.Source)).Append('\n');
         sb.Append("db: ").Append(Scalar(d.Db)).Append('\n');
-        sb.Append("status: ").Append(d.Status == QueryStatus.PendingReview ? "pending-review" : "personal").Append('\n');
+        sb.Append("status: ").Append(StatusText(d.Status)).Append('\n');
+        if (!string.IsNullOrEmpty(d.TeamPath)) sb.Append("team: ").Append(Scalar(d.TeamPath)).Append('\n');
         sb.Append("---\n\n");
         sb.Append("# ").Append(OneLine(d.Question)).Append("\n\n");
         if (!string.IsNullOrWhiteSpace(d.Description)) sb.Append(Lf(d.Description.Trim())).Append("\n\n");
@@ -77,7 +85,7 @@ public static class QueryDocumentFormat
         var end = Array.FindIndex(lines, 1, l => l.TrimEnd() == "---");
         if (end < 0) return null;
 
-        string? question = null, module = null, author = null, source = null, db = null, statusText = null;
+        string? question = null, module = null, author = null, source = null, db = null, statusText = null, teamPath = null;
         DateOnly? created = null;
         var tables = new List<string>();
         var concepts = new List<string>();
@@ -97,6 +105,7 @@ public static class QueryDocumentFormat
                 case "source": source = ParseScalar(value); break;
                 case "db": db = ParseScalar(value); break;
                 case "status": statusText = ParseScalar(value); break;
+                case "team": teamPath = ParseScalar(value); break;
                 case "created":
                     if (DateOnly.TryParseExact(ParseScalar(value), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var c)) created = c;
                     break;
@@ -116,9 +125,14 @@ public static class QueryDocumentFormat
 
         if (question is null || module is null || author is null || source is null || db is null || created is null) return null;
         QueryStatus status;
-        if (statusText == "personal") status = QueryStatus.Personal;
-        else if (statusText == "pending-review") status = QueryStatus.PendingReview;
-        else return null;
+        switch (statusText)
+        {
+            case "personal": status = QueryStatus.Personal; break;
+            case "pending-review": status = QueryStatus.PendingReview; break;
+            case "shared": status = QueryStatus.Shared; break;
+            case "merged": status = QueryStatus.Merged; break;
+            default: return null;
+        }
 
         var open = Array.FindIndex(lines, end + 1, l => l.TrimEnd() == Fence + "sql");
         if (open < 0) return null;
@@ -137,8 +151,16 @@ public static class QueryDocumentFormat
             middle.RemoveAt(last);
         var description = string.Join("\n", middle).Trim();
         return new QueryDocument(question, description.Length == 0 ? null : description, module, tables, binds, concepts,
-            author, created.Value, source, db, status, sql);
+            author, created.Value, source, db, status, sql, string.IsNullOrEmpty(teamPath) ? null : teamPath);
     }
+
+    private static string StatusText(QueryStatus status) => status switch
+    {
+        QueryStatus.PendingReview => "pending-review",
+        QueryStatus.Shared => "shared",
+        QueryStatus.Merged => "merged",
+        _ => "personal",
+    };
 
     /// <summary>같은 SQL 인지 가르는 열쇠. 앞뒤 공백·끝 <c>;</c> 제거, 연속 공백 하나로, 따옴표 밖만 대문자.</summary>
     public static string SqlKey(string sql)
