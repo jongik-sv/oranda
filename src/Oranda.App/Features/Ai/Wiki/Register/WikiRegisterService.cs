@@ -41,6 +41,12 @@ internal static class RegisterText
     public const string SameArea = "같은 업무입니다";
     public const string MoveTargetMissing = "옮길 업무의 SQL 위키를 찾을 수 없습니다";
     public const string FileFailed = "파일을 처리하지 못했습니다: {0}";
+
+    /// <summary>파일은 바꿨는데 SQL 위키 폴더에 git 이 없거나 git 을 찾지 못해 기록을 건너뛰었다(실패가 아니라 안내).</summary>
+    public const string RecordSkipped = "바꿨습니다. git 이 없어 기록은 남기지 않았습니다";
+
+    /// <summary>파일은 바꿨는데 git 기록이 실패했다({0} = git 이 준 까닭).</summary>
+    public const string RecordFailed = "바꿨으나 git 기록을 남기지 못했습니다: {0}";
     public const string AccessOffSkip = "AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다";
 
     /// <summary>AI 허용이 「끔」 인 접속의 쿼리는 등록하지 않는다(한 건 등록·자동 등록).</summary>
@@ -52,11 +58,21 @@ internal static class RegisterText
 /// <summary>등록을 이어 갈 수 없을 때(홈 폴더가 없는 등). 메시지는 사용자에게 그대로 보인다.</summary>
 public sealed class WikiRegisterException(string message) : Exception(message);
 
+/// <summary>
+/// 개인 위키 파일 작업(검토 완료·지우기·옮기기·올림/반영 표시) 한 번의 결과. 파일을 바꾸는 것이 일이고 git 기록은 덤이다:
+/// 기록만 못 했으면(git 없음·기록 실패) 실패가 아니라 <see cref="Note"/> 를 단 성공이다.
+/// </summary>
+/// <param name="Ok">파일을 바꿨다(바꿀 것이 없었던 것도 성공).</param>
+/// <param name="Message">실패 까닭(성공이면 빈 글).</param>
+/// <param name="Note">기록을 남기지 못한 안내(정보로 보인다). 기록했으면 null.</param>
+public sealed record WikiFileOutcome(bool Ok, string Message, string? Note = null);
+
 /// <summary>쿼리를 다른 업무로 옮긴 결과.</summary>
-/// <param name="Ok">옮기고 기록까지 마쳤다.</param>
-/// <param name="Message">사용자에게 보일 안내(성공이면 빈 글일 수 있다).</param>
+/// <param name="Ok">옮겼다(기록을 못 했어도, 그때는 <paramref name="Note"/>).</param>
+/// <param name="Message">실패 까닭(성공이면 빈 글).</param>
 /// <param name="NewRelativePath">대상 업무 SQL 위키 기준 새 상대 경로. 옮기지 못했으면 null.</param>
-public sealed record WikiMoveResult(bool Ok, string Message, string? NewRelativePath);
+/// <param name="Note">기록을 남기지 못한 안내(정보). 기록했으면 null.</param>
+public sealed record WikiMoveResult(bool Ok, string Message, string? NewRelativePath, string? Note = null);
 
 /// <summary>쿼리 파일을 쓰고 기록한 결과.</summary>
 /// <param name="RelativePath">SQL 위키 폴더 기준 상대 경로(<c>queries/&lt;모듈&gt;/&lt;파일&gt;</c>).</param>
@@ -146,23 +162,23 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
     }
 
     /// <summary>검토 대기(pending-review) 쿼리를 내 쿼리로 바꾼다. 이미 검토 대기가 아니면 그대로 둔다. 기록 <c>review: &lt;질문 앞 50자&gt;</c>.</summary>
-    public Task<GitOutcome> MarkReviewedAsync(SqlWikiArea area, string relativePath, string author, CancellationToken ct) =>
+    public Task<WikiFileOutcome> MarkReviewedAsync(SqlWikiArea area, string relativePath, string author, CancellationToken ct) =>
         InGateAsync(area, async () =>
         {
             if (!TryRead(area, relativePath, out var full, out var doc, out var fail)) return fail!;
-            if (doc!.Status != QueryStatus.PendingReview) return new GitOutcome(true, "");
+            if (doc!.Status != QueryStatus.PendingReview) return new WikiFileOutcome(true, "");
             if (!TryWrite(full!, doc with { Status = QueryStatus.Personal }, out fail)) return fail!;
             return await CommitAsync(area, "review: " + Head(doc.Question, 50), author).ConfigureAwait(false);
         }, ct);
 
     /// <summary>쿼리 파일을 지운다(형식이 틀린 파일도). 기록 <c>delete: &lt;…&gt;</c>.</summary>
-    public Task<GitOutcome> DeleteAsync(SqlWikiArea area, string relativePath, string author, CancellationToken ct) =>
+    public Task<WikiFileOutcome> DeleteAsync(SqlWikiArea area, string relativePath, string author, CancellationToken ct) =>
         InGateAsync(area, async () =>
         {
-            if (!TryResolve(area, relativePath, out var full)) return new GitOutcome(false, WikiText.F(RegisterText.BadQueryPath, relativePath));
+            if (!TryResolve(area, relativePath, out var full)) return new WikiFileOutcome(false, WikiText.F(RegisterText.BadQueryPath, relativePath));
             var head = TryParse(full, out var doc) ? Head(doc!.Question, 50) : Path.GetFileNameWithoutExtension(full);
             try { File.Delete(full); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new WikiFileOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
             return await CommitAsync(area, "delete: " + head, author).ConfigureAwait(false);
         }, ct);
 
@@ -236,27 +252,27 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         }
 
         var head = Head(doc.Question, 50);
+        // 파일은 옮겼다: 두 기록 중 하나를 못 남겨도 옮긴 것이다(안내만).
         var toCommit = await CommitAsync(to, $"move: {head} from {from.Name}", author).ConfigureAwait(false);
         var fromCommit = await CommitAsync(from, $"move: {head} to {to.Name}", author).ConfigureAwait(false);
-        var message = !toCommit.Ok ? toCommit.Message : !fromCommit.Ok ? fromCommit.Message : "";
-        return new WikiMoveResult(toCommit.Ok && fromCommit.Ok, message, SqlWikiLayout.QueryRelativePath(module, fileName));
+        return new WikiMoveResult(true, "", SqlWikiLayout.QueryRelativePath(module, fileName), toCommit.Note ?? fromCommit.Note);
     }
 
     /// <summary>팀에 올린 쿼리를 「올림」(shared) 과 팀 경로로 표시한다. 팀 경로가 비면(맞춘 파일을 알 수 없음) <c>team:</c> 줄을 쓰지 않는다. 기록 <c>share: N queries</c>.</summary>
-    public Task<GitOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct)
+    public Task<WikiFileOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(items);
         return MarkAsync(area, items.Select(i => i.RelativePath).ToList(), (doc, i) => doc with { Status = QueryStatus.Shared, TeamPath = string.IsNullOrWhiteSpace(items[i].TeamPath) ? null : items[i].TeamPath }, $"share: {items.Count} queries", author, ct);
     }
 
     /// <summary>팀 저장소에 합쳐진 쿼리를 「합침」(merged) 으로 표시한다. 기록 <c>merged: N queries</c>.</summary>
-    public Task<GitOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
+    public Task<WikiFileOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(relativePaths);
         return MarkAsync(area, relativePaths, (doc, _) => doc with { Status = QueryStatus.Merged }, $"merged: {relativePaths.Count} queries", author, ct);
     }
 
-    private Task<GitOutcome> MarkAsync(SqlWikiArea area, IReadOnlyList<string> paths, Func<QueryDocument, int, QueryDocument> change, string message, string author, CancellationToken ct) =>
+    private Task<WikiFileOutcome> MarkAsync(SqlWikiArea area, IReadOnlyList<string> paths, Func<QueryDocument, int, QueryDocument> change, string message, string author, CancellationToken ct) =>
         InGateAsync(area, async () =>
         {
             var staged = new List<(string Full, QueryDocument Doc)>();
@@ -270,7 +286,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             foreach (var (full, _) in staged)
             {
                 try { originals.Add(File.ReadAllText(full)); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new WikiFileOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
             }
 
             for (var k = 0; k < staged.Count; k++)
@@ -288,7 +304,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             return await CommitAsync(area, message, author).ConfigureAwait(false);
         }, ct);
 
-    private async Task<GitOutcome> InGateAsync(SqlWikiArea area, Func<Task<GitOutcome>> work, CancellationToken ct)
+    private async Task<WikiFileOutcome> InGateAsync(SqlWikiArea area, Func<Task<WikiFileOutcome>> work, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(area);
         var gate = GateOf(area);
@@ -303,11 +319,23 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         }
     }
 
-    /// <summary>파일이 이미 바뀐 뒤의 기록이라 취소를 받지 않는다(바꾸고도 실패로 알리지 않게).</summary>
-    private async Task<GitOutcome> CommitAsync(SqlWikiArea area, string message, string author) =>
-        await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false)
-            ? await git.CommitAllAsync(area.SqlFolder, message, author, CancellationToken.None).ConfigureAwait(false)
-            : new GitOutcome(false, WikiText.L(RegisterText.NoRepository));
+    /// <summary>
+    /// 파일을 바꾼 뒤의 기록. 파일은 이미 바뀌었으므로 늘 성공이고, 기록을 남기지 못했으면 안내(<see cref="WikiFileOutcome.Note"/>)를 단다:
+    /// 폴더에 git 이 없거나 git 을 찾지 못하면 <see cref="RegisterText.RecordSkipped"/>, 기록이 실패하면 <see cref="RegisterText.RecordFailed"/>.
+    /// 취소를 받지 않는다(바꾸고도 실패로 알리지 않게).
+    /// </summary>
+    private async Task<WikiFileOutcome> CommitAsync(SqlWikiArea area, string message, string author)
+    {
+        if (!await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false))
+        {
+            return new WikiFileOutcome(true, "", WikiText.L(RegisterText.RecordSkipped));
+        }
+
+        var commit = await git.CommitAllAsync(area.SqlFolder, message, author, CancellationToken.None).ConfigureAwait(false);
+        return commit.Ok ? new WikiFileOutcome(true, "")
+            : commit.Message == GitMessages.MissingGit ? new WikiFileOutcome(true, "", WikiText.L(RegisterText.RecordSkipped))
+            : new WikiFileOutcome(true, "", WikiText.F(RegisterText.RecordFailed, WikiText.L(commit.Message)));
+    }
 
     /// <summary><c>queries/…</c> 상대 경로를 SQL 위키 폴더 안의 실제 파일 경로로 푼다. 틀린 모양·밖을 가리키는 경로·없는 파일은 false.</summary>
     private static bool TryResolve(SqlWikiArea area, string relativePath, out string full)
@@ -335,30 +363,30 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         return doc is not null;
     }
 
-    private static bool TryRead(SqlWikiArea area, string relativePath, out string? full, out QueryDocument? doc, out GitOutcome? fail)
+    private static bool TryRead(SqlWikiArea area, string relativePath, out string? full, out QueryDocument? doc, out WikiFileOutcome? fail)
     {
         doc = null;
         fail = null;
         if (!TryResolve(area, relativePath, out var resolved))
         {
             full = null;
-            fail = new GitOutcome(false, WikiText.F(RegisterText.BadQueryPath, relativePath));
+            fail = new WikiFileOutcome(false, WikiText.F(RegisterText.BadQueryPath, relativePath));
             return false;
         }
 
         full = resolved;
         if (TryParse(resolved, out doc)) return true;
-        fail = new GitOutcome(false, WikiText.F(RegisterText.QueryUnreadable, relativePath));
+        fail = new WikiFileOutcome(false, WikiText.F(RegisterText.QueryUnreadable, relativePath));
         return false;
     }
 
-    private static bool TryWrite(string full, QueryDocument doc, out GitOutcome? fail)
+    private static bool TryWrite(string full, QueryDocument doc, out WikiFileOutcome? fail)
     {
         fail = null;
         try { File.WriteAllText(full, QueryDocumentFormat.Write(doc), new UTF8Encoding(false)); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            fail = new GitOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message));
+            fail = new WikiFileOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message));
             return false;
         }
     }

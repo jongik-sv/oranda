@@ -3,6 +3,13 @@ namespace Oranda.Core.Ai.Wiki.Register;
 /// <summary>git 호출 결과. <see cref="Message"/> 는 실패 때 사용자에게 보일 한 줄(성공이면 빈 문자열일 수 있다).</summary>
 public sealed record GitOutcome(bool Ok, string Message);
 
+/// <summary>git 실행기들이 함께 쓰는 고정 글(사용자에게 보일 수 있다. App 이 literals-en.json 으로 옮긴다).</summary>
+public static class GitMessages
+{
+    /// <summary>git 을 띄우지 못했다(설치되지 않았거나 PATH 에 없다).</summary>
+    public const string MissingGit = "git 을 찾을 수 없습니다. git 을 설치하면 위키 기록이 남습니다.";
+}
+
 /// <summary>
 /// 개인 SQL 위키 폴더의 기록을 남기는 로컬 git(Platform 이 구현, Core 는 프로세스를 띄우지 않는다).
 /// 모든 호출은 그 폴더 안에서만 저장소를 찾는다(위 폴더의 다른 저장소를 건드리지 않는다). 폴더에 <c>.git</c> 이 없으면 기록·되돌리기는 실행하지 않고 실패.

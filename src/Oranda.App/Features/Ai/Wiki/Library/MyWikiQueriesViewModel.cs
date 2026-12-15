@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.Core.Ai.Wiki.Register;
 
 namespace Oranda.App.Features.Ai.Wiki.Library;
@@ -278,8 +279,8 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
 
     private Func<IReadOnlyList<WikiQueryItem>, SqlWikiArea, Task>? _shareToTeam;
 
-    /// <summary>「반영 확인」: 팀 위키 기본 브랜치에 들어간 쿼리를 「반영됨」으로 바꾸고 바꾼 수를 돌려준다(Task 4). null 이면 단추를 숨긴다.</summary>
-    public Func<SqlWikiArea, CancellationToken, Task<int>>? RefreshMerged
+    /// <summary>「반영 확인」: 팀 위키 기본 브랜치에 들어간 쿼리를 「반영됨」으로 바꾸고 바꾼 수·안내를 돌려준다(Task 4). null 이면 단추를 숨긴다.</summary>
+    public Func<SqlWikiArea, CancellationToken, Task<TeamMergeCheck>>? RefreshMerged
     {
         get => _refreshMerged;
         set
@@ -290,13 +291,22 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         }
     }
 
-    private Func<SqlWikiArea, CancellationToken, Task<int>>? _refreshMerged;
+    private Func<SqlWikiArea, CancellationToken, Task<TeamMergeCheck>>? _refreshMerged;
 
     /// <summary>
-    /// 업무 설정(<c>MainWikiFolder</c>)에 팀 위키가 없을 때 이 업무의 팀 위키를 따로 찾을 수 있는가(지금 접속의 주 위키). 목록을 읽을 때 백그라운드에서 부른다.
-    /// null 이면 업무 설정만 본다. 참이면 「반영 확인」 을 보인다.
+    /// 업무 설정(<c>MainWikiFolder</c>)에 팀 위키가 없을 때 이 업무의 팀 위키를 따로 찾을 수 있는가(업무, 읽기를 시작할 때의 활성 접속 → 있음).
+    /// 목록을 읽을 때 백그라운드에서 부른다(접속은 화면 스레드에서 <see cref="ActiveConnection"/> 으로 미리 읽어 넘긴다). null 이면 업무 설정만 본다. 참이면 「반영 확인」 을 보인다.
     /// </summary>
-    public Func<SqlWikiArea, bool>? HasTeamWiki { get; set; }
+    public Func<SqlWikiArea, Guid?, bool>? HasTeamWiki { get; set; }
+
+    /// <summary>지금 활성 편집기 탭의 접속(화면 스레드에서 읽기마다 부른다). null 이면 접속 없음.</summary>
+    public Func<Guid?>? ActiveConnection { get; set; }
+
+    /// <summary>
+    /// 설정의 지금 업무 목록(화면 스레드에서 읽기마다 부른다): 「업무 관리」 에서 바꾼 이름·홈·더하기·빼기를 다음 읽기에 보인다.
+    /// null 이면 만들 때 받은 목록을 그대로 쓴다.
+    /// </summary>
+    public Func<IReadOnlyList<SqlWikiArea>>? AreasSource { get; set; }
 
     /// <summary>창이 닫힌 뒤 끝난 「다시 정리」 결과를 앱 상태줄에 알린다(글, 실패 여부). null 이면 알리지 않는다.</summary>
     public Action<string, bool>? NotifyClosed { get; set; }
@@ -305,6 +315,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
 
     /// <summary>설정의 업무들. 준비 여부(<see cref="MyWikiAreaChoice.Ready"/>)는 읽을 때마다 다시 살핀다.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAreas), nameof(HasNoAreas))]
     private IReadOnlyList<MyWikiAreaChoice> _areas;
 
     public bool HasAreas => Areas.Count > 0;
@@ -560,8 +571,9 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         IReadOnlyList<WikiQueryItem> Queries, IReadOnlyList<WikiPageItem> Pages, IReadOnlyDictionary<Guid, bool> Ready, bool HasMainWiki);
 
     /// <summary>
-    /// 지금 업무의 목록을 다시 읽는다(기다리지 않는다, <see cref="LoadTask"/>). 업무 폴더 준비 여부도 다시 살핀다.
+    /// 지금 업무의 목록을 다시 읽는다(기다리지 않는다, <see cref="LoadTask"/>). 업무 목록(<see cref="AreasSource"/>)과 업무 폴더 준비 여부도 다시 살핀다.
     /// 고른 쿼리·페이지는 경로가 남아 있으면 그대로 고르고, 체크는 여전히 개인 쿼리면 남긴다. 읽는 동안 업무가 바뀌면 그 결과는 버린다.
+    /// 고른 업무가 설정에서 빠졌으면 첫 업무를 고른다.
     /// </summary>
     internal Task<bool> Reload()
     {
@@ -577,8 +589,13 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     private async Task<bool> ReloadAsync()
     {
         var generation = ++_generation;
-        var areas = Areas.Select(a => a.Area).ToList();
-        var selected = SelectedArea?.Area;
+
+        // 설정·접속은 화면 스레드에서 지금 값을 읽어 백그라운드에 넘긴다.
+        var fresh = AreasSource?.Invoke();
+        List<SqlWikiArea> areas = fresh is null ? [.. Areas.Select(a => a.Area)] : [.. fresh];
+        var selectedId = SelectedArea?.Area.Id;
+        var selected = areas.FirstOrDefault(a => a.Id == selectedId) ?? (fresh is null ? SelectedArea?.Area : areas.FirstOrDefault());
+        var connection = ActiveConnection?.Invoke();
         var read = ReadList;
         var hasTeamWiki = HasTeamWiki;
         IsLoading = true;
@@ -590,7 +607,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
                 var s = read(areas, selected);
                 return s.HasMainWiki || hasTeamWiki is null || selected is null || !s.Ready.GetValueOrDefault(selected.Id)
                     ? s
-                    : s with { HasMainWiki = hasTeamWiki(selected) }; // 업무 설정에 팀 위키가 없어도 지금 접속의 주 위키로 반영 확인을 한다
+                    : s with { HasMainWiki = hasTeamWiki(selected, connection) }; // 업무 설정에 팀 위키가 없어도 지금 접속의 주 위키·붙인 팀 위키로 반영 확인을 한다
             }).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -612,7 +629,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
             return false; // 업무가 바뀌었거나 다시 읽기가 뒤따랐다
         }
 
-        Apply(snapshot);
+        Apply(snapshot, areas, selected);
         return true;
     }
 
@@ -631,12 +648,13 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
             !string.IsNullOrWhiteSpace(SqlWikiConfigFile.Read(selected)?.MainWikiFolder));
     }
 
-    private void Apply(Snapshot snapshot)
+    private void Apply(Snapshot snapshot, IReadOnlyList<SqlWikiArea> areas, SqlWikiArea? selected)
     {
-        SyncAreas(snapshot.Ready);
-        var keepQuery = SelectedQuery?.RelativePath;
-        var keepPage = SelectedPage?.RelativePath;
-        var keepChecks = _allRows.Where(r => r.IsChecked).Select(r => r.RelativePath).ToHashSet(StringComparer.Ordinal);
+        var sameArea = SelectedArea?.Area.Id == selected?.Id;
+        SyncAreas(areas, snapshot.Ready, selected);
+        var keepQuery = sameArea ? SelectedQuery?.RelativePath : null; // 고른 업무가 빠져 다른 업무를 읽었으면 고른 것·체크를 넘기지 않는다
+        var keepPage = sameArea ? SelectedPage?.RelativePath : null;
+        var keepChecks = sameArea ? _allRows.Where(r => r.IsChecked).Select(r => r.RelativePath).ToHashSet(StringComparer.Ordinal) : [];
         foreach (var old in _allRows)
         {
             old.CheckedChanged = null;
@@ -698,20 +716,23 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         RefreshMergedCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>업무 준비 여부가 바뀌었으면 업무 목록을 새 값으로 바꾸고 같은 업무를 그대로 고른다(콤보가 잠시 되돌려 쓰는 값은 무시한다).</summary>
-    private void SyncAreas(IReadOnlyDictionary<Guid, bool> ready)
+    /// <summary>
+    /// 업무 목록(이름·홈·더하기·빼기)이나 준비 여부가 바뀌었으면 업무 목록을 새 값으로 바꾸고 읽은 업무를 고른다(콤보가 잠시 되돌려 쓰는 값은 무시한다).
+    /// </summary>
+    private void SyncAreas(IReadOnlyList<SqlWikiArea> areas, IReadOnlyDictionary<Guid, bool> ready, SqlWikiArea? selected)
     {
-        if (Areas.All(a => ready.GetValueOrDefault(a.Area.Id) == a.Ready))
+        List<MyWikiAreaChoice> next = [.. areas.Select(a => new MyWikiAreaChoice(a, ready.GetValueOrDefault(a.Id)))];
+        var chosen = next.FirstOrDefault(a => a.Area.Id == selected?.Id);
+        if (next.SequenceEqual(Areas) && Equals(SelectedArea, chosen))
         {
             return;
         }
 
-        var selectedId = SelectedArea?.Area.Id;
         _syncingAreas = true;
         try
         {
-            Areas = [.. Areas.Select(a => a with { Ready = ready.GetValueOrDefault(a.Area.Id) })];
-            SelectedArea = Areas.FirstOrDefault(a => a.Area.Id == selectedId);
+            Areas = next;
+            SelectedArea = chosen;
         }
         finally
         {
@@ -790,7 +811,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     {
         var row = SelectedQuery!;
         var outcome = await _service.MarkReviewedAsync(area, row.RelativePath, _author, ct).ConfigureAwait(true);
-        StatusText = outcome.Ok ? WikiText.F(LibraryText.Reviewed, row.Question) : WikiText.L(outcome.Message);
+        StatusText = outcome.Ok ? Noted(WikiText.F(LibraryText.Reviewed, row.Question), outcome.Note) : WikiText.L(outcome.Message);
     });
 
     private bool CanMarkReviewed() => CanChange && SelectedQuery is { IsPending: true };
@@ -805,7 +826,7 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         }
 
         var outcome = await _service.DeleteAsync(area, row.RelativePath, _author, ct).ConfigureAwait(true);
-        StatusText = outcome.Ok ? WikiText.F(LibraryText.Deleted, row.Question) : WikiText.L(outcome.Message);
+        StatusText = outcome.Ok ? Noted(WikiText.F(LibraryText.Deleted, row.Question), outcome.Note) : WikiText.L(outcome.Message);
     });
 
     private bool CanDelete() => CanChange && SelectedQuery is not null;
@@ -817,9 +838,12 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         var row = SelectedQuery!;
         var result = await _service.MoveAsync(area, target.Area, row.RelativePath, _author, ct).ConfigureAwait(true);
         StatusText = result.NewRelativePath is not null && result.Ok
-            ? WikiText.F(LibraryText.Moved, target.Area.Name, row.Question)
+            ? Noted(WikiText.F(LibraryText.Moved, target.Area.Name, row.Question), result.Note)
             : WikiText.L(result.Message);
     });
+
+    /// <summary>성공 글 뒤에 기록 안내(git 없음 등)를 정보로 붙인다. 안내가 없으면 그대로.</summary>
+    private static string Noted(string done, string? note) => string.IsNullOrEmpty(note) ? done : done + " · " + note;
 
     private bool CanMove(MyWikiAreaChoice? target) => CanChange && SelectedQuery is { IsReadable: true } && (target is null ? MoveTargets.Count > 0 : target.Area.Id != ReadyArea?.Id);
 
@@ -922,8 +946,8 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     {
         if (RefreshMerged is not { } refresh) return;
         StatusText = WikiText.L(LibraryText.CheckingMerged);
-        var changed = await refresh(area, ct).ConfigureAwait(true);
-        StatusText = WikiText.F(LibraryText.MergedChecked, changed);
+        var check = await refresh(area, ct).ConfigureAwait(true);
+        StatusText = Noted(WikiText.F(LibraryText.MergedChecked, check.Changed), check.Note);
     });
 
     private bool CanRefreshMerged() => RefreshMerged is not null && CanChange;

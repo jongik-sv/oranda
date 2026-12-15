@@ -111,7 +111,7 @@ public sealed class TeamGitTests : IDisposable
         Assert.Equal("0", call.Environment["GIT_TERMINAL_PROMPT"]);
         Assert.Null(call.Environment["GIT_DIR"]);
         Assert.Null(call.Environment["GIT_WORK_TREE"]);
-        Assert.Equal(TimeSpan.FromSeconds(60), call.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(300), call.Timeout); // 큰 팀 위키: 창에서 취소할 수 있다
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class TeamGitTests : IDisposable
         var result = await Make(runner).PushAsync("/wt", "contrib/a-1", CancellationToken.None);
         Assert.True(result.Ok);
         var call = Assert.Single(runner.Calls);
-        Assert.Equal(["push", "-u", "origin", "contrib/a-1:contrib/a-1"], call.Arguments);
+        Assert.Equal(["push", "origin", "contrib/a-1:contrib/a-1"], call.Arguments); // -u 없음: 공유 .git/config 에 branch.contrib/* 를 쓰지 않는다
         Assert.Equal("/wt", call.WorkingDirectory);
         Assert.Equal(TimeSpan.FromSeconds(120), call.Timeout);
         Assert.Equal("0", call.Environment["GIT_TERMINAL_PROMPT"]);
@@ -154,13 +154,31 @@ public sealed class TeamGitTests : IDisposable
     }
 
     [Fact]
-    public async Task Commit_passes_identity_arguments()
+    public async Task Commit_uses_the_users_git_identity_when_configured()
     {
-        var runner = new FakeRunner(_ => Ok());
+        var runner = new FakeRunner(s => s.Arguments[0] == "config" ? Ok(s.Arguments[1] == "user.email" ? "kim@example.com\n" : "Kim\n") : Ok());
+        await Make(runner).CommitAsync("/wt", "share: a", "홍길동", CancellationToken.None);
+        Assert.Equal(["config", "user.email"], runner.Calls[0].Arguments);
+        Assert.Equal(["-c", "commit.gpgsign=false", "commit", "-m", "share: a"], runner.Calls[^1].Arguments);
+        Assert.All(runner.Calls, c => Assert.Equal("/wt", c.WorkingDirectory));
+    }
+
+    [Fact]
+    public async Task Commit_falls_back_to_the_author_without_a_configured_email()
+    {
+        var runner = new FakeRunner(s => s.Arguments[0] == "config" ? new ExternalProcessResult(1, "", "") : Ok()); // 설정 없음 = 종료 코드 1
         await Make(runner).CommitAsync("/wt", "share: a", "홍길동", CancellationToken.None);
         Assert.Equal(
             ["-c", "user.name=홍길동", "-c", "user.email=oranda@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "share: a"],
-            Assert.Single(runner.Calls).Arguments);
+            runner.Calls[^1].Arguments);
+    }
+
+    [Fact]
+    public async Task Commit_fills_only_the_name_when_the_email_is_configured()
+    {
+        var runner = new FakeRunner(s => s.Arguments is ["config", "user.email"] ? Ok("kim@example.com") : s.Arguments[0] == "config" ? new ExternalProcessResult(1, "", "") : Ok());
+        await Make(runner).CommitAsync("/wt", "share: a", "홍길동", CancellationToken.None);
+        Assert.Equal(["-c", "user.name=홍길동", "-c", "commit.gpgsign=false", "commit", "-m", "share: a"], runner.Calls[^1].Arguments);
     }
 
     [Fact]
@@ -170,7 +188,8 @@ public sealed class TeamGitTests : IDisposable
         var result = await Make(runner).AddWorktreeAsync("/r", "/w/x", "contrib/a", "origin/main", CancellationToken.None);
         Assert.True(result.Ok);
         Assert.Equal(["worktree", "prune"], runner.Calls[0].Arguments);
-        Assert.Equal(["worktree", "add", "-b", "contrib/a", "/w/x", "origin/main"], runner.Calls[1].Arguments);
+        Assert.Equal(["worktree", "add", "--no-track", "-b", "contrib/a", "/w/x", "origin/main"], runner.Calls[1].Arguments);
+        Assert.Equal(TimeSpan.FromSeconds(300), runner.Calls[1].Timeout);
         Assert.All(runner.Calls, c => Assert.Equal("/r", c.WorkingDirectory));
     }
 
@@ -248,6 +267,25 @@ public sealed class TeamGitTests : IDisposable
         var noOrigin = new FakeRunner(s => s.Arguments[0] == "rev-parse" ? Ok("/r") : Fail("error: No such remote 'origin'"));
         Assert.Null(await Make(noOrigin).InspectAsync(_root, CancellationToken.None));
         Assert.Null(await Make(new FakeRunner(_ => Ok())).InspectAsync(Path.Combine(_root, "missing"), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Inspect_throws_when_git_is_missing()
+    {
+        await Assert.ThrowsAsync<TeamGitMissingException>(() => Make(new ThrowingRunner()).InspectAsync(_root, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ListWorktrees_parses_porcelain_output()
+    {
+        const string porcelain = "worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /data/team-wiki/abcd1234/contrib_a\nHEAD def\nbranch refs/heads/contrib/a\n\nworktree /tmp/detached\nHEAD 123\ndetached\n\n";
+        var runner = new FakeRunner(_ => Ok(porcelain));
+        var list = await Make(runner).ListWorktreesAsync("/r", CancellationToken.None);
+        Assert.Equal(["worktree", "list", "--porcelain"], Assert.Single(runner.Calls).Arguments);
+        Assert.Equal(
+            [new TeamWorktree("/r", "main"), new TeamWorktree("/data/team-wiki/abcd1234/contrib_a", "contrib/a"), new TeamWorktree("/tmp/detached", null)],
+            list);
+        Assert.Empty(await Make(new FakeRunner(_ => Fail())).ListWorktreesAsync("/r", CancellationToken.None));
     }
 
     [Fact]
@@ -346,6 +384,14 @@ public sealed class TeamGitTests : IDisposable
         Assert.Equal("fatal: unable to access 'https://h/x.git/'", result.Message);
     }
 
+    [Fact]
+    public async Task Failure_message_hides_a_password_that_contains_an_at_sign()
+    {
+        var result = await Make(new FakeRunner(_ => Fail("fatal: unable to access 'https://u:p@ss@gitlab.example.com/team/x.git/': 403"))).FetchAsync(_root, CancellationToken.None);
+        Assert.Equal("fatal: unable to access 'https://gitlab.example.com/team/x.git/': 403", result.Message);
+        Assert.DoesNotContain("ss@", result.Message);
+    }
+
     [Theory]
     [InlineData("+contrib/x")]
     [InlineData("main")]
@@ -416,6 +462,10 @@ public sealed class TeamGitTests : IDisposable
         var add = await git.AddWorktreeAsync(info.Root, wt, "contrib/t", "origin/main", ct);
         Assert.True(add.Ok, add.Message);
         Assert.True(await git.BranchExistsAsync(info.Root, "contrib/t", ct));
+        Assert.DoesNotContain("branch.contrib/t", G(clone, "config", "--list", "--local")); // 추적 설정을 남기지 않는다
+        var worktrees = await git.ListWorktreesAsync(info.Root, ct);
+        Assert.Contains(worktrees, w => Real(w.Path) == Real(wt) && w.Branch == "contrib/t");
+        Assert.Contains(worktrees, w => Real(w.Path) == Real(clone) && w.Branch == "main");
 
         Directory.CreateDirectory(Path.Combine(wt, "queries", "홍길동"));
         File.WriteAllText(Path.Combine(wt, "queries", "홍길동", "a.md"), "select 1");
@@ -430,6 +480,7 @@ public sealed class TeamGitTests : IDisposable
         var push = await git.PushAsync(wt, "contrib/t", ct);
         Assert.True(push.Ok, push.Message);
         Assert.Contains("contrib/t", G(origin, "branch", "--list"));
+        Assert.DoesNotContain("branch.contrib/t", G(clone, "config", "--list", "--local")); // push -u 를 쓰지 않는다
         Assert.DoesNotContain("share", G(origin, "log", "main", "--format=%s"));
 
         Assert.True((await git.FetchAsync(info.Root, ct)).Ok);

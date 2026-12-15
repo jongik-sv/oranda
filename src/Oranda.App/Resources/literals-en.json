@@ -2913,5 +2913,13 @@
   "새 업무 홈 폴더": "New area home folder",
   "업무 이름 바꾸기": "Rename area",
   "참고 위키 이름 바꾸기": "Rename reference wiki",
-  "다른 업무가 이미 이 홈을 씁니다": "Another area already uses this home"
+  "다른 업무가 이미 이 홈을 씁니다": "Another area already uses this home",
+  "바꿨습니다. git 이 없어 기록은 남기지 않았습니다": "Changed. Git was not found, so no history was recorded",
+  "바꿨으나 git 기록을 남기지 못했습니다: {0}": "Changed, but could not record it in git: {0}",
+  "값이 남아 있습니다({0}곳). 팀 위키에 그대로 올라갑니다": "Literal values remain ({0}). They will go to the team wiki as they are",
+  "git 을 찾지 못했습니다. git 을 설치한 뒤 다시 여세요": "Git was not found. Install git, then open this again",
+  "올렸습니다. 올림 표시는 정리가 끝나면 남깁니다": "Pushed. The shared mark will be added when the wiki update finishes",
+  "개인 위키에 올림 표시를 남겼습니다": "Marked the queries as shared in the personal wiki",
+  "…(잘림)": "…(truncated)",
+  "contrib/ 브랜치만 올릴 수 있습니다.": "Only contrib/ branches can be pushed."
 }

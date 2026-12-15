@@ -15,21 +15,32 @@ public static class TeamShareCommands
     internal static TeamShareWindow? Current => _window;
 
     /// <summary>
-    /// 이 업무의 기본 팀 위키 폴더: 업무 설정의 <c>MainWikiFolder</c>, 없으면 이 접속의 주 위키(업무 SQL 위키가 아닌 것). 둘 다 없으면 null.
-    /// 「팀에 올리기」 창이 처음 고르는 것과 같은 차례다(창은 그마저 없으면 붙인 위키의 첫 것을 고른다). 「반영 확인」 이 쓴다.
+    /// 이 업무의 기본 팀 위키 폴더(하나뿐인 고르기 차례): 업무 설정의 <c>MainWikiFolder</c> → 부를 때 활성 접속의 주 위키(업무 SQL 위키가 아닌 것)
+    /// → 붙인 위키 중 업무 SQL 위키가 아닌 첫 것. 하나도 없으면 null. 「팀에 올리기」 창의 처음 고르기와 「반영 확인」 이 함께 쓴다.
+    /// 업무 설정 파일을 읽으므로 화면 스레드 밖에서 불러도 된다(접속은 부르는 쪽이 화면 스레드에서 읽어 넘긴다).
     /// </summary>
     public static string? DefaultTeamFolder(AiWikiSettings wiki, SqlWikiArea area, Guid? connectionId)
     {
         ArgumentNullException.ThrowIfNull(wiki);
         ArgumentNullException.ThrowIfNull(area);
-        if (SqlWikiConfigFile.Read(area)?.MainWikiFolder is { } main && !string.IsNullOrWhiteSpace(main))
+        return TeamFolderFor(wiki, SqlWikiConfigFile.Read(area)?.MainWikiFolder, connectionId);
+    }
+
+    /// <summary><see cref="DefaultTeamFolder"/> 의 차례(업무 설정 파일은 이미 읽은 값 <paramref name="mainWikiFolder"/> 로).</summary>
+    internal static string? TeamFolderFor(AiWikiSettings wiki, string? mainWikiFolder, Guid? connectionId)
+    {
+        ArgumentNullException.ThrowIfNull(wiki);
+        if (!string.IsNullOrWhiteSpace(mainWikiFolder))
         {
-            return main.Trim();
+            return mainWikiFolder.Trim();
         }
 
-        return wiki.ActiveFor(connectionId) is { } active && !string.IsNullOrWhiteSpace(active.Folder) && !WikiScopePlanner.IsAreaEntry(wiki, active)
-            ? active.Folder
-            : null;
+        if (wiki.ActiveFor(connectionId) is { } active && !string.IsNullOrWhiteSpace(active.Folder) && !WikiScopePlanner.IsAreaEntry(wiki, active))
+        {
+            return active.Folder;
+        }
+
+        return wiki.Entries.FirstOrDefault(e => !string.IsNullOrWhiteSpace(e.Folder) && !WikiScopePlanner.IsAreaEntry(wiki, e))?.Folder;
     }
 
     /// <summary>
@@ -49,7 +60,7 @@ public static class TeamShareCommands
         ArgumentNullException.ThrowIfNull(items);
         if (_window is { } open)
         {
-            switch (Reuse(open.DataContext as TeamShareViewModel, items))
+            switch (Reuse(open.DataContext as TeamShareViewModel, area, items))
             {
                 case TeamShareReuse.Replace:
                     open.Close(); // 일 없는 창: 새 쿼리로 다시 연다(Closed 가 _window 를 비운다)
@@ -96,7 +107,13 @@ public static class TeamShareCommands
         }
 
         vm.AfterPush = afterPush; // push 에 성공하면 창을 닫았어도 한 번 새로 고친다
-        window.Closed += (_, _) => _window = null;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_window, window))
+            {
+                _window = null; // 바꿔 연 새 창을 비우지 않는다(닫힘은 늦게 올 수 있다)
+            }
+        };
         _window = window;
         window.Show();
         _ = vm.LoadAsync();
@@ -104,12 +121,13 @@ public static class TeamShareCommands
     }
 
     /// <summary>
-    /// 열린 창을 어떻게 할까: 같은 쿼리면 앞으로(<see cref="TeamShareReuse.Activate"/>), 다른 쿼리인데 창이 쉬고 미리 본 것도 없으면 닫고 새로(<see cref="TeamShareReuse.Replace"/>),
-    /// 일하는 중이거나 미리 본 것이 있으면 그대로 두고 안내(<see cref="TeamShareReuse.Busy"/>).
+    /// 열린 창을 어떻게 할까: 같은 업무·같은 쿼리면 앞으로(<see cref="TeamShareReuse.Activate"/>), 다르고 창이 쉬고 미리 본 것도 없으면 닫고 새로(<see cref="TeamShareReuse.Replace"/>),
+    /// 일하는 중이거나 미리 본 것이 있으면 그대로 두고 안내(<see cref="TeamShareReuse.Busy"/>). 업무가 다르면 같은 상대 경로라도 다른 쿼리다.
     /// </summary>
-    internal static TeamShareReuse Reuse(TeamShareViewModel? open, IReadOnlyList<WikiQueryItem> items)
+    internal static TeamShareReuse Reuse(TeamShareViewModel? open, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items)
     {
-        if (open is null || open.Items.Select(i => i.RelativePath).SequenceEqual(items.Select(i => i.RelativePath), StringComparer.Ordinal))
+        if (open is null
+            || (open.Area.Id == area.Id && open.Items.Select(i => i.RelativePath).SequenceEqual(items.Select(i => i.RelativePath), StringComparer.Ordinal)))
         {
             return TeamShareReuse.Activate;
         }

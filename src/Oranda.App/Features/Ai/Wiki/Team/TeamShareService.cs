@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Oranda.App.Features.Ai.Tuning;
+using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Wiki;
@@ -10,6 +11,7 @@ using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Composition;
 using Oranda.Core.Storage;
 using Oranda.Core.Transfer.Copy.ExternalLoad;
+using Oranda.Language.Ai.Wiki.Register;
 using Oranda.Platform.Ai.Cli;
 
 namespace Oranda.App.Features.Ai.Wiki.Team;
@@ -77,7 +79,14 @@ public sealed record TeamSharePlan(
     string? ContribFolder = null);
 
 /// <summary>push 결과. 성공이면 <see cref="MergeRequestUrl"/> 이 「새 머지 요청」 주소(알 수 없는 원격이면 null).</summary>
-public sealed record TeamShareResult(bool Ok, string Message, string? MergeRequestUrl);
+/// <param name="Marking">
+/// 개인 위키에 올림 표시를 남기는 일(성공한 push 뒤 뒤에서 돈다: 업무 잠금을 쥔 정리가 끝날 때까지 기다릴 수 있다). 표시할 것이 없으면 null.
+/// 던지지 않는다. 실패면 <see cref="WikiFileOutcome.Message"/> 가 보일 글(「올렸으나 … 남기지 못했습니다」).
+/// </param>
+public sealed record TeamShareResult(bool Ok, string Message, string? MergeRequestUrl, Task<WikiFileOutcome>? Marking = null);
+
+/// <summary>「반영 확인」 결과: 「반영됨」 으로 바꾼 쿼리 수와 덧붙일 안내(git 기록을 못 남겼거나 git 을 찾지 못함 등, 없으면 null).</summary>
+public sealed record TeamMergeCheck(int Changed, string? Note);
 
 /// <summary>
 /// 개인 위키 쿼리를 팀 위키 저장소에 올린다. 사용자 체크아웃의 작업 트리·현재 브랜치는 건드리지 않고, 앱 데이터 폴더의 전용 worktree
@@ -103,11 +112,17 @@ public sealed class TeamShareService(
     /// <summary>앞선 push 시도에서 이미 기록(commit)한 worktree. 다시 시도할 때 담긴 변경이 없는 것이 정상인지 가린다.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _committed = new(StringComparer.Ordinal);
 
+    /// <summary>이 서비스가 만들어 아직 쓰는(준비 중·미리 본·push 를 다시 시도할) worktree. 남은 worktree 치우기가 건드리지 않는다.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _active = new(StringComparer.Ordinal);
+
     /// <summary>조립 시험용: 컨테이너가 넣은 의존.</summary>
     internal (ITeamGit Git, IExternalProcessRunner Processes, IWikiAgentRunner Agent, IAppDataPaths Paths, IWikiConsentGate? Consent, ITeamShareMarks? Marks, ILocalGit? LocalGit) Wiring
         => (git, processes, agent, paths, consent, marks, localGit);
 
-    /// <summary>팀 위키 폴더를 살펴 올릴 곳과 방법을 정한다. 저장소가 아니거나 origin 이 없으면 null.</summary>
+    /// <summary>
+    /// 팀 위키 폴더를 살펴 올릴 곳과 방법을 정한다. 저장소가 아니거나 origin 이 없으면 null, git 을 찾지 못하면 <see cref="TeamGitMissingException"/>.
+    /// 저장소를 알면 앞선 실행(앱이 꺼지는 등)이 남긴 이 저장소의 앱 worktree 를 치운다(<see cref="SweepAsync"/>).
+    /// </summary>
     public async Task<TeamShareTarget?> InspectAsync(string teamFolder, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(teamFolder);
@@ -116,6 +131,8 @@ public sealed class TeamShareService(
         {
             return null;
         }
+
+        await SweepAsync(repo.Root, ct).ConfigureAwait(false);
 
         var config = TeamWikiConfig.Load(repo.Root);
         if (config.RegisterCommand is { Count: > 0 })
@@ -184,7 +201,7 @@ public sealed class TeamShareService(
         var fetch = await git.FetchAsync(root, ct).ConfigureAwait(false);
         if (!fetch.Ok)
         {
-            return Refuse(branch, "", WikiText.F(TeamText.FetchFailed, WikiText.L(fetch.Message)));
+            return Refuse(branch, "", WikiText.F(TeamText.FetchFailed, Scrub(WikiText.L(fetch.Message))));
         }
 
         var name = await FreeBranchAsync(root, branch, ct).ConfigureAwait(false);
@@ -195,6 +212,7 @@ public sealed class TeamShareService(
 
         var worktree = WorktreePath(root, name);
         var startPoint = "origin/" + target.Repo.DefaultBranch;
+        _active[worktree] = 0; // 만드는 동안에도 치우기가 건드리지 않게
         try
         {
             if (Directory.Exists(worktree))
@@ -207,8 +225,8 @@ public sealed class TeamShareService(
             var add = await git.AddWorktreeAsync(root, worktree, name, startPoint, ct).ConfigureAwait(false);
             if (!add.Ok)
             {
-                await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
-                return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, WikiText.L(add.Message)));
+                await DropAsync(root, worktree, name).ConfigureAwait(false);
+                return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, Scrub(WikiText.L(add.Message))));
             }
 
             // 기여 폴더·등록 명령은 받은 기본 브랜치(worktree)의 설정을 따른다: 사용자 체크아웃에서 고친 설정으로 다른 명령을 돌리거나 검사를 넓히지 않는다.
@@ -243,8 +261,8 @@ public sealed class TeamShareService(
                             var again = await git.AddWorktreeAsync(root, worktree, name, startPoint, ct).ConfigureAwait(false);
                             if (!again.Ok)
                             {
-                                await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
-                                return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, WikiText.L(again.Message)), checks);
+                                await DropAsync(root, worktree, name).ConfigureAwait(false);
+                                return Refuse(name, "", WikiText.F(TeamText.WorktreeFailed, Scrub(WikiText.L(again.Message))), checks);
                             }
                         }
 
@@ -258,8 +276,9 @@ public sealed class TeamShareService(
                     break;
             }
 
+            checks.AddRange(ValueWarnings(items));
             var changes = await git.ChangesAsync(worktree, ct).ConfigureAwait(false);
-            var diff = await git.DiffAsync(worktree, ct).ConfigureAwait(false);
+            var diff = Translated(await git.DiffAsync(worktree, ct).ConfigureAwait(false));
             if (adapted)
             {
                 mapping.AddRange(MapAdapted(items, changes, contrib));
@@ -285,27 +304,70 @@ public sealed class TeamShareService(
 
             if (refusal is not null)
             {
-                await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+                await DropAsync(root, worktree, name).ConfigureAwait(false);
             }
 
             return new TeamSharePlan(target, name, worktree, changes, diff, checks, mapping, refusal is null, refusal, questions, contrib);
         }
         catch (OperationCanceledException)
         {
-            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            await DropAsync(root, worktree, name).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            await DropAsync(root, worktree, name).ConfigureAwait(false);
             return Refuse(name, "", WikiText.F(TeamText.PrepareFailed, ex.Message));
         }
         catch (Exception)
         {
             // 뜻밖의 예외도 worktree·브랜치를 남기지 않는다(다음 시도가 조용히 -2 가 되지 않게).
-            await git.RemoveWorktreeAsync(root, worktree, name, CancellationToken.None).ConfigureAwait(false);
+            await DropAsync(root, worktree, name).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>worktree·로컬 브랜치를 지우고(취소하지 않는다) 쓰는 worktree 목록에서 뺀다.</summary>
+    private async Task DropAsync(string root, string worktree, string branch)
+    {
+        try
+        {
+            await git.RemoveWorktreeAsync(root, worktree, branch, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _active.TryRemove(worktree, out _);
+            _committed.TryRemove(worktree, out _);
+        }
+    }
+
+    /// <summary>
+    /// 올릴 쿼리마다 SQL 에 리터럴 값(값 든 주석·힌트 포함)이 남았으면 경고 한 줄(막지 않는다): 팀 위키에는 그대로 올라간다.
+    /// 등록 흐름의 값 점검과 같은 살피기(<see cref="SqlValueScanner.Scan"/>, 운영처럼)를 방법과 관계없이 쓴다.
+    /// </summary>
+    private static IEnumerable<TeamCheck> ValueWarnings(IReadOnlyList<WikiQueryItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (item.Document?.Sql is not { Length: > 0 } sql)
+            {
+                continue;
+            }
+
+            var scan = SqlValueScanner.Scan(sql, production: true);
+            var count = scan.Values.Count + scan.Comments.Count;
+            if (count > 0)
+            {
+                yield return new TeamCheck("warn", WikiText.F(TeamText.ValuesLeftWarn, count), item.RelativePath);
+            }
+        }
+    }
+
+    /// <summary>git 이 diff 를 자르며 붙인 「…(잘림)」 을 화면 언어로 바꾼다.</summary>
+    private static string Translated(string diff)
+    {
+        var cut = "\n" + TeamText.Truncated;
+        return diff.EndsWith(cut, StringComparison.Ordinal) ? diff[..^TeamText.Truncated.Length] + WikiText.L(TeamText.Truncated) : diff;
     }
 
     /// <summary>
@@ -346,7 +408,7 @@ public sealed class TeamShareService(
             var commit = await git.CommitAsync(plan.WorktreePath, message, author, ct).ConfigureAwait(false);
             if (!commit.Ok)
             {
-                return new TeamShareResult(false, WikiText.F(TeamText.CommitFailed, WikiText.L(commit.Message)), null);
+                return new TeamShareResult(false, WikiText.F(TeamText.CommitFailed, Scrub(WikiText.L(commit.Message))), null);
             }
 
             _committed[plan.WorktreePath] = true;
@@ -355,26 +417,34 @@ public sealed class TeamShareService(
         var push = await git.PushAsync(plan.WorktreePath, plan.Branch, ct).ConfigureAwait(false);
         if (!push.Ok)
         {
-            return new TeamShareResult(false, WikiText.F(TeamText.PushFailed, WikiText.L(push.Message)), null);
+            return new TeamShareResult(false, WikiText.F(TeamText.PushFailed, Scrub(WikiText.L(push.Message))), null);
         }
 
-        // 원격에는 이미 올라갔다: 아래 일은 취소하지 않고 끝까지 한다.
-        var result = WikiText.F(TeamText.Pushed, plan.Branch);
-        if (marks is not null && plan.Mapping.Count > 0)
-        {
-            var mark = await marks.MarkSharedAsync(area, plan.Mapping, author, CancellationToken.None).ConfigureAwait(false);
-            if (!mark.Ok)
-            {
-                result += "\n" + WikiText.F(TeamText.MarkFailed, WikiText.L(mark.Message));
-            }
-        }
-
+        // 원격에는 이미 올라갔다: 아래 일은 취소하지 않고 끝까지 한다. 올림 표시는 업무 잠금을 기다릴 수 있으므로(정리가 AI 를 돌리는 동안)
+        // worktree 를 먼저 지우고 결과를 돌려준 뒤 뒤에서 남긴다.
         var repo = plan.Target.Repo;
-        await git.RemoveWorktreeAsync(repo.Root, plan.WorktreePath, plan.Branch, CancellationToken.None).ConfigureAwait(false);
-        _committed.TryRemove(plan.WorktreePath, out _);
+        await DropAsync(repo.Root, plan.WorktreePath, plan.Branch).ConfigureAwait(false);
         var url = TeamShareNames.MergeRequestUrl(repo.OriginUrl, plan.Branch, repo.DefaultBranch, Title(questions), Description(plan.Target.Config, questions));
-        return new TeamShareResult(true, result, url);
+        var marking = marks is not null && plan.Mapping.Count > 0 ? MarkSharedInBackground(marks, area, plan.Mapping, author) : null;
+        return new TeamShareResult(true, WikiText.F(TeamText.Pushed, plan.Branch), url, marking);
     }
+
+    /// <summary>올림 표시를 뒤에서 남긴다. 던지지 않는다: 실패는 보일 글(<see cref="TeamText.MarkFailed"/>)을 담은 결과로.</summary>
+    private static Task<WikiFileOutcome> MarkSharedInBackground(ITeamShareMarks marks, SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> mapping, string author) =>
+        Task.Run(async () =>
+        {
+            try
+            {
+                var mark = await marks.MarkSharedAsync(area, mapping, author, CancellationToken.None).ConfigureAwait(false);
+                return mark.Ok ? mark : mark with { Message = WikiText.F(TeamText.MarkFailed, WikiText.L(mark.Message)) };
+            }
+#pragma warning disable CA1031 // 올림은 이미 끝났다: 표시가 어떻게 실패하든 까닭을 알릴 뿐 던지지 않는다(지켜보는 이가 없을 수 있다).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                return new WikiFileOutcome(false, WikiText.F(TeamText.MarkFailed, ex.Message));
+            }
+        });
 
     /// <summary>
     /// 준비만 하고 올리지 않을 때: worktree·로컬 브랜치를 지운다. 거부한 계획은 준비가 이미 지웠으므로(또는 만들지 않았으므로) 아무것도 하지 않는다.
@@ -388,22 +458,30 @@ public sealed class TeamShareService(
             return;
         }
 
-        await git.RemoveWorktreeAsync(plan.Target.Repo.Root, plan.WorktreePath, plan.Branch, CancellationToken.None).ConfigureAwait(false);
-        _committed.TryRemove(plan.WorktreePath, out _);
+        await DropAsync(plan.Target.Repo.Root, plan.WorktreePath, plan.Branch).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// fetch 뒤, 개인 위키의 올린(shared) 쿼리 가운데 팀 경로가 <c>origin/&lt;기본&gt;</c> 에 있는 것을 반영됨(merged)으로 표시한다. 바꾼 수를 돌려준다.
-    /// fetch 가 실패해도 마지막으로 받은 원격 상태로 확인한다. 팀 경로가 없는(맞춘 파일을 알 수 없던) 쿼리는 건너뛴다.
+    /// fetch 뒤, 개인 위키의 올린(shared) 쿼리 가운데 팀 경로가 <c>origin/&lt;기본&gt;</c> 에 있는 것을 반영됨(merged)으로 표시한다. 바꾼 파일 수와 안내를 돌려준다
+    /// (파일을 바꿨으면 git 기록을 못 남겼어도 그 수). fetch 가 실패해도 마지막으로 받은 원격 상태로 확인한다. 팀 경로가 없는(맞춘 파일을 알 수 없던) 쿼리는 건너뛴다.
     /// </summary>
-    public async Task<int> RefreshMergedAsync(string teamFolder, SqlWikiArea area, CancellationToken ct)
+    public async Task<TeamMergeCheck> RefreshMergedAsync(string teamFolder, SqlWikiArea area, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(teamFolder);
         ArgumentNullException.ThrowIfNull(area);
-        var repo = await git.InspectAsync(teamFolder, ct).ConfigureAwait(false);
+        TeamRepoInfo? repo;
+        try
+        {
+            repo = await git.InspectAsync(teamFolder, ct).ConfigureAwait(false);
+        }
+        catch (TeamGitMissingException)
+        {
+            return new TeamMergeCheck(0, WikiText.L(TeamText.GitMissing));
+        }
+
         if (repo is null)
         {
-            return 0;
+            return new TeamMergeCheck(0, null);
         }
 
         await git.FetchAsync(repo.Root, ct).ConfigureAwait(false);
@@ -419,12 +497,52 @@ public sealed class TeamShareService(
 
         if (merged.Count == 0 || marks is null)
         {
-            return 0;
+            return new TeamMergeCheck(0, null);
         }
 
         var author = (localGit is null ? null : await localGit.UserNameAsync(ct).ConfigureAwait(false)) ?? Environment.UserName;
         var outcome = await marks.MarkMergedAsync(area, merged, author, ct).ConfigureAwait(false);
-        return outcome.Ok ? merged.Count : 0;
+        return outcome.Ok ? new TeamMergeCheck(merged.Count, outcome.Note) : new TeamMergeCheck(0, WikiText.L(outcome.Message));
+    }
+
+    // ---------- 남은 worktree 치우기 ----------
+
+    /// <summary>
+    /// 이 저장소의 앱 worktree 폴더(<c>&lt;team-wiki&gt;/&lt;뿌리 해시 8자&gt;/</c>) 안에 있는데 이 서비스가 쓰고 있지 않은 worktree 를 지운다(로컬 <c>contrib/…</c> 브랜치도).
+    /// 그 폴더 밖의 worktree(사용자 체크아웃·다른 worktree)는 건드리지 않는다. 최선: 실패는 기록만 남긴다.
+    /// </summary>
+    private async Task SweepAsync(string root, CancellationToken ct)
+    {
+        try
+        {
+            var folder = Comparable(Path.Combine(paths.TeamWikiDirectory, RepoHash(root)));
+            var active = _active.Keys.Select(Comparable).ToList();
+            foreach (var worktree in await git.ListWorktreesAsync(root, ct).ConfigureAwait(false))
+            {
+                var full = Comparable(worktree.Path);
+                if (!full.StartsWith(folder + "/", PathComparison) || active.Any(a => string.Equals(a, full, PathComparison)))
+                {
+                    continue;
+                }
+
+                var branch = worktree.Branch is { } b && TeamShareNames.IsValidBranch(b) ? b : ""; // contrib/… 가 아니면 브랜치는 지우지 않는다
+                var removed = await git.RemoveWorktreeAsync(root, worktree.Path, branch, ct).ConfigureAwait(false);
+                if (!removed.Ok)
+                {
+                    System.Diagnostics.Trace.TraceWarning("남은 팀 올리기 worktree 를 지우지 못했습니다: {0}", Scrub(removed.Message));
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // 치우기는 덤이다: 어떤 실패도 살피기를 막지 않고 기록만 남긴다.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            System.Diagnostics.Trace.TraceWarning("남은 팀 올리기 worktree 를 살피지 못했습니다: {0}", ex.GetType().Name);
+        }
     }
 
     // ---------- 방법 판별 ----------
@@ -468,11 +586,12 @@ public sealed class TeamShareService(
         return null;
     }
 
-    private string WorktreePath(string root, string branch)
-    {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root))).ToLowerInvariant()[..8];
-        return Path.Combine(paths.TeamWikiDirectory, hash, branch.Replace('/', '_'));
-    }
+    private string WorktreePath(string root, string branch) =>
+        Path.Combine(paths.TeamWikiDirectory, RepoHash(root), branch.Replace('/', '_'));
+
+    /// <summary>저장소 뿌리 경로의 SHA-256 앞 8자(앱 worktree 의 저장소별 폴더 이름).</summary>
+    private static string RepoHash(string root) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root))).ToLowerInvariant()[..8];
 
     private static string SourcePath(SqlWikiArea area, WikiQueryItem item) =>
         Path.Combine(area.SqlFolder, item.RelativePath.Replace('/', Path.DirectorySeparatorChar));
@@ -587,7 +706,8 @@ public sealed class TeamShareService(
         }
 
         var sources = items.Select(i => SourcePath(area, i)).ToList();
-        List<string> args = [.. command.Skip(1), "--author", author, .. sources];
+        // 기여 폴더 검사와 같은 다듬은 이름(공백 → '-')을 넘긴다: 날 이름이면 등록 명령이 contrib/<날 이름>/ 에 써 기여 폴더 밖으로 거부된다.
+        List<string> args = [.. command.Skip(1), "--author", TeamShareNames.AuthorSegment(author), .. sources];
         var env = new Dictionary<string, string?>();
         if (LoginShellPath.Current() is { } path)
         {

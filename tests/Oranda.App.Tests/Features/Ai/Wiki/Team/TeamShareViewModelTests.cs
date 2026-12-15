@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Wiki;
+using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell;
@@ -528,7 +529,8 @@ public sealed class TeamShareViewModelTests
     public async Task Push_that_could_not_mark_the_queries_reports_the_extra_line()
     {
         var actions = new FakeActions();
-        actions.Pushes.Enqueue(new TeamShareResult(true, "브랜치를 올렸습니다: x\n올렸으나 개인 위키에 올림 표시를 남기지 못했습니다: busy", MrUrl));
+        actions.Pushes.Enqueue(new TeamShareResult(true, "브랜치를 올렸습니다: x", MrUrl,
+            Task.FromResult(new WikiFileOutcome(false, "올렸으나 개인 위키에 올림 표시를 남기지 못했습니다: busy"))));
         var rig = await MakeAsync(actions);
         await rig.Vm.PreviewCommand.ExecuteAsync(null);
 
@@ -538,6 +540,50 @@ public sealed class TeamShareViewModelTests
         Assert.True(note.Failure);
         Assert.Contains("올림 표시를 남기지 못했습니다", note.Text, StringComparison.Ordinal);
         Assert.Single(rig.Opened);
+        Assert.Equal(1, rig.Refreshes());
+    }
+
+    [Fact]
+    public async Task Push_with_the_mark_left_without_git_shows_the_note_as_information()
+    {
+        var actions = new FakeActions();
+        actions.Pushes.Enqueue(new TeamShareResult(true, "브랜치를 올렸습니다: x", MrUrl,
+            Task.FromResult(new WikiFileOutcome(true, "", "바꿨습니다. git 이 없어 기록은 남기지 않았습니다"))));
+        var rig = await MakeAsync(actions);
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        await rig.Vm.PushCommand.ExecuteAsync(null);
+
+        var note = Assert.Single(rig.Notes);
+        Assert.False(note.Failure);
+        Assert.Contains("git 이 없어 기록은 남기지 않았습니다", note.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("남기지 못했습니다", note.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Push_while_the_mark_waits_for_an_ingest_reports_pending_then_finishes_later()
+    {
+        var mark = new TaskCompletionSource<WikiFileOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var actions = new FakeActions();
+        actions.Pushes.Enqueue(new TeamShareResult(true, "브랜치를 올렸습니다: x", MrUrl, mark.Task));
+        var rig = await MakeAsync(actions);
+        rig.Vm.MarkGrace = TimeSpan.Zero;
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        await rig.Vm.PushCommand.ExecuteAsync(null);
+
+        var first = Assert.Single(rig.Notes);
+        Assert.False(first.Failure);
+        Assert.Contains(TeamText.MarkPending, first.Text, StringComparison.Ordinal);
+        Assert.Equal(0, rig.Refreshes()); // 표시가 끝나기 전에는 목록을 새로 고치지 않는다
+        Assert.Equal(1, rig.Closes());
+
+        mark.SetResult(new WikiFileOutcome(true, ""));
+        await rig.Vm.AfterPushTask;
+
+        Assert.Equal(2, rig.Notes.Count);
+        Assert.Equal((TeamText.MarkDone, false), rig.Notes[1]);
+        Assert.Equal(1, rig.Refreshes());
     }
 
     [Fact]
@@ -735,16 +781,61 @@ public sealed class TeamShareViewModelTests
         var same = rig.Vm.Items.ToList();
         IReadOnlyList<WikiQueryItem> other = [Item("c.md", "다른 질문")];
 
-        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, same));
-        Assert.Equal(TeamShareReuse.Replace, TeamShareCommands.Reuse(rig.Vm, other));
+        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, rig.Vm.Area, same));
+        Assert.Equal(TeamShareReuse.Replace, TeamShareCommands.Reuse(rig.Vm, rig.Vm.Area, other));
 
         await rig.Vm.PreviewCommand.ExecuteAsync(null);
-        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, other));
-        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, same));
+        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, rig.Vm.Area, other));
+        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, rig.Vm.Area, same));
 
         rig.Vm.ShowAlreadyOpen();
         Assert.Equal("팀에 올리기 창이 이미 열려 있습니다. 끝내거나 닫은 뒤 다시 고르세요", rig.Vm.Notice);
         Assert.False(rig.Vm.NoticeIsError);
+    }
+
+    [Fact]
+    public async Task Reopening_for_another_area_with_the_same_paths_is_not_the_same_window()
+    {
+        var rig = await MakeAsync();
+        var same = rig.Vm.Items.ToList();
+        var otherArea = new SqlWikiArea(Guid.NewGuid(), "물류", Path.Combine(Path.GetTempPath(), "oranda-team-vm", "other-home"));
+
+        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, rig.Vm.Area, same));
+        Assert.Equal(TeamShareReuse.Replace, TeamShareCommands.Reuse(rig.Vm, otherArea, same));
+
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, otherArea, same));
+    }
+
+    [Fact]
+    public async Task Already_open_notice_after_a_push_keeps_the_unopened_merge_request_url()
+    {
+        var rig = await MakeAsync(open: _ => false);
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+        await rig.Vm.PushCommand.ExecuteAsync(null);
+        Assert.Contains(MrUrl, rig.Vm.Notice, StringComparison.Ordinal);
+
+        rig.Vm.ShowAlreadyOpen();
+        rig.Vm.ShowAlreadyOpen();
+
+        Assert.Contains(MrUrl, rig.Vm.Notice, StringComparison.Ordinal);
+        Assert.EndsWith("\n팀에 올리기 창이 이미 열려 있습니다. 끝내거나 닫은 뒤 다시 고르세요", rig.Vm.Notice, StringComparison.Ordinal);
+        Assert.Single(rig.Vm.Notice.Split('\n'), l => l.StartsWith("팀에 올리기 창이 이미", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Missing_git_is_told_apart_from_a_folder_that_is_not_a_repository()
+    {
+        var actions = new FakeActions { InspectThrows = new TeamGitMissingException() };
+        var rig = await MakeAsync(actions);
+
+        Assert.Equal("git 을 찾지 못했습니다. git 을 설치한 뒤 다시 여세요", rig.Vm.TargetError);
+        Assert.False(rig.Vm.HasTarget);
+
+        actions.InspectThrows = null;
+        rig.Vm.SelectedWiki = rig.Vm.Wikis[1]; // origin 없는 폴더
+        await rig.Vm.InspectTask;
+        Assert.StartsWith("팀 위키 폴더가 git 저장소가 아니거나", rig.Vm.TargetError, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -754,7 +845,7 @@ public sealed class TeamShareViewModelTests
         var rig = await MakeAsync(actions);
         var running = rig.Vm.PreviewCommand.ExecuteAsync(null);
 
-        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, [Item("c.md", "다른 질문")]));
+        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, rig.Vm.Area, [Item("c.md", "다른 질문")]));
         actions.Hold.SetResult();
         await running;
     }

@@ -31,10 +31,16 @@ public sealed class WikiLibraryOperationsTests : IDisposable
 
         public List<bool> TokensCancelable { get; } = [];
 
+        /// <summary>false 면 SQL 위키 폴더에 .git 이 없는 것처럼.</summary>
+        public bool Repository { get; set; } = true;
+
+        /// <summary>주면 기록이 이 글로 실패한다(예: git 없음).</summary>
+        public string? CommitFailure { get; set; }
+
         public Task<bool> IsRepositoryAsync(string folder)
         {
             OnIsRepository?.Invoke();
-            return Task.FromResult(true);
+            return Task.FromResult(Repository);
         }
 
         public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
@@ -43,7 +49,7 @@ public sealed class WikiLibraryOperationsTests : IDisposable
         {
             TokensCancelable.Add(ct.CanBeCanceled);
             lock (Calls) Calls.Add($"{Path.GetFileName(Path.GetDirectoryName(folder))}|{message}|{author}");
-            return Task.FromResult(new GitOutcome(CommitOkFor(message), ""));
+            return Task.FromResult(CommitFailure is { } failure ? new GitOutcome(false, failure) : new GitOutcome(CommitOkFor(message), ""));
         }
 
         public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
@@ -360,5 +366,52 @@ public sealed class WikiLibraryOperationsTests : IDisposable
             await Release.Task;
             yield return new AiFinal("ok", null, null);
         }
+    }
+
+    // ---------- 기록만 못 남긴 것은 실패가 아니다 ----------
+
+    public static TheoryData<string> NoRecordCases => new() { "no-repository", "missing-git" };
+
+    [Theory]
+    [MemberData(nameof(NoRecordCases))]
+    public async Task Without_git_every_file_operation_succeeds_with_a_note(string reason)
+    {
+        var (s, git, a, b) = Make();
+        if (reason == "no-repository") git.Repository = false;
+        else git.CommitFailure = GitMessages.MissingGit;
+        const string note = "바꿨습니다. git 이 없어 기록은 남기지 않았습니다";
+
+        var reviewed = await s.MarkReviewedAsync(a, Put(a, Doc(status: QueryStatus.PendingReview), "r.md"), "kim", default);
+        var deleted = await s.DeleteAsync(a, Put(a, Doc("지울 것"), "d.md"), "kim", default);
+        var moved = await s.MoveAsync(a, b, Put(a, Doc("옮길 것"), "m.md"), "kim", default);
+        var shared = await s.MarkSharedAsync(a, [(Put(a, Doc("올릴 것"), "s.md"), "contrib/kim/s.md")], "kim", default);
+        var merged = await s.MarkMergedAsync(a, [Put(a, Doc("합칠 것", QueryStatus.Shared, "contrib/kim/x.md"), "x.md")], "kim", default);
+
+        Assert.Equal(new WikiFileOutcome(true, "", note), reviewed);
+        Assert.Equal(new WikiFileOutcome(true, "", note), deleted);
+        Assert.True(moved.Ok);
+        Assert.Equal(note, moved.Note);
+        Assert.NotNull(moved.NewRelativePath);
+        Assert.Equal(new WikiFileOutcome(true, "", note), shared);
+        Assert.Equal(new WikiFileOutcome(true, "", note), merged);
+        Assert.Equal(QueryStatus.Personal, Load(a, "queries/m26/r.md").Status);
+        Assert.False(File.Exists(Path.Combine(a.SqlFolder, "queries", "m26", "d.md")));
+        Assert.True(File.Exists(Path.Combine(b.SqlFolder, moved.NewRelativePath!.Replace('/', Path.DirectorySeparatorChar))));
+        Assert.Equal(QueryStatus.Shared, Load(a, "queries/m26/s.md").Status);
+        Assert.Equal(QueryStatus.Merged, Load(a, "queries/m26/x.md").Status);
+    }
+
+    [Fact]
+    public async Task A_failed_git_record_after_the_change_is_a_note_not_a_failure()
+    {
+        var (s, git, a, _) = Make();
+        git.CommitFailure = "fatal: index.lock exists";
+        var rel = Put(a, Doc(status: QueryStatus.PendingReview));
+
+        var r = await s.MarkReviewedAsync(a, rel, "kim", default);
+
+        Assert.True(r.Ok);
+        Assert.Equal("바꿨으나 git 기록을 남기지 못했습니다: fatal: index.lock exists", r.Note);
+        Assert.Equal(QueryStatus.Personal, Load(a, rel).Status);
     }
 }

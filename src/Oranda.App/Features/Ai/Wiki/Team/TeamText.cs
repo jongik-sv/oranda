@@ -42,4 +42,19 @@ public static class TeamText
     public const string NoPreview = "미리 보기를 만들지 못했습니다";
     public const string NothingCommitted = "올릴 변경을 찾지 못했습니다. 다시 미리 보세요";
     public const string ChangedSincePreview = "미리 본 뒤 바뀐 파일이 달라졌습니다. 다시 미리 보세요";
+
+    /// <summary>올릴 쿼리 SQL 에 리터럴 값이 남았다({0} = 곳 수). 막지 않고 알린다.</summary>
+    public const string ValuesLeftWarn = "값이 남아 있습니다({0}곳). 팀 위키에 그대로 올라갑니다";
+
+    /// <summary>git 을 띄우지 못했다(설치되지 않았거나 PATH 에 없다).</summary>
+    public const string GitMissing = "git 을 찾지 못했습니다. git 을 설치한 뒤 다시 여세요";
+
+    /// <summary>올렸는데 올림 표시가 업무 잠금(정리)을 기다린다.</summary>
+    public const string MarkPending = "올렸습니다. 올림 표시는 정리가 끝나면 남깁니다";
+
+    /// <summary>기다리던 올림 표시를 남겼다.</summary>
+    public const string MarkDone = "개인 위키에 올림 표시를 남겼습니다";
+
+    /// <summary>git 이 64KB 를 넘는 diff 를 자르며 붙이는 글(Platform <c>TeamGit</c> 과 같은 글).</summary>
+    public const string Truncated = "…(잘림)";
 }

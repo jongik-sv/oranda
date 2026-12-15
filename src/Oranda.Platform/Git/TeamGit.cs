@@ -12,9 +12,19 @@ namespace Oranda.Platform.Git;
 [OrandaService(typeof(ITeamGit))]
 internal sealed class TeamGit(IExternalProcessRunner runner, IAppDataPaths paths) : ITeamGit
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
-
     private static readonly TimeSpan PushLimit = TimeSpan.FromSeconds(120);
+
+    /// <summary>받기·worktree 만들기(큰 저장소는 오래 걸린다). 창에서 취소할 수 있다.</summary>
+    private static readonly TimeSpan LongLimit = TimeSpan.FromSeconds(300);
+
+    /// <summary>push 할 수 있는 브랜치 앞머리 밖이면 쓰는 글(App 이 literals-en.json 으로 옮긴다).</summary>
+    internal const string ContribOnly = "contrib/ 브랜치만 올릴 수 있습니다.";
+
+    /// <summary>64KB 를 넘는 diff 를 자른 뒤 붙이는 글(App 이 literals-en.json 으로 옮긴다).</summary>
+    internal const string Truncated = "…(잘림)";
+
+    /// <summary>사용자 git 설정에 전자우편이 없을 때 쓰는 기록자 전자우편.</summary>
+    private const string FallbackEmail = "oranda@localhost";
 
     private const int DiffChars = 64 * 1024;
 
@@ -26,6 +36,11 @@ internal sealed class TeamGit(IExternalProcessRunner runner, IAppDataPaths paths
         }
 
         var top = await RunAsync(folder, ["rev-parse", "--show-toplevel"], ct).ConfigureAwait(false);
+        if (!top.Ok && top.Message == GitProcess.MissingGit)
+        {
+            throw new TeamGitMissingException(); // 저장소가 아닌 것과 가려 「git 을 설치하세요」 로 보인다
+        }
+
         var root = top.Output.Trim();
         if (!top.Ok || root.Length == 0)
         {
@@ -64,7 +79,7 @@ internal sealed class TeamGit(IExternalProcessRunner runner, IAppDataPaths paths
     }
 
     public async Task<GitOutcome> FetchAsync(string root, CancellationToken ct)
-        => (await RunAsync(root, ["fetch", "origin", "--prune"], ct).ConfigureAwait(false)).Outcome;
+        => (await RunAsync(root, ["fetch", "origin", "--prune"], ct, LongLimit).ConfigureAwait(false)).Outcome;
 
     public async Task<bool> BranchExistsAsync(string root, string branch, CancellationToken ct)
     {
@@ -87,7 +102,8 @@ internal sealed class TeamGit(IExternalProcessRunner runner, IAppDataPaths paths
             return prune.Outcome;
         }
 
-        return (await RunAsync(root, ["worktree", "add", "-b", branch, path, startPoint], ct).ConfigureAwait(false)).Outcome;
+        // --no-track: origin/<기본> 을 추적하는 branch.contrib/* 설정을 공유 .git/config 에 남기지 않는다.
+        return (await RunAsync(root, ["worktree", "add", "--no-track", "-b", branch, path, startPoint], ct, LongLimit).ConfigureAwait(false)).Outcome;
     }
 
     public async Task<IReadOnlyList<TeamChange>> ChangesAsync(string worktree, CancellationToken ct)
@@ -122,23 +138,81 @@ internal sealed class TeamGit(IExternalProcessRunner runner, IAppDataPaths paths
             return "";
         }
 
-        return diff.Output.Length <= DiffChars ? diff.Output : diff.Output[..DiffChars] + "\n…(잘림)";
+        return diff.Output.Length <= DiffChars ? diff.Output : diff.Output[..DiffChars] + "\n" + Truncated;
     }
 
-    /// <summary>worktree 에 담긴 변경을 기록한다. 기록자는 <paramref name="author"/>, 사용자 전역 git 설정과 서명 설정은 쓰지 않는다.</summary>
+    /// <summary>
+    /// worktree 에 담긴 변경을 기록한다. 저장소·전역 git 설정의 사용자를 그대로 쓴다(GitLab push 규칙이 기록자 전자우편을 볼 수 있다).
+    /// 설정에 전자우편이 없으면 <paramref name="author"/> 와 <c>oranda@localhost</c>, 이름만 없으면 <paramref name="author"/> 를 준다. 서명 설정은 쓰지 않는다.
+    /// </summary>
     public async Task<GitOutcome> CommitAsync(string worktree, string message, string author, CancellationToken ct)
-        => (await RunAsync(
-            worktree,
-            ["-c", $"user.name={author}", "-c", "user.email=oranda@localhost", "-c", "commit.gpgsign=false", "commit", "-m", message],
-            ct).ConfigureAwait(false)).Outcome;
+    {
+        var args = new List<string>();
+        if (!await HasConfigAsync(worktree, "user.email", ct).ConfigureAwait(false))
+        {
+            args.AddRange(["-c", $"user.name={author}", "-c", $"user.email={FallbackEmail}"]);
+        }
+        else if (!await HasConfigAsync(worktree, "user.name", ct).ConfigureAwait(false))
+        {
+            args.AddRange(["-c", $"user.name={author}"]);
+        }
+
+        args.AddRange(["-c", "commit.gpgsign=false", "commit", "-m", message]);
+        return (await RunAsync(worktree, args, ct).ConfigureAwait(false)).Outcome;
+    }
+
+    /// <summary><c>git config &lt;key&gt;</c> 가 빈 글이 아닌 값을 준다(없으면 종료 코드 1).</summary>
+    private async Task<bool> HasConfigAsync(string worktree, string key, CancellationToken ct)
+    {
+        var value = await RunAsync(worktree, ["config", key], ct).ConfigureAwait(false);
+        return value.Ok && value.Output.Trim().Length > 0;
+    }
 
     public async Task<GitOutcome> PushAsync(string worktree, string branch, CancellationToken ct)
         => !branch.StartsWith("contrib/", StringComparison.Ordinal) || branch.Contains(':')
-            ? new GitOutcome(false, "contrib/ 브랜치만 올릴 수 있습니다.")
-            : (await RunAsync(worktree, ["push", "-u", "origin", $"{branch}:{branch}"], ct, PushLimit).ConfigureAwait(false)).Outcome;
+            ? new GitOutcome(false, ContribOnly)
+            : (await RunAsync(worktree, ["push", "origin", $"{branch}:{branch}"], ct, PushLimit).ConfigureAwait(false)).Outcome; // -u 없음: 공유 .git/config 에 branch.contrib/* 를 남기지 않는다
 
     public async Task<bool> ExistsOnBranchAsync(string root, string remoteBranch, string path, CancellationToken ct)
         => (await RunAsync(root, ["cat-file", "-e", $"origin/{remoteBranch}:{path}"], ct).ConfigureAwait(false)).Ok;
+
+    public async Task<IReadOnlyList<TeamWorktree>> ListWorktreesAsync(string root, CancellationToken ct)
+    {
+        var list = await RunAsync(root, ["worktree", "list", "--porcelain"], ct).ConfigureAwait(false);
+        if (!list.Ok)
+        {
+            return [];
+        }
+
+        var worktrees = new List<TeamWorktree>();
+        string? path = null;
+        string? branch = null;
+        foreach (var raw in list.Output.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("worktree ", StringComparison.Ordinal))
+            {
+                if (path is not null)
+                {
+                    worktrees.Add(new TeamWorktree(path, branch));
+                }
+
+                path = line["worktree ".Length..];
+                branch = null;
+            }
+            else if (line.StartsWith("branch refs/heads/", StringComparison.Ordinal))
+            {
+                branch = line["branch refs/heads/".Length..];
+            }
+        }
+
+        if (path is not null)
+        {
+            worktrees.Add(new TeamWorktree(path, branch));
+        }
+
+        return worktrees;
+    }
 
     public async Task<GitOutcome> RemoveWorktreeAsync(string root, string path, string branch, CancellationToken ct)
     {

@@ -64,17 +64,22 @@ public static class MyWikiQueriesCommands
             vm.NotifyClosed = dialogs.Message;
         }
 
+        // 업무 목록은 읽기마다 설정에서 다시 읽는다(「업무 관리」 에서 바꾼 이름·홈). 접속은 읽기·확인을 시작할 때 화면 스레드에서 읽는다.
+        vm.AreasSource = () => settings.Current.Ai.Wiki.Areas;
+        vm.ActiveConnection = () => SqlEditorHost.Current.Active?.ConnectionProfileId;
         if (services.GetService(typeof(TeamShareService)) is TeamShareService team)
         {
-            // 팀 위키 = 업무 설정의 팀 위키, 없으면 창을 연 때 활성 편집기 탭 접속의 주 위키(팀에 올리기 창이 처음 고르는 것과 같다).
-            var connection = SqlEditorHost.Current.Active?.ConnectionProfileId;
-            vm.HasTeamWiki = area => TeamShareCommands.DefaultTeamFolder(settings.Current.Ai.Wiki, area, connection) is not null;
+            // 팀 위키 = 「팀에 올리기」 창이 처음 고르는 것과 같은 하나의 차례(TeamShareCommands.DefaultTeamFolder).
+            vm.HasTeamWiki = (area, connection) => TeamShareCommands.DefaultTeamFolder(settings.Current.Ai.Wiki, area, connection) is not null;
             vm.RefreshMerged = async (area, token) =>
-                TeamShareCommands.DefaultTeamFolder(settings.Current.Ai.Wiki, area, connection) is { } folder
-                    ? await team.RefreshMergedAsync(folder, area, token).ConfigureAwait(true)
-                    : 0;
+            {
+                var connection = SqlEditorHost.Current.Active?.ConnectionProfileId; // 누른 때의 접속(화면 스레드)
+                var wiki = settings.Current.Ai.Wiki;
+                var folder = await Task.Run(() => TeamShareCommands.DefaultTeamFolder(wiki, area, connection), token).ConfigureAwait(true);
+                return folder is null ? new TeamMergeCheck(0, null) : await team.RefreshMergedAsync(folder, area, token).ConfigureAwait(true);
+            };
             vm.ShareToTeam = async (items, area) =>
-                await TeamShareCommands.ShowAsync(services, area, items, afterPush: () => ReferenceEquals(_window, window) ? vm.Reload() : Task.CompletedTask).ConfigureAwait(true);
+                await TeamShareCommands.ShowAsync(services, area, items, afterPush: ReloadOpenWindow).ConfigureAwait(true);
             _ = vm.Reload(); // 만들 때 시작한 첫 읽기는 HasTeamWiki 없이 돌았다: 다시 읽어 「반영 확인」 을 정한다(앞 결과는 버린다)
         }
 
@@ -88,6 +93,10 @@ public static class MyWikiQueriesCommands
         window.Show();
         return window;
     }
+
+    /// <summary>팀에 올린 뒤: 그때 열려 있는 「내 위키 쿼리」 창(올리기를 연 창을 닫고 다시 열었어도)을 새로 고친다.</summary>
+    private static Task ReloadOpenWindow() =>
+        _window?.DataContext is MyWikiQueriesViewModel open ? open.Reload() : Task.CompletedTask;
 }
 
 /// <summary>

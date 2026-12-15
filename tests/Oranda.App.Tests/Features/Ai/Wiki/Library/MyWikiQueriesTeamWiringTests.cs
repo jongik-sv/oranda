@@ -64,6 +64,8 @@ public sealed class MyWikiQueriesTeamWiringTests : IDisposable
         public Task<bool> ExistsOnBranchAsync(string root, string remoteBranch, string path, CancellationToken ct) => Task.FromResult(path == TeamPath);
 
         public Task<GitOutcome> RemoveWorktreeAsync(string root, string path, string branch, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<IReadOnlyList<TeamWorktree>> ListWorktreesAsync(string root, CancellationToken ct) => Task.FromResult<IReadOnlyList<TeamWorktree>>([]);
     }
 
     private sealed class NoProcess : IExternalProcessRunner
@@ -75,13 +77,13 @@ public sealed class MyWikiQueriesTeamWiringTests : IDisposable
     {
         public List<IReadOnlyList<string>> Merged { get; } = [];
 
-        public Task<GitOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct) =>
-            Task.FromResult(new GitOutcome(true, ""));
+        public Task<WikiFileOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct) =>
+            Task.FromResult(new WikiFileOutcome(true, ""));
 
-        public Task<GitOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
+        public Task<WikiFileOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
         {
             lock (Merged) Merged.Add(relativePaths);
-            return Task.FromResult(new GitOutcome(true, ""));
+            return Task.FromResult(new WikiFileOutcome(true, ""));
         }
     }
 
@@ -173,8 +175,10 @@ public sealed class MyWikiQueriesTeamWiringTests : IDisposable
 
         Assert.Equal(TeamFolder, TeamShareCommands.DefaultTeamFolder(wiki, withMain, null));
         Assert.Equal(team.Folder, TeamShareCommands.DefaultTeamFolder(wiki, plain, null));
-        Assert.Null(TeamShareCommands.DefaultTeamFolder(wiki with { ActiveId = areaEntry.Id }, plain, null)); // 업무 SQL 위키는 팀 위키가 아니다
-        Assert.Null(TeamShareCommands.DefaultTeamFolder(wiki with { ActiveId = null }, plain, null));
+        // 활성 위키가 업무 SQL 위키이거나 없으면: 붙인 위키 중 업무 SQL 위키가 아닌 첫 것(「팀에 올리기」 창의 처음 고르기와 같다).
+        Assert.Equal(team.Folder, TeamShareCommands.DefaultTeamFolder(wiki with { ActiveId = areaEntry.Id }, plain, null));
+        Assert.Equal(team.Folder, TeamShareCommands.DefaultTeamFolder(wiki with { ActiveId = null }, plain, null));
+        Assert.Null(TeamShareCommands.DefaultTeamFolder(wiki with { Entries = [areaEntry], ActiveId = areaEntry.Id }, plain, null)); // 업무 SQL 위키는 팀 위키가 아니다
     }
 
     // ---------- 창 잇기 ----------
@@ -246,7 +250,7 @@ public sealed class MyWikiQueriesTeamWiringTests : IDisposable
         try
         {
             Assert.False(vm.CanShowRefreshMerged);
-            Assert.Equal(0, await vm.RefreshMerged!(rig.Area, default));
+            Assert.Equal(new TeamMergeCheck(0, null), await vm.RefreshMerged!(rig.Area, default));
             Assert.Empty(rig.Git.Inspected);
         }
         finally

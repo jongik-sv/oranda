@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using Oranda.App.Features.Ai.Tuning;
+using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell.Settings;
@@ -124,8 +125,23 @@ public sealed class TeamShareServiceTests : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             Calls.Add("remove:" + branch);
+            Removed.Add(path);
             if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
             return Task.FromResult(new GitOutcome(true, ""));
+        }
+
+        /// <summary>저장소에 붙은 worktree(사용자 체크아웃 포함). 지우면 목록에서도 빠진다.</summary>
+        public List<TeamWorktree> Worktrees { get; } = [];
+
+        public List<string> Removed { get; } = [];
+
+        public int Listed { get; private set; }
+
+        public Task<IReadOnlyList<TeamWorktree>> ListWorktreesAsync(string r, CancellationToken ct)
+        {
+            Listed++;
+            IReadOnlyList<TeamWorktree> list = [.. Worktrees.Where(w => !Removed.Contains(w.Path))];
+            return Task.FromResult(list);
         }
     }
 
@@ -176,16 +192,22 @@ public sealed class TeamShareServiceTests : IDisposable
 
         public List<IReadOnlyList<string>> Merged { get; } = [];
 
-        public Task<GitOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct)
+        /// <summary>주면 표시가 이 일이 끝날 때까지 기다린다(업무 잠금을 쥔 정리 흉내).</summary>
+        public Task? Lock { get; set; }
+
+        public WikiFileOutcome Outcome { get; set; } = new(true, "");
+
+        public async Task<WikiFileOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct)
         {
-            Shared.Add(items);
-            return Task.FromResult(new GitOutcome(true, ""));
+            if (Lock is { } held) await held;
+            lock (Shared) Shared.Add(items);
+            return Outcome;
         }
 
-        public Task<GitOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
+        public Task<WikiFileOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct)
         {
             Merged.Add(relativePaths);
-            return Task.FromResult(new GitOutcome(true, ""));
+            return Task.FromResult(Outcome);
         }
     }
 
@@ -677,6 +699,7 @@ public sealed class TeamShareServiceTests : IDisposable
         Assert.Contains("commit:share: 지난달 공장별 반품 건수 (+1)", rig.Git.Calls);
         Assert.Contains("push:" + Branch, rig.Git.Calls);
         Assert.Equal("remove:" + Branch, rig.Git.Calls[^1]);
+        Assert.True((await result.Marking!).Ok);
         var marked = Assert.Single(rig.Marks.Shared);
         Assert.Equal(plan.Mapping, marked);
         Assert.NotNull(result.MergeRequestUrl);
@@ -708,6 +731,7 @@ public sealed class TeamShareServiceTests : IDisposable
 
         Assert.True(second.Ok, second.Message);
         Assert.Single(rig.Git.Calls, c => c.StartsWith("commit:", StringComparison.Ordinal));
+        await second.Marking!;
         Assert.Single(rig.Marks.Shared);
         Assert.False(Directory.Exists(plan.WorktreePath));
     }
@@ -766,7 +790,7 @@ public sealed class TeamShareServiceTests : IDisposable
 
         var changed = await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default);
 
-        Assert.Equal(1, changed);
+        Assert.Equal(new TeamMergeCheck(1, null), changed);
         Assert.Equal("fetch", rig.Git.Calls[0]);
         Assert.Equal(["queries/m26/b.md"], Assert.Single(rig.Marks.Merged));
     }
@@ -778,7 +802,7 @@ public sealed class TeamShareServiceTests : IDisposable
         var shared = Query(rig.Area, "나", "b.md", QueryStatus.Shared);
         RewriteTeamPath(rig.Area, shared, "contrib/tester/b.md");
 
-        Assert.Equal(0, await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default));
+        Assert.Equal(0, (await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default)).Changed);
         Assert.Empty(rig.Marks.Merged);
     }
 
@@ -847,7 +871,7 @@ public sealed class TeamShareServiceTests : IDisposable
         rig.Git.OnDefault.Add("contrib/tester");
         rig.Git.OnDefault.Add("");
 
-        Assert.Equal(0, await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default));
+        Assert.Equal(0, (await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default)).Changed);
         Assert.Empty(rig.Marks.Merged);
     }
 
@@ -1148,6 +1172,190 @@ public sealed class TeamShareServiceTests : IDisposable
         Assert.Contains("a.md", prompt);
         Assert.Contains("b.md", prompt);
         Assert.Contains("SQL", prompt);
+    }
+
+    // ---------- 마지막 검토 고침 ----------
+
+    [Fact]
+    public async Task Register_command_gets_the_cleaned_author_name_used_for_the_contrib_folder()
+    {
+        var rig = Make(RegisterConfig);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var item = Query(rig.Area);
+        var source = Abs(rig.Area, item);
+        rig.Process.Reply = start =>
+        {
+            // 팀 register.py 처럼 받은 --author 로 기여 폴더를 만든다.
+            var author = start.Arguments[start.Arguments.ToList().IndexOf("--author") + 1];
+            var rel = $"queries/docs/contrib/{author}/m26-monthly-returns.md";
+            var full = Path.Combine(start.WorkingDirectory, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, "x");
+            return new ExternalProcessResult(0, $$"""{"ok":true,"files":[{"source":{{Json(source)}},"target":{{Json(rel)}},"checks":[]}]}""", "");
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [item], "Hong Gildong", "contrib/Hong-Gildong/20261215-returns", default);
+
+        Assert.Equal(["queries/scripts/register.py", "--author", "Hong-Gildong", source], Assert.Single(rig.Process.Starts).Arguments);
+        Assert.True(plan.CanPush, plan.Refusal);
+        Assert.Equal([new TeamChange("A", "queries/docs/contrib/Hong-Gildong/m26-monthly-returns.md")], plan.Changes);
+    }
+
+    [Theory]
+    [InlineData(TeamShareMethod.RegisterCommand)]
+    [InlineData(TeamShareMethod.AiAdapt)]
+    [InlineData(TeamShareMethod.PlainCopy)]
+    public async Task Literal_values_left_in_a_query_warn_but_do_not_block(TeamShareMethod method)
+    {
+        var rig = Make(method == TeamShareMethod.RegisterCommand ? RegisterConfig : null, aiOn: method == TeamShareMethod.AiAdapt);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))! with { Method = method };
+        var item = Query(rig.Area, sql: "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'A01'");
+        var clean = Query(rig.Area, "반품 건수", "clean.md", sql: "SELECT COUNT(*) FROM TB_RTN_HDR WHERE PLANT_CD = :plant");
+        var source = Abs(rig.Area, item);
+        var cleanSource = Abs(rig.Area, clean);
+        rig.Process.Reply = start =>
+        {
+            var dir = Path.Combine(start.WorkingDirectory, "queries", "docs", "contrib", "tester");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "a.md"), "x");
+            File.WriteAllText(Path.Combine(dir, "b.md"), "y");
+            return new ExternalProcessResult(0,
+                $$"""{"ok":true,"files":[{"source":{{Json(source)}},"target":"queries/docs/contrib/tester/a.md","checks":[]},{"source":{{Json(cleanSource)}},"target":"queries/docs/contrib/tester/b.md","checks":[]}]}""", "");
+        };
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [item, clean], "tester", Branch, default);
+
+        Assert.True(plan.CanPush, plan.Refusal);
+        var warn = Assert.Single(plan.Checks, c => c.Source == item.RelativePath && c.Message.StartsWith("값이 남아 있습니다", StringComparison.Ordinal));
+        Assert.Equal("warn", warn.Level);
+        Assert.Equal(WikiTextF(TeamText.ValuesLeftWarn, 1), warn.Message);
+        Assert.DoesNotContain(plan.Checks, c => c.Source == clean.RelativePath && c.Message.StartsWith("값이 남아 있습니다", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Push_returns_while_the_area_lock_is_held_and_marks_after_it_is_released()
+    {
+        var rig = Make(aiOn: false);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Marks.Lock = held.Task; // 정리가 업무 잠금을 쥐고 AI 를 돌리는 중
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        var push = rig.Service.PushAsync(plan, rig.Area, "tester", default);
+        var finished = await Task.WhenAny(push, Task.Delay(TimeSpan.FromSeconds(10)));
+
+        Assert.Same(push, finished);
+        var result = await push;
+        Assert.True(result.Ok, result.Message);
+        Assert.NotNull(result.MergeRequestUrl);
+        Assert.False(Directory.Exists(plan.WorktreePath)); // worktree 는 표시를 기다리지 않고 지웠다
+        Assert.NotNull(result.Marking);
+        Assert.False(result.Marking.IsCompleted);
+        Assert.Empty(rig.Marks.Shared);
+
+        held.SetResult();
+        var mark = await result.Marking.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(mark.Ok);
+        Assert.Equal(plan.Mapping, Assert.Single(rig.Marks.Shared));
+    }
+
+    [Fact]
+    public async Task A_failed_background_mark_reports_the_mark_failed_text()
+    {
+        var rig = Make(aiOn: false);
+        rig.Marks.Outcome = new WikiFileOutcome(false, "파일을 처리하지 못했습니다: busy");
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        var result = await rig.Service.PushAsync(plan, rig.Area, "tester", default);
+        var mark = await result.Marking!;
+
+        Assert.True(result.Ok);
+        Assert.False(mark.Ok);
+        Assert.StartsWith("올렸으나 개인 위키에 올림 표시를 남기지 못했습니다", mark.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Git_failure_lines_shown_by_the_service_hide_passwords_with_an_at_sign()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        rig.Git.Fetch = new GitOutcome(false, "fatal: unable to access 'https://u:p@ss@gitlab.example.com/team/sql-wiki.git/'");
+
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+
+        Assert.Contains("https://gitlab.example.com/team/sql-wiki.git/", plan.Refusal, StringComparison.Ordinal);
+        Assert.DoesNotContain("ss@", plan.Refusal, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refresh_merged_counts_changed_files_even_without_a_git_record()
+    {
+        var rig = Make();
+        rig.Marks.Outcome = new WikiFileOutcome(true, "", "바꿨습니다. git 이 없어 기록은 남기지 않았습니다");
+        var shared = Query(rig.Area, "나", "b.md", QueryStatus.Shared);
+        RewriteTeamPath(rig.Area, shared, "contrib/tester/b.md");
+        rig.Git.OnDefault.Add("contrib/tester/b.md");
+
+        var check = await rig.Service.RefreshMergedAsync(TeamFolder, rig.Area, default);
+
+        Assert.Equal(new TeamMergeCheck(1, "바꿨습니다. git 이 없어 기록은 남기지 않았습니다"), check);
+    }
+
+    [Fact]
+    public async Task Inspect_removes_stale_app_worktrees_of_this_repository_only()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var active = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        Assert.True(active.CanPush, active.Refusal);
+        var repoFolder = Path.GetDirectoryName(active.WorktreePath)!;
+        var stale = Path.Combine(repoFolder, "contrib_tester_20261214-old");
+        Directory.CreateDirectory(stale);
+        var otherRepo = Path.Combine(DataDir, "team-wiki", "ffffffff", "contrib_tester_x");
+        var outside = Path.Combine(_root, "elsewhere", "contrib_tester_y");
+        rig.Git.Worktrees.AddRange(
+        [
+            new TeamWorktree(TeamFolder, "main"), // 사용자 체크아웃
+            new TeamWorktree(active.WorktreePath, active.Branch), // 이 창이 미리 본 것
+            new TeamWorktree(stale, "contrib/tester/20261214-old"), // 앞선 실행이 남긴 것
+            new TeamWorktree(otherRepo, "contrib/tester/x"), // 다른 저장소의 앱 폴더
+            new TeamWorktree(outside, "contrib/tester/y"), // 앱 폴더 밖
+        ]);
+
+        await rig.Service.InspectAsync(TeamFolder, default);
+
+        Assert.Equal([stale], rig.Git.Removed);
+        Assert.Contains("remove:contrib/tester/20261214-old", rig.Git.Calls);
+        Assert.False(Directory.Exists(stale));
+        Assert.True(Directory.Exists(active.WorktreePath));
+
+        // 미리 본 것을 지운 뒤에는 남은 것이 아니다(다시 살펴도 지울 것이 없다).
+        await rig.Service.CancelAsync(active, default);
+        rig.Git.Removed.Clear();
+        rig.Git.Worktrees.RemoveAll(w => w.Path == active.WorktreePath || w.Path == stale);
+        await rig.Service.InspectAsync(TeamFolder, default);
+        Assert.Empty(rig.Git.Removed);
+    }
+
+    [Fact]
+    public async Task Inspect_sweep_never_deletes_a_non_contrib_branch()
+    {
+        var rig = Make(aiOn: false);
+        var target = (await rig.Service.InspectAsync(TeamFolder, default))!;
+        var plan = await rig.Service.PrepareAsync(target, rig.Area, [Query(rig.Area)], "tester", Branch, default);
+        var repoFolder = Path.GetDirectoryName(plan.WorktreePath)!;
+        await rig.Service.CancelAsync(plan, default);
+        rig.Git.Removed.Clear();
+        var detached = Path.Combine(repoFolder, "detached");
+        var main = Path.Combine(repoFolder, "main-copy");
+        rig.Git.Worktrees.AddRange([new TeamWorktree(detached, null), new TeamWorktree(main, "main")]);
+
+        await rig.Service.InspectAsync(TeamFolder, default);
+
+        Assert.Equal([detached, main], rig.Git.Removed);
+        Assert.DoesNotContain("remove:main", rig.Git.Calls);
     }
 
     private static void RewriteTeamPath(SqlWikiArea area, WikiQueryItem item, string teamPath)

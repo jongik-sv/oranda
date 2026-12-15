@@ -14,9 +14,9 @@ public sealed class RegisterShareMarks(WikiRegisterService service) : ITeamShare
     /// <summary>조립 시험용.</summary>
     internal WikiRegisterService Service => service;
 
-    public Task<GitOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct) =>
+    public Task<WikiFileOutcome> MarkSharedAsync(SqlWikiArea area, IReadOnlyList<(string RelativePath, string TeamPath)> items, string author, CancellationToken ct) =>
         service.MarkSharedAsync(area, items, author, ct);
 
-    public Task<GitOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct) =>
+    public Task<WikiFileOutcome> MarkMergedAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, string author, CancellationToken ct) =>
         service.MarkMergedAsync(area, relativePaths, author, ct);
 }

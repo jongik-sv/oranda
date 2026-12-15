@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.DataTransfer;
 using Oranda.App.Features.Localization;
 using Oranda.Core.Ai.Wiki;
@@ -190,8 +191,13 @@ public sealed partial class TeamShareViewModel : ObservableObject
     /// <summary>push 에 성공하면 한 번 부른다(창이 이미 닫혔어도). 내 위키 쿼리 목록을 새로 고친다.</summary>
     public Func<Task>? AfterPush { get; set; }
 
-    /// <summary>마지막으로 시작한 push 뒤 새로 고침(시험에서 기다린다).</summary>
+    /// <summary>마지막으로 시작한 push 뒤 새로 고침(시험에서 기다린다). 올림 표시를 기다리면 표시가 끝난 뒤의 새로 고침까지.</summary>
     internal Task AfterPushTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// push 뒤 올림 표시를 이만큼 기다려 본다: 그 안에 끝나면 한 번에 알리고, 아니면(정리가 업무 잠금을 쥐고 있다) 「표시는 정리가 끝나면 남깁니다」 를 먼저 알린다.
+    /// </summary>
+    internal TimeSpan MarkGrace { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>마지막으로 시작한 팀 위키 살피기(시험에서 기다린다).</summary>
     internal Task InspectTask { get; private set; } = Task.CompletedTask;
@@ -202,8 +208,28 @@ public sealed partial class TeamShareViewModel : ObservableObject
     /// <summary>올릴 쿼리(고른 차례).</summary>
     public IReadOnlyList<WikiQueryItem> Items => _items;
 
-    /// <summary>다른 쿼리로 다시 열려 했으나 이 창이 일하는 중이다: 끝내거나 닫으라고 알린다.</summary>
-    public void ShowAlreadyOpen() => ShowNotice(WikiText.L(TeamShareWindowText.AlreadyOpen), error: false);
+    /// <summary>올릴 쿼리의 업무.</summary>
+    public SqlWikiArea Area => _area;
+
+    /// <summary>
+    /// 다른 쿼리로 다시 열려 했으나 이 창이 일하는 중이다: 끝내거나 닫으라고 알린다.
+    /// 올린 뒤라면(열지 못한 머지 요청 주소가 남아 있을 수 있다) 지우지 않고 뒤에 붙인다.
+    /// </summary>
+    public void ShowAlreadyOpen()
+    {
+        var text = WikiText.L(TeamShareWindowText.AlreadyOpen);
+        if (Pushed && Notice.Length > 0)
+        {
+            if (!Notice.EndsWith(text, StringComparison.Ordinal))
+            {
+                Notice = Notice + "\n" + text; // 오류 표시는 그대로 둔다
+            }
+
+            return;
+        }
+
+        ShowNotice(text, error: false);
+    }
 
     // ---------- 팀 위키 ----------
 
@@ -377,7 +403,7 @@ public sealed partial class TeamShareViewModel : ObservableObject
 
     /// <summary>
     /// 팀 위키 후보: 업무 설정의 <paramref name="mainWikiFolder"/> + 붙인 위키 항목 중 업무 SQL 위키가 아닌 것(같은 폴더는 한 번).
-    /// 처음 = 업무 설정의 팀 위키, 없으면 지금 접속의 주 위키, 없으면 첫 것. 하나도 없으면 빈 목록과 null.
+    /// 처음 = 「반영 확인」 과 같은 고르기(<see cref="TeamShareCommands.DefaultTeamFolder"/>: 업무 설정의 팀 위키 → 지금 접속의 주 위키 → 첫 것). 하나도 없으면 빈 목록과 null.
     /// </summary>
     public static (IReadOnlyList<TeamWikiChoice> Choices, TeamWikiChoice? Initial) WikiChoices(AiWikiSettings wiki, string? mainWikiFolder, Guid? connectionId)
     {
@@ -397,8 +423,6 @@ public sealed partial class TeamShareViewModel : ObservableObject
         }
 
         var choices = new List<TeamWikiChoice>();
-        TeamWikiChoice? mainChoice = null;
-        TeamWikiChoice? activeChoice = null;
         foreach (var folder in folders)
         {
             var entry = entries.FirstOrDefault(e => WikiNames.SameFolder(e.Folder, folder));
@@ -417,13 +441,11 @@ public sealed partial class TeamShareViewModel : ObservableObject
 
             var name = entry?.Name ?? WikiText.L(TeamShareWindowText.MainWikiName);
             var label = $"{name} · {Shorten(folder)}" + (tags.Count > 0 ? $" ({string.Join(", ", tags)})" : string.Empty);
-            var choice = new TeamWikiChoice(label, folder);
-            choices.Add(choice);
-            mainChoice ??= isMain ? choice : null;
-            activeChoice ??= isActive ? choice : null;
+            choices.Add(new TeamWikiChoice(label, folder));
         }
 
-        return (choices, mainChoice ?? activeChoice ?? choices.FirstOrDefault());
+        var preferred = TeamShareCommands.TeamFolderFor(wiki, main, connectionId);
+        return (choices, choices.FirstOrDefault(c => preferred is not null && WikiNames.SameFolder(c.Folder, preferred)) ?? choices.FirstOrDefault());
     }
 
     /// <summary>집 폴더 앞머리를 <c>~</c> 로 줄인 표시용 경로.</summary>
@@ -461,6 +483,15 @@ public sealed partial class TeamShareViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+            return;
+        }
+        catch (TeamGitMissingException)
+        {
+            if (ReferenceEquals(choice, SelectedWiki))
+            {
+                TargetError = WikiText.L(TeamText.GitMissing); // 저장소가 아니라는 안내와 가린다: git 을 설치해야 한다
+            }
+
             return;
         }
 #pragma warning disable CA1031 // 서비스·git 의 어떤 실패도 창(과 앱)을 멈추지 않고 까닭을 보인다. 처리기 없는 UI 예외는 앱을 끈다.
@@ -689,28 +720,67 @@ public sealed partial class TeamShareViewModel : ObservableObject
 
         Pushed = true;
         Plan = null; // 서비스가 worktree 를 지웠다: 닫을 때 다시 지우지 않는다
-        var lines = result.Message.Split('\n', 2);
-        var extra = lines.Length > 1 ? lines[1].Trim() : string.Empty;
         var url = result.MergeRequestUrl;
         var opened = url is not null && OpenUrl(url);
-        var text = opened ? lines[0]
+        var text = opened ? result.Message
             : url is not null ? WikiText.F(TeamShareWindowText.UrlNotOpened, url) // 열지 못한 주소는 복사할 수 있게 창에 남긴다
             : WikiText.F(TeamShareWindowText.NoUrl, plan.Branch);
-        if (extra.Length > 0)
+        var marking = result.Marking;
+        if (marking is not null && !marking.IsCompleted)
         {
-            text += "\n" + extra;
+            await Task.WhenAny(marking, Task.Delay(MarkGrace)).ConfigureAwait(true);
         }
 
-        ShowNotice(text, error: extra.Length > 0);
-        Notify?.Invoke(text, extra.Length > 0);
-        if (AfterPush is { } after)
+        if (marking is null || marking.IsCompleted)
         {
-            AfterPushTask = AfterPushQuietlyAsync(after);
+            var mark = marking is null ? null : await marking.ConfigureAwait(true);
+            var extra = MarkText(mark);
+            var failed = mark is { Ok: false };
+            if (extra is not null)
+            {
+                text += "\n" + extra;
+            }
+
+            ShowNotice(text, error: failed);
+            Notify?.Invoke(text, failed);
+            if (AfterPush is { } after)
+            {
+                AfterPushTask = AfterPushQuietlyAsync(after);
+            }
+        }
+        else
+        {
+            // 정리(AI)가 업무 잠금을 쥐고 있다: 올림은 끝났다고 먼저 알리고, 표시는 끝나면 알린 뒤 목록을 새로 고친다.
+            text += "\n" + WikiText.L(TeamText.MarkPending);
+            ShowNotice(text, error: false);
+            Notify?.Invoke(text, false);
+            AfterPushTask = FinishMarkingAsync(marking);
         }
 
         if (!_closed && (opened || url is null))
         {
             Close?.Invoke();
+        }
+    }
+
+    /// <summary>올림 표시 결과의 덧붙일 글: 실패면 까닭, 기록만 못 남겼으면 안내, 그 밖에는 null.</summary>
+    private static string? MarkText(WikiFileOutcome? mark) =>
+        mark is null ? null : !mark.Ok ? mark.Message : string.IsNullOrEmpty(mark.Note) ? null : mark.Note;
+
+    /// <summary>기다리던 올림 표시가 끝나면 알리고(창이 열려 있으면 안내에도 붙인다) 내 위키 쿼리 목록을 새로 고친다.</summary>
+    private async Task FinishMarkingAsync(Task<WikiFileOutcome> marking)
+    {
+        var mark = await marking.ConfigureAwait(true); // 서비스는 던지지 않는다
+        var text = MarkText(mark) ?? WikiText.L(TeamText.MarkDone);
+        Notify?.Invoke(text, !mark.Ok);
+        if (!_closed)
+        {
+            ShowNotice(Notice + "\n" + text, error: NoticeIsError || !mark.Ok);
+        }
+
+        if (AfterPush is { } after)
+        {
+            await AfterPushQuietlyAsync(after).ConfigureAwait(true);
         }
     }
 

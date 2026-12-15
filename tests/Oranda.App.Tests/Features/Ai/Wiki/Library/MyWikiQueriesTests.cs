@@ -4,6 +4,7 @@ using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Ai.Wiki.Library;
 using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Settings;
@@ -34,7 +35,10 @@ public sealed class MyWikiQueriesTests : IDisposable
     {
         public List<string> Commits { get; } = [];
 
-        public Task<bool> IsRepositoryAsync(string folder) => Task.FromResult(true);
+        /// <summary>false 면 SQL 위키 폴더에 .git 이 없는 것처럼.</summary>
+        public bool Repository { get; set; } = true;
+
+        public Task<bool> IsRepositoryAsync(string folder) => Task.FromResult(Repository);
 
         public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
 
@@ -256,6 +260,60 @@ public sealed class MyWikiQueriesTests : IDisposable
     }
 
     [Fact]
+    public async Task Without_git_the_file_operations_succeed_and_show_the_note_as_information()
+    {
+        var rig = await ReadyAsync();
+        rig.Git.Repository = false;
+        var vm = rig.Vm;
+        vm.Confirm = _ => Task.FromResult(true);
+
+        vm.SelectedQuery = Row(rig, "pending");
+        await vm.MarkReviewedCommand.ExecuteAsync(null);
+        Assert.Equal("검토 완료: 부서별 사원 수 · 바꿨습니다. git 이 없어 기록은 남기지 않았습니다", vm.StatusText);
+
+        vm.SelectedQuery = Row(rig, "personal");
+        await vm.MoveCommand.ExecuteAsync(vm.MoveTargets.Single(t => t.Area.Id == rig.B.Id));
+        Assert.Equal("「물류」 업무로 옮겼습니다: 지난달 공장별 반품 건수 · 바꿨습니다. git 이 없어 기록은 남기지 않았습니다", vm.StatusText);
+
+        vm.SelectedQuery = Row(rig, "merged");
+        await vm.DeleteCommand.ExecuteAsync(null);
+        Assert.Equal("지웠습니다: 반품 사유 목록 · 바꿨습니다. git 이 없어 기록은 남기지 않았습니다", vm.StatusText);
+        Assert.Empty(rig.Git.Commits);
+    }
+
+    [Fact]
+    public async Task Reload_picks_up_area_renames_and_home_changes_from_settings()
+    {
+        var rig = await ReadyAsync();
+        var vm = rig.Vm;
+        List<SqlWikiArea> areas = [rig.B, rig.A, rig.Missing];
+        vm.AreasSource = () => areas;
+        await vm.Reload();
+        Assert.Equal("반품", vm.SelectedArea!.Area.Name);
+
+        // 「업무 관리」 에서 이름을 바꿨다.
+        areas = [rig.B, rig.A with { Name = "반품 관리" }, rig.Missing];
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(rig.A.Id, vm.SelectedArea!.Area.Id);
+        Assert.Equal("반품 관리", vm.SelectedArea.Label);
+        Assert.Contains("반품 관리", vm.Title, StringComparison.Ordinal);
+        Assert.Contains(vm.Areas, a => a.Label == "반품 관리");
+        Assert.Equal(rig.Paths["personal"], Row(rig, "personal").RelativePath); // 같은 업무라 목록은 그대로
+
+        // 홈을 비어 있는 물류 위키 쪽으로 옮겼다: 새 홈의 목록을 읽는다.
+        areas = [rig.B, rig.A with { Name = "반품 관리", Home = rig.B.Home }, rig.Missing];
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Empty(vm.Queries);
+
+        // 고른 업무가 목록에서 빠졌다: 첫 업무를 고른다.
+        areas = [rig.B];
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal(rig.B.Id, vm.SelectedArea!.Area.Id);
+        Assert.Single(vm.Areas);
+    }
+
+    [Fact]
     public async Task Delete_asks_first_and_keeps_the_file_when_refused()
     {
         var rig = await ReadyAsync();
@@ -459,7 +517,7 @@ public sealed class MyWikiQueriesTests : IDisposable
         await plain.Vm.AutoRegisterCommand.ExecuteAsync(null);
         Assert.Equal(1, opened);
 
-        plain.Vm.RefreshMerged = (_, _) => Task.FromResult(1);
+        plain.Vm.RefreshMerged = (_, _) => Task.FromResult(new TeamMergeCheck(1, null));
         Assert.False(plain.Vm.CanShowRefreshMerged); // 업무에 팀 위키 폴더가 없다
 
         Dispose();
@@ -470,7 +528,7 @@ public sealed class MyWikiQueriesTests : IDisposable
         team.Vm.RefreshMerged = (area, _) =>
         {
             asked = area;
-            return Task.FromResult(2);
+            return Task.FromResult(new TeamMergeCheck(2, null));
         };
         Assert.True(team.Vm.CanShowRefreshMerged);
         await team.Vm.RefreshMergedCommand.ExecuteAsync(null);
