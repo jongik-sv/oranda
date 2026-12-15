@@ -82,6 +82,21 @@ public sealed class SqlEditorCommandHandler : ICommandHandler
         init => _host = value;
     }
 
+    /// <summary>시험용: 도구 창을 보이는 방법(기본 = 셸 도킹의 <c>ShowTool</c>).</summary>
+    internal Action<string>? ShowToolWindow { get; init; }
+
+    private void ShowOutlineTool()
+    {
+        const string OutlinePanelId = "oranda.panel.outline";
+        if (ShowToolWindow is not null)
+        {
+            ShowToolWindow(OutlinePanelId);
+            return;
+        }
+
+        (_services?.GetService(typeof(Oranda.App.Shell.IShellUi)) as Oranda.App.Shell.IShellUi)?.Docking.ShowTool(OutlinePanelId);
+    }
+
     public async Task ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -188,7 +203,7 @@ public sealed class SqlEditorCommandHandler : ICommandHandler
             // ---- 보기·이동 ----
             case "oranda.view.outline":
             case "oranda.nav.documentOutline":
-                host.RequestOutline();
+                ShowOutlineTool();
                 return;
         }
 

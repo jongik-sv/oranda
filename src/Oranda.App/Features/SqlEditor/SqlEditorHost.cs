@@ -138,11 +138,6 @@ public sealed partial class SqlEditorHost : ObservableObject, IDisposable
     /// <summary>저장된 작업 공간 ID 목록을 돌려주는 함수(셸이 <c>IAppDataPaths</c> 로 채운다). 기본은 빈 목록.</summary>
     public Func<IReadOnlyList<string>> ListWorkspaceIds { get; set; } = () => [];
 
-    /// <summary>개요 창을 보여 달라는 요청(<c>oranda.nav.documentOutline</c>). 셸이 받아 도구 창을 연다.</summary>
-    public event EventHandler? OutlineRequested;
-
-    public void RequestOutline() => OutlineRequested?.Invoke(this, EventArgs.Empty);
-
     /// <summary>
     /// 사용자가 파일을 열거나 저장했다(전체 경로). 최근 파일·최근 작업 공간 목록이 듣는다.
     /// 시작 때 작업 공간 복원·자동 저장은 알리지 않는다.

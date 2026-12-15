@@ -1128,17 +1128,17 @@ public sealed partial class SqlEditorTests : IDisposable
     });
 
     [Fact]
-    public Task Commands_without_tabs_do_nothing_and_outline_command_raises_request() => Ui.Run(async () =>
+    public Task Commands_without_tabs_do_nothing_and_outline_commands_show_the_outline_tool() => Ui.Run(async () =>
     {
         var host = new SqlEditorHost();
         await Run(host, "oranda.edit.upperCase");
         await Run(host, "oranda.edit.fold");
         await Run(host, "oranda.file.save");
-        int requests = 0;
-        host.OutlineRequested += (_, _) => requests++;
-        await Run(host, "oranda.view.outline");
-        await Run(host, "oranda.nav.documentOutline");
-        Assert.Equal(2, requests);
+        var shown = new List<string>();
+        var handler = new SqlEditorCommandHandler { Host = host, ShowToolWindow = shown.Add };
+        await handler.ExecuteAsync(new CommandContext("oranda.view.outline", FakeContextKeys.AllTrue), default);
+        await handler.ExecuteAsync(new CommandContext("oranda.nav.documentOutline", FakeContextKeys.AllTrue), default);
+        Assert.Equal(["oranda.panel.outline", "oranda.panel.outline"], shown);
     });
 
     [Fact]
