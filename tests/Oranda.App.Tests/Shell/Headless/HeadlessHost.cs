@@ -200,6 +200,7 @@ internal sealed record StartupStatics(
     Func<bool, Task>? ColumnFilterDefaultSaver,
     Func<bool, bool>? CodeLookupDefaultProvider,
     Func<bool, bool, Task>? CodeLookupDefaultSaver,
+    Oranda.App.Features.ResultGrid.ICodeNameSource? CodeNames,
     Func<string, Oranda.App.Shell.IShellText, string?>? TitleOverride)
 {
     public static StartupStatics Capture() => new(
@@ -213,6 +214,7 @@ internal sealed record StartupStatics(
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.ColumnFilterDefaultSaver,
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultProvider,
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultSaver,
+        Oranda.App.Features.ResultGrid.ResultGridCommands.CodeNames,
         Oranda.App.Shell.ShellText.TitleOverride);
 
     public void Restore()
@@ -227,6 +229,7 @@ internal sealed record StartupStatics(
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.ColumnFilterDefaultSaver = ColumnFilterDefaultSaver;
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultProvider = CodeLookupDefaultProvider;
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultSaver = CodeLookupDefaultSaver;
+        Oranda.App.Features.ResultGrid.ResultGridCommands.CodeNames = CodeNames; // 실행 명령 설치가 그 앱 컨테이너로 만든 풀이기
         Oranda.App.Shell.ShellText.TitleOverride = TitleOverride;
     }
 }
