@@ -112,8 +112,8 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                 // 이미지는 일반 대화와 같은 이미지 블록으로 싣되 글 블록 앞에 둔다: 글이 마지막 블록이어야 첫머리의 /스킬 이 펼쳐진다(2026-12-11 실측). 이어 실행도 같다.
                 ClaudeStreamInput.Build(prompt, request.Images, imagesFirst: true),
 
-                // 구독 경로: 부모 환경을 그대로 쓴다. 실행 토큰만은 물려받았더라도 지운다(위키 실행에는 Oranda 도구 통로가 없다).
-                new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null },
+                // 구독 경로: 부모 환경을 그대로 쓴다. 지울 것만 지운다(ChildEnvironment).
+                ChildEnvironment(),
                 Secret: null,
                 IsolateEnvironment: false,
                 PathVariable: _pathVariable()); // 로그인 셸 PATH: 위키 스킬이 부르는 python3·graphify 를 터미널과 같은 순서로 찾는다
@@ -306,6 +306,19 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
 
     /// <inheritdoc />
     public string? LastChildPath { get; private set; }
+
+    /// <summary><c>--add-dir</c> 폴더의 CLAUDE.md 를 읽게 하는 Claude Code 환경 변수. 물려받았더라도 자식에게서 지운다.</summary>
+    internal const string AdditionalDirectoriesClaudeMd = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
+    /// <summary>
+    /// 자식 환경에 덧씌울 값(null = 지움). 부모 환경은 그대로 물려주되 둘은 지운다:
+    /// 실행 토큰(위키 실행에는 Oranda 도구 통로가 없다)과 <see cref="AdditionalDirectoriesClaudeMd"/>(읽기로 더한 폴더의 CLAUDE.md 를 지시로 읽지 않게).
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string?> ChildEnvironment() => new Dictionary<string, string?>
+    {
+        [AgentRunToken.EnvironmentVariable] = null,
+        [AdditionalDirectoriesClaudeMd] = null,
+    };
 
     /// <summary>자식에게 넘기는 PATH: 자식 환경을 정하는 규칙(<see cref="SystemClaudeProcessLauncher.ApplyEnvironment"/>: 로그인 셸 PATH 기준값·실행 환경·실행 파일 폴더)을 이 프로세스 환경 사본에 그대로 적용한 값.</summary>
     internal static string? ChildPath(ClaudeLaunch launch)

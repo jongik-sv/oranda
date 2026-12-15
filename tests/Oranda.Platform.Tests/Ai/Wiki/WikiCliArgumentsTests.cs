@@ -5,6 +5,40 @@ namespace Oranda.Platform.Tests.Ai.Wiki;
 
 public class WikiCliArgumentsTests
 {
+    public static TheoryData<WikiMode, WikiToolProfile> ModesAndProfiles()
+    {
+        var data = new TheoryData<WikiMode, WikiToolProfile>();
+        foreach (var mode in Enum.GetValues<WikiMode>())
+        {
+            foreach (var profile in Enum.GetValues<WikiToolProfile>())
+            {
+                data.Add(mode, profile);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ModesAndProfiles))]
+    public void Read_directories_never_come_with_the_skill_or_task_tools(WikiMode mode, WikiToolProfile profile)
+    {
+        // --add-dir 폴더의 스킬은 이름이 바뀌어 보이지만 Skill 도구(·하위 에이전트 Task)를 주지 않으므로 AI 가 부를 수 없다.
+        var args = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", mode, Profile: profile, ReadDirectories: ["/w/personal", "/w/ref"])).ToList();
+
+        foreach (var option in new[] { "--tools", "--allowedTools" })
+        {
+            var index = args.IndexOf(option);
+            Assert.True(index >= 0, option);
+            var tools = args[index + 1].Split(',');
+            Assert.DoesNotContain("Skill", tools);
+            Assert.DoesNotContain("Task", tools);
+            Assert.DoesNotContain("Agent", tools);
+        }
+
+        Assert.Equal(2, args.Count(a => a == "--add-dir"));
+    }
+
     [Fact]
     public void Skill_mode_turns_on_file_and_shell_tools_and_blocks_only_the_web()
     {

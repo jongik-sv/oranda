@@ -72,7 +72,9 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.Equal(_wiki, launch.WorkingDirectory);
         Assert.False(launch.IsolateEnvironment);
         Assert.Null(launch.Secret);
-        Assert.Equal(new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null }, launch.Environment);
+        Assert.Equal(
+            new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null, ["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = null },
+            launch.Environment);
         Assert.Equal(Path.Combine(_dir, "claude"), launch.ExecutablePath);
         AssertPair(launch.Arguments, "--resume", "sid-prev");
         AssertPair(launch.Arguments, "--model", "sonnet");
@@ -88,6 +90,26 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         // 끝나면 프로세스를 끝내고 실행 폴더를 지운다.
         Assert.True(_launcher.Process!.Killed);
         Assert.False(File.Exists(configPath));
+    }
+
+    [Fact]
+    public void Child_environment_drops_the_add_dir_claude_md_switch_and_the_run_token()
+    {
+        // 부모가 켜 둔 값이 있어도 자식 환경을 만드는 규칙(ApplyEnvironment)이 지운다: --add-dir 폴더의 CLAUDE.md 를 읽지 않는다.
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            [WikiClaudeRunner.AdditionalDirectoriesClaudeMd] = "1",
+            [AgentRunToken.EnvironmentVariable] = "inherited-token",
+            ["HOME"] = "/home/example",
+        };
+        var launch = new ClaudeLaunch("claude", [], "/w", "", WikiClaudeRunner.ChildEnvironment());
+
+        SystemClaudeProcessLauncher.ApplyEnvironment(environment, launch);
+
+        Assert.Equal("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", WikiClaudeRunner.AdditionalDirectoriesClaudeMd);
+        Assert.False(environment.ContainsKey(WikiClaudeRunner.AdditionalDirectoriesClaudeMd));
+        Assert.False(environment.ContainsKey(AgentRunToken.EnvironmentVariable));
+        Assert.Equal("/home/example", environment["HOME"]); // 나머지는 물려준다
     }
 
     [Fact]
