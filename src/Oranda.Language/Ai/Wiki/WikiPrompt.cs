@@ -38,7 +38,15 @@ public sealed record WikiPromptInput(
     bool EditorWholeDocument = false,
     WikiPromptTab? LastWikiTab = null,
     WikiPromptMask? Masked = null,
-    int ImageCount = 0);
+    int ImageCount = 0,
+    IReadOnlyList<WikiPromptWiki>? Personal = null,
+    IReadOnlyList<WikiPromptWiki>? References = null);
+
+/// <summary>프롬프트에 싣는 개인·참고 위키 한 곳(이름과 폴더).</summary>
+/// <param name="Name">업무 이름 또는 참고 위키 이름.</param>
+/// <param name="Folder">위키 폴더 경로.</param>
+/// <param name="IsDefault">기본 업무인가.</param>
+public sealed record WikiPromptWiki(string Name, string Folder, bool IsDefault = false);
 
 /// <summary>가린 SQL 의 자리표시 모양(값은 싣지 않는다).</summary>
 /// <param name="Placeholder">값 자리표시 보기(예 <c>:v1</c>).</param>
@@ -126,6 +134,7 @@ public static class WikiPrompt
         var text = new StringBuilder();
         text.Append('/').Append(skill).Append(' ').Append(OneLine(question)).Append("\n\n");
         AppendOrandaInfo(text, input);
+        AppendScope(text, input);
         AppendImages(text, input);
         text.Append('\n');
         text.Append("[답 형식]\n");
@@ -147,6 +156,7 @@ public static class WikiPrompt
         var text = new StringBuilder();
         text.Append(input.Question.Trim()).Append("\n\n");
         AppendOrandaInfo(text, input);
+        AppendScope(text, input);
         AppendImages(text, input);
         text.Append('\n');
         text.Append("[답 형식]\n");
@@ -184,6 +194,7 @@ public static class WikiPrompt
         text.Append("   위키에 없는 이름은 지어내지 않는다.\n");
         text.Append("4. 확실하지 않은 조건은 가정으로 적는다. 되물을 게 있으면 질문만 적고 멈춘다.\n\n");
         AppendOrandaInfo(text, input);
+        AppendScope(text, input);
         AppendImages(text, input);
         text.Append('\n');
         text.Append("[답 형식]\n");
@@ -196,6 +207,38 @@ public static class WikiPrompt
         text.Append("[질문]\n");
         text.Append(question).Append('\n');
         return text.ToString();
+    }
+
+    /// <summary>개인·참고 위키 블록. 두 목록이 비면 아무것도 쓰지 않는다(지금과 같은 글).</summary>
+    private static void AppendScope(StringBuilder text, WikiPromptInput input)
+    {
+        var personal = input.Personal ?? [];
+        var references = input.References ?? [];
+        if (personal.Count > 0)
+        {
+            text.Append("개인 SQL 위키 (읽기만, 이 폴더들도 찾아본다):\n");
+            foreach (var wiki in personal)
+            {
+                text.Append("- ").Append(wiki.Name).Append(wiki.IsDefault ? " (기본)" : string.Empty).Append(": ").Append(wiki.Folder).Append('\n');
+            }
+
+            text.Append("개인 SQL 위키는 index.md → concepts/ → tables/ → queries/ 순으로 읽는다. queries/ 의 SQL 은 사람이 실제로 쓰는 쿼리다.\n");
+            text.Append("앞머리가 status: pending-review 인 쿼리를 근거로 쓰면 근거에 「검토 전」을 붙인다.\n");
+            text.Append(personal.Count == 1
+                ? "업무를 되묻지 않는다. 이 업무로 답한다.\n"
+                : "질문이 어느 업무인지 모호하면 SQL 을 만들기 전에 어느 업무인지 되묻는다. 업무마다 뜻이 어떻게 다른지 한 줄씩 보이고 SQL 블록은 쓰지 않는다. 업무가 정해지면 답에 업무 이름을 적는다.\n");
+        }
+
+        if (references.Count > 0)
+        {
+            text.Append("참고 위키 (읽기만, 업무 메모):\n");
+            foreach (var wiki in references)
+            {
+                text.Append("- ").Append(wiki.Name).Append(": ").Append(wiki.Folder).Append('\n');
+            }
+
+            text.Append("참고 위키는 용어·업무 설명을 찾을 때만 읽는다. 어떤 위키의 파일도 고치지 않는다.\n");
+        }
     }
 
     private static void AppendOrandaInfo(StringBuilder text, WikiPromptInput input)
