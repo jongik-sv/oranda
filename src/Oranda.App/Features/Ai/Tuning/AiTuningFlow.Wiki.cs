@@ -909,7 +909,7 @@ public sealed partial class AiTuningFlow
     {
         var title = WikiTabTitle(question);
         var (binds, carried) = WikiTabBinds(result, turn);
-        if (wikiTabs is not { } tabs || tabs.Open(title, result.Sql!, turn.ConnectionId, binds) is not { } tabId)
+        if (wikiTabs is not { } tabs || tabs.Open(title, result.Sql!, turn.ConnectionId, binds, question) is not { } tabId)
         {
             chat.AddAssistantText(WikiNoTabText);
             return;
@@ -946,15 +946,37 @@ public sealed partial class AiTuningFlow
         var ran = await tabs.RunAsync(tabId, ct).ConfigureAwait(true);
         chat.AddAssistantText(ran ? WikiRanText : WikiRunStoppedText);
         AddWikiBindNotes(result, binds, carried);
-        if (!ran)
-        {
-            chat.AddCard(RunCard(tabs, tabId, title)); // 값을 넣거나 접속한 뒤 한 번에 다시 실행하게
-        }
+        chat.AddCard(RunCard(tabs, tabId, title)); // 멈췄으면 값을 넣거나 접속한 뒤 한 번에 다시 실행하게, 실행했어도 다시 실행·위키 등록(2c 작업 6)
     }
 
-    /// <summary>「실행」 카드: 누를 때 탭이 아직 있으면 실행한다(닫혔으면 null).</summary>
-    private static WikiSqlRunCard RunCard(IWikiSqlTabs tabs, Guid tabId, string title) =>
-        new(title, async token => await tabs.RunAsync(tabId, token).ConfigureAwait(true) ? true : tabs.IsOpen(tabId) ? false : null);
+    /// <summary>
+    /// 「실행」 카드: 누를 때 탭이 아직 있으면 실행한다(닫혔으면 null). 「위키에 등록」 은 그 탭을 활성으로 만들어 등록을 연다.
+    /// 탭이 닫히면(이미 닫혔으면 바로) 「위키에 등록」 을 끈다.
+    /// </summary>
+    internal static WikiSqlRunCard RunCard(IWikiSqlTabs tabs, Guid tabId, string title)
+    {
+        var card = new WikiSqlRunCard(
+            title,
+            async token => await tabs.RunAsync(tabId, token).ConfigureAwait(true) ? true : tabs.IsOpen(tabId) ? false : null,
+            token => tabs.RegisterAsync(tabId, token));
+        if (!tabs.IsOpen(tabId))
+        {
+            card.MarkTabClosed();
+            return card;
+        }
+
+        EventHandler<Guid>? closed = null;
+        closed = (_, id) =>
+        {
+            if (id == tabId)
+            {
+                tabs.TabClosed -= closed;
+                card.MarkTabClosed();
+            }
+        };
+        tabs.TabClosed += closed;
+        return card;
+    }
 
     /// <summary>
     /// 새 탭에 넣을 바인드 값(설계 결정 15, 사용자 제보 2026-12-11: 컬럼 별칭만 고친 SQL 이 빈 바인드로 열렸다).

@@ -38,6 +38,7 @@ internal static class RegisterText
     public const string BadBindName = "바인드 이름은 영문자나 _ 로 시작하고 영문자·숫자·_·$·# 만 쓸 수 있습니다";
     public const string AccessOffSkip = "AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다";
     public const string ValuesSummary = "리터럴 {0}개 · 체크한 것을 바인드로 바꿉니다";
+    public const string EditedRunSuggestion = "고친 쿼리를 위키에 등록하려면 「위키에 등록…」을 누르세요";
 }
 
 /// <summary>등록을 이어 갈 수 없을 때(홈 폴더가 없는 등). 메시지는 사용자에게 그대로 보인다.</summary>

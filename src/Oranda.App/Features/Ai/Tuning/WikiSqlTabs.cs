@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Oranda.App.Features.Ai.External.Run;
+using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.Binds;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.SqlEditor;
@@ -23,8 +24,18 @@ public interface IWikiSqlTabs
     /// <summary>
     /// 새 SQL 탭을 열어(활성이 된다) <paramref name="sql"/> 을 넣는다. <paramref name="connectionProfileId"/> 가 있으면 그 접속으로, 없으면 접속 없는 탭.
     /// <paramref name="binds"/>(이름 → 값)는 그 탭의 「바인드 변수」 목록에 넣는다(SQL 글은 바꾸지 않는다). 편집기가 없어 열 수 없으면 null.
+    /// <paramref name="question"/> 이 있으면 그 탭을 위키 답이 연 탭으로 기억한다(<see cref="WikiTabOrigins"/>: 「위키에 등록…」 이 질문을 채운다).
     /// </summary>
-    Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds);
+    Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds, string? question = null);
+
+    /// <summary>
+    /// 탭을 활성으로 만들고 「위키에 등록…」 을 그 탭에서 연다(SQL 메뉴의 명령과 같은 흐름). 등록 흐름을 열었으면 true,
+    /// 등록 흐름이 없어 열지 못했으면 false, 탭이 닫혔으면 null.
+    /// </summary>
+    Task<bool?> RegisterAsync(Guid tabId, CancellationToken ct);
+
+    /// <summary>위키가 연 탭(또는 어떤 SQL 탭)이 닫혔다(탭 id). 카드가 「위키에 등록」 단추를 끈다.</summary>
+    event EventHandler<Guid>? TabClosed;
 
     /// <summary>
     /// 탭을 활성으로 만들고 사용자가 「문장 실행」 을 누른 것과 같은 길로 실행한다(바인드 확인·운영 접속 안전장치·행 한도·결과 격자 그대로).
@@ -71,7 +82,34 @@ public sealed class HostWikiSqlTabs(IServiceProvider services) : IWikiSqlTabs
     /// <summary>실행 컨트롤러(시험이 바꾼다). 기본 = 앱 컨테이너의 <see cref="ExecutionCommands.Resolve"/>.</summary>
     internal Func<ExecutionController?> ControllerSource { get; init; } = () => services is ServiceContainer container ? ExecutionCommands.Resolve(container) : null;
 
-    public Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds)
+    /// <summary>위키 탭 기억(시험이 바꾼다). 기본 = 앱 컨테이너의 하나뿐인 <see cref="WikiTabOrigins"/>. 없으면 기억하지 않는다.</summary>
+    internal WikiTabOrigins? Origins
+    {
+        get => _origins ??= services.GetService(typeof(WikiTabOrigins)) as WikiTabOrigins;
+        init => _origins = value;
+    }
+
+    private WikiTabOrigins? _origins;
+
+    /// <summary>
+    /// 「위키에 등록…」 흐름(시험이 바꾼다). 기본 = 앱 컨테이너의 <see cref="WikiRegisterFlow.RunAsync"/>(쓸 때 꺼낸다). 흐름이 없으면 false.
+    /// </summary>
+    internal Func<SqlEditorViewModel, CancellationToken, Task<bool>> RegisterSource { get; init; } = async (editor, ct) =>
+    {
+        if (services.GetService(typeof(WikiRegisterFlow)) is not WikiRegisterFlow flow)
+        {
+            return false;
+        }
+
+        await flow.RunAsync(editor, ct).ConfigureAwait(true);
+        return true;
+    };
+
+    private SqlEditorHost? _watched;
+
+    public event EventHandler<Guid>? TabClosed;
+
+    public Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds, string? question = null)
     {
         ArgumentNullException.ThrowIfNull(sql);
         ArgumentNullException.ThrowIfNull(binds);
@@ -94,7 +132,57 @@ public sealed class HostWikiSqlTabs(IServiceProvider services) : IWikiSqlTabs
         // 캐럿을 첫 문장의 시작(맨 앞 출처 주석 뒤)에 둔다: 주석 안(0)이면 「문장 실행」·현재 문장이 문장을 찾지 못한다.
         // 글 끝도 문장을 찾지만, 사용자가 탭을 보면 문장 머리에서 시작하는 편이 읽기 쉽다(실행 길은 같다, 시험이 지킨다).
         tab.Select(StatementStart(sql), 0);
+        Watch(_host());
+        if (question is not null && Origins is { } origins)
+        {
+            origins.Watch(_host()); // 탭이 닫히면 잊고, 고쳐 실행하면 등록을 권한다
+            origins.Remember(tab.TabId, new WikiTabOrigin(question, sql));
+        }
+
         return tab.TabId;
+    }
+
+    /// <summary>호스트의 탭 닫힘을 <see cref="TabClosed"/> 로 넘긴다(호스트가 바뀌면 앞 호스트에서 떨어진다).</summary>
+    private void Watch(SqlEditorHost host)
+    {
+        if (ReferenceEquals(_watched, host))
+        {
+            return;
+        }
+
+        if (_watched is { } old)
+        {
+            old.TabClosed -= OnHostTabClosed;
+        }
+
+        host.TabClosed += OnHostTabClosed;
+        _watched = host;
+    }
+
+    private void OnHostTabClosed(object? sender, SqlEditorViewModel tab) => TabClosed?.Invoke(this, tab.TabId);
+
+    public async Task<bool?> RegisterAsync(Guid tabId, CancellationToken ct)
+    {
+        if (Find(tabId) is not { } tab)
+        {
+            return null; // 탭이 닫혔다
+        }
+
+        _host().Active = tab; // 등록 창·알림이 이 탭을 보게(메뉴 명령은 활성 탭에서 읽는다)
+        try
+        {
+            return await RegisterSource(tab, ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            // 메뉴 명령(ShellCommandRunner)과 같이 기록만 남긴다: 카드 단추의 예외가 UI 스레드까지 가지 않게
+            System.Diagnostics.Trace.TraceError("카드의 「위키에 등록」 실행 중 예외: {0}", ex);
+            return false;
+        }
     }
 
     /// <summary>첫 문장(빈 문장 빼고)의 시작 자리. 문장이 없으면 글 끝.</summary>

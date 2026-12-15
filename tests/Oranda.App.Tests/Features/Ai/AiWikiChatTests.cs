@@ -155,7 +155,22 @@ public class AiWikiChatTests
         /// <summary>새 탭을 열면(활성이 된다) 부른다.</summary>
         public Action<Guid, string, string, Guid?>? Opening { get; set; }
 
-        public Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds)
+        /// <summary>탭마다 열 때 받은 질문(위키 등록이 쓴다).</summary>
+        public Dictionary<Guid, string?> Questions { get; } = [];
+
+        /// <summary>「위키에 등록」 을 누른 탭.</summary>
+        public List<Guid> Registered { get; } = [];
+
+        public event EventHandler<Guid>? TabClosed;
+
+        /// <summary>탭을 닫는다(앱처럼 닫힘을 알린다).</summary>
+        public void Close(Guid id)
+        {
+            Closed.Add(id);
+            TabClosed?.Invoke(this, id);
+        }
+
+        public Guid? Open(string title, string sql, Guid? connectionProfileId, IReadOnlyDictionary<string, string> binds, string? question = null)
         {
             if (!Available)
             {
@@ -164,6 +179,7 @@ public class AiWikiChatTests
 
             var id = Guid.NewGuid();
             Opened.Add((id, title, sql, connectionProfileId, binds));
+            Questions[id] = question;
             State[id] = (title, sql, connectionProfileId, new Dictionary<string, string>(binds, StringComparer.OrdinalIgnoreCase));
             Opening?.Invoke(id, title, sql, connectionProfileId);
             return id;
@@ -176,6 +192,17 @@ public class AiWikiChatTests
         }
 
         public bool IsOpen(Guid tabId) => !Closed.Contains(tabId);
+
+        public Task<bool?> RegisterAsync(Guid tabId, CancellationToken ct)
+        {
+            if (Closed.Contains(tabId))
+            {
+                return Task.FromResult<bool?>(null);
+            }
+
+            Registered.Add(tabId);
+            return Task.FromResult<bool?>(true);
+        }
 
         public WikiTabSnapshot? Snapshot(Guid tabId) =>
             Closed.Contains(tabId) || !State.TryGetValue(tabId, out var tab) ? null : new WikiTabSnapshot(tab.Title, tab.Text, tab.Connection, [.. tab.Binds]);
@@ -541,8 +568,29 @@ public class AiWikiChatTests
         var opened = Assert.Single(h.Tabs.Opened);
         Assert.Equal([opened.Id], h.Tabs.Runs);
         Assert.Contains(AiTuningFlow.WikiRanText, h.Texts);
-        Assert.Empty(h.RunCards);
+        Assert.Single(h.RunCards); // 바로 실행해도 다시 실행·위키 등록 카드를 남긴다(2c 작업 6)
         Assert.Empty(h.Editor.Edits);
+    }
+
+    [Fact]
+    public async Task Auto_run_answer_also_gets_card()
+    {
+        var h = new Harness();
+        h.Runner.Events = _ => FakeRunner.Answer("```sql oranda\nSELECT ename FROM EMP WHERE deptno = 10\n```");
+
+        await h.SendAsync("10번 부서 사원 조회해줘");
+
+        var opened = Assert.Single(h.Tabs.Opened);
+        Assert.Equal("10번 부서 사원 조회해줘", h.Tabs.Questions[opened.Id]); // 등록이 쓸 질문을 탭과 함께 넘긴다
+        Assert.Equal([opened.Id], h.Tabs.Runs);
+        var card = Assert.Single(h.RunCards);
+        Assert.True(card.HasRegister);
+
+        await card.RegisterCommand.ExecuteAsync(null);
+        Assert.Equal([opened.Id], h.Tabs.Registered);
+
+        h.Tabs.Close(opened.Id);
+        Assert.False(card.RegisterCommand.CanExecute(null));
     }
 
     [Fact]
@@ -759,6 +807,7 @@ public class AiWikiChatTests
             Oranda.App.Features.Ai.Wiki.WikiText.RetryNoWiki, Oranda.App.Features.Ai.Wiki.WikiText.RetryBusy,
             "시간 늘려 다시 보내기", "위키 시간 제한(분)", // AXAML
             "새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)", // 「실행」 카드 단추 툴팁(AXAML)
+            "위키에 등록", "이 탭의 SQL 을 위키에 한 질문과 함께 등록합니다", // 「위키에 등록」 카드 단추·툴팁(AXAML)
         ];
         foreach (var text in texts)
         {

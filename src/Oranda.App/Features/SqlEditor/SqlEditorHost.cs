@@ -163,6 +163,19 @@ public sealed partial class SqlEditorHost : ObservableObject, IDisposable
 
     public event EventHandler<SqlEditorViewModel>? TabClosed;
 
+    /// <summary>
+    /// 탭의 실행(「문장 실행」·「스크립트 실행」 등)이 성공으로 끝났다: 한 문장이면 그 문장이 성공했고, 스크립트면 실패·취소 없이 하나 이상 성공했다.
+    /// 실행 컨트롤러가 알린다(<see cref="NoteRunSucceeded"/>). 위키 탭 기억이 고쳐 실행한 탭에 등록을 권하는 데 쓴다.
+    /// </summary>
+    public event EventHandler<SqlEditorViewModel>? RunSucceeded;
+
+    /// <summary><see cref="RunSucceeded"/> 를 알린다.</summary>
+    public void NoteRunSucceeded(SqlEditorViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        RunSucceeded?.Invoke(this, tab);
+    }
+
     private void RaiseActiveWorkspaceChanged()
     {
         if (_activeWorkspace is { } active)

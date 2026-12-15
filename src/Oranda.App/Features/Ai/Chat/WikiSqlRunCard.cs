@@ -6,20 +6,35 @@ using Oranda.App.Features.Localization;
 namespace Oranda.App.Features.Ai.Chat;
 
 /// <summary>
-/// 위키 답의 조회 SQL 을 새 탭에 열기만 했을 때 대화 창에 남기는 「실행」 카드(사용자 결정 2026-12-11). 단추를 누르면 그 탭에서 「문장 실행」 과 같은 길로 실행한다.
+/// 위키 답의 조회 SQL 을 새 탭에 열었을 때 대화 창에 남기는 카드(사용자 결정 2026-12-11). 「실행」 을 누르면 그 탭에서 「문장 실행」 과 같은 길로 실행하고,
+/// 「위키에 등록」 을 누르면 그 탭을 활성으로 만들어 「위키에 등록…」 을 연다(2c 작업 6: 질문이 미리 찬다). 탭이 닫히면 「위키에 등록」 은 꺼진다.
 /// 누를 때 탭을 다시 찾는다(카드를 남긴 뒤 탭을 닫았을 수 있다). 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
 /// </summary>
 public sealed partial class WikiSqlRunCard : ObservableObject
 {
     private readonly Func<CancellationToken, Task<bool?>> _run;
+    private readonly Func<CancellationToken, Task<bool?>>? _register;
 
     /// <param name="title">탭 제목(카드 머리에 보인다).</param>
     /// <param name="run">그 탭에서 실행한다. 실행했으면 true, 실행하지 못했으면 false, 탭이 닫혔으면 null.</param>
-    public WikiSqlRunCard(string title, Func<CancellationToken, Task<bool?>> run)
+    /// <param name="register">그 탭에서 「위키에 등록…」 을 연다. 열었으면 true, 열 수 없으면 false, 탭이 닫혔으면 null. 없으면 단추를 보이지 않는다.</param>
+    public WikiSqlRunCard(string title, Func<CancellationToken, Task<bool?>> run, Func<CancellationToken, Task<bool?>>? register = null)
     {
         _run = run ?? throw new ArgumentNullException(nameof(run));
+        _register = register;
         Title = WikiChatText.F(WikiChatText.CardTitle, title);
     }
+
+    /// <summary>「위키에 등록」 단추를 보이는가.</summary>
+    public bool HasRegister => _register is not null;
+
+    /// <summary>탭이 아직 열려 있는가(닫히면 「위키에 등록」 을 끈다).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RegisterCommand))]
+    private bool _tabOpen = true;
+
+    /// <summary>탭이 닫혔다: 「위키에 등록」 을 끈다.</summary>
+    public void MarkTabClosed() => TabOpen = false;
 
     /// <summary>카드 머리 한 줄: 「새 탭 「제목」 의 SQL」.</summary>
     public string Title { get; }
@@ -41,6 +56,18 @@ public sealed partial class WikiSqlRunCard : ObservableObject
             null => WikiChatText.L(WikiChatText.CardTabClosed),
         };
     }
+
+    private bool CanRegister() => _register is not null && TabOpen;
+
+    [RelayCommand(CanExecute = nameof(CanRegister))]
+    private async Task RegisterAsync(CancellationToken ct)
+    {
+        if (await _register!(ct).ConfigureAwait(true) is null)
+        {
+            TabOpen = false;
+            Status = WikiChatText.L(WikiChatText.CardRegisterTabClosed);
+        }
+    }
 }
 
 /// <summary>
@@ -53,6 +80,9 @@ public static class WikiChatText
     public const string CardRan = "실행했습니다. 결과는 그 탭에서 보세요.";
     public const string CardNotRun = "실행하지 않았습니다(취소했거나 바인드 값이 모자라거나 실행할 수 없습니다). 그 탭의 메시지를 보세요.";
     public const string CardTabClosed = "탭이 닫혀 실행할 수 없습니다.";
+
+    /// <summary>「위키에 등록」 을 눌렀는데 탭이 닫혔다.</summary>
+    public const string CardRegisterTabClosed = "탭이 닫혀 위키에 등록할 수 없습니다.";
 
     /// <summary>답이 준 바인드 값 한 줄: 「바인드: FR_DD=20261201, TO_DD=20261210」.</summary>
     public const string BindsUsed = "바인드: {0}";
@@ -93,7 +123,7 @@ public static class WikiChatText
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        CardTitle, CardRan, CardNotRun, CardTabClosed, BindsUsed, BindsMissing,
+        CardTitle, CardRan, CardNotRun, CardTabClosed, CardRegisterTabClosed, BindsUsed, BindsMissing,
         LastTabBindsChanged, LastTabNoMatchingBinds, LastTabClosed, NoLastTab, LastTabRan, LastTabRunStopped, LastTabSameSql, BasedOn,
         UnknownPlaceholders, RestoreFailed,
     ];

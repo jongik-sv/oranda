@@ -63,6 +63,11 @@ public sealed partial class ExecutionController
         Present(tab, results, stmt, result, results.NextOrdinal(), session.Profile.Id, binds, session: session); // 고정한 탭(GRID-06)이 남아 있으면 그 번호를 피한다
         var cancelled = result.Status == ExecutionStatus.Cancelled;
         MarkCancelled(session, cancelled);
+        if (result.Status == ExecutionStatus.Succeeded)
+        {
+            Host.NoteRunSucceeded(tab);
+        }
+
         return !cancelled;
     }
 
@@ -224,6 +229,11 @@ public sealed partial class ExecutionController
         }
 
         MarkCancelled(session, cancelled);
+        if (!cancelled && failed == 0 && ok > 0)
+        {
+            Host.NoteRunSucceeded(tab);
+        }
+
         return !cancelled;
     }
 

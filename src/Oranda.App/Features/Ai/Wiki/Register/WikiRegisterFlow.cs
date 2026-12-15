@@ -33,11 +33,13 @@ public sealed class WikiRegisterFlow
     private readonly ILocalGit? _git;
     private readonly IConnectionStore? _connections;
     private readonly IWikiConsentGate? _consent;
+    private readonly WikiTabOrigins? _origins;
 
     /// <summary>
     /// 업무 준비만 쓰는 곳(준비 창 시험)은 앞 셋만 넘긴다. 등록(<see cref="RunAsync"/>)에는 등록 서비스가 있어야 하고,
     /// 실행기·가림·git·접속 저장소가 없으면 그 일(채우기·이름·접속 정보)만 건너뛴다.
     /// 위키 사용 확인(<paramref name="consent"/>)이 없으면 확인을 받지 못한 것으로 보고 AI 채우기·정리를 하지 않는다.
+    /// 위키 탭 기억(<paramref name="origins"/>)이 없으면 위키 답이 연 탭도 편집기에서 온 쿼리로 등록한다.
     /// </summary>
     public WikiRegisterFlow(
         SettingsService settings,
@@ -48,7 +50,8 @@ public sealed class WikiRegisterFlow
         ISqlLiteralMasker? masker = null,
         ILocalGit? git = null,
         IConnectionStore? connections = null,
-        IWikiConsentGate? consent = null)
+        IWikiConsentGate? consent = null,
+        WikiTabOrigins? origins = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -62,18 +65,23 @@ public sealed class WikiRegisterFlow
         _git = git;
         _connections = connections;
         _consent = consent;
+        _origins = origins;
     }
 
     /// <summary>조립 시험용: 선택 인자가 컨테이너에서 들어왔는가(등록 서비스·실행기·가림·git·접속 저장소·위키 사용 확인).</summary>
     internal (bool Service, bool Runner, bool Masker, bool Git, bool Connections, bool Consent) Wiring =>
         (_service is not null, _runner is not null, _masker is not null, _git is not null, _connections is not null, _consent is not null);
 
+    /// <summary>조립 시험용: 위키 탭 기억이 컨테이너에서 들어왔는가.</summary>
+    internal bool HasOrigins => _origins is not null;
+
     /// <summary>
     /// 편집기에서 등록할 SQL 을 읽는다: 선택이 있으면 선택 글, 없으면 커서의 문장(끝 <c>;</c> 은 뺀다). 바인드 값은 읽지 않는다.
     /// 열 블록·여러 커서 선택이면 null 과 <see cref="SqlEditorViewModel.BlockSelectionNotice"/>, 글이 비었으면 null 과 「등록할 SQL 이 없습니다」.
     /// 접속 이름·DB·운영 여부는 여기서 알 수 없어 기본값(<c>oracle</c>, 운영 아님)이다: <see cref="RunAsync"/> 가 접속 저장소로 채운다.
+    /// 위키 답이 연 탭이면(<paramref name="origins"/> 에 있으면) 그때 한 질문을 채운다(등록 파일 <c>source: wiki</c>).
     /// </summary>
-    public static WikiRegisterSource? ReadEditor(SqlEditorViewModel editor, out string? notice)
+    public static WikiRegisterSource? ReadEditor(SqlEditorViewModel editor, out string? notice, WikiTabOrigins? origins = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         notice = null;
@@ -93,7 +101,7 @@ public sealed class WikiRegisterFlow
             return null;
         }
 
-        return new WikiRegisterSource(sql, editor.ConnectionProfileId, null, "oracle", false, null);
+        return new WikiRegisterSource(sql, editor.ConnectionProfileId, null, "oracle", false, origins?.For(editor.TabId)?.Question);
     }
 
     private static string Clean(string? text)
@@ -122,7 +130,7 @@ public sealed class WikiRegisterFlow
             throw new InvalidOperationException("WikiRegisterService 가 없습니다.");
         }
 
-        if (ReadEditor(editor, out var notice) is not { } source)
+        if (ReadEditor(editor, out var notice, _origins) is not { } source)
         {
             _dialogs.Notify(editor, notice ?? WikiText.L(RegisterText.NoSql), failure: true);
             return;

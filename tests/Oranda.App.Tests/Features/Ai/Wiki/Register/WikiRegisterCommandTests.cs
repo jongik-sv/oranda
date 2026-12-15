@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.SqlEditor;
@@ -151,6 +152,44 @@ public sealed class WikiRegisterCommandTests : IDisposable
         var wiki = rig.Settings.Current.Ai.Wiki;
         Assert.Equal(rig.Other.Id, wiki.AreaByConnection[Conn]);
         Assert.Equal(rig.Other.Id, wiki.LastAreaId);
+    }
+
+    // ---- 위키 답이 연 탭(2c 작업 6) ----
+
+    [Fact]
+    public async Task Register_from_wiki_tab_fills_question_and_source_wiki()
+    {
+        var origins = new WikiTabOrigins();
+        var rig = Make(claude: false, origins: origins);
+        var editor = rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = :PLANT_CD");
+        origins.Remember(editor.TabId, new WikiTabOrigin("공장별 반품 건수", "SELECT * FROM TB_RTN_HDR"));
+
+        Assert.Equal("공장별 반품 건수", WikiRegisterFlow.ReadEditor(editor, out _, origins)!.WikiQuestion);
+
+        await rig.Flow.RunAsync(editor, CancellationToken.None);
+
+        Assert.Equal("공장별 반품 건수", rig.Dialogs.Shown!.Question); // 등록 창의 질문 칸이 미리 차 있다
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md"))))!;
+        Assert.Equal("wiki", doc.Source);
+        Assert.Equal("공장별 반품 건수", doc.Question);
+    }
+
+    [Fact]
+    public async Task Register_from_plain_tab_keeps_source_editor()
+    {
+        var origins = new WikiTabOrigins();
+        origins.Remember(Guid.NewGuid(), new WikiTabOrigin("다른 탭 질문", "SELECT 1 FROM DUAL"));
+        var rig = Make(claude: false, origins: origins);
+        rig.Dialogs.Question = "공장별 반품";
+        var editor = rig.Editor("SELECT * FROM TB_RTN_HDR");
+
+        Assert.Null(WikiRegisterFlow.ReadEditor(editor, out _, origins)!.WikiQuestion);
+
+        await rig.Flow.RunAsync(editor, CancellationToken.None);
+
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md"))))!;
+        Assert.Equal("editor", doc.Source);
+        Assert.Equal("공장별 반품", doc.Question);
     }
 
     [Fact]
@@ -499,7 +538,8 @@ public sealed class WikiRegisterCommandTests : IDisposable
         bool consented = true,
         bool wikiEntry = true,
         bool mainWikiEntry = true,
-        bool maskSetting = false)
+        bool maskSetting = false,
+        WikiTabOrigins? origins = null)
     {
         var home = ReadyHome("반품");
         if (mainWiki is not null)
@@ -534,7 +574,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         var connections = new FakeConnections(profiles ?? [new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, AiAccess: access, Dbms: dbms)]);
         var service = new WikiRegisterService(settings, git, runner);
         var gate = new WikiConsentGate(new WikiAttachFlow(new WikiFolderScanner(), settings, consent));
-        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections, gate);
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections, gate, origins);
         return new Rig(flow, dialogs, git, runner, area, consent, settings, other);
     }
 

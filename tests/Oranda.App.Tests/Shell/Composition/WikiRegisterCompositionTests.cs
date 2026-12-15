@@ -27,6 +27,12 @@ public class WikiRegisterCompositionTests
         Assert.True(wiring.Git, "로컬 git");
         Assert.True(wiring.Connections, "접속 저장소");
         Assert.True(wiring.Consent, "위키 사용 확인");
+        Assert.True(flow.HasOrigins, "위키 탭 기억");
+
+        var origins = container.GetService<Oranda.App.Features.Ai.Tuning.WikiTabOrigins>();
+        Assert.NotNull(origins);
+        Assert.Same(origins, container.GetService<Oranda.App.Features.Ai.Tuning.WikiTabOrigins>()); // 하나만(탭을 연 곳과 등록하는 곳이 같은 기억을 본다)
+        Assert.True(origins.HasDialogs, "등록 제안 알림");
 
         var service = container.GetService<WikiRegisterService>();
         Assert.NotNull(service);

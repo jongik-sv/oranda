@@ -207,12 +207,15 @@
       </Border>
     </DataTemplate>
     <DataTemplate x:DataType="vm:WikiSqlRunCard">
-      <!-- 위키 답의 조회 SQL 을 새 탭에 열기만 했을 때(사용자 결정 2026-12-11): 탭 제목 · 「실행」(그 탭에서 문장 실행과 같은 길) · 누른 뒤 알림. -->
+      <!-- 위키 답의 조회 SQL 을 새 탭에 열었을 때(사용자 결정 2026-12-11): 탭 제목 · 「실행」(그 탭에서 문장 실행과 같은 길) ·
+           「위키에 등록」(그 탭을 활성으로 만들어 위키에 등록…, 2c 작업 6. 탭이 닫히면 꺼진다) · 누른 뒤 알림. -->
       <Border Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
         <StackPanel Spacing="4">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <TextBlock x:Name="WikiRunCardTitle" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
-            <Button x:Name="WikiRunCardRun" Grid.Column="1" Classes="accent" Content="실행" Command="{Binding RunCommand}"
+            <Button x:Name="WikiRunCardRegister" Grid.Column="1" Content="위키에 등록" Command="{Binding RegisterCommand}" IsVisible="{Binding HasRegister}"
+                    ToolTip.Tip="이 탭의 SQL 을 위키에 한 질문과 함께 등록합니다" AutomationProperties.Name="위키에 등록" />
+            <Button x:Name="WikiRunCardRun" Grid.Column="2" Classes="accent" Content="실행" Command="{Binding RunCommand}"
                     ToolTip.Tip="새 탭에서 이 SQL 을 실행합니다(문장 실행과 같습니다)" AutomationProperties.Name="실행" />
           </Grid>
           <TextBlock x:Name="WikiRunCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
