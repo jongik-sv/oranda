@@ -173,6 +173,7 @@
   "Cmd.oranda.ai.fixError": "오류 고치기",
   "Cmd.oranda.ai.wikiRegister": "위키에 등록…",
   "Cmd.oranda.ai.wikiAutoRegister": "SQL 파일로 자동 등록…",
+  "Cmd.oranda.ai.wikiAreas": "업무 관리…",
   "Cmd.oranda.view.changeJournal": "변경 일지",
   "Cmd.oranda.view.commandPalette": "명령 팔레트",
   "Cmd.oranda.view.schemaBrowser": "스키마 브라우저",

@@ -2757,5 +2757,21 @@
   "기본": "Default",
   "찾을 수 없음": "Not found",
   "참고 위키 폴더 고르기…": "Choose reference wiki folder…",
-  "참고 위키는 3개까지 켤 수 있습니다": "You can turn on up to 3 reference wikis"
+  "참고 위키는 3개까지 켤 수 있습니다": "You can turn on up to 3 reference wikis",
+  "업무 관리": "Manage areas",
+  "업무 관리…": "Manage areas…",
+  "참고 위키": "Reference wikis",
+  "홈 바꾸기…": "Change home…",
+  "준비됨": "Ready",
+  "SQL 위키 없음": "No SQL wiki",
+  "있음": "Found",
+  "이 접속의 기본": "Default for this connection",
+  "그 폴더에 SQL 위키가 없습니다": "There is no SQL wiki in that folder",
+  "업무 「{0}」 을(를) 목록에서 뺄까요? 파일은 지우지 않습니다.": "Remove area \"{0}\" from the list? Files are not deleted.",
+  "참고 위키 「{0}」 을(를) 목록에서 뺄까요? 파일은 지우지 않습니다.": "Remove reference wiki \"{0}\" from the list? Files are not deleted.",
+  "폴더를 열 수 없습니다.": "Cannot open the folder.",
+  "업무 「{0}」 의 홈을 바꿨습니다.": "Changed the home of area \"{0}\".",
+  "이름을 「{0}」 (으)로 바꿨습니다.": "Renamed to \"{0}\".",
+  "「{0}」 을(를) 목록에서 뺐습니다. 파일은 그대로 있습니다.": "Removed \"{0}\" from the list. Files are untouched.",
+  "새 업무 홈 폴더": "New area home folder"
 }

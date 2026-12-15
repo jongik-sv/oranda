@@ -112,7 +112,7 @@ public class WikiChipScopeMenuTests
 
         Assert.Equal(
             [
-                WikiMenuAction.Header, WikiMenuAction.AreaToggle, WikiMenuAction.AreaToggle, WikiMenuAction.AreaToggle, WikiMenuAction.AreaAdd, WikiMenuAction.Separator,
+                WikiMenuAction.Header, WikiMenuAction.AreaToggle, WikiMenuAction.AreaToggle, WikiMenuAction.AreaToggle, WikiMenuAction.AreaAdd, WikiMenuAction.ManageAreas, WikiMenuAction.Separator,
                 WikiMenuAction.Header, WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Select, WikiMenuAction.Separator,
                 WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove, WikiMenuAction.Separator,
                 WikiMenuAction.Header, WikiMenuAction.ReferenceToggle, WikiMenuAction.ReferenceAdd, WikiMenuAction.Separator,
@@ -129,12 +129,12 @@ public class WikiChipScopeMenuTests
         Assert.Equal("업무 추가…", menu.Single(c => c.Action == WikiMenuAction.AreaAdd).Header);
 
         // 주 위키: 팀 위키(체크) · 위키 없이 · 내 SQL 위키만(기본 업무의 SQL 위키로 켬).
-        Assert.True(menu[7].IsChecked);
-        Assert.Equal("팀 위키", menu[7].Header);
-        Assert.Equal("내 SQL 위키만", menu[9].Header);
-        Assert.Equal(RawSql.Id, menu[9].Id);
-        Assert.True(menu[9].IsEnabled);
-        Assert.False(menu[9].IsChecked);
+        Assert.True(menu[8].IsChecked);
+        Assert.Equal("팀 위키", menu[8].Header);
+        Assert.Equal("내 SQL 위키만", menu[10].Header);
+        Assert.Equal(RawSql.Id, menu[10].Id);
+        Assert.True(menu[10].IsEnabled);
+        Assert.False(menu[10].IsChecked);
 
         Assert.Equal("참고1", Reference(menu, Ref(1).Id).Header);
         Assert.False(Reference(menu, Ref(1).Id).IsChecked); // 참고 위키는 처음엔 꺼져 있다

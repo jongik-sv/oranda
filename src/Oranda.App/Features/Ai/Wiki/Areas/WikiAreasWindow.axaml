@@ -1,0 +1,63 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Areas"
+        x:Class="Oranda.App.Features.Ai.Wiki.Areas.WikiAreasWindow"
+        x:DataType="vm:WikiAreasViewModel"
+        Title="업무 관리"
+        Width="820" Height="620" MinWidth="600" MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 업무(개인 SQL 위키)와 참고 위키를 한 곳에서 관리한다. 파일은 지우지 않고 목록에서만 뺀다. -->
+  <Grid Margin="16" RowDefinitions="Auto,*,Auto,Auto,*,Auto,Auto" RowSpacing="8">
+    <TextBlock Grid.Row="0" Text="업무" FontWeight="SemiBold" />
+    <Border Grid.Row="1" BorderThickness="1" BorderBrush="{DynamicResource OrandaSeparatorBrush}" CornerRadius="4">
+      <ListBox x:Name="AreaList" ItemsSource="{Binding Areas}" SelectedItem="{Binding SelectedArea, Mode=TwoWay}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:WikiAreaRow">
+            <Grid ColumnDefinitions="160,*,Auto,Auto" ColumnSpacing="12">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="1" Text="{Binding Home}" TextTrimming="CharacterEllipsis" Opacity="0.7"
+                         FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+              <TextBlock Grid.Column="2" Text="{Binding Status}" Opacity="0.8" />
+              <TextBlock Grid.Column="3" Text="{Binding DefaultText}" Opacity="0.8" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+      <Button x:Name="AddAreaButton" Content="업무 추가…" Command="{Binding AddAreaCommand}" />
+      <Button x:Name="RenameAreaButton" Content="이름 바꾸기…" Command="{Binding RenameAreaCommand}" />
+      <Button x:Name="ChangeHomeButton" Content="홈 바꾸기…" Command="{Binding ChangeHomeCommand}" />
+      <Button x:Name="RemoveAreaButton" Content="목록에서 빼기" Command="{Binding RemoveAreaCommand}" />
+      <Button x:Name="OpenAreaButton" Content="폴더 열기" Command="{Binding OpenAreaFolderCommand}" />
+    </StackPanel>
+
+    <TextBlock Grid.Row="3" Text="참고 위키" FontWeight="SemiBold" Margin="0,8,0,0" />
+    <Border Grid.Row="4" BorderThickness="1" BorderBrush="{DynamicResource OrandaSeparatorBrush}" CornerRadius="4">
+      <ListBox x:Name="ReferenceList" ItemsSource="{Binding References}" SelectedItem="{Binding SelectedReference, Mode=TwoWay}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:WikiReferenceRow">
+            <Grid ColumnDefinitions="160,*,Auto" ColumnSpacing="12">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="1" Text="{Binding Folder}" TextTrimming="CharacterEllipsis" Opacity="0.7"
+                         FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+              <TextBlock Grid.Column="2" Text="{Binding Status}" Opacity="0.8" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+    <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="8">
+      <Button x:Name="AddReferenceButton" Content="참고 위키 추가…" Command="{Binding AddReferenceCommand}" />
+      <Button x:Name="RenameReferenceButton" Content="이름 바꾸기…" Command="{Binding RenameReferenceCommand}" />
+      <Button x:Name="RemoveReferenceButton" Content="목록에서 빼기" Command="{Binding RemoveReferenceCommand}" />
+      <Button x:Name="OpenReferenceButton" Content="폴더 열기" Command="{Binding OpenReferenceFolderCommand}" />
+    </StackPanel>
+
+    <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="NoticeText" Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Button x:Name="CloseButton" Grid.Column="1" Content="닫기" IsCancel="True" />
+    </Grid>
+  </Grid>
+</Window>

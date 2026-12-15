@@ -60,6 +60,9 @@ public sealed partial class AiChatViewModel
     /// </summary>
     internal Func<Guid?, CancellationToken, Task<SqlWikiArea?>>? AddWikiArea { get; set; }
 
+    /// <summary>칩 메뉴의 「업무 관리…」: 「업무 관리」 창을 연다(화면이 잇고, 없으면 그 줄을 누를 수 없다).</summary>
+    internal Func<CancellationToken, Task>? OpenWikiAreas { get; set; }
+
     /// <summary>칩이 보는 실행 범위와 그것이 「내 SQL 위키만」 인가. <see cref="RefreshWiki"/> 가 한 번 계산해 둔다(칩 글·툴팁·켜짐이 폴더를 따로 살피지 않게).</summary>
     private (WikiScopePlan? Plan, bool AreasOnly)? _wikiChip;
 
@@ -176,6 +179,7 @@ public sealed partial class AiChatViewModel
         }
 
         items.Add(new WikiMenuChoice(WikiMenuAction.AreaAdd, WikiText.L(WikiText.MenuAreaAdd), IsEnabled: AddWikiArea is not null));
+        items.Add(new WikiMenuChoice(WikiMenuAction.ManageAreas, WikiText.L(WikiText.MenuManageAreas)));
         items.Add(new WikiMenuChoice(WikiMenuAction.Separator, string.Empty));
 
         // 주 위키 절
@@ -290,6 +294,9 @@ public sealed partial class AiChatViewModel
                     break;
                 case WikiMenuAction.AreaAdd when AddWikiArea is { } addArea:
                     await addArea(connection, ct).ConfigureAwait(true);
+                    break;
+                case WikiMenuAction.ManageAreas when OpenWikiAreas is { } openAreas:
+                    await openAreas(ct).ConfigureAwait(true);
                     break;
                 case WikiMenuAction.ReferenceToggle when choice.Id is { } id:
                     if (!await flow.SetReferenceOnAsync(connection, id, !choice.IsChecked, ct).ConfigureAwait(true))

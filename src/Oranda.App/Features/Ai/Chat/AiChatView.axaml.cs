@@ -153,6 +153,7 @@ public partial class AiChatView : UserControl
             vm.Wiki ??= ResolveWiki(services);
             vm.WikiLint ??= ResolveWikiLint(services);
             vm.AddWikiArea ??= ResolveAddArea(services);
+            vm.OpenWikiAreas ??= async ct => await Oranda.App.Features.Ai.Wiki.Areas.WikiAreasCommands.ShowAsync(services, ct).ConfigureAwait(true);
             ConnectWikiConnection(vm, services);
         }
     }

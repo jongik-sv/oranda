@@ -21,6 +21,9 @@ public enum WikiMenuAction
     /// <summary>업무 추가…(레벨 1 SQL 위키 준비 창).</summary>
     AreaAdd,
 
+    /// <summary>업무 관리…(「업무 관리」 창을 연다, 늘 켜짐).</summary>
+    ManageAreas,
+
     /// <summary>참고 위키 하나를 이 접속에서 켜거나 끈다(<see cref="WikiMenuChoice.Id"/> = 참고 위키 id, 많아야 3개).</summary>
     ReferenceToggle,
 

@@ -141,22 +141,22 @@ public class WikiAttachTests
         Assert.True(rig.Vm.HasActiveWiki);
         var menu = rig.Vm.BuildWikiMenu();
         Assert.Equal(
-            [WikiMenuAction.Header, WikiMenuAction.AreaAdd, WikiMenuAction.Separator,
+            [WikiMenuAction.Header, WikiMenuAction.AreaAdd, WikiMenuAction.ManageAreas, WikiMenuAction.Separator,
              WikiMenuAction.Header, WikiMenuAction.Select, WikiMenuAction.None, WikiMenuAction.Select, WikiMenuAction.Separator,
              WikiMenuAction.Attach, WikiMenuAction.SwitchMode, WikiMenuAction.Rename, WikiMenuAction.Remove,
              WikiMenuAction.Separator, WikiMenuAction.Header, WikiMenuAction.ReferenceAdd,
              WikiMenuAction.Separator, WikiMenuAction.Timeout],
             menu.Select(c => c.Action));
-        Assert.True(menu[4].IsChecked);
-        Assert.Equal("sample-wiki · sql", menu[4].Header);
-        Assert.Null(menu[4].Hint); // 폴더를 함께 쓰는 위키가 없으면 방식을 덧붙이지 않는다
-        Assert.False(menu[5].IsChecked);
-        Assert.Equal("내 SQL 위키만", menu[6].Header);
-        Assert.False(menu[6].IsEnabled); // 업무가 없다
-        Assert.Equal("방식 바꾸기…", menu[9].Header);
+        Assert.True(menu[5].IsChecked);
+        Assert.Equal("sample-wiki · sql", menu[5].Header);
+        Assert.Null(menu[5].Hint); // 폴더를 함께 쓰는 위키가 없으면 방식을 덧붙이지 않는다
+        Assert.False(menu[6].IsChecked);
+        Assert.Equal("내 SQL 위키만", menu[7].Header);
+        Assert.False(menu[7].IsEnabled); // 업무가 없다
+        Assert.Equal("방식 바꾸기…", menu[10].Header);
 
         // 위키 없이 → 칩이 「위키 ▾」 로, 「위키 없이」 에 체크.
-        await rig.Vm.RunWikiMenuAsync(menu[5]);
+        await rig.Vm.RunWikiMenuAsync(menu[6]);
         Assert.Null(rig.Wiki.ActiveId);
         Assert.Equal("위키 ▾", rig.Vm.WikiChipText);
         menu = rig.Vm.BuildWikiMenu();
@@ -164,7 +164,7 @@ public class WikiAttachTests
         Assert.DoesNotContain(menu, c => c.Action is WikiMenuAction.Remove or WikiMenuAction.SwitchMode or WikiMenuAction.Rename);
 
         // 다시 켠다.
-        await rig.Vm.RunWikiMenuAsync(menu[4]);
+        await rig.Vm.RunWikiMenuAsync(menu[5]);
         Assert.Equal(rig.Wiki.Entries[0].Id, rig.Wiki.ActiveId);
     }
 
@@ -176,7 +176,7 @@ public class WikiAttachTests
         var rig = Make();
         var menu = rig.Vm.BuildWikiMenu();
         Assert.Equal(
-            [WikiMenuAction.Header, WikiMenuAction.AreaAdd, WikiMenuAction.Separator,
+            [WikiMenuAction.Header, WikiMenuAction.AreaAdd, WikiMenuAction.ManageAreas, WikiMenuAction.Separator,
              WikiMenuAction.Header, WikiMenuAction.None, WikiMenuAction.Select, WikiMenuAction.Separator, WikiMenuAction.Attach,
              WikiMenuAction.Separator, WikiMenuAction.Header, WikiMenuAction.ReferenceAdd,
              WikiMenuAction.Separator, WikiMenuAction.Timeout],

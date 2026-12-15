@@ -53,6 +53,7 @@ public static class WikiText
     public const string MenuMainHeader = "주 위키 · SQL 생성 기준";
     public const string MenuReferencesHeader = "참고 위키 (읽기만)";
     public const string MenuAreaAdd = "업무 추가…";
+    public const string MenuManageAreas = "업무 관리…";
     public const string MenuReferenceAdd = "참고 위키 추가…";
     public const string MenuMySqlOnly = "내 SQL 위키만";
     public const string HintDefaultArea = "기본";
