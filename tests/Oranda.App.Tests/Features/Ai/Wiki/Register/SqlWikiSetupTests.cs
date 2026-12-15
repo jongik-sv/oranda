@@ -92,7 +92,7 @@ public sealed class SqlWikiSetupTests : IDisposable
         {
         }
 
-        public Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
         public IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs() => [];
     }

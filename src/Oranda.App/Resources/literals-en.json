@@ -2707,8 +2707,10 @@
   "저장 {0}건 · 건너뜀 {1}건 · 실패 {2}건": "Saved {0} · Skipped {1} · Failed {2}",
   "자동 등록할 SQL 파일": "SQL files to auto-register",
   "SQL 파일로 자동 등록": "Auto-register from SQL Files",
-  "고른 .sql 파일과 열린 편집기 탭을 문장으로 나눠 문장마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 한 번에 50건까지, 이미 있는 SQL 은 건너뜁니다. DB 에는 아무것도 실행하지 않습니다.": "Splits the chosen .sql files and open editor tabs into statements, lets AI fill the question and description for each, and adds them to the personal wiki as \"pending review\". Up to 50 per run; SQL that already exists is skipped. Nothing is run on the database.",
+  "고른 .sql 파일과 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 한 번에 50건까지, 이미 있는 SQL 은 건너뜁니다. DB 에는 아무것도 실행하지 않습니다.": "Splits the chosen .sql files and this connection's open editor tabs into statements, lets AI fill the question and description for each query (SELECT/WITH), and adds them to the personal wiki as \"pending review\". Up to 50 per run; SQL that already exists is skipped. Nothing is run on the database.",
   "파일 더하기…": "Add Files…",
   "열린 탭 더하기": "Add Open Tabs",
-  "SQL 파일": "SQL Files"
+  "SQL 파일": "SQL Files",
+  "쿼리 아님": "Not a query",
+  "다른 접속의 탭 {0}개는 뺐습니다": "Left out {0} tab(s) of other connections"
 }

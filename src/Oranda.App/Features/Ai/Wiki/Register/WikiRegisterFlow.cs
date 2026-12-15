@@ -224,9 +224,10 @@ public sealed class WikiRegisterFlow
         var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
         return new WikiAutoRegisterViewModel(area, config, author, DateOnly.FromDateTime(DateTime.Now), production)
         {
+            ConnectionId = connectionId,
             Db = db,
             Work = CreateAutoWork(area, config, profile, known),
-            PickFiles = _dialogs.PickSqlFilesAsync,
+            PickFiles = pickCt => _dialogs.PickSqlFilesAsync(null, pickCt),
             ReadTabs = _dialogs.OpenSqlTabs,
         };
     }

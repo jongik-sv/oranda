@@ -74,6 +74,11 @@ public static class WikiAutoRegisterCommands
         }
 
         var window = new WikiAutoRegisterWindow { DataContext = vm };
+        if (services.GetService(typeof(IWikiRegisterDialogs)) is IWikiRegisterDialogs dialogs)
+        {
+            vm.PickFiles = pickCt => dialogs.PickSqlFilesAsync(window, pickCt); // 고르기 창을 이 창 위에(macOS 시트가 비모달 창 뒤로 숨지 않게)
+        }
+
         window.Closed += (_, _) =>
         {
             vm.Stop();

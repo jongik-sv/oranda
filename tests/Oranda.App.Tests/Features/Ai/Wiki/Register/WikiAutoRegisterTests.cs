@@ -55,12 +55,98 @@ public sealed class WikiAutoRegisterTests : IDisposable
     public void Splits_tabs_and_drops_sqlplus_and_blank_statements()
     {
         var rig = Make();
-        rig.Vm.ReadTabs = () => [new WikiAutoRegisterTab(Guid.NewGuid(), "탭1", "SET SERVEROUTPUT ON\nSELECT * FROM EMP;\n;\nSELECT * FROM DEPT;")];
+        rig.Vm.ReadTabs = () => [new WikiAutoRegisterTab(Guid.NewGuid(), "탭1", "SET SERVEROUTPUT ON\nSELECT * FROM EMP;\n;\nSELECT * FROM DEPT;", Conn)];
 
         rig.Vm.AddTabsCommand.Execute(null);
 
         Assert.Equal("탭1", Assert.Single(rig.Vm.Sources).Label);
         Assert.Equal(["SELECT * FROM EMP", "SELECT * FROM DEPT"], rig.Vm.Items.Select(i => i.Sql));
+    }
+
+    [Fact]
+    public void Tabs_of_other_connections_are_left_out()
+    {
+        var rig = Make(); // 개발 접속 창
+        var production = Guid.NewGuid();
+        var accessOff = Guid.NewGuid();
+        rig.Vm.ReadTabs = () =>
+        [
+            new WikiAutoRegisterTab(Guid.NewGuid(), "운영", "SELECT * FROM TB_RTN_HDR WHERE USE_YN = 'Y'", production),
+            new WikiAutoRegisterTab(Guid.NewGuid(), "AI 끔", "SELECT * FROM EMP", accessOff),
+            new WikiAutoRegisterTab(Guid.NewGuid(), "접속 없음", "SELECT * FROM DUAL", null),
+            new WikiAutoRegisterTab(Guid.NewGuid(), "개발", "SELECT * FROM DEPT", Conn),
+        ];
+
+        rig.Vm.AddTabsCommand.Execute(null);
+
+        Assert.Equal(["개발"], rig.Vm.Sources.Select(s => s.Label));
+        Assert.Equal(["SELECT * FROM DEPT"], rig.Vm.Items.Select(i => i.Sql));
+        Assert.Equal("다른 접속의 탭 3개는 뺐습니다", rig.Vm.Summary);
+    }
+
+    [Fact]
+    public void Window_without_connection_takes_only_tabs_without_connection()
+    {
+        var rig = Make();
+        var vm = new WikiAutoRegisterViewModel(rig.Area, new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, 600), "tester", new DateOnly(2026, 12, 15), false)
+        {
+            ReadTabs = () =>
+            [
+                new WikiAutoRegisterTab(Guid.NewGuid(), "개발", "SELECT * FROM DEPT", Conn),
+                new WikiAutoRegisterTab(Guid.NewGuid(), "접속 없음", "SELECT * FROM EMP", null),
+            ],
+        };
+
+        vm.AddTabsCommand.Execute(null);
+
+        Assert.Equal(["SELECT * FROM EMP"], vm.Items.Select(i => i.Sql));
+        Assert.Equal("다른 접속의 탭 1개는 뺐습니다", vm.Summary);
+    }
+
+    [Fact]
+    public async Task Saves_only_queries()
+    {
+        var rig = Make(claude: false);
+        rig.Vm.AddFiles([Sql("mixed.sql", """
+            INSERT INTO EMP (EMPNO) VALUES (7999);
+            CREATE TABLE TB_TMP (A NUMBER);
+            BEGIN
+              UPDATE EMP SET SAL = SAL * 1.1;
+              COMMIT;
+            END;
+            /
+            DECLARE
+              N NUMBER;
+            BEGIN
+              SELECT COUNT(*) INTO N FROM EMP;
+            END;
+            /
+            /* 부서별 인원 */ SELECT /*+ INDEX(E) */ DEPTNO, COUNT(*) FROM EMP E GROUP BY DEPTNO;
+            -- 공통 식
+            WITH X AS (SELECT 1 AS N FROM DUAL) SELECT * FROM X;
+            """)]);
+
+        Assert.Equal(6, rig.Vm.Items.Count);
+        Assert.Equal(4, rig.Vm.Items.Count(i => i.Skip == "쿼리 아님"));
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var saved = SavedFiles(rig).Select(f => QueryDocumentFormat.Read(File.ReadAllText(f))!.Sql).OrderBy(s => s, StringComparer.Ordinal).ToList();
+        Assert.Equal(2, saved.Count);
+        Assert.Contains(saved, s => s.Contains("GROUP BY DEPTNO", StringComparison.Ordinal));
+        Assert.Contains(saved, s => s.StartsWith("-- 공통 식", StringComparison.Ordinal) || s.Contains("WITH X AS", StringComparison.Ordinal));
+        Assert.Equal("2/2", rig.Vm.Progress);
+    }
+
+    [Fact]
+    public void Non_queries_do_not_count_toward_the_cap()
+    {
+        var rig = Make(claude: false);
+        var text = "INSERT INTO EMP (EMPNO) VALUES (1);\nDELETE FROM DEPT;\n" + string.Concat(Enumerable.Range(1, 50).Select(n => $"SELECT {n} AS N{n} FROM DUAL;\n"));
+        rig.Vm.AddFiles([Sql("cap.sql", text)]);
+
+        Assert.Equal(2, rig.Vm.Items.Count(i => i.Skip == "쿼리 아님"));
+        Assert.Equal(50, rig.Vm.Items.Count(i => i.Skip is null));
     }
 
     [Fact]
@@ -370,6 +456,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
         var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
         var vm = new WikiAutoRegisterViewModel(area, config, "tester", new DateOnly(2026, 12, 15), production)
         {
+            ConnectionId = Conn,
             Work = flow.CreateAutoWork(area, config, profile, known: true),
         };
         return new Rig(vm, flow, settings, service, dialogs, git, runner, area);

@@ -54,12 +54,12 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
         return await WikiRegisterWindow.ShowAsync(owner, model).ConfigureAwait(true);
     }
 
-    /// <summary>주 창의 파일 고르기로 <c>.sql</c> 파일을 여럿 고른다. 주 창이 없거나 취소하면 빈 목록. 로컬 경로가 없는 항목은 뺀다.</summary>
-    public async Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct)
+    /// <summary><paramref name="owner"/>(없으면 주 창)의 파일 고르기로 <c>.sql</c> 파일을 여럿 고른다. 주 창이 없거나 취소하면 빈 목록. 로컬 경로가 없는 항목은 뺀다.</summary>
+    public async Task<IReadOnlyList<string>> PickSqlFilesAsync(TopLevel? owner, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var owner = (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow;
-        var top = owner is null ? null : TopLevel.GetTopLevel(owner);
+        var main = (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow;
+        var top = owner ?? (main is null ? null : TopLevel.GetTopLevel(main));
         if (top?.StorageProvider is not { } storage)
         {
             return [];
@@ -74,9 +74,9 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
     }
 
-    /// <summary>모든 작업 공간의 SQL 편집기 탭(제목·글 전체).</summary>
+    /// <summary>모든 작업 공간의 SQL 편집기 탭(제목·글 전체·접속).</summary>
     public IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs() =>
-        [.. SqlEditorHost.Current.Workspaces.SelectMany(w => w.Tabs).Select(t => new WikiAutoRegisterTab(t.TabId, t.Title, t.Text))];
+        [.. SqlEditorHost.Current.Workspaces.SelectMany(w => w.Tabs).Select(t => new WikiAutoRegisterTab(t.TabId, t.Title, t.Text, t.ConnectionProfileId))];
 
     /// <summary>탭이 어느 작업 공간에든 아직 있는가.</summary>
     public bool IsOpen(SqlEditorViewModel tab) => SqlEditorHost.Current.Workspaces.Any(w => w.Tabs.Contains(tab));

@@ -18,6 +18,8 @@ internal static class AutoRegisterText
 {
     public const string SkipExisting = "이미 있음";
     public const string SkipOverCap = "{0}건 넘음";
+    public const string SkipNotQuery = "쿼리 아님";
+    public const string OtherConnectionTabs = "다른 접속의 탭 {0}개는 뺐습니다";
     public const string Placeholder = "검토 필요: {0}";
     public const string Saved = "저장함";
     public const string ReadFailed = "파일을 읽지 못했습니다: {0}";
@@ -26,8 +28,8 @@ internal static class AutoRegisterText
     public const string SqlFiles = "SQL 파일";
 }
 
-/// <summary>열린 SQL 편집기 탭 하나(자동 등록의 출처). <paramref name="Text"/> 는 탭 글 전체.</summary>
-public sealed record WikiAutoRegisterTab(Guid Id, string Title, string Text);
+/// <summary>열린 SQL 편집기 탭 하나(자동 등록의 출처). <paramref name="Text"/> 는 탭 글 전체, <paramref name="ConnectionId"/> 는 탭의 접속(없으면 null).</summary>
+public sealed record WikiAutoRegisterTab(Guid Id, string Title, string Text, Guid? ConnectionId);
 
 /// <summary>자동 등록에 고른 출처 하나: <c>.sql</c> 파일(경로) 또는 편집기 탭(제목).</summary>
 /// <param name="Label">목록에 보일 글(파일 경로 또는 탭 제목).</param>
@@ -51,10 +53,11 @@ public interface IWikiAutoRegisterWork
 /// <summary>자동 등록할 문장 하나. 값 점검의 기본 체크를 그대로 적용한 SQL(<see cref="BoundSql"/>)을 미리 만들어 둔다.</summary>
 public sealed partial class WikiAutoRegisterItem : ObservableObject
 {
-    internal WikiAutoRegisterItem(string origin, string sql, bool production)
+    internal WikiAutoRegisterItem(string origin, string sql, bool isQuery, bool production)
     {
         Origin = origin;
         Sql = sql;
+        IsQuery = isQuery;
         var chosen = SqlValueScanner.Scan(sql, production).Values.Where(v => v.CheckedByDefault).ToList();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var names = new List<string>();
@@ -81,6 +84,9 @@ public sealed partial class WikiAutoRegisterItem : ObservableObject
 
     /// <summary>나온 곳(파일 이름 또는 탭 제목).</summary>
     public string Origin { get; }
+
+    /// <summary>조회 문장(<c>SELECT</c>·<c>WITH</c>)이다. 아니면 「쿼리 아님」 으로 건너뛴다.</summary>
+    public bool IsQuery { get; }
 
     /// <summary>나눈 문장 그대로(끝 <c>;</c> 없음).</summary>
     public string Sql { get; }
@@ -168,6 +174,9 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
 
     /// <summary>창 위에 보일 업무 SQL 위키 경로.</summary>
     public string AreaText => Area.Name + " · " + Area.SqlFolder;
+
+    /// <summary>이 창의 접속(운영 여부·값 가림·AI 허용을 정한 접속). 없으면 null. 「열린 탭 더하기」 는 이 접속의 탭만 넣는다.</summary>
+    public Guid? ConnectionId { get; init; }
 
     /// <summary>파일에 적을 DB 종류(<c>oracle</c> 또는 <c>tibero</c>).</summary>
     public string Db { get; init; }
@@ -258,17 +267,32 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         Classify();
     }
 
-    /// <summary>편집기 탭들의 글 전체를 문장으로 나눠 더한다. 이미 더한 탭은 건너뛴다.</summary>
+    /// <summary>
+    /// 편집기 탭들의 글 전체를 문장으로 나눠 더한다. 이미 더한 탭은 건너뛴다.
+    /// 이 창의 접속(<see cref="ConnectionId"/>)과 다른 접속의 탭은 넣지 않고 요약에 그 수를 알린다: 운영 여부·값 가림·AI 허용을 이 창의 접속으로 정하기 때문이다.
+    /// </summary>
     public void AddTabs(IEnumerable<WikiAutoRegisterTab> tabs)
     {
         ArgumentNullException.ThrowIfNull(tabs);
+        var others = 0;
         foreach (var tab in tabs)
         {
+            if (tab.ConnectionId != ConnectionId)
+            {
+                others++;
+                continue;
+            }
+
             var key = tab.Id.ToString("N");
             if (!Sources.Any(s => string.Equals(s.Key, key, StringComparison.Ordinal)))
             {
                 Add(tab.Title, key, tab.Title, tab.Text);
             }
+        }
+
+        if (others > 0)
+        {
+            Summary = WikiText.F(AutoRegisterText.OtherConnectionTabs, others);
         }
 
         Classify();
@@ -277,21 +301,24 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     private void Add(string label, string key, string origin, string text)
     {
         var count = 0;
-        foreach (var sql in Statements(text))
+        foreach (var (sql, isQuery) in Statements(text))
         {
-            Items.Add(new WikiAutoRegisterItem(origin, sql, _production));
+            Items.Add(new WikiAutoRegisterItem(origin, sql, isQuery, _production));
             count++;
         }
 
         Sources.Add(new WikiAutoRegisterSource(label, key, count));
     }
 
-    /// <summary>글을 문장으로 나눈다. SQL*Plus 명령(<c>SET</c>·<c>PROMPT</c> 등)과 빈 문장은 뺀다.</summary>
-    internal static IEnumerable<string> Statements(string text) =>
+    /// <summary>
+    /// 글을 문장으로 나눈다. SQL*Plus 명령(<c>SET</c>·<c>PROMPT</c> 등)과 빈 문장은 뺀다. 조회인지는 분리기의 분류(주석·힌트를 건너뛴 첫 낱말)로 가른다:
+    /// <c>SELECT</c>·<c>WITH</c>(괄호로 시작하는 조회 포함)만 조회, DML·DDL·PL/SQL 블록·<c>VALUES</c> 등은 아니다.
+    /// </summary>
+    internal static IEnumerable<(string Sql, bool IsQuery)> Statements(string text) =>
         StatementSplitter.Split(text ?? "", SplitOptions.Default)
             .Where(s => s.Kind != StatementKind.SqlPlus)
-            .Select(s => Clean(s.Text))
-            .Where(s => s.Length > 0);
+            .Select(s => (Sql: Clean(s.Text), IsQuery: s.Kind == StatementKind.Query && s.Verb is null or "SELECT" or "WITH"))
+            .Where(s => s.Sql.Length > 0);
 
     private static string Clean(string? text)
     {
@@ -305,7 +332,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 건너뛸 것을 다시 가른다: 업무 <c>queries/**</c> 나 앞 문장에 같은 SQL(<see cref="QueryDocumentFormat.SqlKey"/>, 원래 글 또는 바인드로 바꾼 글)이 있으면 「이미 있음」,
+    /// 건너뛸 것을 다시 가른다: 조회가 아니면 「쿼리 아님」(50건에 세지 않는다), 업무 <c>queries/**</c> 나 앞 문장에 같은 SQL(<see cref="QueryDocumentFormat.SqlKey"/>, 원래 글 또는 바인드로 바꾼 글)이 있으면 「이미 있음」,
     /// 처리할 것이 <see cref="MaxPerRun"/>건을 넘으면 「50건 넘음」. 이미 저장한 문장은 그대로 둔다.
     /// </summary>
     private void Classify()
@@ -314,6 +341,12 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         var count = 0;
         foreach (var item in Items)
         {
+            if (!item.IsQuery)
+            {
+                item.Skip = WikiText.L(AutoRegisterText.SkipNotQuery);
+                continue;
+            }
+
             var raw = QueryDocumentFormat.SqlKey(item.Sql);
             var bound = QueryDocumentFormat.SqlKey(item.BoundSql);
             if (!item.IsDone)

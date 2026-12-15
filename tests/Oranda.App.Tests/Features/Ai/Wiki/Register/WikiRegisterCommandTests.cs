@@ -375,7 +375,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
             return Task.FromResult<SqlWikiSetupResult?>(null);
         }
 
-        public Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
         public IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs() => [];
 

@@ -16,7 +16,7 @@
     </Grid>
 
     <TextBlock Grid.Row="1" TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}"
-               Text="고른 .sql 파일과 열린 편집기 탭을 문장으로 나눠 문장마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 한 번에 50건까지, 이미 있는 SQL 은 건너뜁니다. DB 에는 아무것도 실행하지 않습니다." />
+               Text="고른 .sql 파일과 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 한 번에 50건까지, 이미 있는 SQL 은 건너뜁니다. DB 에는 아무것도 실행하지 않습니다." />
 
     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
       <Button x:Name="AddFilesButton" Content="파일 더하기…" Command="{Binding AddFilesCommand}" />
