@@ -293,6 +293,27 @@ public sealed partial class SettingsStoreTests : IDisposable
         Assert.Contains("grid", _bus.PublishedOf<SettingsChanged>().Select(e => e.Section));
     }
 
+    [Fact]
+    public async Task Code_lookup_settings_default_on_but_off_for_production_and_round_trip()
+    {
+        // 코드 값 풀이(idea §2.4): 옛 파일(키 없음) = 일반 접속 켬·운영 접속 끔.
+        await File.WriteAllTextAsync(Paths.SettingsFile, """{ "schemaVersion": 1, "grid": { "pageSize": 300 } }""");
+        var old = (await NewStore().LoadAsync(default)).Value.Grid;
+        Assert.True(old.CodeLookupEnabled);
+        Assert.False(old.CodeLookupOnProduction);
+
+        var store = NewStore();
+        await store.LoadAsync(default);
+        await store.SaveAsync(new AppSettings { Grid = new GridSettings { CodeLookupEnabled = false, CodeLookupOnProduction = true } }, default);
+
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(Paths.SettingsFile))!["grid"]!;
+        Assert.False(json["codeLookupEnabled"]!.GetValue<bool>());
+        Assert.True(json["codeLookupOnProduction"]!.GetValue<bool>());
+        var back = (await NewStore().LoadAsync(default)).Value.Grid;
+        Assert.False(back.CodeLookupEnabled);
+        Assert.True(back.CodeLookupOnProduction);
+    }
+
     [Theory]
     [InlineData(0.0, 0.01)]
     [InlineData(-3.0, 0.01)]
