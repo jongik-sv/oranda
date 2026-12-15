@@ -150,6 +150,10 @@ public static partial class OrandaManual
         {
             Headings = ["필요한 것", "위키 붙이기", "위키로 묻기", "답 받기", "문제가 생길 때"],
         },
+        new("위키에 쿼리 등록", "편집기의 쿼리를 업무별 개인 SQL 위키에 등록하고, 처음 쓸 때 SQL 위키를 준비하는 방법을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/wiki-register/", "ai")
+        {
+            Headings = [],
+        },
         new("AI 명령", "AI 튜닝, 이 문장 튜닝, 실행 계획 해설, SQL 설명, 오류 고치기 명령을 실행하는 방법과 조건, 명령별 모델을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/commands/", "ai")
         {
             Headings = ["명령 목록", "명령 실행하기", "명령별 모델", "AI 튜닝과 이 문장 튜닝", "실행 계획 해설", "SQL 설명", "오류 고치기", "조인 문법", "확인 창", "문제가 생길 때"],

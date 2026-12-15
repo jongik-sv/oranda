@@ -382,6 +382,7 @@
     {"id": "WikiMethodDialog", "page": "ai/wiki"},
     {"id": "WikiNameDialog", "page": "ai/wiki"},
     {"id": "WikiTimeoutDialog", "page": "ai/wiki"},
+    {"id": "SqlWikiSetupDialog", "page": "ai/wiki-register"},
     {"id": "ColumnConversionWindow", "page": "schema/browser"},
     {"id": "ColumnReorderWindow", "page": "schema/browser"},
     {"id": "PointCompareWindow", "page": "run/rollback"},

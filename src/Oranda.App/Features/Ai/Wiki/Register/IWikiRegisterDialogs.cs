@@ -1,0 +1,39 @@
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+
+namespace Oranda.App.Features.Ai.Wiki.Register;
+
+/// <summary>SQL 위키 준비 창의 1쪽에서 고른 길.</summary>
+public enum SqlWikiSetupMode
+{
+    /// <summary>있는 위키 연결: 다른 PC 나 이전에 만든 업무 홈의 <c>SQL</c> 폴더를 쓴다.</summary>
+    Connect,
+
+    /// <summary>새로 만들기: 업무 홈 아래 <c>SQL</c> 폴더를 만든다.</summary>
+    Create,
+}
+
+/// <summary>준비 창을 띄울 때 넘기는 것.</summary>
+/// <param name="ConnectionId">지금 접속 id. 접속이 없으면 null.</param>
+/// <param name="ConnectionName">창에 보일 접속 이름. 없으면 null.</param>
+/// <param name="Db">DB 종류(<c>oracle</c> 또는 <c>tibero</c>). 2쪽 DB 의 기본값.</param>
+public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionName, string Db);
+
+/// <summary>준비 창의 결과(파일은 이미 만들었다). 설정 저장은 <see cref="WikiRegisterFlow"/> 가 한다.</summary>
+/// <param name="Area">준비한 업무. 있던 업무 홈을 다시 연결했으면 그 업무의 id·이름.</param>
+/// <param name="DefaultForConnection">「이 접속의 기본 업무로 쓰기」 를 골랐다.</param>
+/// <param name="Created">새로 만든 파일(SQL 위키 폴더 기준 상대 경로, <c>/</c> 구분). 연결만 했으면 빈 목록.</param>
+/// <param name="QuestionMode">위키 질문 방식(2쪽). 연결만 했으면 ① 스킬.</param>
+/// <param name="Consented">
+/// 고른 방식의 실행 파일(① <c>.claude/skills/sql/SKILL.md</c>)을 이 창이 만들었다. 만든 사람이 사용자이므로 위키 항목을 확인한 것으로 저장한다.
+/// 이미 있던 위키를 연결했으면 false(첫 질문 때 확인 창이 뜬다).
+/// </param>
+public sealed record SqlWikiSetupResult(
+    SqlWikiArea Area, bool DefaultForConnection, IReadOnlyList<string> Created, WikiMode QuestionMode = WikiMode.Skill, bool Consented = false);
+
+/// <summary>위키 등록 흐름이 사용자에게 묻는 창들. 앱은 <see cref="WikiRegisterDialogs"/> 를, 시험은 가짜를 쓴다.</summary>
+public interface IWikiRegisterDialogs
+{
+    /// <summary>SQL 위키 준비 창(⓪-1 준비 · ⓪-2 설정). 취소하면 null.</summary>
+    Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct);
+}

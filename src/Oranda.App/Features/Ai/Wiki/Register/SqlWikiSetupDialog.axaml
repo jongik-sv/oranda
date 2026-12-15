@@ -1,0 +1,142 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Register"
+        x:Class="Oranda.App.Features.Ai.Wiki.Register.SqlWikiSetupDialog"
+        x:DataType="vm:SqlWikiSetupViewModel"
+        Title="SQL 위키 준비"
+        Width="580" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 위키에 등록 전에 업무 위키를 정한다(설계 2026-12-15 §3, 시안 0-1 준비 · 0-2 설정). 두 쪽을 한 창에 두고 IsVisible 로 바꾼다(이름 찾기가 두 쪽 모두 되게). -->
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock x:Name="PageTitleText" Text="{Binding PageTitle}" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+
+    <!-- 1쪽: 있는 위키 연결 또는 새로 만들기 -->
+    <StackPanel x:Name="Page1Panel" Spacing="12" IsVisible="{Binding IsPage1}">
+      <TextBlock Text="이 접속에는 아직 SQL 위키가 없습니다" FontSize="15" FontWeight="SemiBold" />
+      <TextBlock Text="등록한 쿼리를 둘 업무 위키를 먼저 정하세요. 한 번만 하면 이 접속이 기억합니다." TextWrapping="Wrap" Opacity="0.8" />
+
+      <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
+        <StackPanel Spacing="6">
+          <RadioButton x:Name="ConnectRadio" GroupName="SqlWikiSetupMode" Content="있는 위키 연결" IsChecked="{Binding IsConnectMode, Mode=TwoWay}" />
+          <TextBlock Text="다른 PC 나 이전에 만든 업무 위키" Opacity="0.7" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <Grid ColumnDefinitions="*,Auto" Margin="24,0,0,0">
+            <TextBox x:Name="ConnectFolderBox" Text="{Binding ConnectFolder}" IsReadOnly="True" IsEnabled="{Binding IsConnectMode}"
+                     FontFamily="{DynamicResource OrandaCodeFontFamily}" AutomationProperties.Name="연결할 업무 홈" />
+            <Button x:Name="BrowseConnectButton" Grid.Column="1" Margin="8,0,0,0" Content="찾아보기…" Command="{Binding BrowseConnectCommand}" />
+          </Grid>
+          <TextBlock x:Name="ConnectStatusText" Text="{Binding ConnectStatus}" IsVisible="{Binding HasConnectStatus}" Margin="24,0,0,0"
+                     TextWrapping="Wrap" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBlock Text="업무 홈을 고르면 그 아래 SQL 폴더를 찾습니다." TextWrapping="Wrap" Opacity="0.7" Margin="24,0,0,0"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+      </Border>
+
+      <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
+        <StackPanel Spacing="6">
+          <RadioButton x:Name="CreateRadio" GroupName="SqlWikiSetupMode" Content="새로 만들기" IsChecked="{Binding IsCreateMode, Mode=TwoWay}" />
+          <StackPanel Spacing="6" Margin="24,0,0,0" IsEnabled="{Binding IsCreateMode}">
+            <TextBlock Text="업무 이름" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <TextBox x:Name="AreaNameBox" Text="{Binding AreaName, Mode=TwoWay}" MaxLength="40" PlaceholderText="예: 원자재" AutomationProperties.Name="업무 이름" />
+            <TextBlock Text="업무 홈" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="HomeBox" Text="{Binding Home, Mode=TwoWay}" FontFamily="{DynamicResource OrandaCodeFontFamily}" AutomationProperties.Name="업무 홈" />
+              <Button x:Name="BrowseButton" Grid.Column="1" Margin="8,0,0,0" Content="찾아보기…" Command="{Binding BrowseHomeCommand}" />
+            </Grid>
+            <TextBlock Text="다른 디스크나 외장 드라이브도 됩니다. 이미 다른 도구가 쓰는 폴더여도 됩니다(그 파일은 건드리지 않음)." TextWrapping="Wrap" Opacity="0.7"
+                       FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <TextBlock Text="만들어지는 것" Opacity="0.8" Margin="0,4,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <TextBlock x:Name="PreviewFolderText" Text="{Binding PreviewFolder}" TextWrapping="Wrap"
+                       FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <TextBlock x:Name="PreviewText" Text="{Binding PreviewText}" TextWrapping="Wrap" Opacity="0.75"
+                       FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <CheckBox x:Name="DefaultForConnectionCheck" Content="{Binding DefaultForConnectionText}" IsChecked="{Binding DefaultForConnection, Mode=TwoWay}"
+                IsVisible="{Binding HasConnection}" />
+    </StackPanel>
+
+    <!-- 2쪽: 새 위키(또는 빠진 설정)의 설정 -->
+    <StackPanel x:Name="Page2Panel" Spacing="10" IsVisible="{Binding IsPage2}">
+      <TextBlock x:Name="SettingsHeadingText" Text="{Binding SettingsHeading}" FontSize="15" FontWeight="SemiBold" />
+      <TextBlock Text="만들자마자 위키 질문까지 되도록 규칙과 스킬을 같이 만듭니다." TextWrapping="Wrap" Opacity="0.8" />
+      <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+        <TextBlock Grid.Row="0" Text="실행 AI" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton x:Name="ClaudeAgentRadio" GroupName="SqlWikiAgent" Content="Claude Code" IsChecked="{Binding IsClaudeAgent, Mode=TwoWay}" />
+            <RadioButton x:Name="CodexAgentRadio" GroupName="SqlWikiAgent" Content="Codex" IsChecked="{Binding IsCodexAgent, Mode=TwoWay}" />
+          </StackPanel>
+          <TextBlock Text="스킬은 두 AI 용으로 다 만듭니다." Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" Text="질문 방식" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
+          <RadioButton x:Name="SkillModeRadio" GroupName="SqlWikiQuestionMode" Content="① 스킬 /sql" IsChecked="{Binding IsSkillMode, Mode=TwoWay}" />
+          <TextBlock Text="권장 · Oranda 밖(Claude Code)에서도 같은 방법으로 씀" Opacity="0.7" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <RadioButton x:Name="IndexModeRadio" GroupName="SqlWikiQuestionMode" Content="② index.md 읽기" IsChecked="{Binding IsIndexMode, Mode=TwoWay}" />
+          <TextBlock Text="Oranda 기본 지시문" Opacity="0.7" Margin="24,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="2" Text="DB" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="16">
+          <RadioButton x:Name="OracleRadio" GroupName="SqlWikiDb" Content="Oracle" IsChecked="{Binding IsOracle, Mode=TwoWay}" />
+          <RadioButton x:Name="TiberoRadio" GroupName="SqlWikiDb" Content="Tibero" IsChecked="{Binding IsTibero, Mode=TwoWay}" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="3" Text="모듈" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <StackPanel Grid.Row="3" Grid.Column="1" Spacing="2">
+          <TextBox x:Name="ModulesBox" Text="{Binding ModulesText, Mode=TwoWay}" PlaceholderText="예: stock, inbound" AutomationProperties.Name="모듈" />
+          <TextBlock Text="쉼표로 나눠 적습니다. queries/ 아래 폴더가 됩니다. 비워 두면 common 하나로 시작합니다." TextWrapping="Wrap" Opacity="0.7"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+
+        <TextBlock Grid.Row="4" Text="주 위키 (팀)" VerticalAlignment="Center" />
+        <ComboBox x:Name="MainWikiCombo" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch"
+                  ItemsSource="{Binding MainWikiOptions}" SelectedItem="{Binding SelectedMainWiki, Mode=TwoWay}" AutomationProperties.Name="주 위키 (팀)">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SqlWikiMainWikiOption">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Grid.Row="5" Text="시간 제한" VerticalAlignment="Center" />
+        <ComboBox x:Name="TimeoutCombo" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Left" MinWidth="160"
+                  ItemsSource="{Binding TimeoutOptions}" SelectedItem="{Binding SelectedTimeout, Mode=TwoWay}" AutomationProperties.Name="시간 제한">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SqlWikiTimeoutOption">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Grid.Row="6" Text="업무 규칙" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <StackPanel Grid.Row="6" Grid.Column="1" Spacing="2">
+          <TextBox x:Name="RulesBox" Text="{Binding Rules, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" Height="96"
+                   PlaceholderText="예: 날짜 컬럼은 YYYYMMDD 문자열이다." AutomationProperties.Name="업무 규칙" />
+          <TextBlock Text="AI 가 이 업무에서 늘 지킬 것 · CLAUDE.md·AGENTS.md 의 「업무 규칙」 절로 들어감" TextWrapping="Wrap" Opacity="0.7"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+      </Grid>
+      <TextBlock Text="만든 뒤 이 접속에 자동으로 붙고 등록 창으로 이어집니다." TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    </StackPanel>
+
+    <TextBlock x:Name="ErrorText" Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap"
+               Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    <TextBlock x:Name="WarningText" Text="{Binding Warning}" IsVisible="{Binding HasWarning}" TextWrapping="Wrap"
+               Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+      <Button x:Name="BackButton" Content="이전" Command="{Binding BackCommand}" IsVisible="{Binding IsPage2}" />
+      <Button x:Name="CancelButton" Content="취소" IsCancel="True" Command="{Binding CancelCommand}" />
+      <Button x:Name="NextButton" Classes="accent" Content="{Binding NextText}" IsDefault="{Binding IsPage1}" IsVisible="{Binding IsPage1}"
+              Command="{Binding NextCommand}" />
+      <Button x:Name="FinishButton" Classes="accent" Content="{Binding FinishText}" IsDefault="{Binding IsPage2}" IsVisible="{Binding IsPage2}"
+              Command="{Binding FinishCommand}" />
+    </StackPanel>
+  </StackPanel>
+</Window>
