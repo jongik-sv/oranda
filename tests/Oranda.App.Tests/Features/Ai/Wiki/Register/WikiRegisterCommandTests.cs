@@ -113,6 +113,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
         Assert.Equal([WikiText.L(RegisterText.Ingesting), WikiText.L(RegisterText.IngestDone)], rig.Dialogs.Notices.Select(n => n.Text));
         Assert.All(rig.Dialogs.Notices, n => Assert.Same(editor, n.Tab));
+        Assert.Equal(0, rig.Consent.Confirms); // 확인해 둔 위키는 다시 묻지 않는다
 
         var saved = Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md");
         var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(saved)))!;
@@ -216,6 +217,145 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.False(notice.Failure);
     }
 
+    // ---- 위키 사용 확인(I2) ----
+
+    [Fact]
+    public async Task Run_with_an_unconfirmed_wiki_that_the_user_declines_sends_nothing_to_the_ai()
+    {
+        var rig = Make(claude: true, consented: false);
+        rig.Consent.Accept = false;
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'"), CancellationToken.None);
+
+        Assert.Equal(1, rig.Consent.Confirms); // 한 번만 묻고 넣기에도 같은 답을 쓴다
+        Assert.Empty(rig.Runner.Requests); // 채우기도 넣기도 없다
+        Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md")); // 파일은 저장한다
+        var notice = Assert.Single(rig.Dialogs.Notices);
+        Assert.Equal(WikiText.L(RegisterText.ConsentRefused), notice.Text);
+        Assert.Equal("위키 사용 확인을 받지 못해 AI 채우기·정리를 건너뜁니다", RegisterText.ConsentRefused);
+        Assert.False(notice.Failure);
+    }
+
+    [Fact]
+    public async Task Run_with_an_unconfirmed_wiki_that_the_user_accepts_fills_and_ingests()
+    {
+        var rig = Make(claude: true, consented: false);
+        rig.Consent.Accept = true;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Equal(1, rig.Consent.Confirms);
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    [Fact]
+    public async Task Run_without_a_wiki_entry_for_the_area_skips_fill_and_ingest()
+    {
+        var rig = Make(claude: true, wikiEntry: false);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Equal(0, rig.Consent.Confirms);
+        Assert.Equal(WikiText.L(RegisterText.ConsentRefused), Assert.Single(rig.Dialogs.Notices).Text);
+    }
+
+    [Fact]
+    public async Task Run_without_ai_does_not_ask_for_wiki_consent()
+    {
+        var rig = Make(claude: false, consented: false);
+        rig.Dialogs.Question = "공장별 반품";
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Equal(0, rig.Consent.Confirms);
+    }
+
+    // ---- 값을 가리는 접속은 값이 남은 쿼리를 넣지 않는다(I1) ----
+
+    [Fact]
+    public async Task Run_on_a_masking_connection_leaves_a_query_with_remaining_literals_out_of_the_ingest()
+    {
+        var rig = Make(claude: true, masker: new MaskerFake(), maskSetting: true);
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100' AND USE_YN = 'Y'"), CancellationToken.None); // 'Y' 는 기본 해제라 남는다
+
+        var saved = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md"))))!;
+        Assert.Contains("'Y'", saved.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.Single(rig.Git.Calls, c => c.StartsWith("commit:register: ", StringComparison.Ordinal)); // 저장·기록은 한다
+        Assert.Equal([WikiText.F(RegisterText.ValuesLeft, 1)], rig.Dialogs.Notices.Select(n => n.Text));
+    }
+
+    [Fact]
+    public async Task Run_on_a_masking_connection_leaves_a_query_with_a_value_comment_out_of_the_ingest()
+    {
+        var rig = Make(claude: true, environment: ConnectionEnvironment.Production, masker: new MaskerFake());
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR -- 공장 100 만\nWHERE PLANT_CD = 'P100'"), CancellationToken.None);
+
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.Contains(WikiText.F(RegisterText.ValuesLeft, 1), rig.Dialogs.Notices.Select(n => n.Text));
+    }
+
+    [Fact]
+    public async Task Run_on_a_non_masking_connection_ingests_a_query_with_literals()
+    {
+        var rig = Make(claude: true);
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR WHERE USE_YN = 'Y'"), CancellationToken.None);
+
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    // ---- git 이 없는 폴더(C1) ----
+
+    [Fact]
+    public async Task Run_without_git_in_the_sql_folder_saves_and_skips_the_ingest_with_a_notice()
+    {
+        var rig = Make(claude: true);
+        rig.Git.IsRepo = false;
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Single(Directory.GetFiles(Path.Combine(rig.Area.SqlFolder, "queries", "m26"), "*.md"));
+        Assert.Empty(rig.Git.Calls);
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        var notice = Assert.Single(rig.Dialogs.Notices);
+        Assert.Equal(WikiText.L(RegisterText.NoRepository), notice.Text);
+        Assert.False(notice.Failure);
+    }
+
+    // ---- 주 위키 폴더(M6) ----
+
+    [Fact]
+    public async Task Run_does_not_open_a_main_wiki_folder_that_is_not_an_attached_wiki()
+    {
+        var main = Path.Combine(_root, "team-wiki");
+        Directory.CreateDirectory(main);
+        var rig = Make(claude: true, mainWiki: main, mainWikiEntry: false);
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        var fill = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
+        Assert.Null(fill.ReadDirectories);
+        Assert.DoesNotContain(main, fill.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Run_does_not_open_a_main_wiki_folder_that_does_not_exist()
+    {
+        var main = Path.Combine(_root, "gone-wiki");
+        var rig = Make(claude: true, mainWiki: main);
+
+        await rig.Flow.RunAsync(rig.Editor("SELECT * FROM TB_RTN_HDR"), CancellationToken.None);
+
+        Assert.Null(Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly).ReadDirectories);
+    }
+
     [Fact]
     public Task Replacing_selected_area_keeps_area_and_module_untouched() => HeadlessHost.Run(async () =>
     {
@@ -312,7 +452,7 @@ public sealed class WikiRegisterCommandTests : IDisposable
         return home;
     }
 
-    private sealed record Rig(WikiRegisterFlow Flow, FakeDialogs Dialogs, FakeGit Git, FakeRunner Runner, SqlWikiArea Area)
+    private sealed record Rig(WikiRegisterFlow Flow, FakeDialogs Dialogs, FakeGit Git, FakeRunner Runner, SqlWikiArea Area, ConsentDialogs Consent)
     {
 #pragma warning disable CA1822 // 꾸러미에서 부르는 쪽이 읽기 쉽게 인스턴스로 둔다.
         public SqlEditorViewModel Editor(string text) => new(Guid.NewGuid(), text) { ConnectionProfileId = Conn };
@@ -326,7 +466,11 @@ public sealed class WikiRegisterCommandTests : IDisposable
         IReadOnlyList<ConnectionProfile>? profiles = null,
         string? mainWiki = null,
         Dbms dbms = Dbms.Oracle,
-        AiAccessLevel? access = null)
+        AiAccessLevel? access = null,
+        bool consented = true,
+        bool wikiEntry = true,
+        bool mainWikiEntry = true,
+        bool maskSetting = false)
     {
         var home = ReadyHome("반품");
         if (mainWiki is not null)
@@ -337,10 +481,17 @@ public sealed class WikiRegisterCommandTests : IDisposable
         }
 
         var area = new SqlWikiArea(Guid.NewGuid(), "반품", home);
+        List<AiWikiEntry> entries = wikiEntry ? [SqlWikiEntry(area, consented)] : [];
+        if (mainWiki is not null && mainWikiEntry)
+        {
+            entries.Add(new AiWikiEntry(Guid.NewGuid(), "팀 위키", mainWiki, WikiMode.Index, null, WikiAgentKind.ClaudeCode, null));
+        }
+
         var ai = new AiSettings
         {
             Driver = claude ? AiDriverKind.ClaudeCode : AiDriverKind.None,
-            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id),
+            MaskLiterals = maskSetting,
+            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id) with { Entries = entries },
         };
         var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai } };
         var settings = new SettingsService(store);
@@ -349,10 +500,43 @@ public sealed class WikiRegisterCommandTests : IDisposable
         var git = new FakeGit();
         var runner = new FakeRunner();
         var dialogs = new FakeDialogs();
+        var consent = new ConsentDialogs();
         var connections = new FakeConnections(profiles ?? [new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, AiAccess: access, Dbms: dbms)]);
         var service = new WikiRegisterService(settings, git, runner);
-        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections);
-        return new Rig(flow, dialogs, git, runner, area);
+        var gate = new WikiConsentGate(new WikiAttachFlow(new WikiFolderScanner(), settings, consent));
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, masker, git, connections, gate);
+        return new Rig(flow, dialogs, git, runner, area, consent);
+    }
+
+    /// <summary>업무 준비가 더하는 「&lt;업무&gt; · SQL」 위키 항목(① 스킬 /sql). <paramref name="consented"/> 면 지금 폴더의 지문으로 확인해 둔 항목.</summary>
+    internal static AiWikiEntry SqlWikiEntry(SqlWikiArea area, bool consented)
+    {
+        var scan = new WikiFolderScanner().Scan(area.SqlFolder);
+        var skill = scan.Skills.First(k => k.Agent == WikiAgentKind.ClaudeCode && k.Name == "sql");
+        var hash = consented ? WikiConsent.Fingerprint(scan.Folder, WikiMode.Skill, skill, null) : null;
+        return new AiWikiEntry(Guid.NewGuid(), area.Name + " · SQL", scan.Folder, WikiMode.Skill, "sql", WikiAgentKind.ClaudeCode, hash);
+    }
+
+    /// <summary>위키 사용 확인 창(진짜 <see cref="WikiAttachFlow.EnsureConsentAsync"/> 가 띄운다)의 가짜: 뜬 횟수를 세고 <see cref="Accept"/> 로 답한다.</summary>
+    internal sealed class ConsentDialogs : IWikiDialogs
+    {
+        public int Confirms { get; private set; }
+
+        public bool Accept { get; set; }
+
+        public Task<string?> PickFolderAsync(CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct) => Task.FromResult<WikiMethodChoice?>(null);
+
+        public Task<bool> ConfirmAsync(WikiConsentRequest request, CancellationToken ct)
+        {
+            Confirms++;
+            return Task.FromResult(Accept);
+        }
+
+        public Task<string?> RenameAsync(WikiRenameRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<int?> ChooseTimeoutAsync(int currentSeconds, CancellationToken ct) => Task.FromResult<int?>(null);
     }
 
     internal sealed class FakeDialogs : IWikiRegisterDialogs
@@ -419,6 +603,16 @@ public sealed class WikiRegisterCommandTests : IDisposable
         }
 
         public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public bool IsRepo { get; set; } = true;
+
+        public Task<bool> IsRepositoryAsync(string folder) => Task.FromResult(IsRepo);
+
+        public Task<GitOutcome> RestoreAsync(string folder, string relativePath, CancellationToken ct)
+        {
+            lock (Calls) Calls.Add("restore:" + relativePath);
+            return Task.FromResult(new GitOutcome(true, ""));
+        }
 
         public Task<string?> UserNameAsync(CancellationToken ct) => Task.FromResult<string?>("tester");
     }

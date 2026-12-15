@@ -31,7 +31,7 @@ public sealed partial class WikiRegisterValueRow : ObservableObject
     internal WikiRegisterValueRow(SqlValueFinding finding)
     {
         Finding = finding;
-        _isChecked = finding.CheckedByDefault;
+        _isChecked = finding.CheckedByDefault && finding.Bindable;
         _name = finding.SuggestedName;
     }
 
@@ -44,6 +44,17 @@ public sealed partial class WikiRegisterValueRow : ObservableObject
     /// <summary>바인드로 바꾼다.</summary>
     [ObservableProperty]
     private bool _isChecked;
+
+    /// <summary>바인드로 바꿀 수 있는 값이다. 기간(<c>INTERVAL '…' DAY</c>)은 알리기만 하고 체크할 수 없다.</summary>
+    public bool Bindable => Finding.Bindable;
+
+    partial void OnIsCheckedChanged(bool value)
+    {
+        if (value && !Bindable)
+        {
+            IsChecked = false; // 기간 리터럴은 바인드로 바꾸지 않는다
+        }
+    }
 
     /// <summary>바꿀 바인드 이름(<c>:</c> 없이).</summary>
     [ObservableProperty]
@@ -334,7 +345,7 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     /// <summary>지금 칸으로 등록 문서를 만든다. 체크한 리터럴은 바인드로 바꾸고, 바인드는 이름·타입만 남긴다.</summary>
     public QueryDocument BuildDocument()
     {
-        var chosen = Values.Where(v => v.IsChecked).ToList();
+        var chosen = Values.Where(v => v.IsChecked && v.Bindable).ToList();
         var (sql, binds) = SqlBindRewriter.Apply(_source.Sql, [.. chosen.Select(v => v.Finding)], [.. chosen.Select(v => v.Name.Trim())]);
         var module = string.IsNullOrWhiteSpace(Module) ? SqlWikiLayout.DefaultModule : Module.Trim();
         return new QueryDocument(

@@ -44,6 +44,10 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
 
+        public Task<bool> IsRepositoryAsync(string folder) => Task.FromResult(true);
+
+        public Task<GitOutcome> RestoreAsync(string folder, string relativePath, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
         public Task<string?> UserNameAsync(CancellationToken ct) => Task.FromResult<string?>("tester");
     }
 
@@ -321,6 +325,7 @@ public sealed class SqlWikiSetupTests : IDisposable
         Assert.True(File.Exists(Path.Combine(sql, SqlWikiLayout.ConfigFile)));
         Assert.Equal("tibero", SqlWikiConfig.Read(File.ReadAllText(Path.Combine(sql, SqlWikiLayout.ConfigFile)))!.Db);
         Assert.Equal(SqlWikiHomeState.Ready, SqlWikiLayout.Probe(home));
+        Assert.Empty(rig.Git.Inits); // 연결한 폴더에는 git 을 저절로 만들지 않는다(다른 저장소 안일 수 있다)
     }
 
     [Fact]

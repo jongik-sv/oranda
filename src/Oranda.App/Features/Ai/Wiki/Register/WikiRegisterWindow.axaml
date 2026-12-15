@@ -141,7 +141,7 @@
               <DataTemplate x:DataType="vm:WikiRegisterValueRow">
                 <StackPanel Spacing="2" Margin="0,0,0,4">
                   <Grid ColumnDefinitions="220,Auto,*" ColumnSpacing="8">
-                    <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip.Tip="바인드로 바꾸기">
+                    <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" IsEnabled="{Binding Bindable}" ToolTip.Tip="바인드로 바꾸기">
                       <TextBlock Text="{Binding Literal}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource OrandaCodeFontFamily}" />
                     </CheckBox>
                     <TextBlock Grid.Column="1" Text="→ :" VerticalAlignment="Center" FontFamily="{DynamicResource OrandaCodeFontFamily}" />

@@ -28,7 +28,7 @@ internal static class SetupText
     public const string NotFound = "이 폴더에서 SQL 위키를 찾지 못했습니다. 업무 홈이나 그 안의 SQL 폴더를 고르거나 「새로 만들기」를 고르세요.";
     public const string Found = "SQL 위키 찾음 · 쿼리 {0} · 개념 {1}";
     public const string FoundPartial = "SQL 폴더 찾음 · 설정 파일이 없어 빠진 설정을 만듭니다";
-    public const string ModuleBad = "모듈 이름에는 글자·숫자·-·_ 만 쓸 수 있습니다: {0}";
+    public const string ModuleBad = "모듈 이름에는 영문자·숫자·-·_ 만 쓸 수 있습니다: {0}";
     public const string CreateFailed = "SQL 위키를 만들지 못했습니다: {0}";
     public const string GitFailed = "SQL 위키는 만들었지만 git 기록을 시작하지 못했습니다: {0}";
     public const string TimeoutDefault = "{0} (기본)";
@@ -44,7 +44,7 @@ public sealed record SqlWikiTimeoutOption(int Seconds, string Label);
 
 /// <summary>
 /// SQL 위키 준비 창 모델(설계 2026-12-15 §3, 시안 ⓪-1·⓪-2). 1쪽: 「있는 위키 연결」 또는 「새로 만들기」. 2쪽: 새 위키(또는 빠진 설정)의 설정.
-/// 끝내기에서 파일을 만들고(<see cref="SqlWikiScaffold"/>) git 기록을 시작한다(<see cref="ILocalGit.InitAsync"/>, 이미 <c>.git</c> 이 있으면 건너뜀).
+/// 끝내기에서 파일을 만들고(<see cref="SqlWikiScaffold"/>) 새로 만든 위키면 git 기록을 시작한다(<see cref="ILocalGit.InitAsync"/>, 이미 <c>.git</c> 이 있으면 건너뜀, 연결한 위키에는 하지 않음).
 /// 설정 저장은 하지 않는다: 결과(<see cref="Result"/>)를 받은 <see cref="WikiRegisterFlow"/> 가 한다.
 /// git 이 실패하면 창 안에 경고를 보이고 창을 열어 둔다. 그때 단추는 「닫기」 가 되어 결과를 그대로 돌려준다.
 /// </summary>
@@ -446,13 +446,14 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             return;
         }
 
-        // 있는 위키를 그대로 연결할 때는 손대지 않는다: git 은 만들기·빠진 설정 만들기 뒤에만 시작한다.
-        if (!ready && !Directory.Exists(Path.Combine(sql, ".git")) && !File.Exists(Path.Combine(sql, ".git")))
+        // git 은 새로 만든 위키에만 시작한다. 있는 위키를 연결할 때는(빠진 설정만 만들 때도) git 을 저절로 만들지 않는다:
+        // 연결한 폴더가 다른 저장소 안에 있을 수 있다. .git 이 없는 위키는 등록 파일만 쓰고 기록·AI 정리를 건너뛴다.
+        if (!connecting && !Directory.Exists(Path.Combine(sql, ".git")) && !File.Exists(Path.Combine(sql, ".git")))
         {
             var outcome = await _git.InitAsync(sql, CancellationToken.None).ConfigureAwait(true);
             if (!outcome.Ok)
             {
-                Warning = WikiText.F(SetupText.GitFailed, outcome.Message);
+                Warning = WikiText.F(SetupText.GitFailed, WikiText.L(outcome.Message));
             }
         }
 
@@ -537,7 +538,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
 
     private string Page2Error(out bool ok)
     {
-        var bad = SplitModules(ModulesText).FirstOrDefault(m => !m.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'));
+        var bad = SplitModules(ModulesText).FirstOrDefault(m => !SqlWikiLayout.IsModuleName(m)); // 설정 파일을 읽을 때와 같은 규칙(맞지 않는 모듈은 읽을 때 빠진다)
         ok = bad is null;
         return bad is null ? string.Empty : WikiText.F(SetupText.ModuleBad, bad);
     }

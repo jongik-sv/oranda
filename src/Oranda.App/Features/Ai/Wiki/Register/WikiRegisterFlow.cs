@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Ai.Access;
@@ -31,10 +32,12 @@ public sealed class WikiRegisterFlow
     private readonly ISqlLiteralMasker? _masker;
     private readonly ILocalGit? _git;
     private readonly IConnectionStore? _connections;
+    private readonly IWikiConsentGate? _consent;
 
     /// <summary>
     /// 업무 준비만 쓰는 곳(준비 창 시험)은 앞 셋만 넘긴다. 등록(<see cref="RunAsync"/>)에는 등록 서비스가 있어야 하고,
     /// 실행기·가림·git·접속 저장소가 없으면 그 일(채우기·이름·접속 정보)만 건너뛴다.
+    /// 위키 사용 확인(<paramref name="consent"/>)이 없으면 확인을 받지 못한 것으로 보고 AI 채우기·정리를 하지 않는다.
     /// </summary>
     public WikiRegisterFlow(
         SettingsService settings,
@@ -44,7 +47,8 @@ public sealed class WikiRegisterFlow
         IWikiAgentRunner? runner = null,
         ISqlLiteralMasker? masker = null,
         ILocalGit? git = null,
-        IConnectionStore? connections = null)
+        IConnectionStore? connections = null,
+        IWikiConsentGate? consent = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -57,7 +61,12 @@ public sealed class WikiRegisterFlow
         _masker = masker;
         _git = git;
         _connections = connections;
+        _consent = consent;
     }
+
+    /// <summary>조립 시험용: 선택 인자가 컨테이너에서 들어왔는가(등록 서비스·실행기·가림·git·접속 저장소·위키 사용 확인).</summary>
+    internal (bool Service, bool Runner, bool Masker, bool Git, bool Connections, bool Consent) Wiring =>
+        (_service is not null, _runner is not null, _masker is not null, _git is not null, _connections is not null, _consent is not null);
 
     /// <summary>
     /// 편집기에서 등록할 SQL 을 읽는다: 선택이 있으면 선택 글, 없으면 커서의 문장(끝 <c>;</c> 은 뺀다). 바인드 값은 읽지 않는다.
@@ -99,8 +108,10 @@ public sealed class WikiRegisterFlow
     }
 
     /// <summary>
-    /// 「위키에 등록…」 한 번. 편집기 글 → 업무 → 등록 창(뒤에서 AI 채우기) → [등록] 이면 파일 쓰기·기록 → 탭 알림 「개인 위키 정리 중…」 → 넣기 → 「개인 위키 정리 끝」 또는 실패 까닭.
+    /// 「위키에 등록…」 한 번. 편집기 글 → 업무 → 위키 사용 확인 → 등록 창(뒤에서 AI 채우기) → [등록] 이면 파일 쓰기·기록 → 탭 알림 「개인 위키 정리 중…」 → 넣기 → 「개인 위키 정리 끝」 또는 실패 까닭.
     /// AI 를 쓸 수 없으면(<see cref="WikiAttachFlow.BlockedReason"/>) 채우기·넣기만 건너뛴다. 접속의 AI 허용이 「끔」 이면 채우기를 하지 않고, 저장 뒤 넣기 대신 그 까닭을 알린다.
+    /// AI 를 쓸 때는 창을 열기 전에 업무 SQL 위키의 위키 항목으로 사용 확인(<see cref="IWikiConsentGate"/>)을 받는다. 받지 못하면(거절·항목 없음) 채우기·넣기를 하지 않고 파일만 저장한다.
+    /// 값을 가리는 접속이면 저장한 SQL 에 리터럴·값 든 주석이 남은 파일은 넣기에서 뺀다(<see cref="Ingestable"/>). SQL 위키 폴더에 <c>.git</c> 이 없으면 넣기를 건너뛴다.
     /// 편집기 탭이 닫혔으면 알림만 건너뛴다.
     /// </summary>
     public async Task RunAsync(SqlEditorViewModel editor, CancellationToken ct)
@@ -138,9 +149,18 @@ public sealed class WikiRegisterFlow
             AddArea = addCt => AddAreaAsync(source, addCt),
         };
 
+        // AI 를 쓸 때만 묻는다(창을 열기 전에 한 번, 넣기에도 같은 답을 쓴다).
+        string? askedFolder = null;
+        var consented = false;
+        if (NeedsAi(profile))
+        {
+            askedFolder = area.SqlFolder;
+            consented = await ConsentAsync(area, ct).ConfigureAwait(true);
+        }
+
         WikiRegisterResult? result;
         var fill = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var filling = StartFill(model, source, area, config, profile, known, fill.Token);
+        var filling = consented ? StartFill(model, source, area, config, profile, known, fill.Token) : Task.CompletedTask;
         try
         {
             result = await _dialogs.RegisterAsync(model, ct).ConfigureAwait(true);
@@ -160,7 +180,7 @@ public sealed class WikiRegisterFlow
         RegisterSaved saved;
         try
         {
-            saved = await _service.SaveAsync(result.Area, result.Document, ct).ConfigureAwait(true);
+            saved = await _service.SaveAsync(result.Area, result.Document, text => Notify(editor, text, failure: false), ct).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is WikiRegisterException or IOException or UnauthorizedAccessException)
         {
@@ -174,13 +194,43 @@ public sealed class WikiRegisterFlow
             return;
         }
 
-        var aiOn = WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null;
+        var aiOn = AiOn;
+        IReadOnlyList<string> paths = [saved.RelativePath];
         if (aiOn)
         {
+            // 창에서 다른 업무를 골랐거나 처음에 묻지 않았으면(그때 AI 를 쓸 수 없었음) 넣을 업무로 다시 묻는다.
+            if (askedFolder is null || !WikiNames.SameFolder(askedFolder, result.Area.SqlFolder))
+            {
+                consented = await ConsentAsync(result.Area, ct).ConfigureAwait(true);
+            }
+
+            if (!consented)
+            {
+                Notify(editor, WikiText.L(RegisterText.ConsentRefused), failure: false);
+                return;
+            }
+
+            if (!await _service.HasRepositoryAsync(result.Area).ConfigureAwait(true))
+            {
+                Notify(editor, WikiText.L(RegisterText.NoRepository), failure: false);
+                return;
+            }
+
+            (paths, var left) = Ingestable(result.Area, paths, MaskApplies(profile, known));
+            if (left > 0)
+            {
+                Notify(editor, WikiText.F(RegisterText.ValuesLeft, left), failure: false);
+            }
+
+            if (paths.Count == 0)
+            {
+                return;
+            }
+
             Notify(editor, WikiText.L(RegisterText.Ingesting), failure: false);
         }
 
-        var outcome = await _service.IngestAsync(result.Area, [saved.RelativePath], null, ct).ConfigureAwait(true);
+        var outcome = await _service.IngestAsync(result.Area, paths, null, ct).ConfigureAwait(true);
         switch (outcome.State)
         {
             case WikiIngestState.Done:
@@ -234,7 +284,9 @@ public sealed class WikiRegisterFlow
 
     /// <summary>
     /// 자동 등록이 한 건마다 쓰는 일: 한 건 등록과 같은 채우기(<see cref="FillAsync"/>), 등록 서비스의 저장·넣기.
+    /// 시작(<see cref="IWikiAutoRegisterWork.BeginAsync"/>)에 AI 를 쓸 수 있으면 위키 사용 확인을 한 번 받고, 받지 못하면 그 실행의 채우기·넣기를 하지 않는다.
     /// 접속의 AI 허용이 「끔」 이면 채우기를 하지 않고 넣기는 그 까닭(<see cref="RegisterText.AccessOffSkip"/>)으로 건너뛴다.
+    /// 값을 가리는 접속이면 리터럴·값 든 주석이 남은 파일은 넣기에서 뺀다(<see cref="Ingestable"/>).
     /// </summary>
     public IWikiAutoRegisterWork CreateAutoWork(SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known)
     {
@@ -248,15 +300,89 @@ public sealed class WikiRegisterFlow
     private sealed class AutoWork(WikiRegisterFlow flow, WikiRegisterService service, SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known)
         : IWikiAutoRegisterWork
     {
+        /// <summary>이번 실행에서 AI 채우기·넣기를 해도 된다(위키 사용 확인을 받았거나 AI 를 쓰지 않는다).</summary>
+        private bool _allowed = true;
+
+        public async Task<string?> BeginAsync(CancellationToken ct)
+        {
+            _allowed = true;
+            if (!flow.NeedsAi(profile))
+            {
+                return null;
+            }
+
+            _allowed = await flow.ConsentAsync(area, ct).ConfigureAwait(true);
+            return _allowed ? null : WikiText.L(RegisterText.ConsentRefused);
+        }
+
         public Task<SqlFillResult?> FillAsync(string sql, string db, IReadOnlyList<string> tables, CancellationToken ct) =>
-            flow.FillAsync(area, config, new WikiRegisterSource(sql, profile?.Id, profile?.Name, db, false, null), tables, profile, known, ct);
+            _allowed
+                ? flow.FillAsync(area, config, new WikiRegisterSource(sql, profile?.Id, profile?.Name, db, false, null), tables, profile, known, ct)
+                : Task.FromResult<SqlFillResult?>(null);
 
-        public Task<RegisterSaved> SaveAsync(QueryDocument document, CancellationToken ct) => service.SaveAsync(area, document, ct);
+        public Task<RegisterSaved> SaveAsync(QueryDocument document, Action<string>? waiting, CancellationToken ct) => service.SaveAsync(area, document, waiting, ct);
 
-        public Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct) =>
-            AccessOff(profile)
-                ? Task.FromResult(new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.AccessOffSkip))) // 이 접속의 쿼리는 AI 에 보이지 않는다
-                : service.IngestAsync(area, relativePaths, null, ct);
+        public async Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct)
+        {
+            if (AccessOff(profile))
+            {
+                return new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.AccessOffSkip)); // 이 접속의 쿼리는 AI 에 보이지 않는다
+            }
+
+            if (!flow.AiOn)
+            {
+                return await service.IngestAsync(area, relativePaths, null, ct).ConfigureAwait(true); // AI 설정이 없다는 안내
+            }
+
+            if (!_allowed)
+            {
+                return new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.ConsentRefused));
+            }
+
+            var (paths, left) = Ingestable(area, relativePaths, flow.MaskApplies(profile, known));
+            var leftText = left > 0 ? WikiText.F(RegisterText.ValuesLeft, left) : "";
+            if (paths.Count == 0)
+            {
+                return new WikiIngestOutcome(WikiIngestState.Skipped, leftText);
+            }
+
+            var outcome = await service.IngestAsync(area, paths, null, ct).ConfigureAwait(true);
+            return left == 0 ? outcome : outcome with { Message = outcome.Message.Length == 0 ? leftText : leftText + " · " + outcome.Message };
+        }
+    }
+
+    /// <summary>
+    /// 넣기에 보낼 파일만 고른다. 값을 가리는 접속이면(<paramref name="mask"/>) 저장한 SQL 을 다시 살펴(<see cref="SqlValueScanner.Scan"/>, 운영처럼)
+    /// 리터럴이 하나도 없고 값 든 주석·힌트도 없는 파일만 남긴다. 읽지 못하거나 형식이 틀린 파일도 뺀다(보내지 않는 쪽).
+    /// <c>Left</c> 는 뺀 파일 수(파일은 저장·기록된 채 남는다).
+    /// </summary>
+    internal static (IReadOnlyList<string> Paths, int Left) Ingestable(SqlWikiArea area, IReadOnlyList<string> relativePaths, bool mask)
+    {
+        if (!mask)
+        {
+            return (relativePaths, 0);
+        }
+
+        var kept = new List<string>();
+        foreach (var relative in relativePaths)
+        {
+            string? sql;
+            try
+            {
+                sql = QueryDocumentFormat.Read(File.ReadAllText(Path.Combine(area.SqlFolder, relative)))?.Sql;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                sql = null;
+            }
+
+            if (sql is not null && SqlValueScanner.Scan(sql, production: true) is { Values.Count: 0, Comments.Count: 0 })
+            {
+                kept.Add(relative);
+            }
+        }
+
+        return (kept, relativePaths.Count - kept.Count);
     }
 
     private void Notify(SqlEditorViewModel editor, string text, bool failure)
@@ -265,6 +391,38 @@ public sealed class WikiRegisterFlow
         {
             _dialogs.Notify(editor, text, failure);
         }
+    }
+
+    /// <summary>AI 를 쓸 수 있는 설정이다(<see cref="WikiAttachFlow.BlockedReason"/>: 활성 대상이 Claude Code).</summary>
+    private bool AiOn => WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null;
+
+    /// <summary>이 접속의 등록이 AI(채우기·넣기)를 쓴다: AI 를 쓸 수 있고 접속의 AI 허용이 「끔」 이 아니다. 이때만 위키 사용 확인을 받는다.</summary>
+    private bool NeedsAi(ConnectionProfile? profile) => AiOn && !AccessOff(profile);
+
+    /// <summary>
+    /// 값을 가리는 대화다(일반 대화·위키와 같은 판단): 알고 있는 접속이면 <see cref="AiAccessPolicy.MaskLiterals"/>, 접속이 없으면 가림 설정,
+    /// 알 수 없는 접속이면 가리는 쪽. 채우기(SQL 가리기)와 넣기(값 남은 파일 빼기)가 같이 쓴다.
+    /// </summary>
+    private bool MaskApplies(ConnectionProfile? profile, bool known)
+    {
+        var ai = _settings.Current.Ai;
+        return profile is null ? !known || ai.MaskLiterals : AiAccessPolicy.MaskLiterals(profile, ai.MaskLiterals, localAi: false);
+    }
+
+    /// <summary>
+    /// 업무 SQL 위키로 AI 를 돌려도 되는지 위키 사용 확인을 받는다(채팅의 위키 실행과 같은 <see cref="IWikiConsentGate"/>).
+    /// 그 SQL 위키 폴더의 위키 항목(업무 준비가 「&lt;업무&gt; · SQL」 로 더한 것, 확인한 항목 먼저)을 쓴다. 확인 창이 없거나 항목이 없거나 거절하면 false.
+    /// </summary>
+    private async Task<bool> ConsentAsync(SqlWikiArea area, CancellationToken ct)
+    {
+        if (_consent is null)
+        {
+            return false;
+        }
+
+        var entries = Current.Entries.Where(e => WikiNames.SameFolder(e.Folder, area.SqlFolder)).ToList();
+        var entry = entries.FirstOrDefault(e => e.ConsentHash is not null) ?? entries.FirstOrDefault();
+        return entry is not null && await _consent.EnsureConsentAsync(entry, ct).ConfigureAwait(true);
     }
 
     /// <summary>알고 있는 접속의 AI 허용 수준이 「끔」 이다: 채우기·넣기를 하지 않는다. 접속이 없거나 알 수 없으면 거짓(가림으로 다룬다).</summary>
@@ -352,7 +510,8 @@ public sealed class WikiRegisterFlow
         _runner is not null && WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null && !AccessOff(profile);
 
     /// <summary>
-    /// AI 채우기 한 번(한 건 등록·여러 건 자동 등록이 같이 쓴다). 주 위키 폴더에서 ② index.md 방식, 읽기 전용 도구, 주 위키를 읽기 폴더로 돌린다.
+    /// AI 채우기 한 번(한 건 등록·여러 건 자동 등록이 같이 쓴다). 업무 SQL 위키 폴더(<see cref="SqlWikiArea.SqlFolder"/>)에서 ② index.md 방식·읽기 전용 도구로 돌리고,
+    /// 주 위키(팀)는 설정의 위키 항목으로 이미 붙인 있는 폴더일 때만(<see cref="MainWikiFolder"/>) 읽기 폴더(<c>--add-dir</c>)로 더한다.
     /// 값을 가리는 대화(일반 대화·위키와 같은 판단: 운영 접속·가림 설정, 알 수 없는 접속은 가리는 쪽)면 SQL 을 가려 싣고, 가릴 수 없으면 실행하지 않고 null.
     /// 채울 수 없거나(<see cref="CanFill"/>) 실패(시간 초과·실행 오류·틀린 답)면 null. <paramref name="ct"/> 취소는 <see cref="OperationCanceledException"/> 로 낸다.
     /// </summary>
@@ -364,15 +523,13 @@ public sealed class WikiRegisterFlow
             return null;
         }
 
-        var ai = _settings.Current.Ai;
-        var mask = profile is null ? !known || ai.MaskLiterals : AiAccessPolicy.MaskLiterals(profile, ai.MaskLiterals, localAi: false);
-        var sql = mask ? MaskSql(source.Sql, ai.MaskComments) : source.Sql;
+        var sql = MaskApplies(profile, known) ? MaskSql(source.Sql, _settings.Current.Ai.MaskComments) : source.Sql;
         if (sql is null)
         {
             return null; // 값을 가릴 수 없다: 원래 글을 보내지 않는다
         }
 
-        var main = string.IsNullOrWhiteSpace(config.MainWikiFolder) || !Directory.Exists(config.MainWikiFolder) ? null : config.MainWikiFolder;
+        var main = MainWikiFolder(config.MainWikiFolder);
         var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion));
         var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds > 0 ? config.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds);
         var request = new WikiRunRequest(area.SqlFolder, WikiMode.Index, prompt, null, timeout, WikiAgentKind.ClaudeCode,
@@ -394,6 +551,20 @@ public sealed class WikiRegisterFlow
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// 채우기에 읽기 폴더로 더할 주 위키 폴더: 있는 폴더이고 설정의 위키 항목(사용자가 붙인 위키) 가운데 같은 폴더가 있을 때만.
+    /// 손으로 고친 <c>oranda-wiki.json</c> 이 아무 폴더나 AI 에 열지 못하게 한다. 아니면 null(프롬프트에도 적지 않는다).
+    /// </summary>
+    private string? MainWikiFolder(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        return Current.Entries.Any(e => WikiNames.SameFolder(e.Folder, folder)) ? folder : null;
     }
 
     /// <summary>실행기의 마지막 답 글. 오류면 null.</summary>

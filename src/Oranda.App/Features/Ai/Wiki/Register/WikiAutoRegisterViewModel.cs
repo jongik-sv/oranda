@@ -40,11 +40,16 @@ public sealed record WikiAutoRegisterSource(string Label, string Key, int Count)
 /// <summary>자동 등록이 한 건마다 부르는 일. 앱은 <see cref="WikiRegisterFlow.CreateAutoWork"/> 를 쓴다.</summary>
 public interface IWikiAutoRegisterWork
 {
+    /// <summary>
+    /// 실행을 시작할 때 한 번: AI 를 쓰면 위키 사용 확인을 받는다. 받지 못하면 그 실행의 채우기·넣기를 하지 않고(파일은 저장) 안내 글을, 아니면 null 을 돌려준다.
+    /// </summary>
+    Task<string?> BeginAsync(CancellationToken ct);
+
     /// <summary>한 건 등록과 같은 AI 채우기. 채우지 않거나(AI 없음·허용 끔·가릴 수 없음) 실패하면 null. 취소는 예외로 낸다.</summary>
     Task<SqlFillResult?> FillAsync(string sql, string db, IReadOnlyList<string> tables, CancellationToken ct);
 
-    /// <summary>쿼리 파일을 쓰고 기록한다(<see cref="WikiRegisterService.SaveAsync"/>).</summary>
-    Task<RegisterSaved> SaveAsync(QueryDocument document, CancellationToken ct);
+    /// <summary>쿼리 파일을 쓰고 기록한다(<see cref="WikiRegisterService.SaveAsync(SqlWikiArea, QueryDocument, Action{string}?, CancellationToken)"/>). 앞선 정리를 기다려야 하면 <paramref name="waiting"/> 에 알린다.</summary>
+    Task<RegisterSaved> SaveAsync(QueryDocument document, Action<string>? waiting, CancellationToken ct);
 
     /// <summary>저장한 파일들을 한 번에 넣는다. 할 수 없으면 <see cref="WikiIngestState.Skipped"/> 와 까닭.</summary>
     Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct);
@@ -58,7 +63,7 @@ public sealed partial class WikiAutoRegisterItem : ObservableObject
         Origin = origin;
         Sql = sql;
         IsQuery = isQuery;
-        var chosen = SqlValueScanner.Scan(sql, production).Values.Where(v => v.CheckedByDefault).ToList();
+        var chosen = SqlValueScanner.Scan(sql, production).Values.Where(v => v.CheckedByDefault && v.Bindable).ToList();
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var names = new List<string>();
         var unnamed = 0;
@@ -405,6 +410,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     /// <summary>
     /// 처리할 문장마다 채우기 → 「검토 대기」 저장(질문이 비면 「검토 필요: &lt;SQL 앞 40자&gt;」) → 진행 「n/m」. 다 끝나면(취소해도) 저장한 경로 전부로 넣기 한 번.
     /// 취소하면 그때 처리 중인 문장은 저장하지 않고 멈춘다. 이미 저장한 것은 남기고 넣는다(넣기는 취소하지 않는다).
+    /// 시작할 때 한 번 위키 사용 확인을 받는다(<see cref="IWikiAutoRegisterWork.BeginAsync"/>): 받지 못하면 채우기·넣기 없이 저장만 하고 요약에 까닭을 남긴다.
     /// </summary>
     public async Task RunAsync(CancellationToken ct)
     {
@@ -424,7 +430,22 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             var cancelled = false;
             Progress = Format(0, pending.Count);
             Summary = "";
-            foreach (var item in pending)
+            string? begin = null;
+            if (pending.Count > 0)
+            {
+                try
+                {
+                    begin = await work.BeginAsync(ct).ConfigureAwait(true); // 위키 사용 확인(받지 못하면 채우기·넣기 없이 저장만)
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    cancelled = true;
+                }
+
+                Summary = begin ?? "";
+            }
+
+            foreach (var item in cancelled ? new List<WikiAutoRegisterItem>() : pending)
             {
                 if (ct.IsCancellationRequested)
                 {
@@ -452,7 +473,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
                 try
                 {
                     // 저장은 짧다: 파일을 쓰고 기록을 마칠 때까지 취소하지 않는다(쓴 파일이 넣기에서 빠지지 않게).
-                    var result = await work.SaveAsync(Build(item, fill), CancellationToken.None).ConfigureAwait(true);
+                    var result = await work.SaveAsync(Build(item, fill), text => item.Status = text, CancellationToken.None).ConfigureAwait(true);
                     item.SavedPath = result.RelativePath;
                     item.Status = WikiText.L(AutoRegisterText.Saved);
                     saved.Add(result.RelativePath);
@@ -471,7 +492,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             var head = cancelled ? WikiText.L(RegisterText.Cancelled) + " · " + counts : counts;
             if (saved.Count == 0)
             {
-                Summary = head;
+                Summary = begin is null ? head : head + "\n" + begin;
                 return;
             }
 
@@ -480,6 +501,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             var outcome = await work.IngestAsync(saved, CancellationToken.None).ConfigureAwait(true); // 창을 닫아도 저장한 것은 넣는다
             Summary = head + "\n" + outcome.State switch
             {
+                WikiIngestState.Done when outcome.Message.Length > 0 => WikiText.L(RegisterText.IngestDone) + " · " + outcome.Message, // 값이 남아 뺀 파일 수 등
                 WikiIngestState.Done => WikiText.L(RegisterText.IngestDone),
                 WikiIngestState.Failed => WikiText.F(RegisterText.IngestFailed, outcome.Message),
                 _ => outcome.Message,

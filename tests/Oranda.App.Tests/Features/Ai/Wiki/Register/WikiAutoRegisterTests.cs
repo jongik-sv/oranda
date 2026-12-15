@@ -185,7 +185,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
 
         var ingests = rig.Runner.Requests.Where(r => r.Profile == WikiToolProfile.Ingest).ToList();
         Assert.Equal(2, ingests.Count);
-        var second = ingests[1].Prompt.Split(' ', '\n').Count(w => w.StartsWith("queries/", StringComparison.Ordinal));
+        var second = ingests[1].Prompt.Split(' ', '\n').Count(w => w.StartsWith("\"queries/", StringComparison.Ordinal));
         Assert.Equal(2, second);
         Assert.All(rig.Vm.Items.Skip(50), i => Assert.Contains(i.SavedPath!, ingests[1].Prompt, StringComparison.Ordinal));
     }
@@ -261,6 +261,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
         Assert.False(rig.Vm.IsRunning);
         Assert.Contains(WikiText.L(RegisterText.IngestDone), rig.Vm.Summary, StringComparison.Ordinal);
         Assert.False(rig.Vm.StartCommand.CanExecute(null)); // 남은 것이 없다
+        Assert.Equal(0, rig.Consent.Confirms); // 확인해 둔 위키는 묻지 않는다
     }
 
     [Fact]
@@ -363,6 +364,84 @@ public sealed class WikiAutoRegisterTests : IDisposable
         Assert.Contains(WikiText.L(RegisterText.AccessOffSkip), rig.Vm.Summary, StringComparison.Ordinal);
     }
 
+    // ---- 위키 사용 확인(I2) ----
+
+    [Fact]
+    public async Task Unconfirmed_wiki_declined_at_start_sends_nothing_to_the_ai_but_saves()
+    {
+        var rig = Make(consented: false);
+        rig.Consent.Accept = false;
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.Consent.Confirms); // 실행 시작에 한 번
+        Assert.Empty(rig.Runner.Requests); // 채우기도 넣기도 없다
+        Assert.Equal(2, SavedFiles(rig).Length);
+        Assert.Contains(WikiText.L(RegisterText.ConsentRefused), rig.Vm.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Unconfirmed_wiki_accepted_at_start_runs_fill_and_ingest()
+    {
+        var rig = Make(consented: false);
+        rig.Consent.Accept = true;
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal(1, rig.Consent.Confirms);
+        Assert.Equal(2, rig.Runner.Requests.Count(r => r.Profile == WikiToolProfile.ReadOnly));
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    // ---- 값을 가리는 접속은 값이 남은 쿼리를 넣지 않는다(I1) ----
+
+    [Fact]
+    public async Task Masking_connection_leaves_files_with_remaining_literals_out_of_the_ingest()
+    {
+        var rig = Make(maskSetting: true);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP WHERE USE_YN = 'Y';\nSELECT * FROM DEPT;")]); // 'Y' 는 기본 해제라 남는다
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal(2, SavedFiles(rig).Length);
+        var ingest = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.DoesNotContain(rig.Vm.Items[0].SavedPath!, ingest.Prompt, StringComparison.Ordinal);
+        Assert.Contains(rig.Vm.Items[1].SavedPath!, ingest.Prompt, StringComparison.Ordinal);
+        Assert.Contains(WikiText.F(RegisterText.ValuesLeft, 1), rig.Vm.Summary, StringComparison.Ordinal);
+        Assert.Contains(WikiText.L(RegisterText.IngestDone), rig.Vm.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Masking_connection_with_only_valued_files_runs_no_ingest()
+    {
+        var rig = Make(maskSetting: true);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP WHERE USE_YN = 'Y';")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Single(SavedFiles(rig));
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.Contains(WikiText.F(RegisterText.ValuesLeft, 1), rig.Vm.Summary, StringComparison.Ordinal);
+    }
+
+    // ---- 기간 리터럴(D1) ----
+
+    [Fact]
+    public async Task Interval_literals_are_never_bound_even_on_production()
+    {
+        var rig = Make(claude: false, production: true);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '5' DAY AND HIRE_TS < TIMESTAMP '2026-12-01 00:00:00'")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(SavedFiles(rig))))!;
+        Assert.Contains("INTERVAL '5' DAY", doc.Sql, StringComparison.Ordinal);
+        Assert.Contains("HIRE_TS < :HIRE_TS", doc.Sql, StringComparison.Ordinal);
+        Assert.Equal([new QueryBind("HIRE_TS", "TIMESTAMP")], doc.Binds);
+    }
+
     [Fact]
     public async Task Open_auto_register_needs_an_area()
     {
@@ -430,9 +509,10 @@ public sealed class WikiAutoRegisterTests : IDisposable
         WikiRegisterCommandTests.FakeDialogs Dialogs,
         WikiRegisterCommandTests.FakeGit Git,
         AutoRunner Runner,
-        SqlWikiArea Area);
+        SqlWikiArea Area,
+        WikiRegisterCommandTests.ConsentDialogs Consent);
 
-    private Rig Make(bool claude = true, bool production = false, AiAccessLevel? access = null)
+    private Rig Make(bool claude = true, bool production = false, AiAccessLevel? access = null, bool consented = true, bool maskSetting = false)
     {
         var home = Path.Combine(_root, "반품");
         SqlWikiScaffold.Create(new SqlWikiSetup("반품", home, WikiAgentKind.ClaudeCode, WikiMode.Skill, "oracle", ["m26"], null, 600, null), new DateOnly(2026, 12, 15));
@@ -440,7 +520,8 @@ public sealed class WikiAutoRegisterTests : IDisposable
         var ai = new AiSettings
         {
             Driver = claude ? AiDriverKind.ClaudeCode : AiDriverKind.None,
-            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id),
+            MaskLiterals = maskSetting,
+            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id) with { Entries = [WikiRegisterCommandTests.SqlWikiEntry(area, consented)] },
         };
         var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai } };
         var settings = new SettingsService(store);
@@ -452,14 +533,16 @@ public sealed class WikiAutoRegisterTests : IDisposable
         var environment = production ? ConnectionEnvironment.Production : ConnectionEnvironment.Development;
         var profile = new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, AiAccess: access);
         var service = new WikiRegisterService(settings, git, runner);
-        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, new PassMasker(), git, new FakeConnections([profile]));
+        var consent = new WikiRegisterCommandTests.ConsentDialogs();
+        var gate = new WikiConsentGate(new WikiAttachFlow(new WikiFolderScanner(), settings, consent));
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, new PassMasker(), git, new FakeConnections([profile]), gate);
         var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
         var vm = new WikiAutoRegisterViewModel(area, config, "tester", new DateOnly(2026, 12, 15), production)
         {
             ConnectionId = Conn,
             Work = flow.CreateAutoWork(area, config, profile, known: true),
         };
-        return new Rig(vm, flow, settings, service, dialogs, git, runner, area);
+        return new Rig(vm, flow, settings, service, dialogs, git, runner, area, consent);
     }
 
     /// <summary>채우기는 고정 답(또는 <see cref="FailFill"/> 이면 AiError), 넣기는 끝. <see cref="OnFill"/> 은 n 번째 채우기를 시작할 때 부른다.</summary>

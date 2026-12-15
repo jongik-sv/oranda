@@ -242,6 +242,23 @@ public sealed class WikiRegisterViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Interval_row_is_listed_but_cannot_be_checked_or_bound()
+    {
+        var vm = Make("SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '5' DAY AND HIRE_TS < TIMESTAMP '2026-12-01 00:00:00'", production: true);
+
+        var interval = vm.Values.Single(v => v.Literal.StartsWith("INTERVAL", StringComparison.Ordinal));
+        Assert.False(interval.Bindable);
+        Assert.False(interval.IsChecked); // 운영이어도 기본 해제
+        interval.IsChecked = true;
+        Assert.False(interval.IsChecked); // 체크할 수 없다
+
+        var doc = vm.BuildDocument();
+        Assert.Contains("INTERVAL '5' DAY", doc.Sql, StringComparison.Ordinal);
+        Assert.Contains(":HIRE_TS", doc.Sql, StringComparison.Ordinal);
+        Assert.Equal([new QueryBind("HIRE_TS", "TIMESTAMP")], doc.Binds);
+    }
+
+    [Fact]
     public void Every_register_text_has_an_english_entry()
     {
         var korean = typeof(RegisterText).GetFields()

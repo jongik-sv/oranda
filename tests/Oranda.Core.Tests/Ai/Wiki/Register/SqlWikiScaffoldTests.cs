@@ -68,6 +68,17 @@ public class SqlWikiScaffoldTests : IDisposable
         Assert.StartsWith("---\nname: " + skill + "\n", a);
     }
 
+    [Theory]
+    [InlineData(".claude")]
+    [InlineData(".agents")]
+    public void Ingest_skill_links_to_query_files_without_editing_them(string agentFolder)
+    {
+        SqlWikiScaffold.Create(Setup(), Today);
+        var text = File.ReadAllText(Path.Combine(Sql, agentFolder, "skills", "sql-ingest", "SKILL.md"));
+        Assert.Contains("3. 페이지끼리 `[[링크]]` 를 잇고, 페이지에서 쿼리 파일로 링크한다 (쿼리 파일은 고치지 않는다).", text);
+        Assert.DoesNotContain("쿼리 파일로도 링크한다", text);
+    }
+
     [Fact]
     public void Files_are_lf_without_bom()
     {

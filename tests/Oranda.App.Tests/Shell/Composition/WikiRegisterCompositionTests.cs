@@ -1,0 +1,36 @@
+using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Shell.Composition;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+
+namespace Oranda.App.Tests.Shell.Composition;
+
+/// <summary>
+/// 조립 시험: 실제 컨테이너가 만든 「위키에 등록…」 흐름과 등록 서비스에 선택 인자가 모두 들어 있다.
+/// ServiceContainer 는 등록 안 된 선택 인자에 null 을 넣으므로, 등록이 빠지면 가림·위키 사용 확인 없이(또는 채우기·이름 없이) 조용히 돈다.
+/// </summary>
+public class WikiRegisterCompositionTests
+{
+    [Fact]
+    public void Real_container_wires_the_register_flow_and_service()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "oranda-wikireg-" + Guid.NewGuid().ToString("N"));
+        using var container = AppComposition.Create(new AppCompositionOptions { DataDirectory = dir });
+
+        var flow = container.GetService<WikiRegisterFlow>();
+        Assert.NotNull(flow);
+        var wiring = flow.Wiring;
+        Assert.True(wiring.Service, "등록 서비스");
+        Assert.True(wiring.Runner, "위키 실행기");
+        Assert.True(wiring.Masker, "리터럴 가림");
+        Assert.True(wiring.Git, "로컬 git");
+        Assert.True(wiring.Connections, "접속 저장소");
+        Assert.True(wiring.Consent, "위키 사용 확인");
+
+        var service = container.GetService<WikiRegisterService>();
+        Assert.NotNull(service);
+        Assert.Equal("LocalGit", service.Wiring.Git.GetType().Name);
+        Assert.IsAssignableFrom<IWikiAgentRunner>(service.Wiring.Runner);
+        Assert.Same(container.GetService<ILocalGit>(), service.Wiring.Git);
+    }
+}

@@ -119,7 +119,7 @@
                      FontSize="{DynamicResource OrandaFontSizeSmall}" />
         </StackPanel>
       </Grid>
-      <TextBlock Text="만든 뒤 이 접속에 자동으로 붙고 등록 창으로 이어집니다." TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      <TextBlock Text="만든 뒤 이 접속의 위키 목록에 더하고(켜지는 않습니다) 등록 창으로 이어집니다." TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
     </StackPanel>
 
     <TextBlock x:Name="ErrorText" Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap"

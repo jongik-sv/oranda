@@ -15,7 +15,12 @@ namespace Oranda.App.Features.Ai.Wiki.Register;
 internal static class RegisterText
 {
     public const string HomeMissing = "업무 홈을 찾을 수 없습니다: {0}";
-    public const string NoAi = "AI 설정 뒤 넣기를 다시 하세요";
+    public const string NoAi = "AI 설정이 없어 개인 위키 정리를 건너뛰었습니다. 쿼리 파일은 저장되었습니다.";
+    public const string NoRepository = "이 SQL 위키 폴더에 git 이 없어 AI 정리를 건너뜁니다";
+    public const string WaitingForIngest = "앞선 위키 정리가 끝나면 저장합니다";
+    public const string RestoreFailed = "정리가 쿼리 파일을 바꾸었는데 되돌리지 못해 정리를 취소했습니다: {0}";
+    public const string ValuesLeft = "값이 남은 쿼리 {0}개는 AI 정리에서 뺐습니다";
+    public const string ConsentRefused = "위키 사용 확인을 받지 못해 AI 채우기·정리를 건너뜁니다";
     public const string Cancelled = "취소했습니다";
     public const string TimedOut = "시간 제한({0}초)을 넘겼습니다";
     public const string NoFinal = "AI 가 끝났다는 답을 주지 않았습니다";
@@ -63,25 +68,43 @@ public enum WikiIngestState
 public sealed record WikiIngestOutcome(WikiIngestState State, string Message);
 
 /// <summary>
-/// 업무별 개인 SQL 위키에 쿼리를 등록한다. 순서는 파일 쓰기 → 등록 기록 → (뒤에서) 넣기 → 성공 기록 / 실패 되돌리기.
+/// 업무별 개인 SQL 위키에 쿼리를 등록한다. 순서는 파일 쓰기 → 등록 기록 → (뒤에서) 넣기 → 쿼리 파일 되돌리기 → 성공 기록 / 실패 되돌리기.
 /// 등록을 먼저 기록하므로 되돌리기가 사용자가 손으로 고친 글을 지우지 않는다. 같은 업무 폴더의 넣기는 한 번에 하나만 돈다.
+/// SQL 위키 폴더 바로 안에 <c>.git</c> 이 없으면 파일만 쓰고 기록·넣기를 하지 않는다(위 폴더의 다른 저장소를 건드리지 않게, 연결한 폴더에 git 을 저절로 만들지 않는다).
 /// </summary>
 [OrandaService(typeof(WikiRegisterService))]
 public sealed class WikiRegisterService(SettingsService settings, ILocalGit git, IWikiAgentRunner runner)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
 
+    /// <summary>조립 시험용: 컨테이너가 넣은 git·실행기.</summary>
+    internal (ILocalGit Git, IWikiAgentRunner Runner) Wiring => (git, runner);
+
     /// <summary>쿼리 파일을 <c>queries/&lt;모듈&gt;/</c> 에 쓰고 기록한다. 기록 실패는 예외가 아니라 결과에 담는다.</summary>
-    public async Task<RegisterSaved> SaveAsync(SqlWikiArea area, QueryDocument doc, CancellationToken ct)
+    public Task<RegisterSaved> SaveAsync(SqlWikiArea area, QueryDocument doc, CancellationToken ct) => SaveAsync(area, doc, null, ct);
+
+    /// <summary>
+    /// 쿼리 파일을 <c>queries/&lt;모듈&gt;/</c> 에 쓰고 기록한다. 기록 실패는 예외가 아니라 결과에 담는다.
+    /// 모듈 이름이 폴더 이름으로 쓸 수 없으면(<see cref="SqlWikiLayout.IsModuleName"/>) <see cref="SqlWikiLayout.DefaultModule"/> 에 쓴다.
+    /// 같은 업무의 넣기가 돌고 있어 기다려야 하면 기다리기 전에 <paramref name="waiting"/> 에 「앞선 위키 정리가 끝나면 저장합니다」 를 알린다.
+    /// 폴더에 <c>.git</c> 이 없으면 파일만 쓰고 기록하지 않는다(<see cref="RegisterSaved.Commit"/> 실패).
+    /// </summary>
+    public async Task<RegisterSaved> SaveAsync(SqlWikiArea area, QueryDocument doc, Action<string>? waiting, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(doc);
         if (SqlWikiLayout.Probe(area.Home) != SqlWikiHomeState.Ready)
             throw new WikiRegisterException(WikiText.F(RegisterText.HomeMissing, area.Home));
 
-        var module = string.IsNullOrWhiteSpace(doc.Module) ? SqlWikiLayout.DefaultModule : doc.Module;
+        var module = doc.Module?.Trim() is { } named && SqlWikiLayout.IsModuleName(named) ? named : SqlWikiLayout.DefaultModule;
+        doc = doc with { Module = module };
         var gate = GateOf(area);
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        if (!gate.Wait(0, CancellationToken.None))
+        {
+            waiting?.Invoke(WikiText.L(RegisterText.WaitingForIngest));
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+        }
+
         try
         {
             var folder = Path.Combine(area.SqlFolder, SqlWikiLayout.QueriesFolder, module);
@@ -89,7 +112,9 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             var fileName = QuerySlug.UniqueFileName(folder, QuerySlug.Make(doc.Question));
             await File.WriteAllTextAsync(Path.Combine(folder, fileName), QueryDocumentFormat.Write(doc), new UTF8Encoding(false), ct).ConfigureAwait(false);
 
-            var commit = await git.CommitAllAsync(area.SqlFolder, "register: " + Head(doc.Question, 50), doc.Author, ct).ConfigureAwait(false);
+            var commit = await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false)
+                ? await git.CommitAllAsync(area.SqlFolder, "register: " + Head(doc.Question, 50), doc.Author, ct).ConfigureAwait(false)
+                : new GitOutcome(false, WikiText.L(RegisterText.NoRepository));
             return new RegisterSaved(SqlWikiLayout.QueryRelativePath(module, fileName), commit);
         }
         finally
@@ -98,9 +123,19 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         }
     }
 
+    /// <summary>업무 SQL 위키 폴더 바로 안에 <c>.git</c> 이 있다(기록·넣기를 할 수 있다).</summary>
+    public Task<bool> HasRepositoryAsync(SqlWikiArea area)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        return git.IsRepositoryAsync(area.SqlFolder);
+    }
+
     private SemaphoreSlim GateOf(SqlWikiArea area) => _gates.GetOrAdd(area.SqlFolder, _ => new SemaphoreSlim(1, 1));
 
-    /// <summary>등록한 파일들을 AI 로 위키에 넣는다. 성공하면 기록, 실패·시간 초과·취소면 마지막 기록으로 되돌린다.</summary>
+    /// <summary>
+    /// 등록한 파일들을 AI 로 위키에 넣는다. 성공하면 <c>queries/</c> 를 마지막 기록대로 되돌린 뒤(넣기는 쿼리 파일을 고치지 않는다) 기록,
+    /// 실패·시간 초과·취소면 마지막 기록으로 되돌린다. AI 설정이 없거나 폴더에 <c>.git</c> 이 없으면 아무것도 하지 않고 <see cref="WikiIngestState.Skipped"/>.
+    /// </summary>
     public async Task<WikiIngestOutcome> IngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(area);
@@ -111,6 +146,11 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             var skipped = new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.NoAi));
             progress?.Report(skipped);
             return skipped;
+        }
+
+        if (!await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false))
+        {
+            return Report(progress, WikiIngestState.Skipped, WikiText.L(RegisterText.NoRepository)); // 위 폴더의 다른 저장소를 기록·되돌리지 않는다
         }
 
         var gate = GateOf(area);
@@ -140,7 +180,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         var author = await AuthorAsync().ConfigureAwait(false);
         var before = await git.CommitAllAsync(area.SqlFolder, "wiki: before ingest", author, CancellationToken.None).ConfigureAwait(false);
         if (!before.Ok)
-            return Report(progress, WikiIngestState.Skipped, WikiText.F(RegisterText.PreCommitFailed, before.Message));
+            return Report(progress, WikiIngestState.Skipped, WikiText.F(RegisterText.PreCommitFailed, WikiText.L(before.Message)));
 
         var seconds = ReadTimeoutSeconds(area);
         var timeout = TimeSpan.FromSeconds(seconds);
@@ -169,15 +209,24 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
 
         if (finished)
         {
-            var commit = await git.CommitAllAsync(area.SqlFolder, $"ingest: {paths.Count} queries", author, CancellationToken.None).ConfigureAwait(false);
-            return commit.Ok
-                ? Report(progress, WikiIngestState.Done, "")
-                : Report(progress, WikiIngestState.Failed, WikiText.F(RegisterText.CommitFailedAfterIngest, commit.Message));
+            // 넣기는 쿼리 파일을 고치지 않는다(스킬 규칙). AI 가 고쳤거나 새로 만든 queries/ 아래 파일은 넣기 전 기록대로 되돌린 뒤 기록한다.
+            var restore = await git.RestoreAsync(area.SqlFolder, SqlWikiLayout.QueriesFolder, CancellationToken.None).ConfigureAwait(false);
+            if (!restore.Ok)
+            {
+                failure = WikiText.F(RegisterText.RestoreFailed, WikiText.L(restore.Message));
+            }
+            else
+            {
+                var commit = await git.CommitAllAsync(area.SqlFolder, $"ingest: {paths.Count} queries", author, CancellationToken.None).ConfigureAwait(false);
+                return commit.Ok
+                    ? Report(progress, WikiIngestState.Done, "")
+                    : Report(progress, WikiIngestState.Failed, WikiText.F(RegisterText.CommitFailedAfterIngest, WikiText.L(commit.Message)));
+            }
         }
 
         failure ??= WikiText.L(RegisterText.NoFinal);
         var reset = await git.ResetHardAsync(area.SqlFolder, CancellationToken.None).ConfigureAwait(false);
-        var message = reset.Ok ? failure : WikiText.F(RegisterText.ResetAlsoFailed, failure, reset.Message);
+        var message = reset.Ok ? failure : WikiText.F(RegisterText.ResetAlsoFailed, failure, WikiText.L(reset.Message));
         return Report(progress, WikiIngestState.Failed, message);
     }
 
