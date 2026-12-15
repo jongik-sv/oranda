@@ -65,6 +65,11 @@ B 는 A 가 느리다고 확인되면 더한다.
 | `oranda.ai.settings.open`, `oranda.ai.setup.open`, `oranda.ai.wikiMyQueries`, `oranda.ai.wikiAreas` | 바로(창만 연다) |
 | `oranda.tools.keymapPreset.*` | 카드로 확인 |
 | 그 밖의 외부 표 「거부」 | 사람이 직접. AI 는 메뉴 위치와 단축키를 알려준다 |
+| **보기 > 도구 창**의 창(`oranda.panel.*`, 종류 `Tool`) | 바로. 메뉴는 켬/끔이지만 AI 는 열기만 한다 |
+
+도구 창은 명령이 아니라 메뉴가 직접 켜고 끄는 창이다. 「바인드 변수 창 열어줘」가 되려면 `search_oranda` 와 `run_menu_command` 가 이 창의 id 도 받아야 한다. 개발 빌드 전용 창(`oranda.panel.extensionTest`)과, 그때 메뉴에 없는 창은 뺀다.
+
+쓸 수 있는지는 메뉴와 같게 본다: `Enablement` 가 참이고, `When` 을 탭 조건으로 바꾼 값(`MenuVisibility.InScope`)도 참이어야 한다. `When` 의 포커스 조건은 단축키에만 쓰인다. 탭 조건을 보지 않으면 열린 편집기가 없을 때 「찾기」를 실행하고 했다고 답하게 된다.
 
 `oranda.ai.tune`·`explainSql` 같은 AI 명령은 거부한다. 지금 답하고 있는 대화를 가로챈다.
 
@@ -119,6 +124,8 @@ B 는 A 가 느리다고 확인되면 더한다.
 ```
 
 - `section` 은 배정된 쪽의 h2 또는 h3 이고, 그 절에 명령 이름이 나와야 한다.
+- `when` 은 메뉴에서 고르거나 AI 에게 말할 때의 조건이다. 단축키의 포커스 조건은 쓰지 않는다.
+- 도구 창은 `panel.json` 에 같은 모양으로 쓴다(`oranda.panel.binds`).
 - 이 표에서 공개 도움말의 **메뉴 명령 전체 목록**(`reference/commands`)을 만든다: 이름, 메뉴 위치, 하는 일, 쓸 수 있을 때, AI 대화에서 되는가.
 - 설정은 `settings/options.md` 의 표가 정본이다. 등록표의 이름·범위·처음 값이 표와 같은지 시험이 본다.
 

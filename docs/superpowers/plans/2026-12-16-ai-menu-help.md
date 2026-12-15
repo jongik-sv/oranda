@@ -184,6 +184,8 @@ public sealed partial class AssistantCommandCard : ObservableObject { /* Title, 
 
 - 등급은 설계 3.2 표 그대로. 모르는 id 는 `UserOnly`.
 - `run_menu_command`: 없는 id → `command_not_found`. `UserOnly` → `command_denied` 와 메뉴 경로·단축키를 글에 넣는다. 활성 조건 거짓 → `command_disabled` 와 `MenuVisibility.Reason` 글. `Confirm` → 카드를 넣고 `{status:"needs_user"}`. 카드를 넣을 대화가 없으면 실행하지 않고 실패. `Now` → `AgentCommandRunner` 로 실행하고 `{status:"done", title, menu_path}`.
+- 도구 창: `oranda.panel.*` 가운데 종류가 `Tool` 이고 지금 **보기 > 도구 창** 메뉴에 있는 것은 `Now` 다. `run_menu_command` 는 `Docking.ShowTool(id)` 로 열기만 하고(이미 열려 있으면 앞으로), 닫지 않는다. 메뉴에 없는 창은 `command_not_found`.
+- 쓸 수 있는지 = `CanExecute`(Enablement) 그리고 `MenuVisibility.InScope(When, keys)`. 뒤의 것이 거짓이면 `command_disabled` 와 「이 명령이 쓰이는 탭(예: SQL 편집기)이 열려 있지 않습니다」 같은 까닭. 카드의 「실행」도 같은 검사를 한다.
 - `AgentCommandRunner.Check` 는 외부 표로 거부하므로 앱 안 등급이 다른 명령에는 그대로 못 쓴다. 등급을 정하는 함수를 생성자 선택 인자로 받게 하고, 기본은 지금 동작 그대로 둔다.
 - 별칭은 레지스트리로 정식 id 로 푼 뒤 등급을 본다.
 - 카드의 「실행」: 등급과 활성 조건을 다시 보고, 쓸 수 없으면 까닭을 `Status` 에 보인다. 한 번 실행하거나 그만두면 단추가 꺼진다.
@@ -191,6 +193,8 @@ public sealed partial class AssistantCommandCard : ObservableObject { /* Title, 
 - [ ] **Step 1: 실패하는 시험.**
   - 등급: `oranda.ai.settings.open` = Now, `oranda.ai.tune` = UserOnly, `oranda.exec.runStatement` = UserOnly, `oranda.grid.fetchAll` = Confirm, `oranda.tools.keymapPreset.default` = Confirm, `oranda.file.save` = Confirm, `oranda.nope` = UserOnly. 외부 표의 등급 시험은 하나도 바꾸지 않는다.
   - 실행: Now 명령은 한 번 실행되고 `done`. Confirm 명령은 실행되지 않고 카드 1개와 `needs_user`. 꺼진 명령은 까닭 글이 들어 있다. 거부 명령은 메뉴 경로가 들어 있다.
+  - 도구 창: `oranda.panel.binds` → 창이 열리고 `done`, 두 번 불러도 닫히지 않는다. `oranda.panel.extensionTest` → `command_not_found`.
+  - 열린 편집기가 없을 때 `oranda.edit.find` → 실행되지 않고 `command_disabled`.
   - 카드: 「실행」이 한 번만 실행한다. 조건이 바뀌면 실행하지 않고 까닭을 보인다. 대화의 `IsBusy` 가 참이어도 눌린다. 헤드리스로 DataTemplate 이 그려지고 영어 글이 나온다.
 - [ ] **Step 2–4:** 실패 확인 → 구현 → `dotnet test tests/Oranda.App.Tests --filter "Assistant|CommandGradeTable|AgentCommand"` PASS.
 - [ ] **Step 5:** 커밋 `feat(ai-assistant): run menu commands from chat`.
