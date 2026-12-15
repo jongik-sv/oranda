@@ -67,6 +67,7 @@ public class JoinCompletionTests
     [InlineData("SELECT * FROM emp e JOIN dept d ON e.deptno = |")]
     [InlineData("SELECT * FROM hr.|")]
     [InlineData("UPDATE |")]
+    [InlineData("SELECT * FROM emp e JOIN dept d ON e.deptno = d.deptno JOIN (SELECT * FROM salgrade) s ON |")]
     public void Other_positions_have_no_join_context(string sql) => Assert.Null(Ctx(sql).Join);
 
     [Fact]
@@ -320,6 +321,24 @@ public class JoinCompletionTests
         var r = await Complete(p, "SELECT * FROM emp e JOIN |");
 
         Assert.Equal(["DEPT D ON E.DEPTNO = D.DEPTNO"], Joins(r).Select(i => i.Label));
+    }
+
+    /// <summary>실제 제공자의 테이블 정보처럼 외래키에 참조 열이 없으면(참조 키 이름만) 부모 테이블 정보의 키로 짝을 맞춘다(부모들은 함께 읽는다).</summary>
+    [Fact]
+    public async Task Fks_without_referenced_columns_use_the_parent_keys()
+    {
+        var m = Meta();
+        m.Tables[Emp] = Table(Emp, ["EMPNO", "MGR", "DEPTNO", "JOB_ID"], Pk("PK_EMP", "EMPNO"),
+            new ConstraintInfo("FK_EMP_DEPT", ConstraintKind.ForeignKey, ["DEPTNO"]) { ReferencedTable = Dept, ReferencedConstraint = "PK_DEPT" },
+            new ConstraintInfo("FK_EMP_MGR", ConstraintKind.ForeignKey, ["MGR"]) { ReferencedTable = Emp, ReferencedConstraint = "PK_EMP" },
+            new ConstraintInfo("FK_EMP_JOB", ConstraintKind.ForeignKey, ["JOB_ID"]) { ReferencedTable = Jobs, ReferencedConstraint = "PK_JOBS" });
+        using var p = new CompletionProvider(m);
+        var r = await Complete(p, "SELECT * FROM emp e JOIN |");
+
+        Assert.Equal(
+            ["DEPT D ON E.DEPTNO = D.DEPTNO", "EMP E1 ON E.MGR = E1.EMPNO", "JOBS J ON E.JOB_ID = J.JOB_ID"],
+            Joins(r).Select(i => i.Label));
+        Assert.False(r.IsPartial);
     }
 
     [Fact]

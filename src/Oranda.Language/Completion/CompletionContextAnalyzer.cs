@@ -850,10 +850,17 @@ internal static class CompletionContextAnalyzer
                 read = true;
             }
 
-            if (read && i + 1 <= before && TryReadTableRef(toks, i + 1, offset, out var parts, out var alias, out _))
+            if (read)
             {
-                tables.Add(new TableReference(string.Join('.', parts), alias));
-                lastFromJoin = viaJoin;
+                if (TryReadTableRef(toks, i + 1, offset, out var parts, out var alias, out _))
+                {
+                    tables.Add(new TableReference(string.Join('.', parts), alias));
+                    lastFromJoin = viaJoin;
+                }
+                else
+                {
+                    lastFromJoin = false; // 부분 질의·TABLE(…) 조인: ON 앞 테이블을 모른다
+                }
             }
         }
 

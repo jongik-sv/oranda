@@ -45,8 +45,24 @@ internal sealed partial class CompletionProvider
     private static async Task<List<CompletionItem>> TableItemsAsync(Source src, JoinBuilder b, CompletionContext ctx, CompletionJoinKind kind,
                                                                     List<TableReference> refs, TableInfo?[] infos)
     {
-        var referencedBy = await Task.WhenAll(infos.Select(i => i is { Table.ObjectType: "TABLE" } ? src.ReferencedByAsync(i.Table) : Task.FromResult<IReadOnlyList<DetailSection>?>(null)))
-            .ConfigureAwait(false);
+        var referencedByTask = Task.WhenAll(infos.Select(i => i is { Table.ObjectType: "TABLE" } ? src.ReferencedByAsync(i.Table) : Task.FromResult<IReadOnlyList<DetailSection>?>(null)));
+
+        // 테이블 정보의 외래키에는 참조 키 이름만 있고 참조 열이 없을 수 있다(메타데이터 제공자의 테이블 정보): 부모 키 열은 부모 테이블 정보에서 찾는다.
+        // 부모들을 한꺼번에 읽는다(외래키마다 차례로 기다리지 않는다).
+        var parents = infos.OfType<TableInfo>()
+            .SelectMany(i => i.Constraints)
+            .Where(fk => fk is { Kind: ConstraintKind.ForeignKey, ReferencedTable: not null } && ForeignKeys.ReferencedColumns(fk, null) is null)
+            .Select(fk => fk.ReferencedTable!)
+            .DistinctBy(t => (t.Owner, t.Name))
+            .ToList();
+        var parentInfos = await Task.WhenAll(parents.Select(t => src.TableAsync(t))).ConfigureAwait(false);
+        var referencedBy = await referencedByTask.ConfigureAwait(false);
+        TableInfo? ParentInfo(DbObjectRef t)
+        {
+            int at = parents.FindIndex(p => Same(p, t));
+            return at < 0 ? null : parentInfos[at];
+        }
+
         var used = new HashSet<string>(ctx.Aliases.Keys, StringComparer.OrdinalIgnoreCase);
         foreach (var r in refs)
         {
@@ -72,8 +88,7 @@ internal sealed partial class CompletionProvider
                     continue;
                 }
 
-                var keyColumns = ForeignKeys.ReferencedColumns(fk, null)
-                    ?? ForeignKeys.ReferencedColumns(fk, await src.TableAsync(parent).ConfigureAwait(false));
+                var keyColumns = ForeignKeys.ReferencedColumns(fk, null) ?? ForeignKeys.ReferencedColumns(fk, ParentInfo(parent));
                 if (keyColumns is not null)
                 {
                     items.Add(b.TableItem(kind, refs[i], parent, fk.Columns, keyColumns, used, b.Detail(me, fk.Columns, parent)));
