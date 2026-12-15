@@ -1,0 +1,236 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Shell.Settings;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Core.Settings;
+using Oranda.Testing;
+
+namespace Oranda.App.Tests.Features.Ai.Wiki.Register;
+
+/// <summary>등록 파일 쓰기 · 넣기(ingest) · 커밋/되돌리기 흐름. 실제 git·claude 는 부르지 않는다.</summary>
+public sealed class WikiRegisterServiceTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "oranda-reg-" + Guid.NewGuid().ToString("N"));
+
+    public WikiRegisterServiceTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+    }
+
+    private sealed class FakeGit : ILocalGit
+    {
+        public List<string> Calls { get; } = [];
+
+        public bool CommitOk { get; set; } = true;
+
+        public Action? OnReset { get; set; }
+
+        public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<GitOutcome> CommitAllAsync(string folder, string message, string author, CancellationToken ct)
+        {
+            Calls.Add("commit:" + message);
+            return Task.FromResult(new GitOutcome(CommitOk, CommitOk ? "" : "git 실패"));
+        }
+
+        public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct)
+        {
+            Calls.Add("reset");
+            OnReset?.Invoke();
+            return Task.FromResult(new GitOutcome(true, ""));
+        }
+
+        public Task<string?> UserNameAsync(CancellationToken ct) => Task.FromResult<string?>("tester");
+    }
+
+    private sealed class FakeRunner : IWikiAgentRunner
+    {
+        public List<WikiRunRequest> Requests { get; } = [];
+
+        public Func<WikiRunRequest, IEnumerable<AiEvent>> Script { get; set; } = _ => [new AiStarted(null), new AiFinal("ok", null, null)];
+
+        public int Concurrent { get; private set; }
+
+        public int MaxConcurrent { get; private set; }
+
+        public TimeSpan Delay { get; set; } = TimeSpan.Zero;
+
+        public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
+        {
+            Requests.Add(request);
+            Concurrent++;
+            MaxConcurrent = Math.Max(MaxConcurrent, Concurrent);
+            try
+            {
+                if (Delay > TimeSpan.Zero) await Task.Delay(Delay, ct);
+                foreach (var e in Script(request)) yield return e;
+            }
+            finally
+            {
+                Concurrent--;
+            }
+        }
+    }
+
+    private sealed record Rig(WikiRegisterService Service, FakeGit Git, FakeRunner Runner, SqlWikiArea Area);
+
+    private Rig Make(AiSettings? ai = null, bool createWiki = true)
+    {
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai ?? new AiSettings { Driver = AiDriverKind.ClaudeCode } } };
+        var settings = new SettingsService(store);
+        settings.LoadAsync().GetAwaiter().GetResult();
+        var home = Path.Combine(_root, "home");
+        if (createWiki)
+            SqlWikiScaffold.Create(new SqlWikiSetup("반품", home, WikiAgentKind.ClaudeCode, WikiMode.Skill, "oracle", ["m26"], null, 600, null), new DateOnly(2026, 12, 15));
+        var git = new FakeGit();
+        var runner = new FakeRunner();
+        return new Rig(new WikiRegisterService(settings, git, runner), git, runner, new SqlWikiArea(Guid.NewGuid(), "반품", home));
+    }
+
+    private static QueryDocument Doc(string question = "지난달 공장별 반품 건수") =>
+        new(question, "설명", "m26", ["TB_RTN_HDR"], [], [], "tester", new DateOnly(2026, 12, 15), "editor", "oracle", QueryStatus.Personal, "SELECT 1 FROM DUAL");
+
+    [Fact]
+    public async Task Save_writes_file_and_commits()
+    {
+        var rig = Make();
+        var doc = Doc();
+
+        var saved = await rig.Service.SaveAsync(rig.Area, doc, default);
+
+        Assert.Equal("queries/m26/지난달-공장별-반품-건수.md", saved.RelativePath);
+        var path = Path.Combine(rig.Area.SqlFolder, "queries", "m26", "지난달-공장별-반품-건수.md");
+        Assert.Equal(QueryDocumentFormat.Write(doc), File.ReadAllText(path));
+        Assert.False(File.ReadAllBytes(path).AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
+        Assert.Equal(["commit:register: 지난달 공장별 반품 건수"], rig.Git.Calls);
+        Assert.True(saved.Commit.Ok);
+    }
+
+    [Fact]
+    public async Task Save_twice_gets_suffix()
+    {
+        var rig = Make();
+        await rig.Service.SaveAsync(rig.Area, Doc(), default);
+
+        var second = await rig.Service.SaveAsync(rig.Area, Doc(), default);
+
+        Assert.Equal("queries/m26/지난달-공장별-반품-건수-2.md", second.RelativePath);
+    }
+
+    [Fact]
+    public async Task Save_missing_home_throws_message()
+    {
+        var rig = Make(createWiki: false);
+
+        var ex = await Assert.ThrowsAsync<WikiRegisterException>(() => rig.Service.SaveAsync(rig.Area, Doc(), default));
+
+        Assert.Contains(rig.Area.Home, ex.Message);
+        Assert.Empty(rig.Git.Calls);
+    }
+
+    [Fact]
+    public async Task Save_survives_commit_failure()
+    {
+        var rig = Make();
+        rig.Git.CommitOk = false;
+
+        var saved = await rig.Service.SaveAsync(rig.Area, Doc(), default);
+
+        Assert.False(saved.Commit.Ok);
+        Assert.True(File.Exists(Path.Combine(rig.Area.SqlFolder, "queries", "m26", "지난달-공장별-반품-건수.md")));
+    }
+
+    [Fact]
+    public async Task Ingest_success_commits()
+    {
+        var rig = Make();
+        var states = new List<WikiIngestState>();
+        var progress = new SyncProgress(o => states.Add(o.State));
+
+        var outcome = await rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], progress, default);
+
+        Assert.Equal(WikiIngestState.Done, outcome.State);
+        Assert.Equal(["commit:ingest: 1 queries"], rig.Git.Calls);
+        var req = Assert.Single(rig.Runner.Requests);
+        Assert.Equal(WikiToolProfile.Ingest, req.Profile);
+        Assert.Equal(WikiMode.Skill, req.Mode);
+        Assert.Equal(rig.Area.SqlFolder, req.Folder);
+        Assert.Equal("/sql-ingest queries/m26/a.md", req.Prompt.Split('\n')[0]);
+        Assert.Equal(TimeSpan.FromSeconds(600), req.Timeout);
+        Assert.Equal([WikiIngestState.Running, WikiIngestState.Done], states);
+    }
+
+    [Fact]
+    public async Task Ingest_failure_resets_and_keeps_raw()
+    {
+        var rig = Make();
+        await rig.Service.SaveAsync(rig.Area, Doc(), default);
+        var index = Path.Combine(rig.Area.SqlFolder, "index.md");
+        var original = File.ReadAllText(index);
+        rig.Git.OnReset = () => File.WriteAllText(index, original);
+        rig.Runner.Script = _ =>
+        {
+            File.WriteAllText(index, "망가진 내용");
+            return [new AiStarted(null), new AiError("실패했습니다")];
+        };
+
+        var outcome = await rig.Service.IngestAsync(rig.Area, ["queries/m26/지난달-공장별-반품-건수.md"], null, default);
+
+        Assert.Equal(WikiIngestState.Failed, outcome.State);
+        Assert.Contains("실패했습니다", outcome.Message);
+        Assert.Equal(["commit:register: 지난달 공장별 반품 건수", "reset"], rig.Git.Calls);
+        Assert.Equal(original, File.ReadAllText(index));
+        Assert.True(File.Exists(Path.Combine(rig.Area.SqlFolder, "queries", "m26", "지난달-공장별-반품-건수.md")));
+    }
+
+    [Fact]
+    public async Task Ingest_runs_one_at_a_time_per_area()
+    {
+        var rig = Make();
+        rig.Runner.Delay = TimeSpan.FromMilliseconds(80);
+
+        var a = rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], null, default);
+        var b = rig.Service.IngestAsync(rig.Area, ["queries/m26/b.md"], null, default);
+        await Task.WhenAll(a, b);
+
+        Assert.Equal(1, rig.Runner.MaxConcurrent);
+        Assert.Equal(2, rig.Runner.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Ingest_skipped_without_ai()
+    {
+        var rig = Make(new AiSettings { Driver = AiDriverKind.None });
+
+        var outcome = await rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], null, default);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Contains("AI 설정 뒤 넣기를 다시 하세요", outcome.Message);
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Empty(rig.Git.Calls);
+    }
+
+    [Fact]
+    public async Task Ingest_caller_cancellation_resets_and_returns_failed()
+    {
+        var rig = Make();
+        rig.Runner.Delay = TimeSpan.FromSeconds(30);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        var outcome = await rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], null, cts.Token);
+
+        Assert.Equal(WikiIngestState.Failed, outcome.State);
+        Assert.Equal(["reset"], rig.Git.Calls);
+    }
+
+    private sealed class SyncProgress(Action<WikiIngestOutcome> on) : IProgress<WikiIngestOutcome>
+    {
+        public void Report(WikiIngestOutcome value) => on(value);
+    }
+}
