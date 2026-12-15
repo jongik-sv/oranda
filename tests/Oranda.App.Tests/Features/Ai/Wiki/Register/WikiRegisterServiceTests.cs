@@ -29,6 +29,8 @@ public sealed class WikiRegisterServiceTests : IDisposable
 
         public bool CommitOk { get; set; } = true;
 
+        public Func<string, bool>? CommitOkFor { get; set; }
+
         public Action? OnReset { get; set; }
 
         public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
@@ -36,7 +38,8 @@ public sealed class WikiRegisterServiceTests : IDisposable
         public Task<GitOutcome> CommitAllAsync(string folder, string message, string author, CancellationToken ct)
         {
             Calls.Add("commit:" + message);
-            return Task.FromResult(new GitOutcome(CommitOk, CommitOk ? "" : "git 실패"));
+            var ok = CommitOkFor?.Invoke(message) ?? CommitOk;
+            return Task.FromResult(new GitOutcome(ok, ok ? "" : "git 실패"));
         }
 
         public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct)
@@ -156,7 +159,7 @@ public sealed class WikiRegisterServiceTests : IDisposable
         var outcome = await rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], progress, default);
 
         Assert.Equal(WikiIngestState.Done, outcome.State);
-        Assert.Equal(["commit:ingest: 1 queries"], rig.Git.Calls);
+        Assert.Equal(["commit:wiki: before ingest", "commit:ingest: 1 queries"], rig.Git.Calls);
         var req = Assert.Single(rig.Runner.Requests);
         Assert.Equal(WikiToolProfile.Ingest, req.Profile);
         Assert.Equal(WikiMode.Skill, req.Mode);
@@ -184,7 +187,7 @@ public sealed class WikiRegisterServiceTests : IDisposable
 
         Assert.Equal(WikiIngestState.Failed, outcome.State);
         Assert.Contains("실패했습니다", outcome.Message);
-        Assert.Equal(["commit:register: 지난달 공장별 반품 건수", "reset"], rig.Git.Calls);
+        Assert.Equal(["commit:register: 지난달 공장별 반품 건수", "commit:wiki: before ingest", "reset"], rig.Git.Calls);
         Assert.Equal(original, File.ReadAllText(index));
         Assert.True(File.Exists(Path.Combine(rig.Area.SqlFolder, "queries", "m26", "지난달-공장별-반품-건수.md")));
     }
@@ -226,7 +229,49 @@ public sealed class WikiRegisterServiceTests : IDisposable
         var outcome = await rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], null, cts.Token);
 
         Assert.Equal(WikiIngestState.Failed, outcome.State);
-        Assert.Equal(["reset"], rig.Git.Calls);
+        Assert.Equal(["commit:wiki: before ingest", "reset"], rig.Git.Calls);
+    }
+
+    [Fact]
+    public async Task Ingest_refuses_to_run_when_the_pre_commit_fails_and_keeps_the_raw_file()
+    {
+        var rig = Make();
+        rig.Git.CommitOk = false;
+        var saved = await rig.Service.SaveAsync(rig.Area, Doc(), default);
+        Assert.False(saved.Commit.Ok);
+        rig.Runner.Script = _ => [new AiError("실패")];
+
+        var outcome = await rig.Service.IngestAsync(rig.Area, [saved.RelativePath], null, default);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Contains("git 실패", outcome.Message);
+        Assert.Empty(rig.Runner.Requests);
+        Assert.DoesNotContain("reset", rig.Git.Calls);
+        Assert.True(File.Exists(Path.Combine(rig.Area.SqlFolder, "queries", "m26", "지난달-공장별-반품-건수.md")));
+    }
+
+    [Fact]
+    public async Task Save_waits_for_a_running_ingest_of_the_same_area()
+    {
+        var rig = Make();
+        var target = Path.Combine(rig.Area.SqlFolder, "queries", "m26", "지난달-공장별-반품-건수.md");
+        var existedWhileRunning = true;
+        rig.Runner.Delay = TimeSpan.FromMilliseconds(150);
+        rig.Runner.Script = _ =>
+        {
+            existedWhileRunning = File.Exists(target);
+            return [new AiFinal("ok", null, null)];
+        };
+
+        var ingest = rig.Service.IngestAsync(rig.Area, ["queries/m26/a.md"], null, default);
+        while (rig.Runner.Requests.Count == 0) await Task.Delay(5);
+        var save = rig.Service.SaveAsync(rig.Area, Doc(), default);
+        await Task.WhenAll(ingest, save);
+        var ingested = await ingest;
+
+        Assert.False(existedWhileRunning);
+        Assert.Equal(WikiIngestState.Done, ingested.State);
+        Assert.True(File.Exists(target));
     }
 
     private sealed class SyncProgress(Action<WikiIngestOutcome> on) : IProgress<WikiIngestOutcome>

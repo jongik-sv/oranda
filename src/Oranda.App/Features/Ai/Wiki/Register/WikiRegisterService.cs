@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Text;
 using Oranda.App.Shell.Settings;
+using Oranda.App.Features.Ai.Wiki;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
@@ -9,6 +10,19 @@ using Oranda.Core.Composition;
 using Oranda.Language.Ai.Wiki.Register;
 
 namespace Oranda.App.Features.Ai.Wiki.Register;
+
+/// <summary>등록·넣기 안내 글(한국어 원문 + literals-en.json 영어).</summary>
+internal static class RegisterText
+{
+    public const string HomeMissing = "업무 홈을 찾을 수 없습니다: {0}";
+    public const string NoAi = "AI 설정 뒤 넣기를 다시 하세요";
+    public const string Cancelled = "취소했습니다";
+    public const string TimedOut = "시간 제한({0}초)을 넘겼습니다";
+    public const string NoFinal = "AI 가 끝났다는 답을 주지 않았습니다";
+    public const string CommitFailedAfterIngest = "넣기는 끝났으나 기록하지 못했습니다: {0}";
+    public const string ResetAlsoFailed = "{0} (되돌리기도 실패: {1})";
+    public const string PreCommitFailed = "git 기록을 남기지 못해 정리를 건너뜁니다: {0}";
+}
 
 /// <summary>등록을 이어 갈 수 없을 때(홈 폴더가 없는 등). 메시지는 사용자에게 그대로 보인다.</summary>
 public sealed class WikiRegisterException(string message) : Exception(message);
@@ -52,17 +66,28 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(doc);
         if (SqlWikiLayout.Probe(area.Home) != SqlWikiHomeState.Ready)
-            throw new WikiRegisterException($"업무 홈을 찾을 수 없습니다: {area.Home}");
+            throw new WikiRegisterException(WikiText.F(RegisterText.HomeMissing, area.Home));
 
         var module = string.IsNullOrWhiteSpace(doc.Module) ? SqlWikiLayout.DefaultModule : doc.Module;
-        var folder = Path.Combine(area.SqlFolder, SqlWikiLayout.QueriesFolder, module);
-        Directory.CreateDirectory(folder);
-        var fileName = QuerySlug.UniqueFileName(folder, QuerySlug.Make(doc.Question));
-        await File.WriteAllTextAsync(Path.Combine(folder, fileName), QueryDocumentFormat.Write(doc), new UTF8Encoding(false), ct).ConfigureAwait(false);
+        var gate = GateOf(area);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var folder = Path.Combine(area.SqlFolder, SqlWikiLayout.QueriesFolder, module);
+            Directory.CreateDirectory(folder);
+            var fileName = QuerySlug.UniqueFileName(folder, QuerySlug.Make(doc.Question));
+            await File.WriteAllTextAsync(Path.Combine(folder, fileName), QueryDocumentFormat.Write(doc), new UTF8Encoding(false), ct).ConfigureAwait(false);
 
-        var commit = await git.CommitAllAsync(area.SqlFolder, "register: " + Head(doc.Question, 50), doc.Author, ct).ConfigureAwait(false);
-        return new RegisterSaved(SqlWikiLayout.QueryRelativePath(module, fileName), commit);
+            var commit = await git.CommitAllAsync(area.SqlFolder, "register: " + Head(doc.Question, 50), doc.Author, ct).ConfigureAwait(false);
+            return new RegisterSaved(SqlWikiLayout.QueryRelativePath(module, fileName), commit);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
+
+    private SemaphoreSlim GateOf(SqlWikiArea area) => _gates.GetOrAdd(area.SqlFolder, _ => new SemaphoreSlim(1, 1));
 
     /// <summary>등록한 파일들을 AI 로 위키에 넣는다. 성공하면 기록, 실패·시간 초과·취소면 마지막 기록으로 되돌린다.</summary>
     public async Task<WikiIngestOutcome> IngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
@@ -72,19 +97,19 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
 
         if (WikiAttachFlow.BlockedReason(settings.Current.Ai, "") is not null)
         {
-            var skipped = new WikiIngestOutcome(WikiIngestState.Skipped, "AI 설정 뒤 넣기를 다시 하세요");
+            var skipped = new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.NoAi));
             progress?.Report(skipped);
             return skipped;
         }
 
-        var gate = _gates.GetOrAdd(area.SqlFolder, _ => new SemaphoreSlim(1, 1));
+        var gate = GateOf(area);
         try
         {
             await gate.WaitAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            return Report(progress, WikiIngestState.Failed, "취소했습니다");
+            return Report(progress, WikiIngestState.Failed, WikiText.L(RegisterText.Cancelled));
         }
 
         try
@@ -100,6 +125,12 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
 
     private async Task<WikiIngestOutcome> RunLockedAsync(SqlWikiArea area, IReadOnlyList<string> paths, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
     {
+        // 되돌리기가 아직 기록되지 않은 등록 파일·손으로 고친 글을 지우지 않게, 넣기 전에 먼저 기록한다. 못 남기면 AI 를 돌리지 않는다.
+        var author = await AuthorAsync().ConfigureAwait(false);
+        var before = await git.CommitAllAsync(area.SqlFolder, "wiki: before ingest", author, CancellationToken.None).ConfigureAwait(false);
+        if (!before.Ok)
+            return Report(progress, WikiIngestState.Skipped, WikiText.F(RegisterText.PreCommitFailed, before.Message));
+
         var seconds = ReadTimeoutSeconds(area);
         var timeout = TimeSpan.FromSeconds(seconds);
         var request = new WikiRunRequest(area.SqlFolder, WikiMode.Skill, SqlWikiPrompts.Ingest(paths), null, timeout, Profile: WikiToolProfile.Ingest);
@@ -118,7 +149,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         }
         catch (OperationCanceledException)
         {
-            failure = ct.IsCancellationRequested ? "취소했습니다" : $"시간 제한({seconds}초)을 넘겼습니다";
+            failure = ct.IsCancellationRequested ? WikiText.L(RegisterText.Cancelled) : WikiText.F(RegisterText.TimedOut, seconds);
         }
         catch (Exception ex)
         {
@@ -127,15 +158,15 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
 
         if (finished)
         {
-            var commit = await git.CommitAllAsync(area.SqlFolder, $"ingest: {paths.Count} queries", await AuthorAsync().ConfigureAwait(false), CancellationToken.None).ConfigureAwait(false);
+            var commit = await git.CommitAllAsync(area.SqlFolder, $"ingest: {paths.Count} queries", author, CancellationToken.None).ConfigureAwait(false);
             return commit.Ok
                 ? Report(progress, WikiIngestState.Done, "")
-                : Report(progress, WikiIngestState.Failed, "넣기는 끝났으나 기록하지 못했습니다: " + commit.Message);
+                : Report(progress, WikiIngestState.Failed, WikiText.F(RegisterText.CommitFailedAfterIngest, commit.Message));
         }
 
-        failure ??= "AI 가 끝났다는 답을 주지 않았습니다";
+        failure ??= WikiText.L(RegisterText.NoFinal);
         var reset = await git.ResetHardAsync(area.SqlFolder, CancellationToken.None).ConfigureAwait(false);
-        var message = reset.Ok ? failure : $"{failure} (되돌리기도 실패: {reset.Message})";
+        var message = reset.Ok ? failure : WikiText.F(RegisterText.ResetAlsoFailed, failure, reset.Message);
         return Report(progress, WikiIngestState.Failed, message);
     }
 

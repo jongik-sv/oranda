@@ -2605,5 +2605,13 @@
   "키 열 {0} 이(가) 두 테이블에 같은 형식으로 함께 있지 않습니다.": "Key column {0} is not in both tables with the same type.",
   "키 열 {0} 은(는) LOB·이진 부동소수라 키로 쓸 수 없습니다.": "Key column {0} is a LOB or binary float and cannot be a key.",
   "스크립트 문장이 {0}개로 한도 {1}개를 넘습니다. WHERE 조건으로 범위를 나눠 비교하거나, 많은 행은 데이터 복사로 옮기세요.": "The script would have {0} statements, over the limit of {1}. Split the range with WHERE conditions and compare each part, or move many rows with Data Copy.",
-  "길이 {0} · SHA-256 {1}…": "length {0} · SHA-256 {1}…"
+  "길이 {0} · SHA-256 {1}…": "length {0} · SHA-256 {1}…",
+  "업무 홈을 찾을 수 없습니다: {0}": "Cannot find the area home folder: {0}",
+  "AI 설정 뒤 넣기를 다시 하세요": "Set up AI, then run the ingest again",
+  "취소했습니다": "Cancelled",
+  "시간 제한({0}초)을 넘겼습니다": "The time limit ({0} s) was exceeded",
+  "AI 가 끝났다는 답을 주지 않았습니다": "The AI did not report that it had finished",
+  "넣기는 끝났으나 기록하지 못했습니다: {0}": "The ingest finished but could not be committed: {0}",
+  "{0} (되돌리기도 실패: {1})": "{0} (the rollback also failed: {1})",
+  "git 기록을 남기지 못해 정리를 건너뜁니다: {0}": "Could not commit to git, so the ingest was skipped: {0}"
 }
