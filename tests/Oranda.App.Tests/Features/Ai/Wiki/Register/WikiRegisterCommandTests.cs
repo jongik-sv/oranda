@@ -367,7 +367,17 @@ public sealed class WikiRegisterCommandTests : IDisposable
 
         public bool TabOpen { get; set; } = true;
 
-        public Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct) => Task.FromResult<SqlWikiSetupResult?>(null);
+        public int SetupCalls { get; private set; }
+
+        public Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct)
+        {
+            SetupCalls++;
+            return Task.FromResult<SqlWikiSetupResult?>(null);
+        }
+
+        public Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs() => [];
 
         public async Task<WikiRegisterResult?> RegisterAsync(WikiRegisterViewModel model, CancellationToken ct)
         {

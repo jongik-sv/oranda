@@ -1,0 +1,432 @@
+using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using Oranda.App.Features.Ai.Wiki;
+using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Shell.Settings;
+using Oranda.App.Tests.Shell.Headless;
+using Oranda.Core.Ai.Access;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Core.Connection;
+using Oranda.Core.Settings;
+using Oranda.Core.Storage;
+using Oranda.Language.Ai.Wiki.Register;
+using Oranda.Testing;
+
+namespace Oranda.App.Tests.Features.Ai.Wiki.Register;
+
+/// <summary>「SQL 파일로 자동 등록…」: 파일·탭을 문장으로 나눠 채우고 「검토 대기」로 저장한 뒤 넣기 한 번. 실제 git·claude·DB 는 부르지 않는다.</summary>
+public sealed class WikiAutoRegisterTests : IDisposable
+{
+    private static readonly Guid Conn = Guid.Parse("11111111-2222-3333-4444-555555555555");
+
+    private static readonly string[] ControlNames = ["AddFilesButton", "AddTabsButton", "SourcesList", "ItemsList", "ProgressText", "SummaryText", "StartButton", "CancelRunButton"];
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "oranda-autoreg-" + Guid.NewGuid().ToString("N"));
+
+    public WikiAutoRegisterTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+    }
+
+    [Fact]
+    public async Task Splits_files_into_statements()
+    {
+        var rig = Make();
+        var file = Sql("a.sql", "SELECT * FROM EMP;\n\nSELECT * FROM DEPT WHERE DEPTNO = 10;\n");
+        rig.Vm.PickFiles = _ => Task.FromResult<IReadOnlyList<string>>([file]);
+
+        await rig.Vm.AddFilesCommand.ExecuteAsync(null);
+
+        Assert.Equal(file, Assert.Single(rig.Vm.Sources).Label);
+        Assert.Equal(2, rig.Vm.Items.Count);
+        Assert.Equal("SELECT * FROM EMP", rig.Vm.Items[0].Sql);
+        Assert.Equal("SELECT * FROM DEPT WHERE DEPTNO = 10", rig.Vm.Items[1].Sql);
+        Assert.All(rig.Vm.Items, i => Assert.Null(i.Skip));
+        Assert.True(rig.Vm.StartCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Splits_tabs_and_drops_sqlplus_and_blank_statements()
+    {
+        var rig = Make();
+        rig.Vm.ReadTabs = () => [new WikiAutoRegisterTab(Guid.NewGuid(), "탭1", "SET SERVEROUTPUT ON\nSELECT * FROM EMP;\n;\nSELECT * FROM DEPT;")];
+
+        rig.Vm.AddTabsCommand.Execute(null);
+
+        Assert.Equal("탭1", Assert.Single(rig.Vm.Sources).Label);
+        Assert.Equal(["SELECT * FROM EMP", "SELECT * FROM DEPT"], rig.Vm.Items.Select(i => i.Sql));
+    }
+
+    [Fact]
+    public async Task Caps_at_fifty()
+    {
+        var rig = Make(claude: false);
+        rig.Vm.AddFiles([Sql("many.sql", string.Concat(Enumerable.Range(1, 60).Select(n => $"SELECT {n} AS N{n} FROM DUAL;\n")))]);
+
+        Assert.Equal(60, rig.Vm.Items.Count);
+        Assert.Equal(50, rig.Vm.Items.Count(i => i.Skip is null));
+        Assert.All(rig.Vm.Items.Skip(50), i => Assert.Equal("50건 넘음", i.Skip));
+        Assert.Equal(50, WikiAutoRegisterViewModel.MaxPerRun);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal(50, SavedFiles(rig).Length);
+        Assert.Equal("50/50", rig.Vm.Progress);
+        Assert.All(rig.Vm.Items.Skip(50), i => Assert.Null(i.Skip)); // 남은 10건은 다음 시작에서 처리한다
+        Assert.True(rig.Vm.StartCommand.CanExecute(null));
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal(60, SavedFiles(rig).Length);
+        Assert.Equal("10/10", rig.Vm.Progress);
+        Assert.False(rig.Vm.StartCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Second_run_ingests_only_new_paths()
+    {
+        var rig = Make();
+        rig.Vm.AddFiles([Sql("many.sql", string.Concat(Enumerable.Range(1, 52).Select(n => $"SELECT {n} AS N{n} FROM DUAL;\n")))]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var ingests = rig.Runner.Requests.Where(r => r.Profile == WikiToolProfile.Ingest).ToList();
+        Assert.Equal(2, ingests.Count);
+        var second = ingests[1].Prompt.Split(' ', '\n').Count(w => w.StartsWith("queries/", StringComparison.Ordinal));
+        Assert.Equal(2, second);
+        Assert.All(rig.Vm.Items.Skip(50), i => Assert.Contains(i.SavedPath!, ingests[1].Prompt, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Skips_existing_sql()
+    {
+        var rig = Make();
+        var folder = Path.Combine(rig.Area.SqlFolder, "queries", "m26");
+        Directory.CreateDirectory(folder);
+        var existing = new QueryDocument("사원 전체", null, "m26", ["EMP"], [], [], "tester", new DateOnly(2026, 12, 1), "editor", "oracle", QueryStatus.Personal, "select *\n  from emp");
+        File.WriteAllText(Path.Combine(folder, "사원-전체.md"), QueryDocumentFormat.Write(existing));
+
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;")]);
+        var item = Assert.Single(rig.Vm.Items);
+        Assert.Equal("이미 있음", item.Skip);
+        Assert.False(rig.Vm.StartCommand.CanExecute(null));
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.DoesNotContain(rig.Git.Calls, c => c.StartsWith("commit:register: ", StringComparison.Ordinal));
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Single(SavedFiles(rig));
+    }
+
+    [Fact]
+    public void Skips_sql_already_saved_with_binds_and_repeated_statements()
+    {
+        var rig = Make(claude: false);
+        var folder = Path.Combine(rig.Area.SqlFolder, "queries", "m26");
+        Directory.CreateDirectory(folder);
+        var bound = new QueryDocument("공장별 반품", null, "m26", ["TB_RTN_HDR"], [new QueryBind("PLANT_CD", "VARCHAR2")], [], "tester", new DateOnly(2026, 12, 1),
+            "editor", "oracle", QueryStatus.PendingReview, "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = :PLANT_CD");
+        File.WriteAllText(Path.Combine(folder, "공장별-반품.md"), QueryDocumentFormat.Write(bound));
+
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100';\nSELECT * FROM DEPT;\nselect *  from dept;")]);
+
+        Assert.Equal(["이미 있음", null, "이미 있음"], rig.Vm.Items.Select(i => i.Skip));
+    }
+
+    [Fact]
+    public async Task Saves_pending_review_and_ingests_once()
+    {
+        var rig = Make();
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;\nSELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100';")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var files = SavedFiles(rig);
+        Assert.Equal(3, files.Length);
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file);
+            Assert.Contains("status: pending-review", text, StringComparison.Ordinal);
+            var doc = QueryDocumentFormat.Read(text)!;
+            Assert.Equal(QueryStatus.PendingReview, doc.Status);
+            Assert.Equal("공장별 반품 건수", doc.Question); // AI 가 채운 질문
+            Assert.Equal("m26", doc.Module);
+            Assert.Equal("확정 건만", doc.Description);
+            Assert.Equal(["반품"], doc.Concepts);
+            Assert.Equal("tester", doc.Author);
+            Assert.Equal("editor", doc.Source);
+            Assert.Equal("oracle", doc.Db);
+        }
+
+        Assert.Equal(3, rig.Runner.Requests.Count(r => r.Profile == WikiToolProfile.ReadOnly));
+        var ingest = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.All(rig.Vm.Items, i => Assert.Contains(i.SavedPath!, ingest.Prompt, StringComparison.Ordinal));
+        Assert.Equal(3, rig.Vm.Items.Select(i => i.SavedPath).Distinct().Count());
+        Assert.Equal(3, rig.Git.Calls.Count(c => c.StartsWith("commit:register: ", StringComparison.Ordinal)));
+        Assert.Contains(":PLANT_CD", File.ReadAllText(files.Single(f => File.ReadAllText(f).Contains("TB_RTN_HDR", StringComparison.Ordinal))), StringComparison.Ordinal);
+        Assert.Equal("3/3", rig.Vm.Progress);
+        Assert.False(rig.Vm.IsRunning);
+        Assert.Contains(WikiText.L(RegisterText.IngestDone), rig.Vm.Summary, StringComparison.Ordinal);
+        Assert.False(rig.Vm.StartCommand.CanExecute(null)); // 남은 것이 없다
+    }
+
+    [Fact]
+    public async Task Failed_fill_still_saves_with_placeholder_question()
+    {
+        var rig = Make();
+        rig.Runner.FailFill = true;
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT   EMPNO,\n       ENAME\n  FROM EMP\n WHERE DEPTNO = 10\n   AND JOB = 'CLERK'")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(SavedFiles(rig))))!;
+        Assert.Equal("검토 필요: SELECT EMPNO, ENAME FROM EMP WHERE DEPTN", doc.Question); // 앞 40자, 공백 하나로
+        Assert.StartsWith("검토 필요: SELECT ", doc.Question, StringComparison.Ordinal);
+        Assert.Equal("m26", doc.Module); // 설정의 첫 모듈
+        Assert.Equal(QueryStatus.PendingReview, doc.Status);
+        Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    [Fact]
+    public async Task Production_binds_every_literal()
+    {
+        var rig = Make(claude: false, production: true);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100' AND USE_YN = 'Y' AND QTY > 5 AND RTN_DT >= DATE '2026-01-01'")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(SavedFiles(rig))))!;
+        Assert.DoesNotContain("'", doc.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("5", doc.Sql, StringComparison.Ordinal);
+        Assert.Contains(":PLANT_CD", doc.Sql, StringComparison.Ordinal);
+        Assert.Contains(":USE_YN", doc.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("P100", doc.Question, StringComparison.Ordinal); // 자리 질문도 바꾼 SQL 에서 만든다
+    }
+
+    [Fact]
+    public async Task Development_keeps_short_code_values()
+    {
+        var rig = Make(claude: false);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100' AND USE_YN = 'Y'")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(Assert.Single(SavedFiles(rig))))!;
+        Assert.Contains(":PLANT_CD", doc.Sql, StringComparison.Ordinal);
+        Assert.Contains("USE_YN = 'Y'", doc.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Cancel_keeps_saved_and_ingests_them()
+    {
+        var rig = Make();
+        using var cts = new CancellationTokenSource();
+        rig.Runner.OnFill = n =>
+        {
+            if (n == 2)
+            {
+                cts.Cancel(); // 두 번째 채우기 중에 멈춘다
+            }
+        };
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;\nSELECT * FROM TB_RTN_HDR;")]);
+
+        await rig.Vm.RunAsync(cts.Token);
+
+        var saved = Assert.Single(SavedFiles(rig));
+        var ingest = Assert.Single(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+        Assert.Contains(rig.Vm.Items[0].SavedPath!, ingest.Prompt, StringComparison.Ordinal);
+        Assert.Contains("SELECT * FROM EMP", File.ReadAllText(saved), StringComparison.Ordinal);
+        Assert.Null(rig.Vm.Items[1].SavedPath);
+        Assert.Equal("1/3", rig.Vm.Progress);
+        Assert.False(rig.Vm.IsRunning);
+        Assert.Contains(WikiText.L(RegisterText.Cancelled), rig.Vm.Summary, StringComparison.Ordinal);
+        Assert.True(rig.Vm.StartCommand.CanExecute(null)); // 남은 두 건을 다시 할 수 있다
+    }
+
+    [Fact]
+    public async Task Cancel_before_any_save_skips_ingest()
+    {
+        var rig = Make();
+        using var cts = new CancellationTokenSource();
+        rig.Runner.OnFill = _ => cts.Cancel();
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;")]);
+
+        await rig.Vm.RunAsync(cts.Token);
+
+        Assert.Empty(SavedFiles(rig));
+        Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.Ingest);
+    }
+
+    [Fact]
+    public async Task Access_off_skips_fill_and_ingest_but_saves()
+    {
+        var rig = Make(access: AiAccessLevel.Off);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
+
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Equal(2, SavedFiles(rig).Length);
+        Assert.Contains(WikiText.L(RegisterText.AccessOffSkip), rig.Vm.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Open_auto_register_needs_an_area()
+    {
+        var rig = Make();
+        var empty = new SettingsService(new InMemorySettingsStore { Current = new AppSettings() });
+        await empty.LoadAsync();
+        var dialogs = new WikiRegisterCommandTests.FakeDialogs();
+        var noArea = new WikiRegisterFlow(empty, dialogs, new WikiFolderScanner(), rig.Service, rig.Runner, null, rig.Git, null);
+
+        var none = await noArea.CreateAutoRegisterAsync(null, CancellationToken.None); // 업무 없음 → 준비 창(가짜는 취소) → 창을 열지 않는다
+
+        Assert.Null(none);
+        Assert.Equal(1, dialogs.SetupCalls);
+
+        var vm = await rig.Flow.CreateAutoRegisterAsync(Conn, CancellationToken.None);
+        Assert.NotNull(vm);
+        Assert.Equal(rig.Area, vm.Area);
+        Assert.Equal(0, rig.Dialogs.SetupCalls);
+        Assert.NotNull(vm.Work);
+        Assert.NotNull(vm.PickFiles);
+        Assert.NotNull(vm.ReadTabs);
+    }
+
+    [Fact]
+    public Task Window_renders_headless() => HeadlessHost.Run(async () =>
+    {
+        var rig = Make(claude: false);
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
+        var window = new WikiAutoRegisterWindow { DataContext = rig.Vm };
+        window.Show();
+        await Task.Yield();
+        HeadlessHost.Settle(window);
+
+        foreach (var name in ControlNames)
+        {
+            Assert.NotNull(window.FindControl<Control>(name));
+        }
+
+        Assert.True(window.FindControl<Button>("StartButton")!.IsEffectivelyEnabled);
+        Assert.False(window.FindControl<Button>("CancelRunButton")!.IsEffectivelyEnabled);
+        Assert.Equal(2, window.FindControl<ItemsControl>("ItemsList")!.ItemCount);
+        window.Close();
+    });
+
+    // ---- 꾸러미 ----
+
+    private string Sql(string name, string text)
+    {
+        var path = Path.Combine(_root, name);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private static string[] SavedFiles(Rig rig)
+    {
+        var queries = Path.Combine(rig.Area.SqlFolder, "queries");
+        return Directory.Exists(queries) ? Directory.GetFiles(queries, "*.md", SearchOption.AllDirectories) : [];
+    }
+
+    private sealed record Rig(
+        WikiAutoRegisterViewModel Vm,
+        WikiRegisterFlow Flow,
+        SettingsService Settings,
+        WikiRegisterService Service,
+        WikiRegisterCommandTests.FakeDialogs Dialogs,
+        WikiRegisterCommandTests.FakeGit Git,
+        AutoRunner Runner,
+        SqlWikiArea Area);
+
+    private Rig Make(bool claude = true, bool production = false, AiAccessLevel? access = null)
+    {
+        var home = Path.Combine(_root, "반품");
+        SqlWikiScaffold.Create(new SqlWikiSetup("반품", home, WikiAgentKind.ClaudeCode, WikiMode.Skill, "oracle", ["m26"], null, 600, null), new DateOnly(2026, 12, 15));
+        var area = new SqlWikiArea(Guid.NewGuid(), "반품", home);
+        var ai = new AiSettings
+        {
+            Driver = claude ? AiDriverKind.ClaudeCode : AiDriverKind.None,
+            Wiki = new AiWikiSettings().WithArea(area).WithAreaFor(Conn, area.Id),
+        };
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = ai } };
+        var settings = new SettingsService(store);
+        settings.LoadAsync().GetAwaiter().GetResult();
+
+        var git = new WikiRegisterCommandTests.FakeGit();
+        var runner = new AutoRunner();
+        var dialogs = new WikiRegisterCommandTests.FakeDialogs();
+        var environment = production ? ConnectionEnvironment.Production : ConnectionEnvironment.Development;
+        var profile = new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, Environment: environment, AiAccess: access);
+        var service = new WikiRegisterService(settings, git, runner);
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, new PassMasker(), git, new FakeConnections([profile]));
+        var config = new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
+        var vm = new WikiAutoRegisterViewModel(area, config, "tester", new DateOnly(2026, 12, 15), production)
+        {
+            Work = flow.CreateAutoWork(area, config, profile, known: true),
+        };
+        return new Rig(vm, flow, settings, service, dialogs, git, runner, area);
+    }
+
+    /// <summary>채우기는 고정 답(또는 <see cref="FailFill"/> 이면 AiError), 넣기는 끝. <see cref="OnFill"/> 은 n 번째 채우기를 시작할 때 부른다.</summary>
+    internal sealed class AutoRunner : IWikiAgentRunner
+    {
+        private static readonly string FillAnswer =
+            "```" + SqlFillAnswer.Fence + "\n{\"question\":\"공장별 반품 건수\",\"description\":\"확정 건만\",\"module\":\"M26\",\"concepts\":[\"반품\"],\"newConcepts\":[]}\n```";
+
+        private int _fills;
+
+        public List<WikiRunRequest> Requests { get; } = [];
+
+        public bool FailFill { get; set; }
+
+        public Action<int>? OnFill { get; set; }
+
+        public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
+        {
+            lock (Requests) Requests.Add(request);
+            if (request.Profile == WikiToolProfile.ReadOnly)
+            {
+                OnFill?.Invoke(Interlocked.Increment(ref _fills));
+            }
+
+            await Task.Yield();
+            ct.ThrowIfCancellationRequested();
+            yield return new AiStarted(null);
+            if (request.Profile == WikiToolProfile.ReadOnly && FailFill)
+            {
+                yield return new AiError("boom", null);
+                yield break;
+            }
+
+            yield return new AiFinal(request.Profile == WikiToolProfile.ReadOnly ? FillAnswer : "ok", null, null);
+        }
+    }
+
+    /// <summary>가리지 않는(그대로 돌려주는) 가림. 운영 접속 시험에서도 채우기가 돈다.</summary>
+    private sealed class PassMasker : ISqlLiteralMasker
+    {
+        public LiteralVault CreateVault(string statementText) => new();
+
+        public SqlMaskResult Mask(string sql, LiteralVault vault) => SqlMaskResult.Ok(sql);
+
+        public SqlRestoreResult Restore(string sql, LiteralVault vault) => throw new NotSupportedException();
+
+        public string MaskPredicate(string predicate, LiteralVault vault) => predicate;
+    }
+
+    private sealed class FakeConnections(IReadOnlyList<ConnectionProfile> profiles) : IConnectionStore
+    {
+        public Task<StoredDocument<ConnectionsDocument>> LoadAsync(CancellationToken ct) =>
+            Task.FromResult(new StoredDocument<ConnectionsDocument>(new ConnectionsDocument { Profiles = profiles }));
+
+        public Task SaveAsync(ConnectionsDocument document, CancellationToken ct) => Task.CompletedTask;
+    }
+}

@@ -91,6 +91,10 @@ public sealed class SqlWikiSetupTests : IDisposable
         public void Notify(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab, string text, bool failure)
         {
         }
+
+        public Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs() => [];
     }
 
     private sealed record Rig(SettingsService Settings, FakeGit Git, FakeWikiDialogs Folders, FakeRegisterDialogs Dialogs, WikiRegisterFlow Flow)

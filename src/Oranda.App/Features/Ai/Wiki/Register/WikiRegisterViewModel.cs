@@ -535,7 +535,7 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     }
 
     /// <summary>SQL 이 쓰는 테이블 이름(대문자, 겹침 없이). 스키마·DB 링크 테이블·인라인 뷰는 넣지 않는다.</summary>
-    private static IReadOnlyList<string> TablesOf(string sql)
+    internal static IReadOnlyList<string> TablesOf(string sql)
     {
         try
         {

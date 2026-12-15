@@ -195,6 +195,69 @@ public sealed class WikiRegisterFlow
         }
     }
 
+    /// <summary>
+    /// 「SQL 파일로 자동 등록…」 창의 모델을 만든다(설계 §6 여러 건). 접속(활성 편집기 탭의 접속, 없으면 null)으로 업무를 정하고(<see cref="EnsureAreaAsync"/>),
+    /// 취소하면 null(창을 열지 않는다). 운영 여부는 한 건 등록과 같다: 운영 표시 접속이거나 알 수 없는 접속이면 모든 리터럴을 바인드로 바꾼다.
+    /// </summary>
+    public async Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, CancellationToken ct)
+    {
+        if (_service is null)
+        {
+            throw new InvalidOperationException("WikiRegisterService 가 없습니다.");
+        }
+
+        var (profile, known) = await ProfileAsync(connectionId, ct).ConfigureAwait(true);
+        var db = profile?.Dbms == Dbms.Tibero ? "tibero" : "oracle";
+        if (await EnsureAreaAsync(connectionId, profile?.Name, db, ct).ConfigureAwait(true) is not { } area)
+        {
+            return null;
+        }
+
+        var config = SqlWikiConfigFile.Read(area)
+            ?? new SqlWikiConfig(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
+        if (profile is null)
+        {
+            db = string.Equals(config.Db, "tibero", StringComparison.OrdinalIgnoreCase) ? "tibero" : "oracle"; // 접속이 없으면 업무 위키 설정의 DB
+        }
+
+        var production = profile is null ? !known : profile.Environment == ConnectionEnvironment.Production;
+        var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
+        return new WikiAutoRegisterViewModel(area, config, author, DateOnly.FromDateTime(DateTime.Now), production)
+        {
+            Db = db,
+            Work = CreateAutoWork(area, config, profile, known),
+            PickFiles = _dialogs.PickSqlFilesAsync,
+            ReadTabs = _dialogs.OpenSqlTabs,
+        };
+    }
+
+    /// <summary>
+    /// 자동 등록이 한 건마다 쓰는 일: 한 건 등록과 같은 채우기(<see cref="FillAsync"/>), 등록 서비스의 저장·넣기.
+    /// 접속의 AI 허용이 「끔」 이면 채우기를 하지 않고 넣기는 그 까닭(<see cref="RegisterText.AccessOffSkip"/>)으로 건너뛴다.
+    /// </summary>
+    public IWikiAutoRegisterWork CreateAutoWork(SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(config);
+        return _service is null
+            ? throw new InvalidOperationException("WikiRegisterService 가 없습니다.")
+            : new AutoWork(this, _service, area, config, profile, known);
+    }
+
+    private sealed class AutoWork(WikiRegisterFlow flow, WikiRegisterService service, SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known)
+        : IWikiAutoRegisterWork
+    {
+        public Task<SqlFillResult?> FillAsync(string sql, string db, IReadOnlyList<string> tables, CancellationToken ct) =>
+            flow.FillAsync(area, config, new WikiRegisterSource(sql, profile?.Id, profile?.Name, db, false, null), tables, profile, known, ct);
+
+        public Task<RegisterSaved> SaveAsync(QueryDocument document, CancellationToken ct) => service.SaveAsync(area, document, ct);
+
+        public Task<WikiIngestOutcome> IngestAsync(IReadOnlyList<string> relativePaths, CancellationToken ct) =>
+            AccessOff(profile)
+                ? Task.FromResult(new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.AccessOffSkip))) // 이 접속의 쿼리는 AI 에 보이지 않는다
+                : service.IngestAsync(area, relativePaths, null, ct);
+    }
+
     private void Notify(SqlEditorViewModel editor, string text, bool failure)
     {
         if (_dialogs.IsOpen(editor))
@@ -251,59 +314,84 @@ public sealed class WikiRegisterFlow
     }
 
     /// <summary>
-    /// AI 채우기를 시작한다(창 여는 것을 막지 않는다). AI 를 쓸 수 없거나 실행기가 없거나 접속의 AI 허용이 「끔」 이면 아무것도 하지 않는다(띠도 비운 채).
-    /// 값을 가리는 대화(일반 대화·위키와 같은 판단: 운영 접속·가림 설정, 알 수 없는 접속은 가리는 쪽)면 SQL 을 가려 싣고, 가릴 수 없으면 채우기를 하지 않는다.
-    /// 돌려주는 작업은 예외를 내지 않는다.
+    /// AI 채우기를 시작한다(창 여는 것을 막지 않는다). 채울 수 없으면(<see cref="CanFill"/>) 아무것도 하지 않는다(띠도 비운 채).
+    /// 돌려주는 작업은 예외를 내지 않는다. 창을 닫으면(취소) 모델을 건드리지 않는다.
     /// </summary>
     private Task StartFill(WikiRegisterViewModel model, WikiRegisterSource source, SqlWikiArea area, SqlWikiConfig config, ConnectionProfile? profile, bool known, CancellationToken ct)
     {
-        var ai = _settings.Current.Ai;
-        if (_runner is not { } runner || WikiAttachFlow.BlockedReason(ai, "") is not null || AccessOff(profile))
+        if (!CanFill(profile))
         {
             return Task.CompletedTask;
         }
 
-        var mask = profile is null ? !known || ai.MaskLiterals : AiAccessPolicy.MaskLiterals(profile, ai.MaskLiterals, localAi: false);
-        var sql = mask ? MaskSql(source.Sql, ai.MaskComments) : source.Sql;
         model.BeginFill();
-        if (sql is null)
-        {
-            model.ApplyFill(null); // 값을 가릴 수 없다: 원래 글을 보내지 않는다
-            return Task.CompletedTask;
-        }
-
-        var main = string.IsNullOrWhiteSpace(config.MainWikiFolder) || !Directory.Exists(config.MainWikiFolder) ? null : config.MainWikiFolder;
-        var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, model.Tables, config.Modules, source.Db, main, source.WikiQuestion));
-        var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds > 0 ? config.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds);
-        var request = new WikiRunRequest(area.SqlFolder, WikiMode.Index, prompt, null, timeout, WikiAgentKind.ClaudeCode,
-            Profile: WikiToolProfile.ReadOnly, ReadDirectories: main is null ? null : [main]);
-        return FillAsync(model, runner, request, config.Modules, timeout, ct);
+        return ApplyFillAsync(model, FillAsync(area, config, source, model.Tables, profile, known, ct), ct);
     }
 
-    private static async Task FillAsync(WikiRegisterViewModel model, IWikiAgentRunner runner, WikiRunRequest request, IReadOnlyList<string> modules, TimeSpan timeout, CancellationToken ct)
+    private static async Task ApplyFillAsync(WikiRegisterViewModel model, Task<SqlFillResult?> filling, CancellationToken ct)
     {
         SqlFillResult? result;
         try
         {
-            using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timer.CancelAfter(timeout);
-            var answer = await Task.Run(() => AnswerAsync(runner, request, timer.Token), timer.Token).ConfigureAwait(true);
-            result = SqlFillAnswer.Read(answer, modules);
+            result = await filling.ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return; // 창을 닫았다: 모델을 건드리지 않는다
         }
-#pragma warning disable CA1031 // 채우기 실패(시간 초과·실행 오류)는 칸을 비운 채 띠로만 알린다.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            result = null;
-        }
 
         if (!ct.IsCancellationRequested)
         {
             model.ApplyFill(result);
+        }
+    }
+
+    /// <summary>AI 채우기를 할 수 있다: 실행기가 있고, AI 를 쓸 수 있고(<see cref="WikiAttachFlow.BlockedReason"/>), 접속의 AI 허용이 「끔」 이 아니다.</summary>
+    private bool CanFill(ConnectionProfile? profile) =>
+        _runner is not null && WikiAttachFlow.BlockedReason(_settings.Current.Ai, "") is null && !AccessOff(profile);
+
+    /// <summary>
+    /// AI 채우기 한 번(한 건 등록·여러 건 자동 등록이 같이 쓴다). 주 위키 폴더에서 ② index.md 방식, 읽기 전용 도구, 주 위키를 읽기 폴더로 돌린다.
+    /// 값을 가리는 대화(일반 대화·위키와 같은 판단: 운영 접속·가림 설정, 알 수 없는 접속은 가리는 쪽)면 SQL 을 가려 싣고, 가릴 수 없으면 실행하지 않고 null.
+    /// 채울 수 없거나(<see cref="CanFill"/>) 실패(시간 초과·실행 오류·틀린 답)면 null. <paramref name="ct"/> 취소는 <see cref="OperationCanceledException"/> 로 낸다.
+    /// </summary>
+    private async Task<SqlFillResult?> FillAsync(
+        SqlWikiArea area, SqlWikiConfig config, WikiRegisterSource source, IReadOnlyList<string> tables, ConnectionProfile? profile, bool known, CancellationToken ct)
+    {
+        if (!CanFill(profile) || _runner is not { } runner)
+        {
+            return null;
+        }
+
+        var ai = _settings.Current.Ai;
+        var mask = profile is null ? !known || ai.MaskLiterals : AiAccessPolicy.MaskLiterals(profile, ai.MaskLiterals, localAi: false);
+        var sql = mask ? MaskSql(source.Sql, ai.MaskComments) : source.Sql;
+        if (sql is null)
+        {
+            return null; // 값을 가릴 수 없다: 원래 글을 보내지 않는다
+        }
+
+        var main = string.IsNullOrWhiteSpace(config.MainWikiFolder) || !Directory.Exists(config.MainWikiFolder) ? null : config.MainWikiFolder;
+        var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion));
+        var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds > 0 ? config.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds);
+        var request = new WikiRunRequest(area.SqlFolder, WikiMode.Index, prompt, null, timeout, WikiAgentKind.ClaudeCode,
+            Profile: WikiToolProfile.ReadOnly, ReadDirectories: main is null ? null : [main]);
+        try
+        {
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timer.CancelAfter(timeout);
+            var answer = await Task.Run(() => AnswerAsync(runner, request, timer.Token), timer.Token).ConfigureAwait(true);
+            return SqlFillAnswer.Read(answer, config.Modules);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // 채우기 실패(시간 초과·실행 오류)는 칸을 비운 채로 둔다.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
         }
     }
 

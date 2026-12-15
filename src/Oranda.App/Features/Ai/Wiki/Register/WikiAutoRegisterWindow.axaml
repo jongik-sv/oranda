@@ -1,0 +1,83 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Register"
+        x:Class="Oranda.App.Features.Ai.Wiki.Register.WikiAutoRegisterWindow"
+        x:DataType="vm:WikiAutoRegisterViewModel"
+        Title="SQL 파일로 자동 등록"
+        Width="820" Height="640" MinWidth="600" MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 설계 2026-12-15 §6 여러 건: 업무 줄, 출처(파일·탭) 더하기, 문장 목록(건너뛸 까닭·결과), 진행 n/m, 요약, [멈추기] [시작] [닫기]. -->
+  <Grid Margin="16" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="8">
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+      <TextBlock Text="업무" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <TextBlock x:Name="AreaText" Grid.Column="1" Text="{Binding AreaText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Opacity="0.8"
+                 FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+    </Grid>
+
+    <TextBlock Grid.Row="1" TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}"
+               Text="고른 .sql 파일과 열린 편집기 탭을 문장으로 나눠 문장마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 한 번에 50건까지, 이미 있는 SQL 은 건너뜁니다. DB 에는 아무것도 실행하지 않습니다." />
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+      <Button x:Name="AddFilesButton" Content="파일 더하기…" Command="{Binding AddFilesCommand}" />
+      <Button x:Name="AddTabsButton" Content="열린 탭 더하기" Command="{Binding AddTabsCommand}" />
+    </StackPanel>
+
+    <ItemsControl x:Name="SourcesList" Grid.Row="3" ItemsSource="{Binding Sources}" MaxHeight="96">
+      <ItemsControl.Template>
+        <ControlTemplate>
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <ItemsPresenter />
+          </ScrollViewer>
+        </ControlTemplate>
+      </ItemsControl.Template>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:WikiAutoRegisterSource">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource OrandaCodeFontFamily}"
+                       FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <TextBlock Grid.Column="1" Text="{Binding Count, StringFormat='{}{0}'}" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <Border Grid.Row="4" BorderThickness="1" BorderBrush="{DynamicResource OrandaSeparatorBrush}" CornerRadius="4" Padding="4">
+      <ItemsControl x:Name="ItemsList" ItemsSource="{Binding Items}">
+        <ItemsControl.Template>
+          <ControlTemplate>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <ItemsPresenter />
+            </ScrollViewer>
+          </ControlTemplate>
+        </ItemsControl.Template>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:WikiAutoRegisterItem">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="4,2">
+              <StackPanel>
+                <TextBlock Text="{Binding Preview}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource OrandaCodeFontFamily}"
+                           FontSize="{DynamicResource OrandaFontSizeSmall}" ToolTip.Tip="{Binding BoundSql}" />
+                <TextBlock Text="{Binding Origin}" Opacity="0.6" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding State}" VerticalAlignment="Center" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <Grid Grid.Row="5" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+      <TextBlock x:Name="ProgressText" Text="{Binding Progress}" VerticalAlignment="Center" FontFamily="{DynamicResource OrandaCodeFontFamily}" />
+      <ProgressBar Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding IsRunning}" Height="3" VerticalAlignment="Center" />
+    </Grid>
+
+    <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="SummaryText" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
+        <Button x:Name="CancelRunButton" Content="멈추기" Command="{Binding CancelCommand}" />
+        <Button x:Name="StartButton" Classes="accent" Content="시작" Command="{Binding StartCommand}" />
+        <Button x:Name="CloseButton" Content="닫기" IsCancel="True" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

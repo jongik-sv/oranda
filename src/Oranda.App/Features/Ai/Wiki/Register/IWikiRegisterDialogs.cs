@@ -46,4 +46,10 @@ public interface IWikiRegisterDialogs
 
     /// <summary>편집기 탭에서 시작한 등록의 진행 알림(「개인 위키 정리 중…」 등). <paramref name="failure"/> 면 오류 색.</summary>
     void Notify(SqlEditorViewModel tab, string text, bool failure);
+
+    /// <summary>「SQL 파일로 자동 등록」 의 「파일 더하기…」: <c>.sql</c> 파일을 여럿 고른다. 취소하면 빈 목록.</summary>
+    Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct);
+
+    /// <summary>「SQL 파일로 자동 등록」 의 「열린 탭 더하기」: 모든 작업 공간의 열린 SQL 편집기 탭(글 전체).</summary>
+    IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs();
 }

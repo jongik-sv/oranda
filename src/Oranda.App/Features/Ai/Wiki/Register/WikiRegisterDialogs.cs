@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using Oranda.App.Features.GridEdit;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
@@ -52,6 +53,30 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
 
         return await WikiRegisterWindow.ShowAsync(owner, model).ConfigureAwait(true);
     }
+
+    /// <summary>주 창의 파일 고르기로 <c>.sql</c> 파일을 여럿 고른다. 주 창이 없거나 취소하면 빈 목록. 로컬 경로가 없는 항목은 뺀다.</summary>
+    public async Task<IReadOnlyList<string>> PickSqlFilesAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var owner = (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow;
+        var top = owner is null ? null : TopLevel.GetTopLevel(owner);
+        if (top?.StorageProvider is not { } storage)
+        {
+            return [];
+        }
+
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = WikiText.L(AutoRegisterText.PickTitle),
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType(WikiText.L(AutoRegisterText.SqlFiles)) { Patterns = ["*.sql"] }, FilePickerFileTypes.All],
+        }).ConfigureAwait(true);
+        return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    /// <summary>모든 작업 공간의 SQL 편집기 탭(제목·글 전체).</summary>
+    public IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs() =>
+        [.. SqlEditorHost.Current.Workspaces.SelectMany(w => w.Tabs).Select(t => new WikiAutoRegisterTab(t.TabId, t.Title, t.Text))];
 
     /// <summary>탭이 어느 작업 공간에든 아직 있는가.</summary>
     public bool IsOpen(SqlEditorViewModel tab) => SqlEditorHost.Current.Workspaces.Any(w => w.Tabs.Contains(tab));
