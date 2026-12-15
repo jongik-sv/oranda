@@ -1,0 +1,371 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Oranda.App.Features.Ai.Assistant.Settings;
+using Oranda.App.Features.Localization;
+using Oranda.Core.Serialization;
+using Oranda.Core.Settings;
+
+namespace Oranda.App.Tests.Features.Ai.Assistant;
+
+/// <summary>설정 등록표(설계 3.4, 4.3): 키·값 왕복·매뉴얼 표·설정 창 범위가 코드와 같고, 말한 글을 값으로 읽는다.</summary>
+public sealed class SettingCatalogTests
+{
+    public static IEnumerable<object[]> Keys() => SettingCatalog.All.Select(e => new object[] { e.Key });
+
+    // 설정 창의 숫자 칸(SettingsWindow.axaml 의 Value 바인딩)과 등록표 키의 짝.
+    private static readonly Dictionary<string, string> AxamlBinding = new()
+    {
+        ["ui.uiScale"] = "UiScalePercent",
+        ["ui.panelFontSize"] = "PanelFontSize",
+        ["workspace.autosaveSeconds"] = "AutosaveSeconds",
+        ["editor.fontSize"] = "FontSize",
+        ["editor.tabSize"] = "TabSize",
+        ["execution.plsqlCompileWaitSeconds"] = "PlsqlCompileWaitSeconds",
+        ["rollback.maxRowsPerStatement"] = "Rollback.MaxRowsPerStatement",
+        ["rollback.retentionDays"] = "Rollback.RetentionDays",
+        ["grid.pageSize"] = "PageSize",
+        ["grid.memoryLimitMb"] = "MemoryLimitMb",
+        ["grid.initialLobFetchSize"] = "LobFetchSize",
+        ["grid.fontSize"] = "GridFontSize",
+        ["grid.flashbackTrackDays"] = "FlashbackTrackDays",
+        ["history.maxEntries"] = "HistoryMaxEntries",
+        ["history.maxAgeDays"] = "HistoryMaxAgeDays",
+        ["metadataCache.retentionDays"] = "CacheRetentionDays",
+        ["metadataCache.objectListMaxAgeDays"] = "ObjectListMaxAgeDays",
+        ["monitor.refreshSeconds"] = "MonitorRefreshSeconds",
+    };
+
+    private static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Oranda.sln")) && !File.Exists(Path.Combine(dir.FullName, "Oranda.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("repo root not found");
+    }
+
+    private static SettingEntry Entry(string key) => SettingCatalog.Find(key) ?? throw new InvalidOperationException(key);
+
+    private static Dictionary<string, string> Flatten(AppSettings s)
+    {
+        var map = new Dictionary<string, string>();
+        Walk(JsonSerializer.SerializeToNode(s, OrandaJsonContext.Default.AppSettings), string.Empty, map);
+        return map;
+
+        static void Walk(JsonNode? node, string path, Dictionary<string, string> into)
+        {
+            if (node is JsonObject obj)
+            {
+                foreach (var (name, child) in obj)
+                {
+                    Walk(child, path.Length == 0 ? name : path + "." + name, into);
+                }
+            }
+            else
+            {
+                into[path] = node?.ToJsonString() ?? "null";
+            }
+        }
+    }
+
+    private static object? OtherValue(SettingEntry e, object? current) => e.Kind switch
+    {
+        SettingKind.Toggle => !(bool)current!,
+        SettingKind.Integer => Convert.ToInt32(current, CultureInfo.InvariantCulture) == (int)e.Min! ? (int)e.Max! : (int)e.Min!,
+        SettingKind.Number => current is double d && d == (double)e.Min! ? (double)e.Max! : (double)e.Min!,
+        SettingKind.Choice => e.Choices!.First(c => c.Value != (string)current!).Value,
+        _ => "Alt Font",
+    };
+
+    [Fact]
+    public void Keys_are_unique_and_the_window_only_groups_are_absent()
+    {
+        var keys = SettingCatalog.All.Select(e => e.Key).ToList();
+        Assert.Equal(keys.Count, keys.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(keys.Count, SettingCatalog.All.Select(e => e.Label).Distinct().Count());
+        Assert.DoesNotContain(keys, k => k.StartsWith("ai.", StringComparison.Ordinal)
+            || k.StartsWith("features.", StringComparison.Ordinal)
+            || k.StartsWith("drivers.", StringComparison.Ordinal)
+            || k.StartsWith("tableLayout.", StringComparison.Ordinal));
+        Assert.DoesNotContain("update.feedUrl", keys);
+        Assert.DoesNotContain("update.pinnedVersion", keys);
+        Assert.DoesNotContain("formatterProfileId", keys);
+        Assert.Null(SettingCatalog.Find("ai.driver"));
+        Assert.Same(SettingCatalog.All[0], SettingCatalog.Find(SettingCatalog.All[0].Key.ToUpperInvariant()));
+    }
+
+    [Fact]
+    public void Grades_follow_design_3_4()
+    {
+        var confirm = SettingCatalog.All.Where(e => e.Grade == SettingGrade.Confirm).Select(e => e.Key).Order().ToList();
+        string[] expected =
+        [
+            "execution.autoCommit", "execution.scriptErrorMode", "history.enabled", "history.saveBindValues", "grid.codeLookupOnProduction",
+            "rollback.recordPoint", "rollback.scriptOnProduction", "rollback.maxRowsPerStatement", "rollback.retentionDays",
+            "rollback.warnRowCountMismatch", "rollback.suggestBackupBeforeDataLossDdl",
+        ];
+        Assert.Equal(expected.Order().ToList(), confirm);
+        Assert.Equal(6, SettingCatalog.All.Count(e => e.Key.StartsWith("rollback.", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void Set_of_Get_keeps_settings_and_another_value_changes_only_that_key(string key)
+    {
+        var e = Entry(key);
+        var s = new AppSettings();
+        Assert.Equal(Flatten(s), Flatten(e.Set(s, e.Get(s))));
+
+        var other = OtherValue(e, e.Get(s));
+        var changed = e.Set(s, other);
+        var before = Flatten(s);
+        var after = Flatten(changed);
+        var diff = before.Keys.Union(after.Keys)
+            .Where(k => !before.TryGetValue(k, out var a) || !after.TryGetValue(k, out var b) || a != b)
+            .ToList();
+        Assert.Equal([e.Key], diff);
+        Assert.Equal(Show(e, other), Show(e, e.Get(changed)));
+    }
+
+    private static string Show(SettingEntry e, object? v) => SettingValueParser.Show(e, v);
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void Entry_is_described_in_both_languages(string key)
+    {
+        var e = Entry(key);
+        Assert.InRange(e.Words.Count, 2, 5);
+        Assert.All(e.Words, w => Assert.False(string.IsNullOrWhiteSpace(w)));
+        Assert.False(string.IsNullOrEmpty(e.LabelKey));
+        Assert.False(string.IsNullOrEmpty(e.TabKey));
+        Assert.StartsWith(e.Label, StringCatalog.Get("ko", e.LabelKey!));
+        Assert.Equal(e.Tab, StringCatalog.Get("ko", e.TabKey!));
+        Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("en", e.LabelKey!)));
+        Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("en", e.TabKey!)));
+        Assert.Equal("settings/options", e.Page);
+        Assert.Equal(e.Tab, e.Section);
+        if (e.Kind == SettingKind.Choice)
+        {
+            Assert.True(e.Choices!.Count >= 2);
+            Assert.All(e.Choices, c =>
+            {
+                Assert.NotEmpty(c.Words);
+                Assert.StartsWith(c.Label, StringCatalog.Get("ko", c.LabelKey!));
+                Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("en", c.LabelKey!)));
+            });
+        }
+
+        if (e.Kind is SettingKind.Integer or SettingKind.Number)
+        {
+            Assert.NotNull(e.Min);
+            Assert.NotNull(e.Max);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void Manual_table_has_a_row_for_the_label_with_range_and_default(string key)
+    {
+        var e = Entry(key);
+        var row = ManualRow(e);
+        Assert.True(row is not null, $"options.md 「{e.Tab}」 절의 표에 「{e.Label}」 줄이 없다.");
+        if (e.Kind is not (SettingKind.Integer or SettingKind.Number))
+        {
+            return;
+        }
+
+        var numbers = Regex.Matches(Regex.Replace(row!, @"(?<=\d),(?=\d{3})", string.Empty), @"\d+(?:\.\d+)?")
+            .Select(m => decimal.Parse(m.Value, CultureInfo.InvariantCulture))
+            .ToHashSet();
+        Assert.Contains(e.Min!.Value, numbers);
+        Assert.Contains(e.Max!.Value, numbers);
+        if (e.Get(new AppSettings()) is { } initial)
+        {
+            Assert.Contains(Convert.ToDecimal(initial, CultureInfo.InvariantCulture), numbers);
+        }
+    }
+
+    private static string? ManualRow(SettingEntry e)
+    {
+        var lines = File.ReadAllLines(Path.Combine(RepoRoot(), "site", "src", "content", "docs", "settings", "options.md"));
+        var start = Array.FindIndex(lines, l => l.Trim() == "### " + e.Tab);
+        Assert.True(start >= 0, $"options.md 에 「### {e.Tab}」 절이 없다.");
+        var rows = new List<string>();
+        for (var i = start + 1; i < lines.Length && !lines[i].StartsWith("##", StringComparison.Ordinal); i++)
+        {
+            if (lines[i].StartsWith('|') && !Regex.IsMatch(lines[i], @"^\|[\s\-|]+\|?$"))
+            {
+                rows.Add(lines[i]);
+            }
+        }
+
+        return rows.FirstOrDefault(r => r.Split('|').ElementAtOrDefault(1)?.Contains(e.Label, StringComparison.Ordinal) == true)
+            ?? rows.FirstOrDefault(r => r.Contains(e.Label, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Numeric_ranges_equal_the_settings_window()
+    {
+        var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Oranda.App", "Shell", "Settings", "SettingsWindow.axaml"));
+        var boxes = new Dictionary<string, (decimal Min, decimal Max)>();
+        foreach (Match m in Regex.Matches(xaml, @"<NumericUpDown\b([^>]*)>", RegexOptions.Singleline))
+        {
+            var a = m.Groups[1].Value;
+            var value = Regex.Match(a, @"\bValue=""\{Binding ([^}]+)\}""");
+            var min = Regex.Match(a, @"\bMinimum=""([^""]+)""");
+            var max = Regex.Match(a, @"\bMaximum=""([^""]+)""");
+            Assert.True(value.Success && min.Success && max.Success, "숫자 칸의 Value·Minimum·Maximum 을 읽을 수 없다: " + a);
+            boxes[value.Groups[1].Value] = (decimal.Parse(min.Groups[1].Value, CultureInfo.InvariantCulture), decimal.Parse(max.Groups[1].Value, CultureInfo.InvariantCulture));
+        }
+
+        var numeric = SettingCatalog.All.Where(e => e.Kind is SettingKind.Integer or SettingKind.Number).Select(e => e.Key).Order().ToList();
+        Assert.Equal(AxamlBinding.Keys.Order().ToList(), numeric);
+        Assert.Equal(AxamlBinding.Values.Order().ToList(), boxes.Keys.Order().ToList());
+        foreach (var (key, binding) in AxamlBinding)
+        {
+            var e = Entry(key);
+            Assert.Equal(boxes[binding], (e.Min!.Value, e.Max!.Value));
+        }
+    }
+
+    [Theory]
+    [InlineData("editor.fontSize", "14", 14.0)]
+    [InlineData("editor.fontSize", "13.5", 13.5)]
+    [InlineData("ui.uiScale", "150%", 150)]
+    [InlineData("grid.pageSize", "100,000", 100000)]
+    [InlineData("monitor.refreshSeconds", "10초", 10)]
+    [InlineData("execution.plsqlCompileWaitSeconds", "0", 0)]
+    public void Numbers_are_read_with_units_and_thousands_commas(string key, string text, object expected)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("editor.fontSize", "33", "8~32")]
+    [InlineData("editor.fontSize", "7", "8~32")]
+    [InlineData("ui.uiScale", "79", "80~250")]
+    [InlineData("grid.flashbackTrackDays", "0", "0.01~365")]
+    [InlineData("rollback.maxRowsPerStatement", "1000001", "1~1000000")]
+    public void Out_of_range_is_not_clamped_and_the_error_names_the_range(string key, string text, string range)
+    {
+        Assert.False(SettingValueParser.TryParse(Entry(key), text, out var value, out var error));
+        Assert.Null(value);
+        Assert.Contains(range, error);
+    }
+
+    [Theory]
+    [InlineData("editor.tabSize", "4.5")]
+    [InlineData("editor.tabSize", "많이")]
+    [InlineData("editor.tabSize", "")]
+    [InlineData("ui.uiScale", "자동")]
+    public void Unreadable_or_blank_numbers_are_errors_unless_blank_means_something(string key, string text)
+    {
+        Assert.False(SettingValueParser.TryParse(Entry(key), text, out _, out var error));
+        Assert.False(string.IsNullOrEmpty(error));
+    }
+
+    [Theory]
+    [InlineData("ui.panelFontSize", "자동")]
+    [InlineData("ui.panelFontSize", "")]
+    [InlineData("editor.fontFamily", "기본")]
+    [InlineData("editor.fontFamily", "")]
+    [InlineData("grid.fontFamily", "default")]
+    public void Blank_or_default_means_null_where_null_is_meaningful(string key, string text)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Null(value);
+    }
+
+    [Fact]
+    public void Font_names_are_accepted_without_checking_installation()
+    {
+        var e = Entry("editor.fontFamily");
+        Assert.True(SettingValueParser.TryParse(e, " Not Installed Mono ", out var value, out _));
+        Assert.Equal("Not Installed Mono", value);
+        Assert.Equal("Not Installed Mono", e.Set(new AppSettings(), value).Editor.FontFamily);
+    }
+
+    [Theory]
+    [InlineData("어둡게", Theme.Dark)]
+    [InlineData("dark", Theme.Dark)]
+    [InlineData("Dark", Theme.Dark)]
+    [InlineData("다크 모드", Theme.Dark)]
+    [InlineData("밝게", Theme.Light)]
+    [InlineData("OS 설정 따르기", Theme.System)]
+    public void Theme_words_become_the_theme(string text, Theme expected)
+    {
+        var e = Entry("ui.theme");
+        Assert.True(SettingValueParser.TryParse(e, text, out var value, out var error), error);
+        Assert.Equal(expected, e.Set(new AppSettings { Ui = new UiSettings { Theme = expected == Theme.Dark ? Theme.Light : Theme.Dark } }, value).Ui.Theme);
+    }
+
+    [Fact]
+    public void Unknown_choice_lists_the_choices()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("ui.theme"), "보라색", out _, out var error));
+        Assert.Contains("dark", error);
+        Assert.Contains("light", error);
+        Assert.False(SettingValueParser.TryParse(Entry("ui.language"), "fr", out _, out _));
+        Assert.True(SettingValueParser.TryParse(Entry("ui.language"), "영어", out var lang, out _));
+        Assert.Equal("en", lang);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("On", true)]
+    [InlineData("켬", true)]
+    [InlineData("켜", true)]
+    [InlineData("켜기", true)]
+    [InlineData("켜줘", true)]
+    [InlineData("false", false)]
+    [InlineData("OFF", false)]
+    [InlineData("끔", false)]
+    [InlineData("꺼", false)]
+    [InlineData("끄기", false)]
+    [InlineData("꺼 주세요", false)]
+    public void Toggle_words(string text, bool expected)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry("editor.lintEnabled"), text, out var value, out var error), error);
+        Assert.Equal(expected, value);
+    }
+
+    [Fact]
+    public void Unclear_toggle_is_an_error()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("editor.lintEnabled"), "글쎄", out var value, out var error));
+        Assert.Null(value);
+        Assert.False(string.IsNullOrEmpty(error));
+    }
+
+    [Fact]
+    public void Ui_scale_is_a_percentage_and_stored_as_a_factor()
+    {
+        var e = Entry("ui.uiScale");
+        Assert.Equal(100, e.Get(new AppSettings()));
+        var s = e.Set(new AppSettings(), 125);
+        Assert.Equal(1.25, s.Ui.UiScale, 6);
+        Assert.Equal(125, e.Get(s));
+    }
+
+    [Fact]
+    public void Show_formats_values_in_the_card_language()
+    {
+        Assert.Equal("켬", SettingValueParser.Show(Entry("editor.lintEnabled"), true));
+        Assert.Equal("끔", SettingValueParser.Show(Entry("editor.lintEnabled"), false));
+        Assert.Equal("On", SettingValueParser.Show(Entry("editor.lintEnabled"), true, "en"));
+        Assert.Equal("13", SettingValueParser.Show(Entry("editor.fontSize"), 13.0));
+        Assert.Equal("1.5", SettingValueParser.Show(Entry("grid.flashbackTrackDays"), 1.5));
+        Assert.Equal("100", SettingValueParser.Show(Entry("ui.uiScale"), 100));
+        Assert.Equal("어둡게", SettingValueParser.Show(Entry("ui.theme"), "dark"));
+        Assert.Equal("Dark", SettingValueParser.Show(Entry("ui.theme"), "dark", "en"));
+        Assert.Equal("자동", SettingValueParser.Show(Entry("ui.panelFontSize"), null));
+        Assert.Equal("기본", SettingValueParser.Show(Entry("editor.fontFamily"), null));
+        Assert.Equal("Auto", SettingValueParser.Show(Entry("ui.panelFontSize"), null, "en"));
+        Assert.Equal("D2Coding", SettingValueParser.Show(Entry("editor.fontFamily"), "D2Coding"));
+    }
+}

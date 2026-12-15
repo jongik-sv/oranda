@@ -1254,5 +1254,9 @@
   "AgentBar.notApplied": "넣지 않았습니다. 다시 받아들이거나 버리세요.",
   "AgentBar.notSaved": "저장하지 않았습니다.",
   "Cmd.oranda.ai.setup.open": "AI 연결 도우미…",
-  "Cmd.oranda.ai.settings.open": "AI 설정…"
+  "Cmd.oranda.ai.settings.open": "AI 설정…",
+  "Ai.setting.on": "켬",
+  "Ai.setting.off": "끔",
+  "Ai.setting.auto": "자동",
+  "Ai.setting.default": "기본"
 }
