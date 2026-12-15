@@ -49,8 +49,20 @@ public static class TeamShareCommands
         ArgumentNullException.ThrowIfNull(items);
         if (_window is { } open)
         {
-            open.Activate();
-            return open;
+            switch (Reuse(open.DataContext as TeamShareViewModel, items))
+            {
+                case TeamShareReuse.Replace:
+                    open.Close(); // 일 없는 창: 새 쿼리로 다시 연다(Closed 가 _window 를 비운다)
+                    _window = null;
+                    break;
+                case TeamShareReuse.Busy:
+                    (open.DataContext as TeamShareViewModel)?.ShowAlreadyOpen();
+                    open.Activate();
+                    return open;
+                default:
+                    open.Activate();
+                    return open;
+            }
         }
 
         if (services.GetService(typeof(TeamShareService)) is not TeamShareService service
@@ -90,4 +102,26 @@ public static class TeamShareCommands
         _ = vm.LoadAsync();
         return window;
     }
+
+    /// <summary>
+    /// 열린 창을 어떻게 할까: 같은 쿼리면 앞으로(<see cref="TeamShareReuse.Activate"/>), 다른 쿼리인데 창이 쉬고 미리 본 것도 없으면 닫고 새로(<see cref="TeamShareReuse.Replace"/>),
+    /// 일하는 중이거나 미리 본 것이 있으면 그대로 두고 안내(<see cref="TeamShareReuse.Busy"/>).
+    /// </summary>
+    internal static TeamShareReuse Reuse(TeamShareViewModel? open, IReadOnlyList<WikiQueryItem> items)
+    {
+        if (open is null || open.Items.Select(i => i.RelativePath).SequenceEqual(items.Select(i => i.RelativePath), StringComparer.Ordinal))
+        {
+            return TeamShareReuse.Activate;
+        }
+
+        return open.IsIdle && open.Plan is null && !open.Pushed ? TeamShareReuse.Replace : TeamShareReuse.Busy;
+    }
+}
+
+/// <summary>이미 열린 「팀에 올리기」 창을 다시 열려 할 때 할 일.</summary>
+internal enum TeamShareReuse
+{
+    Activate,
+    Replace,
+    Busy,
 }

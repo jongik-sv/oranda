@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Wiki;
 using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.App.Features.Localization;
@@ -47,6 +48,16 @@ public sealed class TeamShareViewModelTests
         /// <summary>준비를 붙잡는다(진행 중 상태를 보려고).</summary>
         public TaskCompletionSource? Hold { get; set; }
 
+        /// <summary>단계를 알리기 전에 붙잡는다(사용 확인을 기다리는 동안).</summary>
+        public TaskCompletionSource? HoldBeforeFetch { get; set; }
+
+        /// <summary>던질 예외(살피기·준비·push).</summary>
+        public Exception? InspectThrows { get; set; }
+
+        public Exception? PrepareThrows { get; set; }
+
+        public Exception? PushThrows { get; set; }
+
         public Queue<TeamShareResult> Pushes { get; } = new();
 
         /// <summary>push 를 붙잡는다(올리는 중에 창을 닫아 보려고).</summary>
@@ -59,6 +70,11 @@ public sealed class TeamShareViewModelTests
         public Task<TeamShareTarget?> InspectAsync(string teamFolder, CancellationToken ct)
         {
             Inspected.Add(teamFolder);
+            if (InspectThrows is { } ex)
+            {
+                return Task.FromException<TeamShareTarget?>(ex);
+            }
+
             return Task.FromResult(Targets.TryGetValue(teamFolder, out var t) ? t : null);
         }
 
@@ -67,6 +83,16 @@ public sealed class TeamShareViewModelTests
         public async Task<TeamSharePlan> PrepareAsync(TeamShareTarget target, SqlWikiArea area, IReadOnlyList<WikiQueryItem> items, string author, string branch, IProgress<TeamShareStage>? progress, CancellationToken ct)
         {
             Prepared.Add((target, branch, items.Count));
+            if (HoldBeforeFetch is { } before)
+            {
+                await before.Task.WaitAsync(ct).ConfigureAwait(true);
+            }
+
+            if (PrepareThrows is { } ex)
+            {
+                throw ex;
+            }
+
             progress?.Report(TeamShareStage.Fetching);
             progress?.Report(TeamShareStage.Converting);
             if (Hold is { } hold)
@@ -83,6 +109,12 @@ public sealed class TeamShareViewModelTests
             if (PushHold is { } hold)
             {
                 await hold.Task.ConfigureAwait(true);
+            }
+
+            if (PushThrows is { } ex)
+            {
+                PushThrows = null; // 한 번만: 다시 올리기는 된다
+                throw ex;
             }
 
             return Pushes.Count > 0 ? Pushes.Dequeue() : new TeamShareResult(true, "브랜치를 올렸습니다: " + plan.Branch, MrUrl);
@@ -573,6 +605,160 @@ public sealed class TeamShareViewModelTests
         Assert.True(Assert.Single(rig.Notes).Failure);
     }
 
+    // ---------- 뜻밖의 실패·겹친 실행 ----------
+
+    [Fact]
+    public async Task Unexpected_inspect_failure_shows_why_and_returns_to_idle()
+    {
+        var actions = new FakeActions { InspectThrows = new System.Text.Json.JsonException("bad https://kim:s3cret@gitlab.example.com/x") };
+
+        var rig = await MakeAsync(actions);
+
+        Assert.False(rig.Vm.IsBusy);
+        Assert.StartsWith("팀 위키를 살피지 못했습니다: ", rig.Vm.TargetError, StringComparison.Ordinal);
+        Assert.DoesNotContain("s3cret", rig.Vm.TargetError, StringComparison.Ordinal);
+        Assert.False(rig.Vm.PreviewCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Unexpected_prepare_failure_shows_why_and_preview_can_run_again()
+    {
+        var actions = new FakeActions { PrepareThrows = new System.Text.Json.JsonException("bad json") };
+        var rig = await MakeAsync(actions);
+
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        Assert.False(rig.Vm.IsBusy);
+        Assert.True(rig.Vm.NoticeIsError);
+        Assert.Equal("올릴 준비를 하지 못했습니다: bad json", rig.Vm.Notice);
+        Assert.False(rig.Vm.PushCommand.CanExecute(null));
+        Assert.True(rig.Vm.PreviewCommand.CanExecute(null));
+
+        actions.PrepareThrows = null;
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+        Assert.True(rig.Vm.PushCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Unexpected_push_failure_shows_why_and_push_can_be_retried()
+    {
+        var actions = new FakeActions { PushThrows = new System.Text.Json.JsonException("bad push") };
+        var rig = await MakeAsync(actions);
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        await rig.Vm.PushCommand.ExecuteAsync(null);
+
+        Assert.False(rig.Vm.IsBusy);
+        Assert.Equal("팀 위키에 올리지 못했습니다: bad push", rig.Vm.Notice);
+        Assert.Equal(0, rig.Closes());
+        Assert.True(rig.Vm.PushCommand.CanExecute(null));
+
+        await rig.Vm.PushCommand.ExecuteAsync(null);
+        Assert.Equal(1, rig.Closes());
+        Assert.Equal([MrUrl], rig.Opened);
+    }
+
+    [Fact]
+    public async Task Preview_says_preparing_until_the_fetch_starts()
+    {
+        var actions = new FakeActions { HoldBeforeFetch = new TaskCompletionSource(), Hold = new TaskCompletionSource() };
+        var rig = await MakeAsync(actions);
+
+        var running = rig.Vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Equal("올릴 준비 중…", rig.Vm.Status); // 사용 확인을 기다리는 동안은 받는 중이 아니다
+
+        actions.HoldBeforeFetch.SetResult();
+        await Task.Yield();
+        Assert.Equal("변환 중…", rig.Vm.Status);
+        actions.Hold.SetResult();
+        await running;
+    }
+
+    [Fact]
+    public async Task Overlapping_previews_prepare_once()
+    {
+        var actions = new FakeActions { Hold = new TaskCompletionSource() };
+        var rig = await MakeAsync(actions);
+
+        var first = rig.Vm.PreviewCommand.ExecuteAsync(null);
+        var second = rig.Vm.PreviewCommand.ExecuteAsync(null);
+        actions.Hold.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Single(actions.Prepared);
+        Assert.NotNull(rig.Vm.Plan);
+    }
+
+    [Fact]
+    public async Task Overlapping_pushes_push_once()
+    {
+        var actions = new FakeActions { PushHold = new TaskCompletionSource() };
+        var rig = await MakeAsync(actions);
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        var first = rig.Vm.PushCommand.ExecuteAsync(null);
+        var second = rig.Vm.PushCommand.ExecuteAsync(null);
+        actions.PushHold.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Single(actions.Pushed);
+        Assert.Equal([MrUrl], rig.Opened);
+        Assert.Equal(1, rig.Closes());
+    }
+
+    [Fact]
+    public async Task Url_that_could_not_be_opened_stays_in_the_window_to_copy()
+    {
+        var rig = await MakeAsync(open: _ => false);
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        await rig.Vm.PushCommand.ExecuteAsync(null);
+
+        Assert.Equal([MrUrl], rig.Opened);
+        Assert.Contains(MrUrl, rig.Vm.Notice, StringComparison.Ordinal);
+        Assert.Contains(MrUrl, Assert.Single(rig.Notes).Text, StringComparison.Ordinal);
+        Assert.Equal(0, rig.Closes()); // 주소를 복사할 수 있게 창을 남긴다
+        Assert.Equal(1, rig.Refreshes());
+        Assert.False(rig.Vm.PushCommand.CanExecute(null));
+        Assert.False(rig.Vm.PreviewCommand.CanExecute(null));
+        rig.Vm.OnClosed();
+        await rig.Vm.CancelTask;
+        Assert.Empty(rig.Actions.Cancelled);
+    }
+
+    // ---------- 이미 열린 창 ----------
+
+    [Fact]
+    public async Task Reopening_with_other_queries_replaces_an_idle_window_and_keeps_a_working_one()
+    {
+        var rig = await MakeAsync();
+        var same = rig.Vm.Items.ToList();
+        IReadOnlyList<WikiQueryItem> other = [Item("c.md", "다른 질문")];
+
+        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, same));
+        Assert.Equal(TeamShareReuse.Replace, TeamShareCommands.Reuse(rig.Vm, other));
+
+        await rig.Vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, other));
+        Assert.Equal(TeamShareReuse.Activate, TeamShareCommands.Reuse(rig.Vm, same));
+
+        rig.Vm.ShowAlreadyOpen();
+        Assert.Equal("팀에 올리기 창이 이미 열려 있습니다. 끝내거나 닫은 뒤 다시 고르세요", rig.Vm.Notice);
+        Assert.False(rig.Vm.NoticeIsError);
+    }
+
+    [Fact]
+    public async Task Reopening_while_previewing_keeps_the_window()
+    {
+        var actions = new FakeActions { Hold = new TaskCompletionSource() };
+        var rig = await MakeAsync(actions);
+        var running = rig.Vm.PreviewCommand.ExecuteAsync(null);
+
+        Assert.Equal(TeamShareReuse.Busy, TeamShareCommands.Reuse(rig.Vm, [Item("c.md", "다른 질문")]));
+        actions.Hold.SetResult();
+        await running;
+    }
+
     // ---------- 닫기 ----------
 
     [Fact]
@@ -643,6 +829,24 @@ public sealed class TeamShareViewModelTests
 
         Assert.True(korean.Count > 20);
         Assert.Empty(korean.Where(s => !LiteralTranslator.Table.ContainsKey(s)));
+        Assert.Empty(TeamShareLabels.Keys.Where(s => !LiteralTranslator.Table.ContainsKey(s)));
+    }
+
+    [Fact]
+    public void Short_labels_use_window_specific_keys_and_leave_shared_ones_alone()
+    {
+        Assert.Equal("원격", TeamShareLabels.Remote);
+        Assert.Equal("경고", TeamShareLabels.BadgeWarn);
+        foreach (var generic in new[] { "원격", "팀 위키", "새 브랜치", "하는 일", "업무 설정", "경고", "등록 명령", "그대로 복사", "변환 중…", "올리는 중…" })
+        {
+            Assert.False(LiteralTranslator.Table.ContainsKey(generic), generic); // 다른 화면의 같은 글을 바꾸지 않는다
+        }
+
+        LiteralTranslator.Install(new ShellText(language: "en"));
+        Assert.Equal("Remote", TeamShareLabels.Remote);
+        Assert.Equal("Warning", TeamShareLabels.BadgeWarn);
+        Assert.Equal("Error", TeamShareLabels.BadgeError);
+        Assert.Equal("Pass", TeamShareLabels.BadgeOk);
     }
 
     [Fact]
@@ -684,6 +888,8 @@ public sealed class TeamShareViewModelTests
         Assert.Equal("Preview Changed Files", window.FindControl<Button>("PreviewButton")!.Content);
         Assert.Equal("Push and Open Merge Request", window.FindControl<Button>("PushButton")!.Content);
         Assert.Equal("Cancel", window.FindControl<Button>("CancelButton")!.Content);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Remote");
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "New branch");
         Assert.False(window.FindControl<Button>("PushButton")!.IsEffectivelyEnabled);
         Assert.Equal("Copy as is", rig.Vm.SelectedMethod!.Label);
         Assert.Equal("2 queries to share", rig.Vm.QueriesHeader);

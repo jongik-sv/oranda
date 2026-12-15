@@ -3,6 +3,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Oranda.App.Features.DataTransfer;
+using Oranda.App.Features.Localization;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
 
@@ -15,21 +16,17 @@ public static class TeamShareWindowText
     public const string NotRepository = "팀 위키 폴더가 git 저장소가 아니거나 origin 원격이 없습니다: {0}";
     public const string InspectFailed = "팀 위키를 살피지 못했습니다: {0}";
     public const string MainWikiName = "업무 설정의 팀 위키";
-    public const string TagMain = "업무 설정";
     public const string TagActive = "지금 접속의 주 위키";
     public const string Inspecting = "팀 위키 살피는 중…";
+    public const string Preparing = "올릴 준비 중…";
     public const string Fetching = "팀 위키 받는 중…";
-    public const string Converting = "변환 중…";
-    public const string Pushing = "올리는 중…";
     public const string Remote = "{0} · 기본 브랜치 {1}";
     public const string KindGraphify = "graphify 위키";
     public const string KindKarpathy = "karpathy 위키";
     public const string KindFromFile = "oranda-wiki.json 에 적힌 종류";
     public const string KindDetectedGraphify = "자동 판별 (graphify-out/ 있음)";
     public const string KindDetectedKarpathy = "자동 판별 (graphify-out/ 없음)";
-    public const string MethodRegister = "등록 명령";
     public const string MethodAi = "AI 로 맞추기";
-    public const string MethodCopy = "그대로 복사";
     public const string MethodRegisterNote = "{0}으로 팀 형식에 맞춤";
     public const string MethodAiNote = "AI 가 팀 쿼리 문서 형식에 맞춤";
     public const string MethodCopyNote = "파일을 그대로 넣음";
@@ -38,10 +35,68 @@ public static class TeamShareWindowText
     public const string StepCommit = "쿼리 {0}개 넣고 커밋 → 브랜치 푸시 (강제 푸시 안 함)";
     public const string StepMergeGraphify = "바뀐 파일 미리 보기 → 확인하면 푸시 → GitLab 머지 요청 화면 열기 (본문에 「머지 뒤 graphify 재빌드」 자동 기재) → 「올림」";
     public const string StepMergeKarpathy = "바뀐 파일 미리 보기 → 확인하면 푸시 → GitLab 머지 요청 화면 열기 (본문에 「머지 뒤 위키 넣기(ingest)」 자동 기재) → 「올림」";
-    public const string BadgeOk = "통과";
-    public const string BadgeWarn = "경고";
-    public const string BadgeError = "오류";
     public const string NoUrl = "브랜치를 올렸습니다: {0}. 팀 위키 저장소에서 머지 요청을 만드세요";
+    public const string UrlNotOpened = "브랜치를 올렸으나 머지 요청 화면을 열지 못했습니다. 아래 주소를 복사해 브라우저에서 여세요:\n{0}";
+    public const string AlreadyOpen = "팀에 올리기 창이 이미 열려 있습니다. 끝내거나 닫은 뒤 다시 고르세요";
+}
+
+/// <summary>
+/// 짧은 화면 글. 보이는 한국어는 시안 그대로 두고, 영어 표(literals-en.json)의 열쇠는 이 창에만 쓰는 구체적인 한국어로 둔다:
+/// 「원격」·「경고」 같은 짧은 열쇠를 표에 넣으면 다른 화면의 같은 글까지 바뀐다(예: 「지우기」 = Clear).
+/// 창의 axaml 은 <c>{x:Static}</c> 으로 묶는다(창을 만들 때의 언어).
+/// </summary>
+public static class TeamShareLabels
+{
+    /// <summary>영어 표 열쇠(시험이 모두 표에 있는지 본다).</summary>
+    internal static readonly string[] Keys =
+    [
+        TeamWikiKey, RemoteKey, KindKey, BranchKey, StepsKey, TagMainKey, ConvertingKey, PushingKey,
+        MethodRegisterKey, MethodCopyKey, BadgeOkKey, BadgeWarnKey, BadgeErrorKey,
+    ];
+
+    private const string TeamWikiKey = "팀에 올리기 · 팀 위키";
+    private const string RemoteKey = "팀에 올리기 · 원격";
+    private const string KindKey = "팀에 올리기 · 종류 · 맞춤";
+    private const string BranchKey = "팀에 올리기 · 새 브랜치";
+    private const string StepsKey = "팀에 올리기 · 하는 일";
+    private const string TagMainKey = "팀에 올리기 · 업무 설정";
+    private const string ConvertingKey = "팀에 올리기 · 변환 중…";
+    private const string PushingKey = "팀에 올리기 · 올리는 중…";
+    private const string MethodRegisterKey = "팀에 올리기 · 등록 명령";
+    private const string MethodCopyKey = "팀에 올리기 · 그대로 복사";
+    private const string BadgeOkKey = "팀 위키 검사 · 통과";
+    private const string BadgeWarnKey = "팀 위키 검사 · 경고";
+    private const string BadgeErrorKey = "팀 위키 검사 · 오류";
+
+    public static string TeamWiki => Pick("팀 위키", TeamWikiKey);
+
+    public static string Remote => Pick("원격", RemoteKey);
+
+    public static string Kind => Pick("종류 · 맞춤", KindKey);
+
+    public static string Branch => Pick("새 브랜치", BranchKey);
+
+    public static string Steps => Pick("하는 일", StepsKey);
+
+    public static string TagMain => Pick("업무 설정", TagMainKey);
+
+    public static string Converting => Pick("변환 중…", ConvertingKey);
+
+    public static string Pushing => Pick("올리는 중…", PushingKey);
+
+    public static string MethodRegister => Pick("등록 명령", MethodRegisterKey);
+
+    public static string MethodCopy => Pick("그대로 복사", MethodCopyKey);
+
+    public static string BadgeOk => Pick("통과", BadgeOkKey);
+
+    public static string BadgeWarn => Pick("경고", BadgeWarnKey);
+
+    public static string BadgeError => Pick("오류", BadgeErrorKey);
+
+    /// <summary>영어 화면이면 <paramref name="key"/> 의 영어, 아니면 <paramref name="korean"/>.</summary>
+    private static string Pick(string korean, string key) =>
+        LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(key, out var english) ? english : korean;
 }
 
 /// <summary>「팀 위키」 고르기 한 줄.</summary>
@@ -143,6 +198,12 @@ public sealed partial class TeamShareViewModel : ObservableObject
 
     /// <summary>마지막으로 시작한 준비 지우기(시험에서 기다린다).</summary>
     internal Task CancelTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>올릴 쿼리(고른 차례).</summary>
+    public IReadOnlyList<WikiQueryItem> Items => _items;
+
+    /// <summary>다른 쿼리로 다시 열려 했으나 이 창이 일하는 중이다: 끝내거나 닫으라고 알린다.</summary>
+    public void ShowAlreadyOpen() => ShowNotice(WikiText.L(TeamShareWindowText.AlreadyOpen), error: false);
 
     // ---------- 팀 위키 ----------
 
@@ -346,7 +407,7 @@ public sealed partial class TeamShareViewModel : ObservableObject
             var tags = new List<string>();
             if (isMain)
             {
-                tags.Add(WikiText.L(TeamShareWindowText.TagMain));
+                tags.Add(TeamShareLabels.TagMain);
             }
 
             if (isActive)
@@ -402,7 +463,9 @@ public sealed partial class TeamShareViewModel : ObservableObject
         {
             return;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+#pragma warning disable CA1031 // 서비스·git 의 어떤 실패도 창(과 앱)을 멈추지 않고 까닭을 보인다. 처리기 없는 UI 예외는 앱을 끈다.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
         {
             if (ReferenceEquals(choice, SelectedWiki))
             {
@@ -443,7 +506,7 @@ public sealed partial class TeamShareViewModel : ObservableObject
             {
                 if (target.Config.RegisterCommand is { Count: > 0 } command)
                 {
-                    Methods.Add(new TeamMethodChoice(TeamShareMethod.RegisterCommand, WikiText.L(TeamShareWindowText.MethodRegister),
+                    Methods.Add(new TeamMethodChoice(TeamShareMethod.RegisterCommand, TeamShareLabels.MethodRegister,
                         WikiText.F(TeamShareWindowText.MethodRegisterNote, CommandName(command))));
                 }
 
@@ -457,7 +520,7 @@ public sealed partial class TeamShareViewModel : ObservableObject
                     AiNote = aiBlocked;
                 }
 
-                Methods.Add(new TeamMethodChoice(TeamShareMethod.PlainCopy, WikiText.L(TeamShareWindowText.MethodCopy), WikiText.L(TeamShareWindowText.MethodCopyNote)));
+                Methods.Add(new TeamMethodChoice(TeamShareMethod.PlainCopy, TeamShareLabels.MethodCopy, WikiText.L(TeamShareWindowText.MethodCopyNote)));
             }
 
             SelectedMethod = Methods.FirstOrDefault(m => m.Method == target?.Method) ?? Methods.LastOrDefault();
@@ -485,25 +548,25 @@ public sealed partial class TeamShareViewModel : ObservableObject
     }
 
     private bool CanPreview() =>
-        !IsBusy && _target is not null && SelectedMethod is not null && _items.Count > 0 && !HasBranchError && !_closed;
+        !IsBusy && !Pushed && _target is not null && SelectedMethod is not null && _items.Count > 0 && !HasBranchError && !_closed;
 
     /// <summary>「바뀐 파일 미리 보기」: 전용 worktree 에 바꾸고 검사·diff 를 본다. UI 문맥에서 서비스를 바로 부른다(AI 맞춤 사용 확인 창).</summary>
     [RelayCommand(CanExecute = nameof(CanPreview))]
     private async Task PreviewAsync()
     {
-        if (_target is not { } target || SelectedMethod is not { } method)
+        if (IsBusy || _closed || Pushed || _target is not { } target || SelectedMethod is not { } method)
         {
-            return;
+            return; // 이미 도는 중(같은 명령을 겹쳐 불렀다)
         }
 
         Invalidate();
         Notice = string.Empty;
         IsBusy = true;
-        Status = WikiText.L(TeamShareWindowText.Fetching);
+        Status = WikiText.L(TeamShareWindowText.Preparing); // AI 맞춤이면 사용 확인 창이 먼저 뜬다: 받기는 Fetching 알림 뒤에
 
         // 앞선 미리 보기의 worktree·브랜치를 다 지운 뒤 준비한다(같은 이름을 두고 다투지 않게). 지우기는 던지지 않는다.
         await CancelTask.ConfigureAwait(true);
-        var progress = new StageProgress(stage => Status = WikiText.L(stage == TeamShareStage.Converting ? TeamShareWindowText.Converting : TeamShareWindowText.Fetching));
+        var progress = new StageProgress(stage => Status = stage == TeamShareStage.Converting ? TeamShareLabels.Converting : WikiText.L(TeamShareWindowText.Fetching));
         TeamSharePlan plan;
         try
         {
@@ -513,7 +576,9 @@ public sealed partial class TeamShareViewModel : ObservableObject
         {
             return; // 창을 닫았다: 서비스가 worktree 를 지웠다
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+#pragma warning disable CA1031 // 서비스는 뜻밖의 실패를 다시 던진다(worktree 는 지운 뒤): 창이 까닭을 보이고 다시 미리 볼 수 있게 한다.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
         {
             ShowNotice(WikiText.F(TeamText.PrepareFailed, TeamShareNames.ScrubText(ex.Message)), error: true);
             return;
@@ -549,7 +614,7 @@ public sealed partial class TeamShareViewModel : ObservableObject
         Checks.Clear();
         foreach (var check in plan.Checks)
         {
-            Checks.Add(new TeamCheckRow(check.Level, WikiText.L(Badge(check.Level)), check.Message, QuestionOf(check.Source)));
+            Checks.Add(new TeamCheckRow(check.Level, Badge(check.Level), check.Message, QuestionOf(check.Source)));
         }
 
         OnPropertyChanged(nameof(HasChecks));
@@ -565,9 +630,9 @@ public sealed partial class TeamShareViewModel : ObservableObject
 
     private static string Badge(string level) => level switch
     {
-        "ok" => TeamShareWindowText.BadgeOk,
-        "warn" => TeamShareWindowText.BadgeWarn,
-        _ => TeamShareWindowText.BadgeError,
+        "ok" => TeamShareLabels.BadgeOk,
+        "warn" => TeamShareLabels.BadgeWarn,
+        _ => TeamShareLabels.BadgeError,
     };
 
     private string? QuestionOf(string? source) =>
@@ -581,22 +646,24 @@ public sealed partial class TeamShareViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanPush))]
     private async Task PushAsync()
     {
-        if (Plan is not { CanPush: true } plan)
+        if (_pushing || IsBusy || Pushed || Plan is not { CanPush: true } plan)
         {
-            return;
+            return; // 이미 올리는 중(같은 명령을 겹쳐 불렀다)
         }
 
         Notice = string.Empty;
         _pushing = true;
         IsBusy = true;
-        Status = WikiText.L(TeamShareWindowText.Pushing);
+        Status = TeamShareLabels.Pushing;
         TeamShareResult result;
         try
         {
             // 원격에 올리는 중에는 창을 닫아도 멈추지 않는다(반쯤 올린 채 남기지 않는다).
             result = await _actions.PushAsync(plan, _area, _author, CancellationToken.None).ConfigureAwait(true);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+#pragma warning disable CA1031 // 어떤 실패도 창을 남겨 다시 올릴 수 있게 한다(토큰을 쓰지 않으므로 취소 예외도 뜻밖의 실패다).
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
             result = new TeamShareResult(false, WikiText.F(TeamText.PushFailed, TeamShareNames.ScrubText(ex.Message)), null);
         }
@@ -624,8 +691,11 @@ public sealed partial class TeamShareViewModel : ObservableObject
         Plan = null; // 서비스가 worktree 를 지웠다: 닫을 때 다시 지우지 않는다
         var lines = result.Message.Split('\n', 2);
         var extra = lines.Length > 1 ? lines[1].Trim() : string.Empty;
-        var opened = result.MergeRequestUrl is { } url && OpenUrl(url);
-        var text = opened ? lines[0] : WikiText.F(TeamShareWindowText.NoUrl, plan.Branch);
+        var url = result.MergeRequestUrl;
+        var opened = url is not null && OpenUrl(url);
+        var text = opened ? lines[0]
+            : url is not null ? WikiText.F(TeamShareWindowText.UrlNotOpened, url) // 열지 못한 주소는 복사할 수 있게 창에 남긴다
+            : WikiText.F(TeamShareWindowText.NoUrl, plan.Branch);
         if (extra.Length > 0)
         {
             text += "\n" + extra;
@@ -638,7 +708,7 @@ public sealed partial class TeamShareViewModel : ObservableObject
             AfterPushTask = AfterPushQuietlyAsync(after);
         }
 
-        if (!_closed)
+        if (!_closed && (opened || url is null))
         {
             Close?.Invoke();
         }

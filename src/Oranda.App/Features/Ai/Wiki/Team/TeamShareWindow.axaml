@@ -21,6 +21,9 @@
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
     </Style>
+    <Style Selector="SelectableTextBlock.danger">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
+    </Style>
     <Style Selector="TextBlock.danger">
       <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
@@ -56,7 +59,7 @@
       <StackPanel Spacing="14" Margin="0,0,8,0">
         <!-- 팀 위키 · 원격 · 종류와 맞춤 · 새 브랜치 -->
         <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="10">
-          <TextBlock Grid.Row="0" Classes="label" Text="팀 위키" />
+          <TextBlock Grid.Row="0" Classes="label" Text="{x:Static vm:TeamShareLabels.TeamWiki}" />
           <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
             <ComboBox x:Name="WikiPicker" HorizontalAlignment="Stretch" ItemsSource="{Binding Wikis}" SelectedItem="{Binding SelectedWiki, Mode=TwoWay}"
                       IsEnabled="{Binding IsIdle}" IsVisible="{Binding HasWikis}">
@@ -70,11 +73,11 @@
             <TextBlock x:Name="TargetErrorText" Classes="danger" Text="{Binding TargetError}" IsVisible="{Binding HasTargetError}" />
           </StackPanel>
 
-          <TextBlock Grid.Row="1" Classes="label" Text="원격" IsVisible="{Binding HasTarget}" />
+          <TextBlock Grid.Row="1" Classes="label" Text="{x:Static vm:TeamShareLabels.Remote}" IsVisible="{Binding HasTarget}" />
           <TextBlock x:Name="RemoteText" Grid.Row="1" Grid.Column="1" Text="{Binding RemoteText}" IsVisible="{Binding HasTarget}" VerticalAlignment="Center"
                      TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
 
-          <TextBlock Grid.Row="2" Classes="label" Text="종류 · 맞춤" IsVisible="{Binding HasTarget}" />
+          <TextBlock Grid.Row="2" Classes="label" Text="{x:Static vm:TeamShareLabels.Kind}" IsVisible="{Binding HasTarget}" />
           <StackPanel Grid.Row="2" Grid.Column="1" Spacing="6" IsVisible="{Binding HasTarget}">
             <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
               <Border Classes="chip">
@@ -95,7 +98,7 @@
             <TextBlock x:Name="AiNoteText" Text="{Binding AiNote}" Classes="note" IsVisible="{Binding HasAiNote}" />
           </StackPanel>
 
-          <TextBlock Grid.Row="3" Classes="label" Text="새 브랜치" />
+          <TextBlock Grid.Row="3" Classes="label" Text="{x:Static vm:TeamShareLabels.Branch}" />
           <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
             <TextBox x:Name="BranchBox" Text="{Binding Branch, Mode=TwoWay}" IsEnabled="{Binding IsIdle}"
                      FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
@@ -172,7 +175,7 @@
 
         <!-- 하는 일 -->
         <StackPanel Spacing="4">
-          <TextBlock Classes="section" Text="하는 일" />
+          <TextBlock Classes="section" Text="{x:Static vm:TeamShareLabels.Steps}" />
           <Grid ColumnDefinitions="20,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="3">
             <TextBlock Grid.Row="0" Text="1." Classes="note" />
             <TextBlock x:Name="StepFetchText" Grid.Row="0" Grid.Column="1" Classes="note"
@@ -188,8 +191,9 @@
 
     <!-- 상태 · 단추 -->
     <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8" Margin="0,12,0,0">
-      <TextBlock x:Name="NoticeText" Grid.ColumnSpan="3" Text="{Binding Notice}" TextWrapping="Wrap" IsVisible="{Binding HasNotice}"
-                 Classes.danger="{Binding NoticeIsError}" />
+      <!-- 고를 수 있는 글: 열지 못한 머지 요청 주소를 복사할 수 있게 -->
+      <SelectableTextBlock x:Name="NoticeText" Grid.ColumnSpan="3" Text="{Binding Notice}" TextWrapping="Wrap" IsVisible="{Binding HasNotice}"
+                           Classes.danger="{Binding NoticeIsError}" />
       <Button x:Name="PreviewButton" Grid.Row="1" Content="바뀐 파일 미리 보기" Command="{Binding PreviewCommand}" />
       <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0">
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="80" Height="3" VerticalAlignment="Center" />
