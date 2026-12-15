@@ -1972,13 +1972,22 @@ public class AiWikiChatTests
     public async Task Default_area_wiki_alone_runs_with_consent_gate()
     {
         var h = new Harness();
-        h.Settings = h.Settings with { Wiki = WithAreas(new AiWikiSettings { Entries = [OrderAreaEntry], TimeoutSeconds = 90 }) }; // 주 위키 없음
+        var areas = WithAreas(new AiWikiSettings { Entries = [OrderAreaEntry], TimeoutSeconds = 90 }); // 주 위키 없음
+        h.Settings = h.Settings with { Wiki = areas };
+
+        await h.SendAsync("위키 끔");
+
+        Assert.Empty(h.Runner.Requests); // 칩이 「없음」이면 업무가 있어도 일반 대화
+        Assert.Single(h.Driver.Requests);
+        Assert.Empty(h.Consent.Asked);
+
+        h.Settings = h.Settings with { Wiki = areas.WithActive(ConnectionA, OrderAreaEntry.Id) }; // 「내 SQL 위키만」
         h.Consent.Answer = false;
 
         await h.SendAsync("지난달 주문 건수");
 
         Assert.Empty(h.Runner.Requests);
-        Assert.Empty(h.Driver.Requests); // 위키 쪽에서 거절했다: 일반 대화로 새지 않는다
+        Assert.Single(h.Driver.Requests); // 위키 쪽에서 거절했다: 일반 대화로 새지 않는다
         Assert.Equal([OrderAreaEntry], h.Consent.Asked);
         Assert.Contains(AiTuningFlow.WikiConsentRefusedText, h.Texts);
 

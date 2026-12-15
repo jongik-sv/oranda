@@ -59,16 +59,12 @@ public class WikiScopePlannerTests
     }
 
     [Fact]
-    public void Without_main_wiki_runs_in_default_area_and_does_not_add_itself()
+    public void Wiki_off_returns_null_even_with_areas()
     {
-        var wiki = Settings(active: null).WithAreaOn(Connection, Stock.Id, on: true);
+        var wiki = Settings(active: null).WithAreaOn(Connection, Stock.Id, on: true).WithReferenceOn(Connection, RefA.Id, on: true); // 칩에서 「없음」
 
-        var plan = WikiScopePlanner.Plan(wiki, Connection, All);
-
-        Assert.NotNull(plan);
-        Assert.Equal(OrderEntry, plan.Run);
-        Assert.Equal([Stock.SqlFolder], plan.ReadDirectories); // 실행 폴더(주문 SQL)는 더하지 않는다
-        Assert.Equal([new WikiPromptWiki("주문", Order.SqlFolder, IsDefault: true), new WikiPromptWiki("재고", Stock.SqlFolder)], plan.Personal);
+        Assert.Null(WikiScopePlanner.Plan(wiki, Connection, All)); // 기본 업무 SQL 위키로 대신 돌지 않는다: 일반 대화
+        Assert.Null(WikiScopePlanner.Plan(wiki, connectionId: null, All));
     }
 
     [Fact]
@@ -82,9 +78,7 @@ public class WikiScopePlannerTests
         Assert.Equal([Order.SqlFolder, Ship.SqlFolder], plan.ReadDirectories);
         Assert.Equal(["주문", "출하"], plan.Personal.Select(p => p.Name));
 
-        // 기본 업무 폴더가 없으면 주 위키 없이는 돌지 않는다(질문 범위에서 빠진다). 기본 업무 자체는 알려 준다(점검이 따로 본다).
-        var alone = WikiScopePlanner.Plan(Settings(active: null), Connection, Existing(Stock.SqlFolder));
-        Assert.Null(alone);
+        // 기본 업무 폴더가 없어도 기본 업무 자체는 알려 준다(점검이 따로 본다).
         Assert.Equal(Order, WikiScopePlanner.Plan(Settings(Team), Connection, Existing())?.DefaultArea);
     }
 
@@ -103,29 +97,39 @@ public class WikiScopePlannerTests
     }
 
     [Fact]
-    public void Area_entry_selected_as_active_is_not_a_main_wiki()
+    public void Area_entry_active_runs_personal_only()
     {
-        var wiki = Settings(StockEntry); // 재고 SQL 위키를 칩에서 골랐다: 주 위키가 아니다
+        // 「내 SQL 위키만」: 기본 업무(주문) SQL 위키를 골랐다. 주 위키가 아니고 그 폴더에서 돈다.
+        var wiki = Settings(OrderEntry).WithAreaOn(Connection, Stock.Id, on: true);
 
-        Assert.True(WikiScopePlanner.IsAreaEntry(wiki, StockEntry));
         Assert.True(WikiScopePlanner.IsAreaEntry(wiki, OrderEntry));
+        Assert.True(WikiScopePlanner.IsAreaEntry(wiki, StockEntry));
         Assert.False(WikiScopePlanner.IsAreaEntry(wiki, Team));
 
         var plan = WikiScopePlanner.Plan(wiki, Connection, All);
 
         Assert.NotNull(plan);
-        Assert.Equal(OrderEntry, plan.Run); // 기본 업무 SQL 위키에서 돈다
-        Assert.Empty(plan.ReadDirectories);
+        Assert.Equal(OrderEntry, plan.Run);
+        Assert.Equal([Stock.SqlFolder], plan.ReadDirectories); // 실행 폴더(주문 SQL)는 더하지 않는다
+        Assert.Equal([new WikiPromptWiki("주문", Order.SqlFolder, IsDefault: true), new WikiPromptWiki("재고", Stock.SqlFolder)], plan.Personal);
+        Assert.Equal(Order, plan.DefaultArea);
+
+        // 다른 업무(재고)의 SQL 위키를 골랐으면 그 업무가 기본이다(접속의 업무 = 주문은 켠 업무로 읽기만 더한다).
+        var other = WikiScopePlanner.Plan(Settings(StockEntry), Connection, All);
+
+        Assert.NotNull(other);
+        Assert.Equal(StockEntry, other.Run);
+        Assert.Equal([Order.SqlFolder], other.ReadDirectories);
+        Assert.Equal([new WikiPromptWiki("재고", Stock.SqlFolder, IsDefault: true), new WikiPromptWiki("주문", Order.SqlFolder)], other.Personal);
+        Assert.Equal(Stock, other.DefaultArea);
     }
 
     [Fact]
-    public void No_main_and_no_area_entry_returns_null()
+    public void Area_entry_active_with_missing_folder_returns_null()
     {
-        var noArea = new AiWikiSettings { Entries = [Team], Areas = [Order] }; // 기본 업무가 없다
-        Assert.Null(WikiScopePlanner.Plan(noArea, Connection, All));
+        var wiki = Settings(OrderEntry).WithAreaOn(Connection, Stock.Id, on: true);
 
-        var noEntry = new AiWikiSettings { Entries = [Team], Areas = [Order] }.WithAreaFor(Connection, Order.Id); // 기본 업무 SQL 위키 항목이 없다
-        Assert.Null(WikiScopePlanner.Plan(noEntry, Connection, All));
+        Assert.Null(WikiScopePlanner.Plan(wiki, Connection, Existing(Stock.SqlFolder, Team.Folder))); // 고른 업무 SQL 폴더가 없다: 다른 업무로 대신 돌지 않는다
     }
 
     [Fact]

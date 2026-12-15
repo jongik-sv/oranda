@@ -163,7 +163,7 @@ public sealed partial class AiTuningFlow
     }
 
     /// <summary>
-    /// 이 접속(<paramref name="connectionId"/>, null = 접속 없음)에서 위키로 보낼지: 실행할 위키(<see cref="WikiScopePlanner"/>: 주 위키, 없으면 기본 업무 SQL 위키)가 있고
+    /// 이 접속(<paramref name="connectionId"/>, null = 접속 없음)에서 위키로 보낼지: 칩에서 고른 위키(<see cref="WikiScopePlanner"/>: 주 위키 또는 「내 SQL 위키만」 의 업무 SQL 위키)가 있고
     /// 보낼 곳(일반 대화 등급)이 Claude Code 일 때 그 실행 범위(설계 2026-12-15-wiki-query-register §4).
     /// 위키가 있어도 Claude Code 가 아니면 대화당 한 번 안내하고 null(일반 대화로 간다). 설정을 모르면 null.
     /// </summary>
