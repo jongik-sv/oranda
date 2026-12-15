@@ -1,0 +1,681 @@
+using Avalonia.Controls;
+using Oranda.App.Features.Ai.Chat;
+using Oranda.App.Features.Ai.Wiki;
+using Oranda.App.Features.Ai.Wiki.Library;
+using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Features.Localization;
+using Oranda.App.Shell;
+using Oranda.App.Shell.Settings;
+using Oranda.App.Tests.Shell.Headless;
+using Oranda.App.Tests.TestSupport;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Core.Settings;
+using Oranda.Testing;
+
+namespace Oranda.App.Tests.Features.Ai.Wiki.Library;
+
+/// <summary>「내 위키 쿼리」 창(2d Task 5): 목록·거르기·찾기, 상태별 체크, 파일 작업 뒤 다시 읽기, 편집기에서 열기, 다시 정리, 위키 페이지 탭, 칩 메뉴. 실제 git·claude 는 부르지 않는다.</summary>
+public sealed class MyWikiQueriesTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "oranda-myq-" + Guid.NewGuid().ToString("N"));
+
+    public MyWikiQueriesTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); }
+        catch (IOException) { }
+    }
+
+    internal sealed class RecordingGit : ILocalGit
+    {
+        public List<string> Commits { get; } = [];
+
+        public Task<bool> IsRepositoryAsync(string folder) => Task.FromResult(true);
+
+        public Task<GitOutcome> InitAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<GitOutcome> CommitAllAsync(string folder, string message, string author, CancellationToken ct)
+        {
+            lock (Commits) Commits.Add(message + "|" + author);
+            return Task.FromResult(new GitOutcome(true, ""));
+        }
+
+        public Task<GitOutcome> ResetHardAsync(string folder, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<GitOutcome> RestoreAsync(string folder, string relativePath, CancellationToken ct) => Task.FromResult(new GitOutcome(true, ""));
+
+        public Task<string?> UserNameAsync(CancellationToken ct) => Task.FromResult<string?>("tester");
+    }
+
+    private sealed class NoRunner : IWikiAgentRunner
+    {
+        public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.Yield();
+            yield return new AiFinal("ok", null, null);
+        }
+    }
+
+    internal sealed record Rig(MyWikiQueriesViewModel Vm, RecordingGit Git, SqlWikiArea A, SqlWikiArea B, SqlWikiArea Missing, Dictionary<string, string> Paths);
+
+    private SqlWikiArea Area(string name, byte id, string? mainWiki = null)
+    {
+        var home = Path.Combine(_root, name);
+        SqlWikiScaffold.Create(new SqlWikiSetup(name, home, WikiAgentKind.ClaudeCode, WikiMode.Skill, "oracle", ["m26"], mainWiki, 600, null), new DateOnly(2026, 12, 15));
+        return new SqlWikiArea(new Guid(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), name, home);
+    }
+
+    private static QueryDocument Doc(string question, QueryStatus status, string module = "m26", string[]? tables = null, string[]? concepts = null) =>
+        new(question, "설명 " + question, module, tables ?? ["TB_RTN_HDR"], [], concepts ?? [], "tester", new DateOnly(2026, 12, 3), "editor", "oracle", status, "SELECT * FROM " + (tables ?? ["TB_RTN_HDR"])[0]);
+
+    private static string Put(SqlWikiArea area, string module, string file, string text, int minutesAgo)
+    {
+        var folder = Path.Combine(area.SqlFolder, "queries", module);
+        Directory.CreateDirectory(folder);
+        var full = Path.Combine(folder, file);
+        File.WriteAllText(full, text);
+        File.SetLastWriteTime(full, DateTime.Now.AddMinutes(-minutesAgo));
+        return "queries/" + module + "/" + file;
+    }
+
+    private static void Page(SqlWikiArea area, string folder, string name, string summary) =>
+        File.WriteAllText(Path.Combine(area.SqlFolder, folder, name + ".md"), "---\ntitle: x\n---\n# " + name + "\n\n" + summary + "\n");
+
+    /// <summary>업무 둘(반품 = 쿼리 다섯·페이지 둘, 물류 = 빈 위키)과 폴더가 없는 업무 하나.</summary>
+    internal Rig Make(string? mainWiki = null)
+    {
+        var settings = new SettingsService(new InMemorySettingsStore { Current = new AppSettings { Ai = new AiSettings { Driver = AiDriverKind.ClaudeCode } } });
+        settings.LoadAsync().GetAwaiter().GetResult();
+        var a = Area("반품", 1, mainWiki);
+        var b = Area("물류", 2);
+        var missing = new SqlWikiArea(new Guid(3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), "품질", Path.Combine(_root, "없음"));
+        var paths = new Dictionary<string, string>
+        {
+            ["personal"] = Put(a, "m26", "personal.md", QueryDocumentFormat.Write(Doc("지난달 공장별 반품 건수", QueryStatus.Personal, concepts: ["반품"])), 1),
+            ["pending"] = Put(a, "m26", "pending.md", QueryDocumentFormat.Write(Doc("부서별 사원 수", QueryStatus.PendingReview, tables: ["EMP", "DEPT"])), 2),
+            ["shared"] = Put(a, "m30", "shared.md", QueryDocumentFormat.Write(Doc("부서 목록", QueryStatus.Shared, "m30", ["DEPT"]) with { TeamPath = "contrib/tester/m30/shared.md" }), 3),
+            ["merged"] = Put(a, "m30", "merged.md", QueryDocumentFormat.Write(Doc("반품 사유 목록", QueryStatus.Merged, "m30")), 4),
+            ["broken"] = Put(a, "m26", "broken.md", "형식 없는 글", 5),
+        };
+        Page(a, "concepts", "반품", "고객이 돌려보낸 물건");
+        Page(a, "tables", "TB_RTN_HDR", "반품 머리 테이블");
+        var git = new RecordingGit();
+        var service = new WikiRegisterService(settings, git, new NoRunner());
+        var vm = new MyWikiQueriesViewModel(service, [b, a, missing], a, "tester");
+        return new Rig(vm, git, a, b, missing, paths);
+    }
+
+    private static MyWikiQueryRow Row(Rig rig, string key) => rig.Vm.Queries.Single(r => r.RelativePath == rig.Paths[key]);
+
+    // ---- 목록·거르기·찾기 ----
+
+    [Fact]
+    public void Lists_queries_newest_first_with_columns_and_counts()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+
+        Assert.Equal(rig.A.Id, vm.SelectedArea!.Area.Id); // 처음 업무 = 넘겨준 업무
+        Assert.Equal($"내 위키 쿼리 — 업무: 반품 {rig.A.SqlFolder}", vm.Title);
+        Assert.Equal(["personal", "pending", "shared", "merged", "broken"], vm.Queries.Select(r => rig.Paths.Single(p => p.Value == r.RelativePath).Key));
+        Assert.Equal("쿼리 5", vm.QueriesTabText);
+        Assert.Equal("위키 페이지 2 (개념 1 · 테이블 1)", vm.PagesTabText);
+        Assert.Equal("쿼리 5 · 위키 페이지 2", vm.CountsText);
+
+        var pending = Row(rig, "pending");
+        Assert.Equal("부서별 사원 수", pending.Question);
+        Assert.Equal("m26", pending.Module);
+        Assert.Equal("EMP 외 1", pending.TablesText);
+        Assert.Equal("12-03", pending.CreatedText);
+        Assert.Equal("검토 대기", pending.StatusText);
+        Assert.Equal(["개인", "검토 대기", "올림", "반영됨", "읽을 수 없음"], vm.Queries.Select(r => r.StatusText));
+        Assert.Equal(["전체", "m26", "m30"], vm.Modules.Select(m => m.Label));
+        Assert.Equal(["전체", "개인", "검토 대기", "올림", "반영됨", "읽을 수 없음"], vm.Statuses.Select(s => s.Label));
+        Assert.Equal(["물류", "반품", "품질 (찾을 수 없음)"], vm.Areas.Select(a => a.Label)); // 설정의 업무 순서
+    }
+
+    [Fact]
+    public void Module_status_and_search_filter_together_and_search_ignores_case()
+    {
+        var vm = Make().Vm;
+
+        vm.SelectedModule = vm.Modules.Single(m => m.Module == "m30");
+        Assert.Equal(["부서 목록", "반품 사유 목록"], vm.Queries.Select(r => r.Question));
+        Assert.Equal("쿼리 2", vm.QueriesTabText);
+
+        vm.SelectedStatus = vm.Statuses.Single(s => s.Filter == MyWikiStatusFilter.Merged);
+        Assert.Equal(["반품 사유 목록"], vm.Queries.Select(r => r.Question));
+
+        vm.SelectedModule = vm.Modules[0];
+        vm.SelectedStatus = vm.Statuses[0];
+        vm.SearchText = "tb_rtn"; // 테이블, 대소문자 무시
+        Assert.Equal(["지난달 공장별 반품 건수", "반품 사유 목록"], vm.Queries.Select(r => r.Question));
+        vm.SearchText = "M30"; // 모듈
+        Assert.Equal(["부서 목록", "반품 사유 목록"], vm.Queries.Select(r => r.Question));
+        vm.SearchText = "사원"; // 질문
+        Assert.Equal(["부서별 사원 수"], vm.Queries.Select(r => r.Question));
+
+        vm.SearchText = "";
+        vm.SelectedStatus = vm.Statuses.Single(s => s.Filter == MyWikiStatusFilter.Unreadable);
+        Assert.Equal(["broken.md"], vm.Queries.Select(r => r.Question));
+    }
+
+    [Fact]
+    public void Unreadable_file_row_can_only_be_deleted_or_shown_in_its_folder()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        var broken = Row(rig, "broken");
+        vm.OpenSql = (_, _) => true;
+        vm.ReIngest = (_, _, _, _) => Task.FromResult(new WikiIngestOutcome(WikiIngestState.Done, ""));
+
+        Assert.True(broken.IsUnreadable);
+        Assert.False(broken.CanCheck);
+        broken.IsChecked = true;
+        Assert.False(broken.IsChecked);
+
+        vm.SelectedQuery = broken;
+        Assert.True(vm.IsDetailUnreadable);
+        Assert.Equal("broken.md", vm.DetailQuestion);
+        Assert.Contains("읽을 수 없는", vm.DetailDescription);
+        Assert.False(vm.OpenInEditorCommand.CanExecute(null));
+        Assert.False(vm.MarkReviewedCommand.CanExecute(null));
+        Assert.False(vm.ReIngestCommand.CanExecute(null));
+        Assert.False(vm.CanOpenMoveMenu);
+        Assert.True(vm.DeleteCommand.CanExecute(null));
+        Assert.True(vm.OpenFolderCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Only_personal_queries_can_be_checked_and_the_share_button_counts_them()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        Assert.False(vm.CanShowShare);
+        Assert.Equal("팀에 올리기 (0)", vm.ShareText);
+
+        foreach (var key in new[] { "pending", "shared", "merged" })
+        {
+            Assert.False(Row(rig, key).CanCheck);
+            Row(rig, key).IsChecked = true;
+            Assert.False(Row(rig, key).IsChecked);
+        }
+
+        Row(rig, "personal").IsChecked = true;
+        Assert.Equal(1, vm.CheckedCount);
+        Assert.Equal("팀에 올리기 (1)", vm.ShareText);
+        Assert.False(vm.ShareCommand.CanExecute(null)); // 팀 올리기가 아직 이어지지 않았다
+
+        (IReadOnlyList<WikiQueryItem> Items, SqlWikiArea Area)? shared = null;
+        vm.ShareToTeam = (items, area) =>
+        {
+            shared = (items, area);
+            return Task.CompletedTask;
+        };
+        Assert.True(vm.CanShowShare);
+        Assert.True(vm.ShareCommand.CanExecute(null));
+        await vm.ShareCommand.ExecuteAsync(null);
+        Assert.Equal([rig.Paths["personal"]], shared!.Value.Items.Select(i => i.RelativePath));
+        Assert.Equal(rig.A.Id, shared.Value.Area.Id);
+
+        Row(rig, "personal").IsChecked = false;
+        Assert.False(vm.ShareCommand.CanExecute(null));
+    }
+
+    // ---- 파일 작업 ----
+
+    [Fact]
+    public async Task Mark_reviewed_rewrites_status_reloads_and_keeps_the_selection()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        vm.SelectedQuery = Row(rig, "personal");
+        Assert.False(vm.MarkReviewedCommand.CanExecute(null)); // 검토 대기만
+
+        vm.SelectedQuery = Row(rig, "pending");
+        Assert.True(vm.MarkReviewedCommand.CanExecute(null));
+        await vm.MarkReviewedCommand.ExecuteAsync(null);
+
+        Assert.Equal(QueryStatus.Personal, QueryDocumentFormat.Read(File.ReadAllText(Path.Combine(rig.A.SqlFolder, "queries", "m26", "pending.md")))!.Status);
+        Assert.Equal(rig.Paths["pending"], vm.SelectedQuery!.RelativePath); // 다시 읽은 줄을 그대로 고른다
+        Assert.Equal("개인", vm.SelectedQuery.StatusText);
+        Assert.True(vm.SelectedQuery.CanCheck);
+        Assert.Equal("검토 완료: 부서별 사원 수", vm.StatusText);
+        Assert.Contains(rig.Git.Commits, c => c.StartsWith("review: 부서별 사원 수", StringComparison.Ordinal) && c.EndsWith("|tester", StringComparison.Ordinal));
+        Assert.False(vm.IsBusy);
+    }
+
+    [Fact]
+    public async Task Delete_asks_first_and_keeps_the_file_when_refused()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        var file = Path.Combine(rig.A.SqlFolder, "queries", "m30", "shared.md");
+        vm.SelectedQuery = Row(rig, "shared");
+
+        await vm.DeleteCommand.ExecuteAsync(null); // 확인 창이 없으면 「아니요」
+        Assert.True(File.Exists(file));
+
+        var asked = new List<string>();
+        vm.Confirm = message =>
+        {
+            asked.Add(message);
+            return Task.FromResult(false);
+        };
+        await vm.DeleteCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(file));
+        Assert.Equal(["「부서 목록」 쿼리를 지울까요? 개인 위키 기록(git)에는 남습니다."], asked);
+        Assert.Equal(5, vm.Queries.Count);
+
+        vm.Confirm = _ => Task.FromResult(true);
+        await vm.DeleteCommand.ExecuteAsync(null);
+        Assert.False(File.Exists(file));
+        Assert.Equal(4, vm.Queries.Count);
+        Assert.Null(vm.SelectedQuery);
+        Assert.Equal("지웠습니다: 부서 목록", vm.StatusText);
+        Assert.Contains(rig.Git.Commits, c => c.StartsWith("delete: 부서 목록", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Move_lists_other_ready_areas_and_moves_the_file()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        vm.SelectedQuery = Row(rig, "personal");
+
+        Assert.Equal([rig.B.Id], vm.MoveTargets.Select(t => t.Area.Id)); // 지금 업무·폴더 없는 업무는 빼고
+        Assert.True(vm.CanOpenMoveMenu);
+
+        await vm.MoveCommand.ExecuteAsync(vm.MoveTargets[0]);
+
+        Assert.False(File.Exists(Path.Combine(rig.A.SqlFolder, "queries", "m26", "personal.md")));
+        Assert.Single(Directory.GetFiles(Path.Combine(rig.B.SqlFolder, "queries", "m26"), "*.md"));
+        Assert.Equal(4, vm.Queries.Count);
+        Assert.Null(vm.SelectedQuery);
+        Assert.Equal("「물류」 업무로 옮겼습니다: 지난달 공장별 반품 건수", vm.StatusText);
+
+        vm.SelectedArea = vm.Areas.Single(a => a.Area.Id == rig.B.Id);
+        Assert.Equal(["지난달 공장별 반품 건수"], vm.Queries.Select(r => r.Question));
+        Assert.Equal($"내 위키 쿼리 — 업무: 물류 {rig.B.SqlFolder}", vm.Title);
+    }
+
+    [Fact]
+    public void Area_without_its_folder_shows_a_notice_and_nothing_to_change()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        vm.SelectedArea = vm.Areas.Single(a => a.Area.Id == rig.Missing.Id);
+
+        Assert.Empty(vm.Queries);
+        Assert.Empty(vm.Pages);
+        Assert.Equal("업무 홈의 SQL 위키를 찾을 수 없습니다: " + rig.Missing.SqlFolder, vm.StatusText);
+        Assert.False(vm.OpenFolderCommand.CanExecute(null));
+
+        vm.SelectedArea = vm.Areas.Single(a => a.Area.Id == rig.A.Id);
+        Assert.Equal("", vm.StatusText);
+        Assert.Equal(5, vm.Queries.Count);
+    }
+
+    [Fact]
+    public void Refresh_reads_outside_changes_and_keeps_selection_and_checks()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        vm.SelectedQuery = Row(rig, "merged");
+        Row(rig, "personal").IsChecked = true;
+        Put(rig.A, "m26", "new.md", QueryDocumentFormat.Write(Doc("새 쿼리", QueryStatus.Personal)), 0);
+
+        vm.RefreshCommand.Execute(null);
+
+        Assert.Equal(6, vm.Queries.Count);
+        Assert.Equal("새 쿼리", vm.Queries[0].Question);
+        Assert.Equal(rig.Paths["merged"], vm.SelectedQuery!.RelativePath);
+        Assert.True(Row(rig, "personal").IsChecked);
+        Assert.Equal(1, vm.CheckedCount);
+    }
+
+    // ---- 편집기·다시 정리·폴더 ----
+
+    [Fact]
+    public void Open_in_editor_passes_only_the_question_and_sql()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        vm.SelectedQuery = Row(rig, "pending");
+        Assert.False(vm.OpenInEditorCommand.CanExecute(null)); // 열 곳이 없으면 꺼진다
+
+        var opened = new List<(string Title, string Sql)>();
+        vm.OpenSql = (title, sql) =>
+        {
+            opened.Add((title, sql));
+            return true;
+        };
+        vm.OpenInEditorCommand.Execute(null);
+
+        Assert.Equal([("부서별 사원 수", "SELECT * FROM EMP")], opened);
+        Assert.Equal("편집기에서 열었습니다: 부서별 사원 수", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task Re_ingest_sends_checked_queries_or_the_selected_one_and_writes_the_result_to_the_status_bar()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        Assert.False(vm.ReIngestCommand.CanExecute(null));
+
+        var calls = new List<(SqlWikiArea Area, IReadOnlyList<string> Paths)>();
+        var answer = new WikiIngestOutcome(WikiIngestState.Done, "");
+        vm.ReIngest = (area, paths, progress, _) =>
+        {
+            calls.Add((area, paths));
+            Assert.True(vm.IsIngesting);
+            Assert.Equal("개인 위키 정리 중…", vm.StatusText);
+            Assert.False(vm.DeleteCommand.CanExecute(null)); // 정리와 겹치지 않는다
+            return Task.FromResult(answer);
+        };
+        Assert.False(vm.ReIngestCommand.CanExecute(null)); // 고른 것이 없다
+
+        vm.SelectedQuery = Row(rig, "merged");
+        await vm.ReIngestCommand.ExecuteAsync(null);
+        Assert.Equal([rig.Paths["merged"]], calls[^1].Paths);
+        Assert.Equal(rig.A.Id, calls[^1].Area.Id);
+        Assert.Equal("개인 위키 정리 끝", vm.StatusText);
+        Assert.False(vm.IsIngesting);
+
+        Row(rig, "personal").IsChecked = true;
+        answer = new WikiIngestOutcome(WikiIngestState.Failed, "시간 초과");
+        await vm.ReIngestCommand.ExecuteAsync(null);
+        Assert.Equal([rig.Paths["personal"]], calls[^1].Paths); // 체크한 것이 먼저
+        Assert.Equal("개인 위키 정리 실패: 시간 초과", vm.StatusText);
+
+        answer = new WikiIngestOutcome(WikiIngestState.Skipped, "AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다");
+        await vm.ReIngestCommand.ExecuteAsync(null);
+        Assert.Equal("AI 허용이 꺼진 접속이라 개인 위키 정리를 건너뜁니다", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task Re_ingest_finishing_after_the_window_closed_is_announced_app_wide()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        var gate = new TaskCompletionSource<WikiIngestOutcome>();
+        vm.ReIngest = (_, _, _, _) => gate.Task;
+        var notices = new List<(string Text, bool Failure)>();
+        vm.NotifyClosed = (text, failure) => notices.Add((text, failure));
+        vm.SelectedQuery = Row(rig, "personal");
+
+        var run = vm.ReIngestCommand.ExecuteAsync(null);
+        vm.Stop();
+        gate.SetResult(new WikiIngestOutcome(WikiIngestState.Done, ""));
+        await run;
+
+        Assert.Equal([("개인 위키 정리 끝", false)], notices);
+    }
+
+    [Fact]
+    public void Open_folder_opens_the_query_folder_or_the_wiki_folder()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        var opened = new List<string>();
+        vm.OpenPath = path =>
+        {
+            opened.Add(path);
+            return true;
+        };
+
+        vm.OpenFolderCommand.Execute(null);
+        vm.SelectedQuery = Row(rig, "shared");
+        vm.OpenFolderCommand.Execute(null);
+
+        Assert.Equal([rig.A.SqlFolder, Path.Combine(rig.A.SqlFolder, "queries", "m30")], opened);
+    }
+
+    [Fact]
+    public async Task Auto_register_and_refresh_merged_buttons_follow_their_seams()
+    {
+        var plain = Make();
+        Assert.False(plain.Vm.AutoRegisterCommand.CanExecute(null));
+        var opened = 0;
+        plain.Vm.OpenAutoRegister = () =>
+        {
+            opened++;
+            return Task.CompletedTask;
+        };
+        await plain.Vm.AutoRegisterCommand.ExecuteAsync(null);
+        Assert.Equal(1, opened);
+
+        plain.Vm.RefreshMerged = (_, _) => Task.FromResult(1);
+        Assert.False(plain.Vm.CanShowRefreshMerged); // 업무에 팀 위키 폴더가 없다
+
+        Dispose();
+        Directory.CreateDirectory(_root);
+        var team = Make(mainWiki: "/wikis/team");
+        Assert.False(team.Vm.CanShowRefreshMerged); // 반영 확인이 아직 이어지지 않았다
+        SqlWikiArea? asked = null;
+        team.Vm.RefreshMerged = (area, _) =>
+        {
+            asked = area;
+            return Task.FromResult(2);
+        };
+        Assert.True(team.Vm.CanShowRefreshMerged);
+        await team.Vm.RefreshMergedCommand.ExecuteAsync(null);
+        Assert.Equal(team.A.Id, asked!.Id);
+        Assert.Equal("반영 확인: 2건을 「반영됨」으로 바꿨습니다", team.Vm.StatusText);
+    }
+
+    // ---- 위키 페이지 ----
+
+    [Fact]
+    public void Pages_tab_lists_concepts_and_tables_and_shows_the_body_and_related_pages()
+    {
+        var rig = Make();
+        var vm = rig.Vm;
+        Assert.Equal([("개념", "반품", "고객이 돌려보낸 물건"), ("테이블", "TB_RTN_HDR", "반품 머리 테이블")], vm.Pages.Select(p => (p.KindText, p.Name, p.Summary)));
+
+        vm.SelectedQuery = Row(rig, "personal");
+        Assert.True(vm.HasQueryDetail);
+        Assert.Equal(["concepts/반품.md", "tables/TB_RTN_HDR.md"], vm.RelatedPages.Select(p => p.RelativePath));
+        Assert.Equal("반품 · tester · 2026-12-03 · " + rig.Paths["personal"], vm.DetailMeta);
+        Assert.Equal("설명 지난달 공장별 반품 건수", vm.DetailDescription);
+        Assert.Equal("SELECT * FROM TB_RTN_HDR", vm.DetailSql);
+
+        vm.SelectedQuery = Row(rig, "pending");
+        Assert.Empty(vm.RelatedPages);
+        Assert.True(vm.HasNoRelatedPages);
+
+        vm.SelectedTabIndex = 1;
+        Assert.False(vm.HasQueryDetail);
+        Assert.True(vm.HasNoDetail);
+        vm.SelectedPage = vm.Pages[1];
+        Assert.True(vm.HasPageDetail);
+        Assert.Equal("테이블 · TB_RTN_HDR", vm.PageTitle);
+        Assert.Contains("반품 머리 테이블", vm.PageBody);
+
+        vm.SearchText = "돌려보낸";
+        Assert.Equal(["반품"], vm.Pages.Select(p => p.Name));
+        Assert.Null(vm.SelectedPage);
+    }
+
+    [Fact]
+    public async Task No_areas_shows_the_empty_state()
+    {
+        var settings = new SettingsService(new InMemorySettingsStore());
+        await settings.LoadAsync();
+        var vm = new MyWikiQueriesViewModel(new WikiRegisterService(settings, new RecordingGit(), new NoRunner()), [], null, "tester");
+
+        Assert.True(vm.HasNoAreas);
+        Assert.Null(vm.SelectedArea);
+        Assert.Equal("내 위키 쿼리", vm.Title);
+        Assert.Equal("SQL 위키가 없습니다. 「위키에 등록…」 이나 「업무 추가…」로 만드세요", vm.NoAreasText);
+        Assert.Empty(vm.Queries);
+        Assert.False(vm.RefreshMergedCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Every_library_text_has_an_english_entry()
+    {
+        var korean = typeof(LibraryText).GetFields()
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+
+        Assert.True(korean.Count > 20);
+        Assert.Empty(korean.Where(s => !LiteralTranslator.Table.ContainsKey(s)));
+        Assert.True(LiteralTranslator.Table.ContainsKey(WikiText.MenuMyQueries));
+    }
+
+    // ---- 창 ----
+
+    internal static readonly string[] ControlNames =
+    [
+        "AreaBox", "SearchBox", "ModuleBox", "StatusBox", "RefreshButton", "RefreshMergedButton", "AutoRegisterButton", "ShareButton",
+        "ListTabs", "QueriesTab", "PagesTab", "QueriesList", "PagesList", "QueryDetail", "PageDetail", "OpenInEditorButton", "MarkReviewedButton",
+        "ReIngestButton", "MoveButton", "DeleteButton", "OpenFolderButton", "SqlText", "RelatedList", "StatusTextBlock", "CountsTextBlock", "EmptyText",
+    ];
+
+    [Fact]
+    public Task Window_renders_headless_and_the_move_menu_lists_other_areas() => HeadlessHost.Run(async () =>
+    {
+        var rig = Make();
+        rig.Vm.SelectedQuery = Row(rig, "personal");
+        var window = new MyWikiQueriesWindow { DataContext = rig.Vm };
+        window.Show();
+        await Task.Yield();
+        HeadlessHost.Settle(window);
+
+        foreach (var name in ControlNames)
+        {
+            Assert.NotNull(window.FindControl<Control>(name));
+        }
+
+        Assert.Equal(5, window.FindControl<ListBox>("QueriesList")!.ItemCount);
+        Assert.True(window.FindControl<Control>("QueryDetail")!.IsVisible);
+        Assert.False(window.FindControl<Control>("EmptyText")!.IsVisible);
+        Assert.False(window.FindControl<Control>("ShareButton")!.IsVisible); // 팀 올리기가 이어지지 않았다
+        Assert.False(window.FindControl<Control>("RefreshMergedButton")!.IsVisible);
+        Assert.True(window.FindControl<Button>("MoveButton")!.IsEffectivelyEnabled);
+
+        var menu = window.OpenMoveMenu();
+        Assert.Equal(["물류"], menu!.Items.OfType<MenuItem>().Select(i => i.Header));
+        menu.Hide();
+        window.Close();
+    });
+}
+
+/// <summary>영어 화면: 창의 글자(단추·머리·안내)와 모델이 만든 글이 영어로 보인다.</summary>
+[Collection("UiLanguage")]
+[ResetUiLanguage]
+public sealed class MyWikiQueriesEnglishTests : IDisposable
+{
+    private readonly MyWikiQueriesTests _inner = new();
+
+    public void Dispose() => _inner.Dispose();
+
+    [Fact]
+    public Task Window_shows_english_texts() => HeadlessHost.Run(async () =>
+    {
+        var previous = UiText.Current;
+        var text = new ShellText(language: "en");
+        UiText.Current = text;
+        LiteralTranslator.Install(text);
+        try
+        {
+            var rig = _inner.Make();
+            var window = new MyWikiQueriesWindow { DataContext = rig.Vm };
+            window.Show();
+            await Task.Yield();
+            LiteralTranslator.Translate(window);
+            HeadlessHost.Settle(window);
+
+            Assert.Equal("Open in Editor", window.FindControl<Button>("OpenInEditorButton")!.Content);
+            Assert.Equal("Mark reviewed", window.FindControl<Button>("MarkReviewedButton")!.Content);
+            Assert.Equal("Re-organize", window.FindControl<Button>("ReIngestButton")!.Content);
+            Assert.Equal("Move to another area…", window.FindControl<Button>("MoveButton")!.Content);
+            Assert.Equal("Delete…", window.FindControl<Button>("DeleteButton")!.Content);
+            Assert.Equal("Auto-register from SQL Files…", window.FindControl<Button>("AutoRegisterButton")!.Content);
+            Assert.Equal("Find by question or table", window.FindControl<TextBox>("SearchBox")!.PlaceholderText);
+            Assert.Equal("Queries 5", rig.Vm.QueriesTabText);
+            Assert.Equal("Wiki pages 2 (concepts 1 · tables 1)", rig.Vm.PagesTabText);
+            Assert.Equal("Share to team (0)", rig.Vm.ShareText);
+            Assert.Equal(["Personal", "Pending review", "Shared", "Merged", "Unreadable"], rig.Vm.Queries.Select(r => r.StatusText));
+            Assert.StartsWith("My Wiki Queries — Area: ", rig.Vm.Title, StringComparison.Ordinal);
+            window.Close();
+        }
+        finally
+        {
+            UiText.Current = previous;
+            LiteralTranslator.Install(new ShellText(language: "ko"));
+        }
+    });
+}
+
+/// <summary>AI 대화 위키 칩 메뉴의 「내 위키 쿼리…」(업무 추가… 다음, 업무가 없으면 꺼짐).</summary>
+public sealed class MyWikiQueriesChipMenuTests
+{
+    private static readonly SqlWikiArea Raw = new(Guid.Parse("a0000000-0000-0000-0000-000000000001"), "원자재", "/areas/raw");
+
+    private sealed class FakeScanner : IWikiFolderScanner
+    {
+        public WikiFolderScan Scan(string folder) => new(folder, [], ["index.md"]);
+    }
+
+    private sealed class NoDialogs : IWikiDialogs
+    {
+        public Task<string?> PickFolderAsync(CancellationToken ct, string? title = null) => Task.FromResult<string?>(null);
+
+        public Task<WikiMethodChoice?> ChooseMethodAsync(WikiMethodRequest request, CancellationToken ct) => Task.FromResult<WikiMethodChoice?>(null);
+
+        public Task<bool> ConfirmAsync(WikiConsentRequest request, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<string?> RenameAsync(WikiRenameRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+
+        public Task<int?> ChooseTimeoutAsync(int currentSeconds, CancellationToken ct) => Task.FromResult<int?>(null);
+    }
+
+    private static AiChatViewModel Make(params SqlWikiArea[] areas)
+    {
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = new AiSettings { Wiki = new AiWikiSettings { Areas = areas } } } };
+        var settings = new SettingsService(store);
+        settings.LoadAsync().GetAwaiter().GetResult();
+        var vm = new AiChatViewModel { SettingsProvider = () => settings.Current.Ai };
+        vm.WikiDirectoryExists = _ => true;
+        vm.Wiki = new WikiAttachFlow(new FakeScanner(), settings, new NoDialogs());
+        vm.RefreshWiki();
+        return vm;
+    }
+
+    [Fact]
+    public async Task My_queries_follows_add_area_and_opens_the_window()
+    {
+        var vm = Make(Raw);
+        var menu = vm.BuildWikiMenu();
+        var add = menu.ToList().FindIndex(c => c.Action == WikiMenuAction.AreaAdd);
+        var mine = menu[add + 1];
+        Assert.Equal(WikiMenuAction.MyQueries, mine.Action);
+        Assert.Equal("내 위키 쿼리…", mine.Header);
+        Assert.False(mine.IsEnabled); // 화면이 잇지 않았다
+
+        var opened = 0;
+        vm.OpenMyQueries = _ =>
+        {
+            opened++;
+            return Task.CompletedTask;
+        };
+        mine = vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.MyQueries);
+        Assert.True(mine.IsEnabled);
+        await vm.RunWikiMenuAsync(mine);
+        Assert.Equal(1, opened);
+    }
+
+    [Fact]
+    public void My_queries_is_off_without_areas()
+    {
+        var vm = Make();
+        vm.OpenMyQueries = _ => Task.CompletedTask;
+        Assert.False(vm.BuildWikiMenu().Single(c => c.Action == WikiMenuAction.MyQueries).IsEnabled);
+    }
+}

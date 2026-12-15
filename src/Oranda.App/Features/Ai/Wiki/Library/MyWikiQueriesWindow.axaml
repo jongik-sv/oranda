@@ -1,0 +1,247 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Library"
+        x:Class="Oranda.App.Features.Ai.Wiki.Library.MyWikiQueriesWindow"
+        x:DataType="vm:MyWikiQueriesViewModel"
+        Title="{Binding Title}"
+        Width="1280" Height="760" MinWidth="1000" MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        FontSize="{DynamicResource OrandaFontSizeBase}">
+  <!-- 설계 2d 시안 2: 위 막대(업무, 찾기, 모듈, 상태, 자동 등록, 팀에 올리기), 왼쪽 목록(쿼리 탭, 위키 페이지 탭), 오른쪽 자세히, 아래 상태줄. -->
+  <Window.Styles>
+    <Style Selector="Border.chip">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="7,0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaIconNeutralBrush}" />
+    </Style>
+    <Style Selector="Border.chip > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconNeutralBrush}" />
+    </Style>
+    <Style Selector="Border.chip.pending">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaIconPurpleBrush}" />
+    </Style>
+    <Style Selector="Border.chip.pending > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconPurpleBrush}" />
+    </Style>
+    <Style Selector="Border.chip.shared">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaIconOrangeBrush}" />
+    </Style>
+    <Style Selector="Border.chip.shared > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconOrangeBrush}" />
+    </Style>
+    <Style Selector="Border.chip.merged">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaIconGreenBrush}" />
+    </Style>
+    <Style Selector="Border.chip.merged > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconGreenBrush}" />
+    </Style>
+    <Style Selector="Border.chip.unreadable">
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaDangerForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.chip.unreadable > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OrandaDangerForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.head">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Opacity" Value="0.75" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ListBox.rows ListBoxItem">
+      <Setter Property="Padding" Value="12,3" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="ListBox.rows CheckBox">
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <!-- 상태줄 -->
+    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource OrandaSeparatorBrush}"
+            Background="{DynamicResource OrandaToolbarBackgroundBrush}" Padding="12,4">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="StatusTextBlock" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                   FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        <ProgressBar Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding IsWorking}" Width="80" Height="3" VerticalAlignment="Center" />
+        <TextBlock x:Name="CountsTextBlock" Grid.Column="2" Text="{Binding CountsText}" VerticalAlignment="Center" Opacity="0.75"
+                   FontSize="{DynamicResource OrandaFontSizeSmall}" />
+      </Grid>
+    </Border>
+
+    <!-- 위 막대 -->
+    <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource OrandaSeparatorBrush}" Padding="12,8">
+      <Grid ColumnDefinitions="Auto,170,*,Auto,120,Auto,120,Auto" ColumnSpacing="8">
+        <TextBlock Text="업무" VerticalAlignment="Center" />
+        <ComboBox x:Name="AreaBox" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Areas}" SelectedItem="{Binding SelectedArea, Mode=TwoWay}"
+                  IsEnabled="{Binding HasAreas}" AutomationProperties.Name="업무">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:MyWikiAreaChoice">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Area.SqlFolder}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBox x:Name="SearchBox" Grid.Column="2" MinWidth="160" Text="{Binding SearchText, Mode=TwoWay}" PlaceholderText="질문·테이블로 찾기"
+                 AutomationProperties.Name="질문·테이블로 찾기" />
+        <TextBlock Grid.Column="3" Text="모듈" VerticalAlignment="Center" Margin="4,0,0,0" />
+        <ComboBox x:Name="ModuleBox" Grid.Column="4" HorizontalAlignment="Stretch" ItemsSource="{Binding Modules}" SelectedItem="{Binding SelectedModule, Mode=TwoWay}"
+                  AutomationProperties.Name="모듈">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:MyWikiModuleChoice">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Grid.Column="5" Text="상태" VerticalAlignment="Center" Margin="4,0,0,0" />
+        <ComboBox x:Name="StatusBox" Grid.Column="6" HorizontalAlignment="Stretch" ItemsSource="{Binding Statuses}" SelectedItem="{Binding SelectedStatus, Mode=TwoWay}"
+                  AutomationProperties.Name="상태">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:MyWikiStatusChoice">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <StackPanel Grid.Column="7" Orientation="Horizontal" Spacing="8" Margin="8,0,0,0">
+          <Button x:Name="RefreshButton" Content="새로 고침" Command="{Binding RefreshCommand}" ToolTip.Tip="밖에서 바뀐 파일을 다시 읽습니다" />
+          <Button x:Name="RefreshMergedButton" Content="반영 확인" Command="{Binding RefreshMergedCommand}" IsVisible="{Binding CanShowRefreshMerged}"
+                  ToolTip.Tip="팀 위키 기본 브랜치에 들어간 쿼리를 「반영됨」으로 바꿉니다" />
+          <Button x:Name="AutoRegisterButton" Content="SQL 파일로 자동 등록…" Command="{Binding AutoRegisterCommand}" />
+          <Button x:Name="ShareButton" Classes="accent" Content="{Binding ShareText}" Command="{Binding ShareCommand}" IsVisible="{Binding CanShowShare}"
+                  ToolTip.Tip="체크한 개인 쿼리를 팀 위키에 올립니다" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Grid>
+      <!-- 업무가 하나도 없을 때 -->
+      <TextBlock x:Name="EmptyText" Text="{Binding NoAreasText}" IsVisible="{Binding HasNoAreas}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center" Opacity="0.8" />
+
+      <Grid x:Name="BodyGrid" ColumnDefinitions="660,5,*" IsVisible="{Binding HasAreas}">
+        <!-- 왼쪽 목록 -->
+        <TabControl x:Name="ListTabs" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}" Padding="0" Margin="8,4,0,0">
+          <TabItem x:Name="QueriesTab" Header="{Binding QueriesTabText}">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Bottom" Margin="8,6" TextWrapping="Wrap" Opacity="0.65" FontSize="{DynamicResource OrandaFontSizeSmall}"
+                         Text="검토 대기 = 자동 등록 후 사람 확인 전 (팀에 못 올림) · 올림 = 머지 요청 대기 · 반영됨 = 팀 위키 기본 브랜치에 들어감" />
+              <Border DockPanel.Dock="Top" Padding="12,4" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource OrandaSeparatorBrush}">
+                <Grid ColumnDefinitions="28,*,84,130,48,86" ColumnSpacing="6">
+                  <TextBlock Grid.Column="1" Classes="head" Text="질문" />
+                  <TextBlock Grid.Column="2" Classes="head" Text="모듈" />
+                  <TextBlock Grid.Column="3" Classes="head" Text="테이블" />
+                  <TextBlock Grid.Column="4" Classes="head" Text="등록일" />
+                  <TextBlock Grid.Column="5" Classes="head" Text="상태" />
+                </Grid>
+              </Border>
+              <ListBox x:Name="QueriesList" Classes="rows" ItemsSource="{Binding Queries}" SelectedItem="{Binding SelectedQuery, Mode=TwoWay}"
+                       Background="Transparent" AutomationProperties.Name="쿼리 목록">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MyWikiQueryRow">
+                    <Grid ColumnDefinitions="28,*,84,130,48,86" ColumnSpacing="6" Background="Transparent">
+                      <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Center" Padding="0"
+                                ToolTip.Tip="팀에 올릴 쿼리로 고르기 (개인 쿼리만)" />
+                      <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Question}" ToolTip.Tip="{Binding RelativePath}" />
+                      <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Module}" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                      <TextBlock Grid.Column="3" Classes="cell" Text="{Binding TablesText}" Opacity="0.8"
+                                 FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                      <TextBlock Grid.Column="4" Classes="cell" Text="{Binding CreatedText}" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                      <Border Grid.Column="5" Classes="chip" Classes.pending="{Binding IsPending}" Classes.shared="{Binding IsShared}"
+                              Classes.merged="{Binding IsMerged}" Classes.unreadable="{Binding IsUnreadable}">
+                        <TextBlock Text="{Binding StatusText}" />
+                      </Border>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </TabItem>
+          <TabItem x:Name="PagesTab" Header="{Binding PagesTabText}">
+            <ListBox x:Name="PagesList" Classes="rows" ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage, Mode=TwoWay}" Background="Transparent"
+                     AutomationProperties.Name="위키 페이지 목록">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:MyWikiPageRow">
+                  <Grid ColumnDefinitions="64,180,*" ColumnSpacing="8">
+                    <Border Classes="chip">
+                      <TextBlock Text="{Binding KindText}" />
+                    </Border>
+                    <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" FontWeight="SemiBold" ToolTip.Tip="{Binding RelativePath}" />
+                    <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Summary}" Opacity="0.75" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </TabItem>
+        </TabControl>
+
+        <Border Grid.Column="1" Width="1" HorizontalAlignment="Center" Background="{DynamicResource OrandaSeparatorBrush}" />
+        <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />
+
+        <!-- 오른쪽 자세히 -->
+        <Grid Grid.Column="2" Margin="16,12,16,12">
+          <TextBlock x:Name="NoDetailText" Text="왼쪽 목록에서 쿼리나 위키 페이지를 고르세요" IsVisible="{Binding HasNoDetail}" Opacity="0.6"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" />
+
+          <!-- 쿼리 자세히 -->
+          <DockPanel x:Name="QueryDetail" IsVisible="{Binding HasQueryDetail}">
+            <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
+              <Button x:Name="OpenInEditorButton" Classes="accent" Content="편집기에서 열기" Command="{Binding OpenInEditorCommand}"
+                      ToolTip.Tip="SQL 만 새 편집기 탭으로 엽니다 (바인드·접속 없이)" />
+              <Button x:Name="MarkReviewedButton" Content="검토 완료" Command="{Binding MarkReviewedCommand}" ToolTip.Tip="검토 대기 쿼리를 개인 쿼리로 바꿉니다" />
+              <Button x:Name="ReIngestButton" Content="다시 정리" Command="{Binding ReIngestCommand}"
+                      ToolTip.Tip="체크한 쿼리(없으면 이 쿼리)로 AI 가 개인 위키 페이지를 다시 정리합니다" />
+              <Button x:Name="MoveButton" Content="다른 업무로 옮기기…" IsEnabled="{Binding CanOpenMoveMenu}" />
+              <Button x:Name="DeleteButton" Content="지우기…" Command="{Binding DeleteCommand}" />
+              <Button x:Name="OpenFolderButton" Content="폴더 열기" Command="{Binding OpenFolderCommand}" />
+            </WrapPanel>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="10" Margin="0,0,8,0">
+                <SelectableTextBlock x:Name="QuestionText" Text="{Binding DetailQuestion}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
+                <TextBlock x:Name="MetaText" Text="{Binding DetailMeta}" TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                <TextBlock x:Name="DescriptionText" Text="{Binding DetailDescription}" TextWrapping="Wrap" IsVisible="{Binding HasDetailDescription}" />
+                <Border x:Name="SqlBlock" Background="{DynamicResource OrandaCodeBackgroundBrush}" BorderBrush="{DynamicResource OrandaSeparatorBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="10,8" IsVisible="{Binding !IsDetailUnreadable}">
+                  <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Auto">
+                    <SelectableTextBlock x:Name="SqlText" Text="{Binding DetailSql}" FontFamily="{DynamicResource OrandaCodeFontFamily}" />
+                  </ScrollViewer>
+                </Border>
+                <StackPanel Spacing="4" IsVisible="{Binding !IsDetailUnreadable}">
+                  <TextBlock Text="AI 가 정리한 위키 페이지" FontWeight="SemiBold" />
+                  <ItemsControl x:Name="RelatedList" ItemsSource="{Binding RelatedPages}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:MyWikiPageRow">
+                        <StackPanel Margin="0,2">
+                          <TextBlock Text="{Binding RelativePath}" FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                          <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Opacity="0.75" Margin="12,0,0,0" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock Text="{Binding NoRelatedPagesText}" IsVisible="{Binding HasNoRelatedPages}" Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+
+          <!-- 위키 페이지 자세히(읽기 전용) -->
+          <DockPanel x:Name="PageDetail" IsVisible="{Binding HasPageDetail}">
+            <TextBlock DockPanel.Dock="Top" Text="{Binding PageTitle}" FontSize="16" FontWeight="Bold" Margin="0,0,0,8" TextTrimming="CharacterEllipsis" />
+            <Border Background="{DynamicResource OrandaCodeBackgroundBrush}" BorderBrush="{DynamicResource OrandaSeparatorBrush}" BorderThickness="1"
+                    CornerRadius="4" Padding="10,8">
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <SelectableTextBlock x:Name="PageBodyText" Text="{Binding PageBody}" TextWrapping="Wrap" />
+              </ScrollViewer>
+            </Border>
+          </DockPanel>
+        </Grid>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

@@ -281,6 +281,7 @@
   "Cmd.oranda.ai.wikiRegister": "Register to Wiki…",
   "Cmd.oranda.ai.wikiAutoRegister": "Auto-register from SQL Files…",
   "Cmd.oranda.ai.wikiAreas": "Manage Areas…",
+  "Cmd.oranda.ai.wikiMyQueries": "My Wiki Queries…",
   "Cmd.oranda.view.changeJournal": "Change Journal",
   "Cmd.oranda.view.commandPalette": "Command Palette",
   "Cmd.oranda.view.compileErrors": "Compile Errors",

@@ -365,6 +365,7 @@ public static class CommandGradeTable
         "oranda.ai.tuneStatement",
         "oranda.ai.wikiAutoRegister", // 「oranda.ai.」 앞머리 규칙으로 거부(여러 건 자동 등록은 사람이 파일을 고르고 시작한다)
         "oranda.ai.wikiAreas", // 「oranda.ai.」 앞머리 규칙으로 거부(업무·참고 위키 목록 관리는 사람이 한다)
+        "oranda.ai.wikiMyQueries", // 「oranda.ai.」 앞머리 규칙으로 거부(개인 위키 쿼리 창·지우기·옮기기는 사람이 한다)
         "oranda.ai.wikiRegister", // 「oranda.ai.」 앞머리 규칙으로 거부(등록 창·업무 위키 쓰기는 사람이 한다)
 
         "oranda.conn.changePassword",

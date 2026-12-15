@@ -21,6 +21,8 @@ public enum WikiMenuAction
     /// <summary>업무 추가…(레벨 1 SQL 위키 준비 창).</summary>
     AreaAdd,
 
+    /// <summary>내 위키 쿼리…(개인 SQL 위키 쿼리·페이지 창). 업무가 하나도 없으면 꺼진다.</summary>
+    MyQueries,
     /// <summary>업무 관리…(「업무 관리」 창을 연다, 늘 켜짐).</summary>
     ManageAreas,
 
