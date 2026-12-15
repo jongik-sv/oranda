@@ -37,11 +37,26 @@ public static class SqlWikiPrompts
         "/sql-ingest " + string.Join(' ', queryRelativePaths.Select(p => "\"" + p + "\"")) + "\n끝나면 한 줄로 무엇을 고쳤는지 답하라.";
 
     /// <summary>
-    /// 위키 점검: ① 스킬 방식이면 <c>/sql-lint</c> 스킬을 부르고, ② index.md 방식이면 스킬이 없으므로 <c>sql-lint.SKILL.md</c> 틀(<see cref="SqlWikiScaffold.ReadTemplate"/>)을 그대로 지시로 넣는다.
+    /// 위키 점검: ① 스킬 방식이면 <c>/sql-lint</c> 스킬을 부르고, ② index.md 방식이면 스킬이 없으므로 <c>sql-lint.SKILL.md</c> 틀(<see cref="SqlWikiScaffold.ReadTemplate"/>)의 본문(YAML 머리를 뺀 것)을 그대로 지시로 넣는다.
     /// 둘 다 보고만 하고 파일은 고치지 않는다(실행도 읽기 전용 도구로 돈다).
     /// </summary>
     public static string Lint(WikiMode mode) =>
-        mode == WikiMode.Skill ? "/sql-lint 위키를 점검하고 보고만 한다. 파일은 고치지 않는다." : SqlWikiScaffold.ReadTemplate("sql-lint.SKILL.md");
+        mode == WikiMode.Skill ? "/sql-lint 위키를 점검하고 보고만 한다. 파일은 고치지 않는다." : WithoutFrontmatter(SqlWikiScaffold.ReadTemplate("sql-lint.SKILL.md"));
+
+    /// <summary>스킬 틀의 본문: 맨 앞 <c>---</c> … <c>---</c> 머리(YAML)를 빼고 앞 빈 줄을 지운다. 머리가 없으면 앞 빈 줄만 지운다.</summary>
+    private static string WithoutFrontmatter(string text)
+    {
+        if (text.StartsWith("---\n", StringComparison.Ordinal))
+        {
+            var end = text.IndexOf("\n---\n", 4, StringComparison.Ordinal);
+            if (end >= 0)
+            {
+                text = text[(end + 5)..];
+            }
+        }
+
+        return text.TrimStart('\n');
+    }
 
     /// <summary>채우기: 질문·설명·모듈·개념을 JSON 으로 답하게 한다.</summary>
     public static string Fill(SqlFillInput input)
