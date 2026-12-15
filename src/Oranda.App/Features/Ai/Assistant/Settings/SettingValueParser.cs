@@ -17,17 +17,37 @@ public static partial class SettingValueParser
 
     private static readonly HashSet<string> Off = new(StringComparer.Ordinal)
     {
-        "false", "off", "no", "n", "0", "끔", "꺼", "끄기", "꺼라", "끄자", "사용안함", "사용안해", "비활성", "비활성화", "해제", "disable", "disabled",
+        "false", "off", "no", "n", "0", "끔", "꺼", "끄", "끄기", "꺼라", "끄자", "사용안함", "사용안해", "비활성", "비활성화", "해제", "disable", "disabled",
     };
 
     private static readonly string[] Polite = ["해주세요", "해줘", "주세요", "줘", "세요", "해", "요"];
 
-    private static readonly string[] ChoiceTails = ["으로해줘", "로해줘", "으로바꿔", "로바꿔", "으로", "로", "모드", "해줘", "주세요"];
+    private static readonly string[] ChoiceTails = ["으로해주세요", "로해주세요", "으로해줘", "로해줘", "으로바꿔줘", "로바꿔줘", "으로바꿔", "로바꿔", "으로", "로", "모드", "바꿔주세요", "바꿔줘", "바꿔", "해주세요", "해줘", "주세요", "줘", "세요", "해", "요"];
+
+    // 말한 단위 글자 → 단위 종류(SettingEntry.Unit). 한국어·영어 표기.
+    private static readonly Dictionary<string, string> UnitWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["%"] = "percent", ["퍼센트"] = "percent", ["percent"] = "percent",
+        ["pt"] = "pt", ["포인트"] = "pt", ["point"] = "pt", ["points"] = "pt",
+        ["초"] = "sec", ["s"] = "sec", ["sec"] = "sec", ["secs"] = "sec", ["second"] = "sec", ["seconds"] = "sec",
+        ["일"] = "day", ["날"] = "day", ["day"] = "day", ["days"] = "day",
+        ["행"] = "row", ["row"] = "row", ["rows"] = "row",
+        ["개"] = "count",
+        ["mb"] = "mb", ["메가"] = "mb", ["메가바이트"] = "mb", ["megabyte"] = "mb", ["megabytes"] = "mb",
+        ["바이트"] = "byte", ["byte"] = "byte", ["bytes"] = "byte",
+        ["칸"] = "col",
+    };
+
+    private static readonly Dictionary<string, string> UnitNames = new()
+    {
+        ["percent"] = "%", ["pt"] = "pt", ["sec"] = "초", ["day"] = "일", ["row"] = "행",
+        ["count"] = "개", ["mb"] = "MB", ["byte"] = "바이트", ["col"] = "칸",
+    };
 
     private static readonly string[] BlankWords = ["", "기본", "기본값", "default", "auto", "자동", "none", "null", "없음", "비움"];
 
-    // 숫자 하나와 흔한 단위(퍼센트·pt·초·일·행·MB·바이트). 천 단위 쉼표는 먼저 걷어 낸다.
-    [GeneratedRegex(@"^\s*(-?\d+(?:\.\d+)?)\s*(%|퍼센트|pt|px|초|일|행|개|mb|바이트|byte|bytes|s)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // 숫자 하나와 뒤따르는 단위 글자(단위는 UnitOf 가 풀고 항목의 단위와 맞는지 본다). 천 단위 쉼표는 먼저 걷어 낸다.
+    [GeneratedRegex(@"^\s*(-?\d+(?:\.\d+)?)\s*(\S.*?)?\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex NumberPattern();
 
     [GeneratedRegex(@"(?<=\d),(?=\d{3})")]
@@ -82,7 +102,7 @@ public static partial class SettingValueParser
         value = null;
         error = string.Empty;
         var key = Squash(raw);
-        for (var pass = 0; pass < 2 && key.Length > 0; pass++)
+        for (var pass = 0; pass < 3 && key.Length > 0; pass++)
         {
             if (On.Contains(key))
             {
@@ -125,6 +145,14 @@ public static partial class SettingValueParser
             return false;
         }
 
+        if (match.Groups[2].Success && !UnitMatches(entry, match.Groups[2].Value.Trim()))
+        {
+            error = entry.Unit is { } unit
+                ? $"단위는 {UnitNames[unit]} 로 말해야 합니다(단위 변환은 하지 않습니다). {RangeHint(entry)}"
+                : $"이 항목은 단위 없이 숫자만 씁니다. {RangeHint(entry)}";
+            return false;
+        }
+
         if (entry.Kind == SettingKind.Integer && number != decimal.Truncate(number))
         {
             error = "정수만 쓸 수 있습니다. " + RangeHint(entry);
@@ -154,7 +182,7 @@ public static partial class SettingValueParser
         value = null;
         var choices = entry.Choices ?? [];
         var key = Squash(raw);
-        for (var pass = 0; pass < 2 && key.Length > 0; pass++)
+        for (var pass = 0; pass < 3 && key.Length > 0; pass++)
         {
             foreach (var choice in choices)
             {
@@ -173,11 +201,23 @@ public static partial class SettingValueParser
         return false;
     }
 
+    // 글에 단위가 있으면 항목 자신의 단위와 같을 때만 받는다(항목에서 정한다, 글에서 짐작하지 않는다).
+    private static bool UnitMatches(SettingEntry entry, string unitText) =>
+        entry.Unit is { } unit && UnitWords.TryGetValue(unitText, out var spoken) && spoken == unit;
+
+    // 설정 창 글꼴 칸의 첫 선택지(「기본 고정폭 글꼴」, 저장하면 null)를 말한 글인가. 두 언어 모두 본다.
+    private static bool IsDefaultFontName(string raw)
+    {
+        var key = Squash(raw).Trim('(', ')');
+        return StringCatalog.Languages.Any(l =>
+            StringCatalog.Get(l, "Shell.settings.editorFontDefault") is { } name && Squash(name).Trim('(', ')') == key);
+    }
+
     private static bool ParseText(SettingEntry entry, string raw, out object? value, out string error)
     {
         value = null;
         error = string.Empty;
-        if (raw.Length == 0 || BlankWords.Contains(raw, StringComparer.OrdinalIgnoreCase))
+        if (raw.Length == 0 || BlankWords.Contains(raw, StringComparer.OrdinalIgnoreCase) || (entry.Nullable && IsDefaultFontName(raw)))
         {
             if (entry.Nullable)
             {

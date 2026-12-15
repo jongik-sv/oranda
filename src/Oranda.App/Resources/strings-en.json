@@ -1258,5 +1258,7 @@
   "Ai.setting.on": "On",
   "Ai.setting.off": "Off",
   "Ai.setting.auto": "Auto",
-  "Ai.setting.default": "Default"
+  "Ai.setting.default": "Default",
+  "Ai.setting.lowerWarning.history": "Lowering this deletes older history records right away, and raising the setting again does not bring them back.",
+  "Ai.setting.lowerWarning.rollback": "Lowering this deletes rollback scripts and bundles older than the new period at the next cleanup, and raising the setting again does not bring them back."
 }

@@ -1258,5 +1258,7 @@
   "Ai.setting.on": "켬",
   "Ai.setting.off": "끔",
   "Ai.setting.auto": "자동",
-  "Ai.setting.default": "기본"
+  "Ai.setting.default": "기본",
+  "Ai.setting.lowerWarning.history": "값을 낮추면 오래된 이력이 바로 지워지고, 설정을 다시 올려도 지워진 이력은 돌아오지 않습니다.",
+  "Ai.setting.lowerWarning.rollback": "값을 낮추면 보관 기간이 지난 원복 스크립트와 묶음이 다음 정리 때 지워지고, 설정을 다시 올려도 돌아오지 않습니다."
 }

@@ -21,7 +21,43 @@ public static class SettingCatalog
     private static readonly (string Name, string Key) Monitor = ("모니터", "Shell.settings.tab.monitor");
     private static readonly (string Name, string Key) Update = ("업데이트", "Shell.settings.tab.update");
 
-    private static readonly Lazy<IReadOnlyList<SettingEntry>> Entries = new(Build);
+    // 숫자 항목의 단위(설정 창 글자에서 온다). 말한 글의 단위가 다르면 값을 바꾸지 않고 되묻는다.
+    private static readonly Dictionary<string, string> Units = new()
+    {
+        ["ui.uiScale"] = "percent",
+        ["ui.panelFontSize"] = "pt",
+        ["editor.fontSize"] = "pt",
+        ["grid.fontSize"] = "pt",
+        ["workspace.autosaveSeconds"] = "sec",
+        ["execution.plsqlCompileWaitSeconds"] = "sec",
+        ["monitor.refreshSeconds"] = "sec",
+        ["editor.tabSize"] = "col",
+        ["grid.pageSize"] = "row",
+        ["rollback.maxRowsPerStatement"] = "row",
+        ["grid.memoryLimitMb"] = "mb",
+        ["grid.initialLobFetchSize"] = "byte",
+        ["grid.flashbackTrackDays"] = "day",
+        ["history.maxAgeDays"] = "day",
+        ["metadataCache.retentionDays"] = "day",
+        ["metadataCache.objectListMaxAgeDays"] = "day",
+        ["rollback.retentionDays"] = "day",
+        ["history.maxEntries"] = "count",
+    };
+
+    // 값을 낮추면 기록이 지워지는 항목의 경고 글(리소스 키).
+    private static readonly Dictionary<string, string> LowerWarnings = new()
+    {
+        ["history.maxEntries"] = "Ai.setting.lowerWarning.history",
+        ["history.maxAgeDays"] = "Ai.setting.lowerWarning.history",
+        ["rollback.retentionDays"] = "Ai.setting.lowerWarning.rollback",
+    };
+
+    private static readonly Lazy<IReadOnlyList<SettingEntry>> Entries = new(() =>
+        Build().Select(e => e with
+        {
+            Unit = Units.GetValueOrDefault(e.Key),
+            LowerWarningKey = LowerWarnings.GetValueOrDefault(e.Key),
+        }).ToList());
 
     public static IReadOnlyList<SettingEntry> All => Entries.Value;
 
@@ -226,10 +262,10 @@ public static class SettingCatalog
                 s => s.History.SaveBindValues, (s, v) => s with { History = s.History with { SaveBindValues = v } }),
             Int("history.maxEntries", "최대 개수", "Shell.settings.maxEntries", History,
                 W("이력 최대 개수", "이력 개수", "히스토리 개수"), 100, 1000000,
-                s => s.History.MaxEntries, (s, v) => s with { History = s.History with { MaxEntries = v } }),
+                s => s.History.MaxEntries, (s, v) => s with { History = s.History with { MaxEntries = v } }, Confirm),
             Int("history.maxAgeDays", "보관 일수", "Shell.settings.maxAge", History,
                 W("이력 보관 일수", "이력 보관 기간", "히스토리 보관"), 1, 3650,
-                s => s.History.MaxAgeDays, (s, v) => s with { History = s.History with { MaxAgeDays = v } }),
+                s => s.History.MaxAgeDays, (s, v) => s with { History = s.History with { MaxAgeDays = v } }, Confirm),
             Int("metadataCache.retentionDays", "메타데이터 캐시(일)", "Shell.settings.cache", History,
                 W("캐시 보관 일수", "메타데이터 캐시", "캐시 일수"), 1, 365,
                 s => s.MetadataCache.RetentionDays, (s, v) => s with { MetadataCache = s.MetadataCache with { RetentionDays = v } }),

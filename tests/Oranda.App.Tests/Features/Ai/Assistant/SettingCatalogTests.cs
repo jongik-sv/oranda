@@ -104,7 +104,7 @@ public sealed class SettingCatalogTests
         var confirm = SettingCatalog.All.Where(e => e.Grade == SettingGrade.Confirm).Select(e => e.Key).Order().ToList();
         string[] expected =
         [
-            "execution.autoCommit", "execution.scriptErrorMode", "history.enabled", "history.saveBindValues", "grid.codeLookupOnProduction",
+            "execution.autoCommit", "execution.scriptErrorMode", "history.enabled", "history.saveBindValues", "history.maxEntries", "history.maxAgeDays", "grid.codeLookupOnProduction",
             "rollback.recordPoint", "rollback.scriptOnProduction", "rollback.maxRowsPerStatement", "rollback.retentionDays",
             "rollback.warnRowCountMismatch", "rollback.suggestBackupBeforeDataLossDdl",
         ];
@@ -367,5 +367,97 @@ public sealed class SettingCatalogTests
         Assert.Equal("기본", SettingValueParser.Show(Entry("editor.fontFamily"), null));
         Assert.Equal("Auto", SettingValueParser.Show(Entry("ui.panelFontSize"), null, "en"));
         Assert.Equal("D2Coding", SettingValueParser.Show(Entry("editor.fontFamily"), "D2Coding"));
+    }
+
+    [Fact]
+    public void Lower_warning_is_set_only_where_lowering_deletes_records()
+    {
+        var withWarning = SettingCatalog.All.Where(e => e.LowerWarningKey is not null).Select(e => e.Key).Order().ToList();
+        Assert.Equal(["history.maxAgeDays", "history.maxEntries", "rollback.retentionDays"], withWarning);
+        foreach (var e in SettingCatalog.All.Where(e => e.LowerWarningKey is not null))
+        {
+            Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("ko", e.LowerWarningKey!)));
+            Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("en", e.LowerWarningKey!)));
+        }
+    }
+
+    [Theory]
+    [InlineData("execution.plsqlCompileWaitSeconds", "1시간")]
+    [InlineData("execution.plsqlCompileWaitSeconds", "5일")]
+    [InlineData("grid.initialLobFetchSize", "1MB")]
+    [InlineData("grid.memoryLimitMb", "100바이트")]
+    [InlineData("ui.uiScale", "150pt")]
+    [InlineData("editor.fontSize", "14초")]
+    [InlineData("editor.tabSize", "4일")]
+    [InlineData("grid.pageSize", "500개")]
+    [InlineData("history.maxEntries", "500행")]
+    public void A_unit_other_than_the_entrys_own_is_an_error_naming_unit_and_range(string key, string text)
+    {
+        var e = Entry(key);
+        Assert.False(SettingValueParser.TryParse(e, text, out var value, out var error));
+        Assert.Null(value);
+        Assert.Contains(SettingValueParser.RangeText(e), error);
+        Assert.Contains("단위", error);
+    }
+
+    [Theory]
+    [InlineData("execution.plsqlCompileWaitSeconds", "30 sec", 30)]
+    [InlineData("execution.plsqlCompileWaitSeconds", "30s", 30)]
+    [InlineData("execution.plsqlCompileWaitSeconds", "30초", 30)]
+    [InlineData("history.maxAgeDays", "30 days", 30)]
+    [InlineData("history.maxAgeDays", "30일", 30)]
+    [InlineData("ui.uiScale", "150 퍼센트", 150)]
+    [InlineData("grid.memoryLimitMb", "512 메가", 512)]
+    [InlineData("grid.memoryLimitMb", "512MB", 512)]
+    [InlineData("grid.initialLobFetchSize", "4000 bytes", 4000)]
+    [InlineData("grid.pageSize", "500 rows", 500)]
+    [InlineData("history.maxEntries", "1000개", 1000)]
+    [InlineData("editor.tabSize", "2칸", 2)]
+    [InlineData("editor.fontSize", "14 포인트", 14.0)]
+    [InlineData("grid.fontSize", "14pt", 14.0)]
+    [InlineData("monitor.refreshSeconds", "10", 10)]
+    public void The_entrys_own_unit_is_accepted_in_either_language_without_conversion(string key, string text, object expected)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("editor.lintEnabled", "끄세요", false)]
+    [InlineData("editor.lintEnabled", "꺼줘", false)]
+    [InlineData("editor.lintEnabled", "켜세요", true)]
+    [InlineData("editor.lintEnabled", "켜줘", true)]
+    [InlineData("editor.lintEnabled", "켜 주세요", true)]
+    public void Polite_endings_work_for_toggles(string key, string text, bool expected)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("execution.scriptErrorMode", "멈춰줘", "stop")]
+    [InlineData("execution.scriptErrorMode", "계속해줘", "continue")]
+    [InlineData("execution.scriptErrorMode", "멈춰 주세요", "stop")]
+    [InlineData("ui.theme", "어둡게 해줘", "dark")]
+    [InlineData("ui.theme", "어둡게 해주세요", "dark")]
+    [InlineData("ui.theme", "밝게 바꿔줘", "light")]
+    [InlineData("ui.language", "영어로 해줘", "en")]
+    [InlineData("ui.language", "한국어로 바꿔줘", "ko")]
+    public void Polite_endings_work_for_choices(string key, string text, string expected)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("editor.fontFamily", "기본 고정폭 글꼴")]
+    [InlineData("editor.fontFamily", "(기본 고정폭 글꼴)")]
+    [InlineData("editor.fontFamily", "(Default monospace font)")]
+    [InlineData("editor.fontFamily", "Default monospace font")]
+    [InlineData("grid.fontFamily", "기본 고정폭 글꼴")]
+    public void The_settings_windows_default_font_choice_means_null(string key, string text)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Null(value);
     }
 }

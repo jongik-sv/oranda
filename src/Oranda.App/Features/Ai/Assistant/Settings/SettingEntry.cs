@@ -36,6 +36,8 @@ public sealed record SettingChoice(string Value, string Label, IReadOnlyList<str
 /// <param name="Nullable">비움(null)이 뜻이 있는 값이다(글꼴 = 기본, 패널 글자 = 자동).</param>
 /// <param name="LabelKey">현재 언어로 <see cref="Label"/> 을 찾을 리소스 키.</param>
 /// <param name="TabKey">현재 언어로 <see cref="Tab"/> 을 찾을 리소스 키.</param>
+/// <param name="LowerWarningKey">값을 낮추면 지금 있는 기록이 지워지고 설정을 되돌려도 돌아오지 않는 항목의 경고 글 리소스 키. 확인 카드가 새 값이 지금보다 낮을 때 보인다.</param>
+/// <param name="Unit">숫자가 쓰는 단위(<c>percent</c>·<c>pt</c>·<c>sec</c>·<c>day</c>·<c>row</c>·<c>count</c>·<c>mb</c>·<c>byte</c>·<c>col</c>). 말한 글의 단위가 이것과 다르면 오류다. null 은 단위 없는 숫자.</param>
 public sealed record SettingEntry(
     string Key,
     string Label,
@@ -50,7 +52,9 @@ public sealed record SettingEntry(
     IReadOnlyList<SettingChoice>? Choices = null,
     bool Nullable = false,
     string? LabelKey = null,
-    string? TabKey = null)
+    string? TabKey = null,
+    string? LowerWarningKey = null,
+    string? Unit = null)
 {
     /// <summary>매뉴얼 안에서 이 항목이 든 절(탭 이름).</summary>
     public string Section => Tab;
