@@ -1,7 +1,7 @@
 using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Composition;
+using Oranda.Core.Storage;
 using Oranda.Core.Transfer.Copy.ExternalLoad;
-using Oranda.Platform.Ai.Cli;
 
 namespace Oranda.Platform.Git;
 
@@ -10,18 +10,13 @@ namespace Oranda.Platform.Git;
 /// 사용자 체크아웃은 읽기(fetch·rev-parse)만 하고, 쓰기는 전용 worktree 에서만 한다. push 인자에는 <c>--force</c>·<c>-f</c>·'+' 접두를 쓰지 않는다.
 /// </summary>
 [OrandaService(typeof(ITeamGit))]
-internal sealed class TeamGit(IExternalProcessRunner runner) : ITeamGit
+internal sealed class TeamGit(IExternalProcessRunner runner, IAppDataPaths paths) : ITeamGit
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
     private static readonly TimeSpan PushLimit = TimeSpan.FromSeconds(120);
 
     private const int DiffChars = 64 * 1024;
-
-    private readonly record struct Run(bool Ok, string Message, string Output)
-    {
-        public GitOutcome Outcome => new(Ok, Message);
-    }
 
     public async Task<TeamRepoInfo?> InspectAsync(string folder, CancellationToken ct)
     {
@@ -103,23 +98,17 @@ internal sealed class TeamGit(IExternalProcessRunner runner) : ITeamGit
             return [];
         }
 
-        var diff = await RunAsync(worktree, ["-c", "core.quotepath=false", "diff", "--cached", "--name-status", "--no-renames"], ct).ConfigureAwait(false);
+        var diff = await RunAsync(worktree, ["-c", "core.quotepath=false", "diff", "--cached", "--name-status", "--no-renames", "-z"], ct).ConfigureAwait(false);
         if (!diff.Ok)
         {
             return [];
         }
 
         var changes = new List<TeamChange>();
-        foreach (var line in diff.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        var parts = diff.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i + 1 < parts.Length; i += 2) // 상태, 경로 쌍(--no-renames 라 항상 두 칸)
         {
-            var tab = line.IndexOf('\t');
-            if (tab <= 0)
-            {
-                continue;
-            }
-
-            var path = line[(tab + 1)..].TrimEnd('\r').Replace('\\', '/');
-            changes.Add(new TeamChange(line[..tab].Trim(), path));
+            changes.Add(new TeamChange(parts[i].Trim(), parts[i + 1].Replace('\\', '/')));
         }
 
         return changes;
@@ -136,6 +125,7 @@ internal sealed class TeamGit(IExternalProcessRunner runner) : ITeamGit
         return diff.Output.Length <= DiffChars ? diff.Output : diff.Output[..DiffChars] + "\n…(잘림)";
     }
 
+    /// <summary>worktree 에 담긴 변경을 기록한다. 기록자는 <paramref name="author"/>, 사용자 전역 git 설정과 서명 설정은 쓰지 않는다.</summary>
     public async Task<GitOutcome> CommitAsync(string worktree, string message, string author, CancellationToken ct)
         => (await RunAsync(
             worktree,
@@ -143,7 +133,9 @@ internal sealed class TeamGit(IExternalProcessRunner runner) : ITeamGit
             ct).ConfigureAwait(false)).Outcome;
 
     public async Task<GitOutcome> PushAsync(string worktree, string branch, CancellationToken ct)
-        => (await RunAsync(worktree, ["push", "-u", "origin", $"{branch}:{branch}"], ct, PushLimit).ConfigureAwait(false)).Outcome;
+        => !branch.StartsWith("contrib/", StringComparison.Ordinal) || branch.Contains(':')
+            ? new GitOutcome(false, "contrib/ 브랜치만 올릴 수 있습니다.")
+            : (await RunAsync(worktree, ["push", "-u", "origin", $"{branch}:{branch}"], ct, PushLimit).ConfigureAwait(false)).Outcome;
 
     public async Task<bool> ExistsOnBranchAsync(string root, string remoteBranch, string path, CancellationToken ct)
         => (await RunAsync(root, ["cat-file", "-e", $"origin/{remoteBranch}:{path}"], ct).ConfigureAwait(false)).Ok;
@@ -155,17 +147,19 @@ internal sealed class TeamGit(IExternalProcessRunner runner) : ITeamGit
             var remove = await RunAsync(root, ["worktree", "remove", "--force", path], ct).ConfigureAwait(false);
             if (!remove.Ok)
             {
-                if (remove.Message == LocalGit.MissingGit || remove.Message == LocalGit.TimedOut)
+                if (remove.Message is GitProcess.MissingGit or GitProcess.TimedOut || !SafeToDeleteByHand(root, path))
                 {
-                    return remove.Outcome;
+                    return remove.Outcome; // 전용 폴더가 아니면 아무것도 지우지 않는다
                 }
 
                 try
                 {
                     Directory.Delete(path, recursive: true);
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    return new GitOutcome(false, $"worktree 폴더를 지우지 못했습니다: {e.Message}");
+                }
             }
         }
 
@@ -184,43 +178,33 @@ internal sealed class TeamGit(IExternalProcessRunner runner) : ITeamGit
         return (await RunAsync(root, ["branch", "-D", branch], ct).ConfigureAwait(false)).Outcome;
     }
 
-    private async Task<Run> RunAsync(string folder, IReadOnlyList<string> args, CancellationToken ct, TimeSpan? limit = null)
+    private Task<GitRun> RunAsync(string folder, IReadOnlyList<string> args, CancellationToken ct, TimeSpan? limit = null)
+        => GitProcess.RunAsync(runner, folder, args, ct, limit);
+
+    private static string Full(string path)
     {
-        var env = new Dictionary<string, string?>
-        {
-            ["GIT_TERMINAL_PROMPT"] = "0",
-            ["GIT_DIR"] = null,
-            ["GIT_WORK_TREE"] = null,
-        };
-        if (LoginShellPath.Current() is { } path)
-        {
-            env["PATH"] = path;
-        }
-
-        try
-        {
-            var result = await runner.RunAsync(new ExternalProcessStart("git", args, folder, env, null, limit ?? Limit), ct).ConfigureAwait(false);
-            if (result.TimedOut)
-            {
-                return new Run(false, LocalGit.TimedOut, "");
-            }
-
-            if (result.ExitCode != 0)
-            {
-                return new Run(false, LastLine(result.StandardError), "");
-            }
-
-            return new Run(true, "", result.StandardOutput);
-        }
-        catch (ExternalProcessException)
-        {
-            return new Run(false, LocalGit.MissingGit, "");
-        }
+        var full = Path.GetFullPath(path);
+        var rootLength = Path.GetPathRoot(full)?.Length ?? 0;
+        return full.Length > rootLength ? full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) : full;
     }
 
-    private static string LastLine(string text)
+    private static bool IsStrictlyInside(string path, string parent)
     {
-        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return lines.Length == 0 ? LocalGit.Failed : lines[^1];
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var prefix = parent.EndsWith(Path.DirectorySeparatorChar) ? parent : parent + Path.DirectorySeparatorChar;
+        return path.Length > prefix.Length && path.StartsWith(prefix, comparison);
+    }
+
+    /// <summary>손으로 지워도 되는 폴더인가: 팀 위키 전용 폴더 안쪽이고, 사용자 체크아웃(<paramref name="root"/>)과 겹치지 않고, 저장소 자체(<c>.git</c> 폴더)가 아니다.</summary>
+    private bool SafeToDeleteByHand(string root, string path)
+    {
+        var full = Full(path);
+        var rootFull = Full(root);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return IsStrictlyInside(full, Full(paths.TeamWikiDirectory))
+            && !string.Equals(full, rootFull, comparison)
+            && !IsStrictlyInside(full, rootFull)
+            && !IsStrictlyInside(rootFull, full)
+            && !Directory.Exists(Path.Combine(full, ".git"));
     }
 }

@@ -1,7 +1,6 @@
 using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Composition;
 using Oranda.Core.Transfer.Copy.ExternalLoad;
-using Oranda.Platform.Ai.Cli;
 
 namespace Oranda.Platform.Git;
 
@@ -17,11 +16,11 @@ internal sealed class LocalGit(IExternalProcessRunner runner) : ILocalGit
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
-    internal const string MissingGit = "git 을 찾을 수 없습니다. git 을 설치하면 위키 기록이 남습니다.";
+    internal const string MissingGit = GitProcess.MissingGit;
 
-    internal const string TimedOut = "git 이 시간 안에 끝나지 않았습니다.";
+    internal const string TimedOut = GitProcess.TimedOut;
 
-    internal const string Failed = "git 이 실패했습니다.";
+    internal const string Failed = GitProcess.Failed;
 
     internal const string NotRepository = "이 폴더에 git 저장소(.git)가 없습니다.";
 
@@ -122,42 +121,8 @@ internal sealed class LocalGit(IExternalProcessRunner runner) : ILocalGit
 
     private async Task<(GitOutcome Outcome, string Output)> RunAsync(string folder, IReadOnlyList<string> args, CancellationToken ct)
     {
-        var env = new Dictionary<string, string?>
-        {
-            ["GIT_TERMINAL_PROMPT"] = "0",
-            ["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Path.GetFullPath(folder)), // 폴더에 .git 이 없을 때 위 폴더의 저장소로 올라가지 않는다
-            ["GIT_DIR"] = null,
-            ["GIT_WORK_TREE"] = null,
-        };
-        if (LoginShellPath.Current() is { } path)
-        {
-            env["PATH"] = path;
-        }
-
-        try
-        {
-            var result = await runner.RunAsync(new ExternalProcessStart("git", args, folder, env, null, Limit), ct).ConfigureAwait(false);
-            if (result.TimedOut)
-            {
-                return (new GitOutcome(false, TimedOut), "");
-            }
-
-            if (result.ExitCode != 0)
-            {
-                return (new GitOutcome(false, LastLine(result.StandardError)), "");
-            }
-
-            return (new GitOutcome(true, ""), result.StandardOutput);
-        }
-        catch (ExternalProcessException)
-        {
-            return (new GitOutcome(false, MissingGit), "");
-        }
-    }
-
-    private static string LastLine(string text)
-    {
-        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return lines.Length == 0 ? Failed : lines[^1];
+        // 폴더에 .git 이 없을 때 위 폴더의 저장소로 올라가지 않는다
+        var run = await GitProcess.RunAsync(runner, folder, args, ct, Limit, Path.GetDirectoryName(Path.GetFullPath(folder))).ConfigureAwait(false);
+        return (run.Outcome, run.Output);
     }
 }
