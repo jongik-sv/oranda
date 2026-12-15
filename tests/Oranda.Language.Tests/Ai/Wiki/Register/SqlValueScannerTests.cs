@@ -99,4 +99,33 @@ public class SqlValueScannerTests
         var v = SqlValueScanner.Scan("SELECT * FROM EMP WHERE A IN ('abc', 'def')", false).Values;
         Assert.Equal(new List<string> { "V1", "V2" }.AsEnumerable(), v.Select(x => x.SuggestedName));
     }
+
+    [Fact]
+    public void Timestamp_literal_is_one_value_with_its_keyword()
+    {
+        const string sql = "SELECT * FROM EMP WHERE HIRE_TS >= TIMESTAMP '2026-11-01 00:00:00'";
+        var v = Assert.Single(SqlValueScanner.Scan(sql, false).Values);
+        Assert.Equal("TIMESTAMP '2026-11-01 00:00:00'", v.Literal);
+        Assert.Equal(SqlValueKind.Timestamp, v.Kind);
+        Assert.Equal(sql.IndexOf("TIMESTAMP", StringComparison.Ordinal), v.Start);
+        Assert.Equal("HIRE_TS", v.SuggestedName);
+        Assert.True(v.CheckedByDefault);
+        Assert.True(v.Bindable);
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '5' DAY", "INTERVAL '5' DAY")]
+    [InlineData("SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '1-2' YEAR TO MONTH", "INTERVAL '1-2' YEAR TO MONTH")]
+    [InlineData("SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '100' DAY(3)", "INTERVAL '100' DAY(3)")]
+    public void Interval_literal_is_reported_but_never_offered_for_binding(string sql, string literal)
+    {
+        foreach (var production in new[] { false, true })
+        {
+            var v = Assert.Single(SqlValueScanner.Scan(sql, production).Values); // 단위의 자릿수(3)는 따로 값이 아니다
+            Assert.Equal(literal, v.Literal);
+            Assert.Equal(SqlValueKind.Interval, v.Kind);
+            Assert.False(v.CheckedByDefault);
+            Assert.False(v.Bindable);
+        }
+    }
 }

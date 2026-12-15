@@ -74,6 +74,55 @@ public class QueryDocumentTests
         AssertSame(withDesc, QueryDocumentFormat.Read(QueryDocumentFormat.Write(withDesc)));
     }
 
+    [Theory]
+    [InlineData("- 목록처럼 보이는 질문")]
+    [InlineData("?물음표로 시작")]
+    [InlineData("@골뱅이")]
+    [InlineData("`역따옴표`")]
+    [InlineData("!느낌표")]
+    [InlineData("&앵커")]
+    [InlineData("*별칭")]
+    [InlineData("|블록")]
+    [InlineData(">접기")]
+    [InlineData("%지시")]
+    [InlineData("true")]
+    [InlineData("False")]
+    [InlineData("NULL")]
+    [InlineData("yes")]
+    [InlineData("No")]
+    [InlineData("on")]
+    [InlineData("OFF")]
+    [InlineData("~")]
+    [InlineData("01")]
+    [InlineData("1.5")]
+    [InlineData("-3")]
+    [InlineData("1e5")]
+    [InlineData("0x1F")]
+    [InlineData(".inf")]
+    public void Write_quotes_values_yaml_would_read_as_something_else(string value)
+    {
+        var doc = Sample() with { Question = value, Module = value, Author = value, Tables = [value], Concepts = [value], Binds = [new QueryBind("A", "VARCHAR2")] };
+        var text = QueryDocumentFormat.Write(doc);
+
+        Assert.Contains("question: \"" + value + "\"\n", text);
+        Assert.Contains("module: \"" + value + "\"\n", text);
+        Assert.Contains("author: \"" + value + "\"\n", text);
+        Assert.Contains("tables: [\"" + value + "\"]\n", text);
+        AssertSame(doc, QueryDocumentFormat.Read(text));
+    }
+
+    [Theory]
+    [InlineData("m26")]
+    [InlineData("반품 건수")]
+    [InlineData("a-b")]
+    [InlineData("truely")]
+    [InlineData("1월 반품")]
+    public void Write_leaves_plain_values_unquoted(string value)
+    {
+        var text = QueryDocumentFormat.Write(Sample() with { Question = value });
+        Assert.Contains("question: " + value + "\n", text);
+    }
+
     private static void AssertSame(QueryDocument e, QueryDocument? a)
     {
         Assert.NotNull(a);

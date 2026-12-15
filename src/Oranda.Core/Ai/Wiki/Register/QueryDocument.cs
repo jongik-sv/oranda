@@ -170,12 +170,28 @@ public static class QueryDocumentFormat
 
     private static string OneLine(string s) => string.Join(' ', Lf(s).Split('\n', StringSplitOptions.RemoveEmptyEntries)).Trim();
 
+    /// <summary>YAML 이 글이 아닌 값(참·거짓·null·숫자)으로 읽는 낱말. 대소문자를 가리지 않는다.</summary>
+    private static readonly HashSet<string> YamlWords = new(StringComparer.OrdinalIgnoreCase) { "true", "false", "null", "yes", "no", "on", "off", "~" };
+
+    /// <summary>
+    /// 따옴표가 있어야 하는 값: 비었거나 앞뒤 공백, 특수 글자, 목록·지시자로 시작(<c>- </c>·<c>?</c>·<c>@</c>·<c>`</c>),
+    /// YAML 이 참·거짓·null 로 읽는 낱말, 숫자로 읽히는 글(<c>01</c>·<c>1.5</c>·<c>0x1F</c>·<c>.inf</c>).
+    /// </summary>
     private static bool NeedsQuote(string s)
     {
         if (s.Length == 0 || s != s.Trim()) return true;
         foreach (var ch in s)
             if (":#[]{},&*!|>'\"%".Contains(ch) || char.IsControl(ch) || ch == '\\') return true;
-        return false;
+        if (s.StartsWith("- ", StringComparison.Ordinal) || s[0] is '?' or '@' or '`') return true;
+        return YamlWords.Contains(s) || LooksNumeric(s);
+    }
+
+    private static bool LooksNumeric(string s)
+    {
+        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return true;
+        var body = s.TrimStart('+', '-');
+        if (body.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || body.StartsWith("0o", StringComparison.OrdinalIgnoreCase)) return body.Length > 2;
+        return body.Equals(".inf", StringComparison.OrdinalIgnoreCase) || body.Equals(".nan", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Scalar(string s)

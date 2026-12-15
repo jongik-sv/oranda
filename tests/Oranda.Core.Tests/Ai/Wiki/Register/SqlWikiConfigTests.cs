@@ -45,4 +45,21 @@ public class SqlWikiConfigTests
         Assert.Null(SqlWikiConfig.Read("[1,2]"));
         Assert.Null(SqlWikiConfig.Read("{\"version\":\"x\"}"));
     }
+
+    [Fact]
+    public void Read_drops_module_names_that_are_not_plain_folder_names_and_keeps_order()
+    {
+        var json = "{\"version\":1,\"kind\":\"karpathy\",\"area\":\"a\",\"modules\":[\"m26\",\"../x\",\"a b\",\"common\",\"\",\"x/y\",\"m_2-b\"],\"db\":\"oracle\"}";
+        Assert.Equal(["m26", "common", "m_2-b"], SqlWikiConfig.Read(json)!.Modules);
+    }
+
+    [Theory]
+    [InlineData("m26", true)]
+    [InlineData("m_2-b", true)]
+    [InlineData("../x", false)]
+    [InlineData("a b", false)]
+    [InlineData("", false)]
+    [InlineData("x/y", false)]
+    [InlineData("반품", false)]
+    public void Module_name_rule(string name, bool ok) => Assert.Equal(ok, SqlWikiLayout.IsModuleName(name));
 }

@@ -30,9 +30,9 @@ public sealed record SqlFillResult(
 /// <summary>개인 SQL 위키의 넣기·채우기 프롬프트.</summary>
 public static class SqlWikiPrompts
 {
-    /// <summary>넣기: <c>/sql-ingest</c> 스킬을 부른다.</summary>
+    /// <summary>넣기: <c>/sql-ingest</c> 스킬을 부른다. 경로는 공백에 나뉘지 않게 하나씩 큰따옴표로 감싼다.</summary>
     public static string Ingest(IReadOnlyList<string> queryRelativePaths) =>
-        "/sql-ingest " + string.Join(' ', queryRelativePaths) + "\n끝나면 한 줄로 무엇을 고쳤는지 답하라.";
+        "/sql-ingest " + string.Join(' ', queryRelativePaths.Select(p => "\"" + p + "\"")) + "\n끝나면 한 줄로 무엇을 고쳤는지 답하라.";
 
     /// <summary>채우기: 질문·설명·모듈·개념을 JSON 으로 답하게 한다.</summary>
     public static string Fill(SqlFillInput input)

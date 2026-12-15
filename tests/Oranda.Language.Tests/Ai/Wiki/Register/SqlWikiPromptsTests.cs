@@ -12,7 +12,14 @@ public class SqlWikiPromptsTests
     public void Ingest_first_line_is_skill_call()
     {
         var text = SqlWikiPrompts.Ingest(["queries/m26/a.md", "queries/m26/b.md"]);
-        Assert.Equal("/sql-ingest queries/m26/a.md queries/m26/b.md", text.Split('\n')[0].TrimEnd());
+        Assert.Equal("/sql-ingest \"queries/m26/a.md\" \"queries/m26/b.md\"", text.Split('\n')[0].TrimEnd());
+    }
+
+    [Fact]
+    public void Ingest_quotes_paths_so_spaces_do_not_split()
+    {
+        var text = SqlWikiPrompts.Ingest(["queries/m26/공장 반품.md"]);
+        Assert.Equal("/sql-ingest \"queries/m26/공장 반품.md\"", text.Split('\n')[0].TrimEnd());
     }
 
     [Fact]

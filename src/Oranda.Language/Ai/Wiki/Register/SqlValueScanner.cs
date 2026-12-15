@@ -2,11 +2,17 @@ using Oranda.Language.Lexing;
 
 namespace Oranda.Language.Ai.Wiki.Register;
 
-/// <summary>리터럴 값의 종류.</summary>
-public enum SqlValueKind { Text, Number, Date }
+/// <summary>리터럴 값의 종류. <see cref="Interval"/> 은 알리기만 하고 바인드로 바꾸지 않는다.</summary>
+public enum SqlValueKind { Text, Number, Date, Timestamp, Interval }
 
-/// <summary>바꿀 수 있는 리터럴 하나. <see cref="Start"/>·<see cref="Length"/> 는 바꿀 범위(날짜는 DATE 낱말 포함).</summary>
-public sealed record SqlValueFinding(int Start, int Length, string Literal, SqlValueKind Kind, string SuggestedName, bool CheckedByDefault);
+/// <summary>
+/// 리터럴 하나. <see cref="Start"/>·<see cref="Length"/> 는 바꿀 범위(날짜·시각은 DATE·TIMESTAMP 낱말 포함, 기간은 INTERVAL 낱말과 단위까지).
+/// </summary>
+public sealed record SqlValueFinding(int Start, int Length, string Literal, SqlValueKind Kind, string SuggestedName, bool CheckedByDefault)
+{
+    /// <summary>바인드로 바꿀 수 있다. <c>INTERVAL '…' DAY</c> 같은 기간 리터럴은 단위가 바인드 밖에 남아 바꾸지 않는다(알리기만).</summary>
+    public bool Bindable => Kind != SqlValueKind.Interval;
+}
 
 /// <summary>숫자나 따옴표가 든 주석·힌트(바꾸지 않고 알리기만 한다).</summary>
 public sealed record SqlCommentNote(int Start, int Length, string Text);
@@ -71,9 +77,26 @@ public static class SqlValueScanner
             else if (t.Kind == TokenKind.Number) kind = SqlValueKind.Number;
             else continue;
 
-            if (kind == SqlValueKind.Text && i > 0 && IsWord(i - 1, "DATE") && sig[i - 1].Kind == TokenKind.Keyword)
+            if (kind == SqlValueKind.Text && i > 0 && sig[i - 1].Kind == TokenKind.Keyword)
             {
-                kind = SqlValueKind.Date; start = sig[i - 1].Start; first = i - 1;
+                // DATE '…'·TIMESTAMP '…' 는 낱말까지 한 값으로 바꾼다. INTERVAL '…' <단위> 는 단위까지 한 값으로 알리기만 한다.
+                var typed = IsWord(i - 1, "DATE") ? SqlValueKind.Date
+                    : IsWord(i - 1, "TIMESTAMP") ? SqlValueKind.Timestamp
+                    : IsWord(i - 1, "INTERVAL") ? SqlValueKind.Interval
+                    : SqlValueKind.Text;
+                if (typed != SqlValueKind.Text)
+                {
+                    kind = typed; start = sig[i - 1].Start; first = i - 1;
+                }
+            }
+
+            if (kind == SqlValueKind.Interval)
+            {
+                var last = IntervalUnitEnd(i);
+                end = sig[last].End;
+                values.Add(new SqlValueFinding(start, end - start, sql.Substring(start, end - start), kind, "", false));
+                i = last; // 단위의 자릿수 DAY(3) 의 숫자는 값이 아니다
+                continue;
             }
 
             // ROWNUM 비교·FETCH FIRST/NEXT n·OFFSET n 의 숫자는 값이 아니다.
@@ -116,7 +139,27 @@ public static class SqlValueScanner
         }
 
         int FindIndexOfValueBefore(int andIdx) => andIdx - 1;
+
+        // INTERVAL 문자열(i) 뒤의 단위 낱말(YEAR·MONTH·DAY·HOUR·MINUTE·SECOND·TO)과 자릿수 괄호 (n[, m]) 의 마지막 토큰 위치.
+        int IntervalUnitEnd(int i)
+        {
+            var last = i;
+            var j = i + 1;
+            while (j < sig.Count && sig[j].Kind is TokenKind.Keyword or TokenKind.Identifier && IntervalUnits.Contains(Text(j)))
+            {
+                last = j++;
+                if (j < sig.Count && Text(j) == "(")
+                {
+                    var k = j + 1;
+                    while (k < sig.Count && (sig[k].Kind == TokenKind.Number || Text(k) == ",")) k++;
+                    if (k < sig.Count && Text(k) == ")") { last = k; j = k + 1; }
+                }
+            }
+            return last;
+        }
     }
+
+    static readonly HashSet<string> IntervalUnits = new(StringComparer.OrdinalIgnoreCase) { "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "TO" };
 
     /// <summary>글자·밑줄에 붙지 않은 숫자 덩어리(IX_1, TB2 의 숫자는 식별자의 일부라 제외)가 있는가.</summary>
     static bool HasStandaloneNumber(string text)

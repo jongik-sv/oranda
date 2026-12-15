@@ -46,4 +46,24 @@ public class SqlBindRewriterTests
         var r = SqlBindRewriter.Apply(sql, f, ["B"]);
         Assert.Equal(new[] { new QueryBind("A", "VARCHAR2"), new QueryBind("B", "VARCHAR2") }, r.Binds);
     }
+
+    [Fact]
+    public void Timestamp_is_replaced_whole_and_typed()
+    {
+        const string sql = "SELECT * FROM EMP WHERE HIRE_TS >= TIMESTAMP '2026-11-01 00:00:00'";
+        var all = SqlValueScanner.Scan(sql, false).Values;
+        var r = SqlBindRewriter.Apply(sql, all, [.. all.Select(v => v.SuggestedName)]);
+        Assert.Equal("SELECT * FROM EMP WHERE HIRE_TS >= :HIRE_TS", r.Sql);
+        Assert.Equal([new QueryBind("HIRE_TS", "TIMESTAMP")], r.Binds);
+    }
+
+    [Fact]
+    public void Interval_is_never_rewritten_even_when_passed()
+    {
+        const string sql = "SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '5' DAY AND ENAME = 'SCOTT'";
+        var all = SqlValueScanner.Scan(sql, true).Values;
+        var r = SqlBindRewriter.Apply(sql, all, [.. all.Select(v => v.SuggestedName)]);
+        Assert.Equal("SELECT * FROM EMP WHERE HIRE_DT > SYSDATE - INTERVAL '5' DAY AND ENAME = :ENAME", r.Sql);
+        Assert.Equal([new QueryBind("ENAME", "VARCHAR2")], r.Binds);
+    }
 }

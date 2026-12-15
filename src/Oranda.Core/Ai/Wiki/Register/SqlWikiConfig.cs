@@ -7,7 +7,7 @@ namespace Oranda.Core.Ai.Wiki.Register;
 /// <param name="Version">형식 버전.</param>
 /// <param name="Kind">위키 종류. 항상 <c>karpathy</c>.</param>
 /// <param name="Area">업무 이름.</param>
-/// <param name="Modules">모듈 이름들.</param>
+/// <param name="Modules">모듈 이름들. 읽을 때 <see cref="SqlWikiLayout.IsModuleName"/> 에 맞지 않는 이름은 뺀다(순서는 그대로).</param>
 /// <param name="Db">DB 종류(<c>oracle</c> 또는 <c>tibero</c>).</param>
 /// <param name="MainWikiFolder">참고할 팀 위키 폴더. 없으면 null.</param>
 /// <param name="TimeoutSeconds">AI 실행 제한 시간(초).</param>
@@ -25,7 +25,7 @@ public sealed record SqlWikiConfig(
     /// <summary>JSON 으로 쓴다(들여쓰기, camelCase).</summary>
     public static string Write(SqlWikiConfig config) => JsonSerializer.Serialize(config, WriteOptions).Replace("\r\n", "\n") + "\n";
 
-    /// <summary>읽는다. 형식이 틀리면 null. 시간 제한이 없거나 범위 밖이면 기본값.</summary>
+    /// <summary>읽는다. 형식이 틀리면 null. 시간 제한이 없거나 범위 밖이면 기본값. 모듈 이름으로 쓸 수 없는 모듈은 뺀다.</summary>
     public static SqlWikiConfig? Read(string json)
     {
         try
@@ -46,7 +46,9 @@ public sealed record SqlWikiConfig(
                 foreach (var item in m.EnumerateArray())
                 {
                     if (item.ValueKind != JsonValueKind.String) return null;
-                    modules.Add(item.GetString()!);
+                    var name = item.GetString();
+                    if (SqlWikiLayout.IsModuleName(name)) modules.Add(name!); // 손으로 고친 설정의 ../x·a b 같은 이름은 쓰지 않는다
+
                 }
             }
 
