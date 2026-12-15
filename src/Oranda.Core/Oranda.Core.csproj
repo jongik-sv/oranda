@@ -4,6 +4,11 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Ai/Wiki/Register/Templates/*" />
+    <!-- 앱 안 AI 도움말: 매뉴얼 본문과 명령 설명표. 사본 없이 site/ 파일을 그대로 넣는다. 이름에 폴더 구분이 남고, 코드가 \ 도 / 로 맞춰 읽는다. -->
+    <EmbeddedResource Include="../../site/src/content/docs/**/*.md;../../site/src/content/docs/**/*.mdx"
+                      LogicalName="manual/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../site/command-help/*.json"
+                      LogicalName="command-help/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
