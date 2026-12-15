@@ -1,0 +1,291 @@
+[
+  {
+    "id": "oranda.file.newSqlEditor",
+    "page": "editor/sql-editor",
+    "section": "파일 메뉴",
+    "what": "보고 있는 작업 공간에 빈 SQL 탭을 하나 더합니다. 작업 공간이 없으면 기본 작업 공간을 만들어 엽니다.",
+    "when": "언제나.",
+    "words": [
+      "새 쿼리 탭",
+      "빈 SQL 창",
+      "새 SQL 탭",
+      "Ctrl+N"
+    ]
+  },
+  {
+    "id": "oranda.file.newDedicatedSqlEditor",
+    "page": "editor/sql-editor",
+    "section": "전용 세션 탭",
+    "what": "현재 SQL 탭과 같은 접속으로 새 DB 세션을 열고, 그 세션만 쓰는 새 SQL 탭을 만듭니다. 다른 탭과 트랜잭션이 따로입니다.",
+    "when": "DB 에 접속했을 때. 설정의 기능에서 「전용 세션 SQL 탭」을 끄면 메뉴에 나타나지 않습니다.",
+    "words": [
+      "전용 세션",
+      "별도 세션 탭",
+      "트랜잭션 분리 탭",
+      "독립 세션"
+    ]
+  },
+  {
+    "id": "oranda.file.newPlsqlEditor",
+    "page": "schema/plsql",
+    "section": "새 PL/SQL 만들기",
+    "what": "새 PL/SQL 편집기 탭을 `CREATE OR REPLACE PROCEDURE new_procedure` 뼈대로 엽니다. 컴파일하기 전에는 서버 객체가 아닙니다.",
+    "when": "언제나.",
+    "words": [
+      "새 프로시저",
+      "PL/SQL 작성",
+      "새 패키지 만들기",
+      "Ctrl+Shift+N"
+    ]
+  },
+  {
+    "id": "oranda.file.open",
+    "page": "editor/sql-editor",
+    "section": "파일 열기",
+    "what": "파일 고르기 창을 열고 고른 파일을 확장자에 따라 엽니다(SQL 탭, 작업 공간, PL/SQL 편집기 탭, MyBatis 작업 공간). 같은 경로가 이미 열려 있으면 그 탭으로 갑니다.",
+    "when": "언제나.",
+    "words": [
+      "SQL 파일 열기",
+      "스크립트 파일 불러오기",
+      ".sql 열기",
+      "Ctrl+O"
+    ]
+  },
+  {
+    "id": "oranda.file.save",
+    "page": "editor/sql-editor",
+    "section": "저장",
+    "what": "현재 SQL 탭을 저장합니다. 파일에 묶인 탭은 그 파일에 바로 쓰고, 아니면 저장 위치를 묻습니다. PL/SQL 편집기에 포커스가 있으면 그 편집기를 로컬 파일로 저장하며 서버에는 반영하지 않습니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "파일로 저장",
+      "SQL 저장",
+      "현재 탭 저장",
+      "Ctrl+S"
+    ]
+  },
+  {
+    "id": "oranda.file.saveAs",
+    "page": "editor/sql-editor",
+    "section": "저장",
+    "what": "항상 저장 위치를 물어 현재 SQL 탭을 새 파일로 저장하고, 탭을 그 파일에 묶고 이름을 파일 이름으로 바꿉니다.",
+    "when": "열린 문서가 있고 MyBatis 문장 탭이 아닐 때.",
+    "words": [
+      "새 이름으로 저장",
+      "복사본 저장",
+      "SaveAs",
+      "다른 파일로 저장"
+    ]
+  },
+  {
+    "id": "oranda.file.saveAll",
+    "page": "editor/sql-editor",
+    "section": "저장",
+    "what": "고친 SQL 탭을 차례로 모두 저장합니다. 저장 위치 창을 취소하면 거기서 멈춥니다. 저장하지 않은 MyBatis 작업 공간도 저장합니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "전체 저장",
+      "열린 탭 모두 저장",
+      "고친 탭 전부 저장",
+      "Ctrl+Shift+S"
+    ]
+  },
+  {
+    "id": "oranda.file.close",
+    "page": "editor/sql-editor",
+    "section": "탭 닫기와 되살리기",
+    "what": "현재 SQL 탭을 닫습니다. 고친 탭이면 저장 여부를 먼저 묻고, SQL 탭이 하나도 없는 작업 공간에서 쓰면 작업 공간을 닫습니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "탭 닫아",
+      "현재 탭 닫기",
+      "창 닫기",
+      "Ctrl+W"
+    ]
+  },
+  {
+    "id": "oranda.file.closeAll",
+    "page": "editor/sql-editor",
+    "section": "탭 닫기와 되살리기",
+    "what": "SQL 작업 공간뿐 아니라 문서 영역의 모든 문서(PL/SQL 편집기 탭 등)를 닫습니다. 확인이 필요한 문서는 하나씩 묻고 취소하면 남은 문서는 닫지 않습니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "전부 닫기",
+      "탭 다 닫기",
+      "모든 문서 닫기"
+    ]
+  },
+  {
+    "id": "oranda.file.reopenClosed",
+    "page": "editor/sql-editor",
+    "section": "탭 닫기와 되살리기",
+    "what": "마지막으로 닫은 SQL 탭을 닫을 때의 내용 그대로 현재 작업 공간에 되살립니다. 마지막 20개까지 기억하고 MyBatis 문장 탭은 기억하지 않습니다.",
+    "when": "언제나. 되살릴 탭이 없으면 아무 일도 없습니다.",
+    "words": [
+      "실수로 닫은 탭 복구",
+      "탭 복원",
+      "닫은 거 다시",
+      "Ctrl+Shift+T"
+    ]
+  },
+  {
+    "id": "oranda.file.duplicateTab",
+    "page": "editor/sql-editor",
+    "section": "탭 닫기와 되살리기",
+    "what": "현재 SQL 탭의 SQL·접속·선택 영역·바인드 변수 줄을 새 이름 없는 탭에 복사합니다. 새 탭은 파일에 묶이지 않습니다.",
+    "when": "SQL 편집기 탭이 활성일 때.",
+    "words": [
+      "탭 복제",
+      "SQL 탭 복사",
+      "같은 쿼리 새 탭에"
+    ]
+  },
+  {
+    "id": "oranda.file.renameTab",
+    "page": "editor/sql-editor",
+    "section": "파일 메뉴",
+    "what": "현재 SQL 탭의 이름을 묻고 바꿉니다. 파일에 묶인 탭도 화면에 보이는 이름만 바뀌고 파일 이름은 그대로입니다.",
+    "when": "SQL 편집기 탭이 활성이고 MyBatis 문장 탭이 아닐 때.",
+    "words": [
+      "탭 이름 변경",
+      "탭 제목 수정",
+      "탭 라벨"
+    ]
+  },
+  {
+    "id": "oranda.file.clearRecentFiles",
+    "page": "editor/sql-editor",
+    "section": "파일 메뉴",
+    "what": "최근 파일 목록을 비웁니다. 파일은 지우지 않고, 최근 작업 공간 목록은 그대로 둡니다.",
+    "when": "언제나.",
+    "words": [
+      "최근 파일 지우기",
+      "최근 목록 비우기",
+      "히스토리 지우기"
+    ]
+  },
+  {
+    "id": "oranda.file.exit",
+    "page": "editor/sql-editor",
+    "section": "파일 메뉴",
+    "what": "주 창을 닫아 Oranda 를 끝냅니다. 커밋하지 않은 변경이나 실행 중인 문장이 있으면 끝내기 전에 묻고, 취소하면 끝내지 않습니다.",
+    "when": "언제나.",
+    "words": [
+      "앱 종료",
+      "프로그램 끝내기",
+      "Oranda 닫기",
+      "나가기"
+    ]
+  },
+  {
+    "id": "oranda.file.newWorkspace",
+    "page": "editor/workspaces",
+    "section": "파일 메뉴의 작업 공간 명령",
+    "what": "빈 SQL 탭 하나가 있는 작업 공간을 새로 열고 활성으로 둡니다. 이름은 「작업 공간 2」처럼 쓰고 있지 않은 번호를 붙입니다.",
+    "when": "언제나.",
+    "words": [
+      "작업 공간 추가",
+      "새 워크스페이스",
+      "탭 묶음 새로",
+      "프로젝트 새로 만들기"
+    ]
+  },
+  {
+    "id": "oranda.file.openWorkspaceFile",
+    "page": "editor/workspaces",
+    "section": "파일 메뉴의 작업 공간 명령",
+    "what": "작업 공간 파일(.md, .markdown, .xml, .sqd)을 고르는 창을 열어 새 작업 공간으로 엽니다. 같은 파일에서 연 작업 공간이 이미 있으면 그리로 갑니다.",
+    "when": "언제나.",
+    "words": [
+      "작업 공간 불러오기",
+      "워크스페이스 열기",
+      "workspace.md 열기",
+      "Orange 작업 공간 열기"
+    ]
+  },
+  {
+    "id": "oranda.file.saveWorkspaceFile",
+    "page": "editor/workspaces",
+    "section": "파일 메뉴의 작업 공간 명령",
+    "what": "보고 있는 작업 공간의 SQL 탭을 `.workspace.md` 파일 하나로 저장합니다. 파일에 묶인 작업 공간은 창 없이 바로 쓰고, 처음이면 저장 위치를 묻습니다.",
+    "when": "열린 문서가 있고 MyBatis 작업 공간이 아닐 때.",
+    "words": [
+      "작업 공간 파일로 저장",
+      "워크스페이스 저장",
+      "탭 묶음 저장"
+    ]
+  },
+  {
+    "id": "oranda.file.saveWorkspaceFileAs",
+    "page": "editor/workspaces",
+    "section": "파일 메뉴의 작업 공간 명령",
+    "what": "항상 저장 위치를 물어 작업 공간을 새 `.workspace.md` 파일로 저장합니다.",
+    "when": "열린 문서가 있고 MyBatis 작업 공간이 아닐 때.",
+    "words": [
+      "작업 공간 새 이름으로 저장",
+      "워크스페이스 다른 이름",
+      "작업 공간 복사 저장"
+    ]
+  },
+  {
+    "id": "oranda.file.renameWorkspace",
+    "page": "editor/workspaces",
+    "section": "파일 메뉴의 작업 공간 명령",
+    "what": "작업 공간 이름을 묻고 바꿉니다. 묶인 `.workspace.md` 파일은 다음 작업 공간 저장 때 같은 폴더의 새 이름으로 옮겨집니다.",
+    "when": "SQL 작업 공간이 있을 때.",
+    "words": [
+      "작업 공간 이름 변경",
+      "워크스페이스 이름",
+      "작업 공간 제목"
+    ]
+  },
+  {
+    "id": "oranda.file.closeWorkspace",
+    "page": "editor/workspaces",
+    "section": "파일 메뉴의 작업 공간 명령",
+    "what": "작업 공간을 닫고 내용을 앱의 저장 폴더에 남깁니다. 고친 SQL 탭이 있으면 탭마다 저장 여부를 묻고 취소하면 닫지 않습니다.",
+    "when": "SQL 작업 공간이 있을 때.",
+    "words": [
+      "작업 공간 종료",
+      "워크스페이스 닫기",
+      "탭 묶음 닫기"
+    ]
+  },
+  {
+    "id": "oranda.file.clearRecentWorkspaces",
+    "page": "editor/workspaces",
+    "section": "최근 작업 공간",
+    "what": "최근 작업 공간 목록을 비웁니다. 작업 공간 파일은 지우지 않고, 최근 파일 목록은 그대로 둡니다.",
+    "when": "언제나.",
+    "words": [
+      "최근 작업 공간 지우기",
+      "최근 워크스페이스 비우기",
+      "작업 공간 기록 삭제"
+    ]
+  },
+  {
+    "id": "oranda.file.saveWorkspace",
+    "page": "editor/workspaces",
+    "section": "숨은 명령",
+    "what": "작업 공간 이름을 묻고 앱의 저장 폴더에 그 이름으로 저장합니다(파일 저장이 아닙니다). 메뉴·도구 모음·명령 팔레트에는 없고 단축키 설정 창의 명령 목록에만 있습니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "저장소에 작업 공간 저장",
+      "앱 저장 폴더에 저장",
+      "숨은 작업 공간 저장"
+    ]
+  },
+  {
+    "id": "oranda.file.openWorkspace",
+    "page": "editor/workspaces",
+    "section": "숨은 명령",
+    "what": "앱의 저장 폴더에 저장된 작업 공간 ID 목록을 보이고 고른 것을 엽니다. 이미 열려 있으면 그리로 갑니다. 메뉴·명령 팔레트에는 없고 단축키 설정 창의 명령 목록에만 있습니다.",
+    "when": "언제나.",
+    "words": [
+      "닫은 작업 공간 다시 열기",
+      "저장소 작업 공간 열기",
+      "작업 공간 ID 목록",
+      "숨은 작업 공간 복구"
+    ]
+  }
+]

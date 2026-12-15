@@ -1,0 +1,119 @@
+[
+  {
+    "id": "oranda.window.nextDocument",
+    "page": "settings/layout",
+    "section": "문서 탭 다루기",
+    "what": "다음 문서 탭으로 갑니다. 작업 공간 안의 SQL 탭을 차례로 지나고 끝에 닿으면 다음 문서의 첫 탭으로 넘어갑니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "다음 탭으로",
+      "탭 넘기기",
+      "Ctrl+Tab",
+      "오른쪽 탭"
+    ]
+  },
+  {
+    "id": "oranda.window.previousDocument",
+    "page": "settings/layout",
+    "section": "문서 탭 다루기",
+    "what": "이전 문서 탭으로 갑니다. 작업 공간 안의 SQL 탭을 거꾸로 지나고 처음에 닿으면 이전 문서의 마지막 탭으로 넘어갑니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "이전 탭으로",
+      "탭 거꾸로 넘기기",
+      "Ctrl+Shift+Tab",
+      "왼쪽 탭"
+    ]
+  },
+  {
+    "id": "oranda.window.splitRight",
+    "page": "settings/layout",
+    "section": "문서 탭 다루기",
+    "what": "지금 문서를 새 문서 영역에 담아 오른쪽에 나란히 둡니다. 나눈 모양은 레이아웃 초기화, 저장한 레이아웃 적용, 앱 재시작 때 한 영역으로 합쳐집니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "화면 좌우 분할",
+      "옆으로 나누기",
+      "탭 나란히 보기",
+      "창 오른쪽에 두기"
+    ]
+  },
+  {
+    "id": "oranda.window.splitDown",
+    "page": "settings/layout",
+    "section": "문서 탭 다루기",
+    "what": "지금 문서를 새 문서 영역에 담아 아래에 둡니다. 나눈 모양은 레이아웃 초기화, 저장한 레이아웃 적용, 앱 재시작 때 한 영역으로 합쳐집니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "화면 상하 분할",
+      "위아래로 나누기",
+      "탭 아래에 두기",
+      "창 아래에 두기"
+    ]
+  },
+  {
+    "id": "oranda.window.focusDocument",
+    "page": "settings/layout",
+    "section": "문서 탭 다루기",
+    "what": "키보드 포커스를 문서 쪽(주 창)으로 돌려 보냅니다.",
+    "when": "열린 문서가 있을 때.",
+    "words": [
+      "편집기로 포커스",
+      "문서에 포커스",
+      "키 입력을 편집기로",
+      "포커스 복귀"
+    ]
+  },
+  {
+    "id": "oranda.window.toggleResultPane",
+    "page": "settings/layout",
+    "section": "문서 탭 다루기",
+    "what": "조회 결과 창을 보이거나 숨깁니다. 숨겨도 탭의 결과는 남습니다.",
+    "when": "SQL 편집기 탭이 활성일 때.",
+    "words": [
+      "결과창 접기",
+      "결과 영역 토글",
+      "결과 숨기기",
+      "Ctrl+Shift+R"
+    ]
+  },
+  {
+    "id": "oranda.window.saveLayoutAs",
+    "page": "settings/layout",
+    "section": "저장",
+    "what": "지금 도구 창 배치를 이름을 붙여 저장합니다(처음 글 「내 레이아웃」). 같은 이름이면 덮어씁니다. 열린 문서와 창 위치·크기는 저장하지 않습니다.",
+    "when": "언제나.",
+    "words": [
+      "배치 저장",
+      "레이아웃 저장",
+      "화면 구성 저장",
+      "도구 창 배치 이름 붙이기"
+    ]
+  },
+  {
+    "id": "oranda.window.applyLayout",
+    "page": "settings/layout",
+    "section": "적용",
+    "what": "저장한 레이아웃 이름을 고르는 창을 열어 고른 배치로 도구 창을 바꿉니다. 열린 문서와 작업 공간은 그대로입니다. 저장한 배치가 없으면 안내만 보입니다.",
+    "when": "언제나. 저장한 레이아웃이 있어야 의미가 있습니다.",
+    "words": [
+      "저장한 배치 불러오기",
+      "레이아웃 불러오기",
+      "화면 구성 적용",
+      "배치 바꾸기"
+    ]
+  },
+  {
+    "id": "oranda.window.deleteLayout",
+    "page": "settings/layout",
+    "section": "지우기",
+    "what": "지울 레이아웃 이름을 고르는 창을 열어 고른 저장 배치를 지웁니다. 저장한 배치가 없으면 안내만 보입니다.",
+    "when": "언제나. 저장한 레이아웃이 있어야 의미가 있습니다.",
+    "words": [
+      "레이아웃 삭제",
+      "저장한 배치 삭제",
+      "화면 구성 지우기",
+      "배치 제거"
+    ]
+  }
+]
