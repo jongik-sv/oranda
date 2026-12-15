@@ -22,5 +22,133 @@
     "what": "도구 창 배치를 처음 상태로 되돌립니다. 잘못 옮기거나 닫은 도구 창이 제자리로 돌아옵니다.",
     "when": "언제나",
     "words": ["창 배치 초기화", "도구 창 못 찾겠어", "화면 배치 원래대로", "레이아웃 리셋"]
+  },
+  {
+    "id": "oranda.view.themeLight",
+    "page": "settings/options",
+    "section": "테마와 글자 크기 바꾸기",
+    "what": "화면 색을 밝은 테마로 바꾸고 설정에 저장합니다.",
+    "when": "언제나",
+    "words": ["라이트 모드", "밝게", "화면 밝게 해줘", "주간 모드"]
+  },
+  {
+    "id": "oranda.view.themeSystem",
+    "page": "settings/options",
+    "section": "테마와 글자 크기 바꾸기",
+    "what": "화면 색을 운영체제(OS)의 테마 설정에 맞추고 설정에 저장합니다.",
+    "when": "언제나",
+    "words": ["시스템 테마", "OS 테마", "운영체제 설정 따르기", "자동 테마"]
+  },
+  {
+    "id": "oranda.view.zoomOut",
+    "page": "settings/options",
+    "section": "테마와 글자 크기 바꾸기",
+    "what": "글자를 한 단계(1) 줄입니다. 포커스가 결과 그리드에 있으면 그리드 글자를, 아니면 편집기 글자를 줄입니다.",
+    "when": "언제나. 크기는 8에서 32 사이이며 8에서는 더 작아지지 않습니다.",
+    "words": ["글자 줄이기", "폰트 작게", "축소", "글씨 좀 작게"]
+  },
+  {
+    "id": "oranda.view.zoomReset",
+    "page": "settings/options",
+    "section": "테마와 글자 크기 바꾸기",
+    "what": "글자 크기를 처음 값 13으로 되돌립니다. 포커스가 결과 그리드에 있으면 그리드 글자를, 아니면 편집기 글자를 되돌립니다.",
+    "when": "언제나",
+    "words": ["글자 크기 초기화", "폰트 기본 크기", "확대 원래대로", "글씨 크기 리셋"]
+  },
+  {
+    "id": "oranda.view.commandPalette",
+    "page": "settings/shortcuts",
+    "section": "명령 팔레트",
+    "what": "명령 팔레트 창을 엽니다. 창에 명령 이름을 입력해 찾고 Enter 로 실행합니다. 지금 쓸 수 없는 명령은 흐리게 보이고 실행되지 않습니다.",
+    "when": "언제나",
+    "words": ["명령 검색", "명령 찾기", "메뉴 어디 있는지 찾기", "팔레트"]
+  },
+  {
+    "id": "oranda.view.outline",
+    "page": "editor/sql-editor",
+    "section": "문서 개요 창",
+    "what": "현재 SQL 탭의 문장 목록을 보여 주는 문서 개요 창과 관련된 명령입니다. 이 명령은 편집기 쪽에 개요를 보여 달라고 요청만 하며, 창을 확실히 여는 길은 보기 > 도구 창 > 문서 개요입니다.",
+    "when": "언제나. MyBatis 문서에서는 문서 개요 창이 숨습니다.",
+    "words": ["문서 개요 창", "문장 목록 창", "스크립트 문장 목록"]
+  },
+  {
+    "id": "oranda.view.plan",
+    "page": "plan/execution-plan",
+    "section": "계획 창",
+    "what": "실행 계획 도구 창을 엽니다. 창만 열고 계획을 새로 만들지는 않습니다.",
+    "when": "언제나",
+    "words": ["실행 계획 창", "플랜 창 열기", "계획 창", "실행 계획 창 열어줘"]
+  },
+  {
+    "id": "oranda.view.output",
+    "page": "run/execute",
+    "section": "DBMS 출력 창",
+    "what": "PL/SQL 의 DBMS_OUTPUT.PUT_LINE 이 쓴 글을 보는 DBMS 출력 도구 창을 엽니다.",
+    "when": "언제나",
+    "words": ["DBMS_OUTPUT 보기", "PUT_LINE 출력", "출력 창", "서버 출력 창"]
+  },
+  {
+    "id": "oranda.view.messages",
+    "page": "run/execute",
+    "section": "메시지 창",
+    "what": "실행 기록을 한 줄씩 보여 주는 메시지 도구 창을 엽니다. 문장별 결과, 커밋과 롤백, 경고와 오류가 남습니다.",
+    "when": "언제나",
+    "words": ["메시지 창", "실행 메시지 보기", "경고 오류 메시지 보기", "로그 창"]
+  },
+  {
+    "id": "oranda.view.history",
+    "page": "run/execute",
+    "section": "실행 이력 창",
+    "what": "실행한 SQL 의 기록을 보고 찾는 실행 이력 도구 창을 엽니다. 고른 문장을 편집기로 다시 가져올 수 있습니다.",
+    "when": "언제나",
+    "words": ["실행 이력", "히스토리", "예전에 실행한 SQL 찾기", "이력 창"]
+  },
+  {
+    "id": "oranda.view.scripts",
+    "page": "run/execute",
+    "section": "스크립트 창",
+    "what": "연결한 폴더의 SQL 파일을 모아 보여 주고 열거나 실행하는 스크립트 도구 창을 엽니다.",
+    "when": "언제나",
+    "words": ["스크립트 창", "SQL 파일 모음", "스크립트 폴더", "스크립트 목록"]
+  },
+  {
+    "id": "oranda.view.templates",
+    "page": "editor/assist",
+    "section": "템플릿 창",
+    "what": "코드 조각, 옵티마이저 힌트, 내장 함수, 의사 열을 찾아 편집기에 넣는 템플릿 도구 창을 엽니다.",
+    "when": "언제나. MyBatis 문서에서는 이 창이 숨습니다.",
+    "words": ["코드 조각 창", "스니펫 창", "힌트 목록", "템플릿 창"]
+  },
+  {
+    "id": "oranda.view.rowView",
+    "page": "run/result-grid",
+    "section": "행 보기 창",
+    "what": "행 보기 도구 창을 열고 결과 그리드에서 고른 행을 열 이름과 값의 세로 표로 보여 줍니다. 창은 그리드의 선택을 따라갑니다.",
+    "when": "언제나. 보여 줄 행은 결과 그리드에서 고른 행입니다.",
+    "words": ["행 상세 보기", "레코드 세로로 보기", "행 하나 자세히", "열이 많은 행 보기"]
+  },
+  {
+    "id": "oranda.view.compileErrors",
+    "page": "schema/plsql",
+    "section": "컴파일 오류 창",
+    "what": "PL/SQL 컴파일 오류와 경고를 보여 주는 컴파일 오류 도구 창을 엽니다.",
+    "when": "언제나. 마지막으로 컴파일했거나 연 PL/SQL 탭의 오류를 보여 줍니다.",
+    "words": ["컴파일 에러 창", "PL/SQL 오류 목록", "컴파일 오류 보기", "INVALID 원인 보기"]
+  },
+  {
+    "id": "oranda.view.changeJournal",
+    "page": "tools/db-tools",
+    "section": "변경 일지 창",
+    "what": "변경 일지 도구 창을 엽니다. 이미 열려 있으면 객체로 걸러 둔 상태를 풀고 전체 보관본을 보여 줍니다.",
+    "when": "언제나. 「변경 일지」 기능이 꺼져 있으면 메뉴에 나타나지 않습니다.",
+    "words": ["DDL 변경 기록", "이전 DDL 보기", "변경 이력 창", "객체 변경 일지"]
+  },
+  {
+    "id": "oranda.view.changeBundle",
+    "page": "tools/db-tools",
+    "section": "반영 묶음 창",
+    "what": "DDL 을 이름 붙인 묶음에 모아 관리하고 의뢰용 스크립트로 저장하는 반영 묶음 도구 창을 엽니다.",
+    "when": "언제나. 「반영 묶음」 기능이 꺼져 있으면 메뉴와 창이 나타나지 않습니다.",
+    "words": ["운영 반영 묶음", "DDL 묶음", "의뢰용 스크립트", "반영 의뢰서"]
   }
 ]

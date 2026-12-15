@@ -1,0 +1,18 @@
+[
+  {
+    "id": "oranda.db.info",
+    "page": "tools/db-tools",
+    "section": "DB 정보",
+    "what": "DB 정보 문서를 열어 인스턴스, 데이터베이스, 버전, 옵션, 파라미터, NLS 설정을 읽어 보여 줍니다. DB 를 읽기만 합니다.",
+    "when": "접속이 있고 이 DB 종류가 DB 정보를 지원할 때",
+    "words": ["인스턴스 정보", "NLS 설정 보기", "DB 버전 확인", "파라미터 목록"]
+  },
+  {
+    "id": "oranda.db.ddlExtract",
+    "page": "tools/db-tools",
+    "section": "DDL 일괄 추출",
+    "what": "한 스키마의 객체 DDL 을 골라 파일로 저장하는 DDL 일괄 추출 문서를 엽니다. 추출은 DB 를 읽기만 하고 아무것도 쓰지 않습니다.",
+    "when": "접속이 있고 이 DB 종류가 메타데이터 읽기를 지원할 때",
+    "words": ["전체 DDL 뽑기", "스키마 DDL 저장", "테이블 DDL 일괄 추출", "DDL 덤프"]
+  }
+]

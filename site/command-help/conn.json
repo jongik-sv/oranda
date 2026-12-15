@@ -1,0 +1,58 @@
+[
+  {
+    "id": "oranda.conn.manage",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "접속 관리자 창을 엽니다. 저장한 접속을 만들고 고치고 정리하고 접속하는 창입니다. 이미 열려 있으면 그 창을 앞으로 가져옵니다.",
+    "when": "언제나",
+    "words": ["접속 목록", "접속 추가", "새 접속 만들기", "DB 접속하기"]
+  },
+  {
+    "id": "oranda.conn.switchSession",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "활성 편집기 탭이 쓰는 접속을 바꾸는 「접속」 상자를 펼칩니다. 열린 접속이 없으면 접속 관리자를 엽니다.",
+    "when": "SQL 편집기 탭이나 PL/SQL 편집기 탭이 활성일 때",
+    "words": ["다른 DB 로 바꾸기", "탭 접속 바꾸기", "접속 전환", "편집기 DB 변경"]
+  },
+  {
+    "id": "oranda.conn.disconnect",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "활성 문서에 보이는 접속을 끊습니다. 커밋하지 않은 변경이 있으면 커밋·롤백·취소를 묻고, 실행 중인 세션이 있으면 끊지 않고 이유를 알립니다.",
+    "when": "연결된 접속이 있을 때",
+    "words": ["DB 연결 끊기", "로그오프", "세션 종료", "접속 해제"]
+  },
+  {
+    "id": "oranda.conn.reconnect",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "끊긴 접속에 다시 접속합니다. 저장된 비밀번호가 없으면 비밀번호를 묻습니다. 새 세션이므로 끊기기 전의 트랜잭션과 패키지 변수는 남지 않습니다.",
+    "when": "접속이 끊겼을 때",
+    "words": ["재접속", "끊긴 접속 복구", "다시 연결", "연결 끊김 해결"]
+  },
+  {
+    "id": "oranda.conn.changePassword",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "지금 접속한 계정의 비밀번호를 바꾸는 창을 엽니다. 현재 비밀번호, 새 비밀번호, 새 비밀번호 확인을 입력합니다.",
+    "when": "연결된 접속이 있을 때",
+    "words": ["패스워드 변경", "DB 비밀번호 바꾸기", "계정 비밀번호 수정", "암호 변경"]
+  },
+  {
+    "id": "oranda.conn.import",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "파일에서 접속을 가져옵니다. Oranda 접속 파일, SQL Developer 파일, tnsnames.ora, Orange 파일을 읽으며 비밀번호는 가져오지 않습니다.",
+    "when": "언제나",
+    "words": ["접속 불러오기", "tnsnames 가져오기", "SQL Developer 접속 가져오기", "접속 목록 가져오기"]
+  },
+  {
+    "id": "oranda.conn.export",
+    "page": "connect/manage",
+    "section": "접속 관리자와 접속 메뉴의 명령",
+    "what": "고른 접속을 파일(기본 이름 oranda-connections.json)로 내보냅니다. 비밀번호와 AI 허용 수준은 들어가지 않습니다.",
+    "when": "언제나. 저장한 접속이 하나도 없으면 「내보낼 접속이 없다」만 알립니다.",
+    "words": ["접속 백업", "접속 목록 저장", "접속 정보 내보내기", "다른 PC 로 접속 옮기기"]
+  }
+]
