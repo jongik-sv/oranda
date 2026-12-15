@@ -189,7 +189,7 @@ public sealed class TeamShareServiceTests : IDisposable
         }
     }
 
-    private sealed class Paths(string root) : IAppDataPaths
+    internal sealed class Paths(string root) : IAppDataPaths
     {
         public string DataDirectory => root;
 

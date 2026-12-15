@@ -1,5 +1,6 @@
 using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Ai.Wiki.Register;
+using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.DataTransfer;
 using Oranda.App.Features.SqlEditor;
@@ -61,6 +62,20 @@ public static class MyWikiQueriesCommands
         if (services.GetService(typeof(IWikiRegisterDialogs)) is IWikiRegisterDialogs dialogs)
         {
             vm.NotifyClosed = dialogs.Message;
+        }
+
+        if (services.GetService(typeof(TeamShareService)) is TeamShareService team)
+        {
+            // 팀 위키 = 업무 설정의 팀 위키, 없으면 창을 연 때 활성 편집기 탭 접속의 주 위키(팀에 올리기 창이 처음 고르는 것과 같다).
+            var connection = SqlEditorHost.Current.Active?.ConnectionProfileId;
+            vm.HasTeamWiki = area => TeamShareCommands.DefaultTeamFolder(settings.Current.Ai.Wiki, area, connection) is not null;
+            vm.RefreshMerged = async (area, token) =>
+                TeamShareCommands.DefaultTeamFolder(settings.Current.Ai.Wiki, area, connection) is { } folder
+                    ? await team.RefreshMergedAsync(folder, area, token).ConfigureAwait(true)
+                    : 0;
+            vm.ShareToTeam = async (items, area) =>
+                await TeamShareCommands.ShowAsync(services, area, items, afterPush: () => ReferenceEquals(_window, window) ? vm.Reload() : Task.CompletedTask).ConfigureAwait(true);
+            _ = vm.Reload(); // 만들 때 시작한 첫 읽기는 HasTeamWiki 없이 돌았다: 다시 읽어 「반영 확인」 을 정한다(앞 결과는 버린다)
         }
 
         window.Closed += (_, _) =>

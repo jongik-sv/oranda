@@ -1,6 +1,7 @@
 using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Settings;
+using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Ai.Wiki.Register;
 
 namespace Oranda.App.Features.Ai.Wiki.Team;
@@ -9,6 +10,27 @@ namespace Oranda.App.Features.Ai.Wiki.Team;
 public static class TeamShareCommands
 {
     private static TeamShareWindow? _window;
+
+    /// <summary>열린 「팀에 올리기」 창(없으면 null). 시험용.</summary>
+    internal static TeamShareWindow? Current => _window;
+
+    /// <summary>
+    /// 이 업무의 기본 팀 위키 폴더: 업무 설정의 <c>MainWikiFolder</c>, 없으면 이 접속의 주 위키(업무 SQL 위키가 아닌 것). 둘 다 없으면 null.
+    /// 「팀에 올리기」 창이 처음 고르는 것과 같은 차례다(창은 그마저 없으면 붙인 위키의 첫 것을 고른다). 「반영 확인」 이 쓴다.
+    /// </summary>
+    public static string? DefaultTeamFolder(AiWikiSettings wiki, SqlWikiArea area, Guid? connectionId)
+    {
+        ArgumentNullException.ThrowIfNull(wiki);
+        ArgumentNullException.ThrowIfNull(area);
+        if (SqlWikiConfigFile.Read(area)?.MainWikiFolder is { } main && !string.IsNullOrWhiteSpace(main))
+        {
+            return main.Trim();
+        }
+
+        return wiki.ActiveFor(connectionId) is { } active && !string.IsNullOrWhiteSpace(active.Folder) && !WikiScopePlanner.IsAreaEntry(wiki, active)
+            ? active.Folder
+            : null;
+    }
 
     /// <summary>
     /// 이미 열린 창이 있으면 앞으로 가져온다(진행 중인 준비를 지키려고 새 쿼리로 바꾸지 않는다). 없으면 업무 설정의 팀 위키·붙인 위키로 고르기를 채워 연다.

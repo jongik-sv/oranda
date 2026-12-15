@@ -391,6 +391,7 @@
     {"id": "WikiAutoRegisterWindow", "page": "ai/wiki-register"},
     {"id": "MyWikiQueriesWindow", "page": "ai/wiki-register"},
     {"id": "WikiAreasWindow", "page": "ai/wiki-register"},
+    {"id": "TeamShareWindow", "page": "ai/wiki-register"},
     {"id": "ColumnConversionWindow", "page": "schema/browser"},
     {"id": "ColumnReorderWindow", "page": "schema/browser"},
     {"id": "PointCompareWindow", "page": "run/rollback"},

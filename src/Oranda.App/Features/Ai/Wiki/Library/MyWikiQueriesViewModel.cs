@@ -292,6 +292,12 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
 
     private Func<SqlWikiArea, CancellationToken, Task<int>>? _refreshMerged;
 
+    /// <summary>
+    /// 업무 설정(<c>MainWikiFolder</c>)에 팀 위키가 없을 때 이 업무의 팀 위키를 따로 찾을 수 있는가(지금 접속의 주 위키). 목록을 읽을 때 백그라운드에서 부른다.
+    /// null 이면 업무 설정만 본다. 참이면 「반영 확인」 을 보인다.
+    /// </summary>
+    public Func<SqlWikiArea, bool>? HasTeamWiki { get; set; }
+
     /// <summary>창이 닫힌 뒤 끝난 「다시 정리」 결과를 앱 상태줄에 알린다(글, 실패 여부). null 이면 알리지 않는다.</summary>
     public Action<string, bool>? NotifyClosed { get; set; }
 
@@ -574,11 +580,18 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         var areas = Areas.Select(a => a.Area).ToList();
         var selected = SelectedArea?.Area;
         var read = ReadList;
+        var hasTeamWiki = HasTeamWiki;
         IsLoading = true;
         Snapshot snapshot;
         try
         {
-            snapshot = await Task.Run(() => read(areas, selected)).ConfigureAwait(true);
+            snapshot = await Task.Run(() =>
+            {
+                var s = read(areas, selected);
+                return s.HasMainWiki || hasTeamWiki is null || selected is null || !s.Ready.GetValueOrDefault(selected.Id)
+                    ? s
+                    : s with { HasMainWiki = hasTeamWiki(selected) }; // 업무 설정에 팀 위키가 없어도 지금 접속의 주 위키로 반영 확인을 한다
+            }).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
