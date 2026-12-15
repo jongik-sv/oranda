@@ -45,18 +45,17 @@ public static class MyWikiQueriesCommands
             return again;
         }
 
-        var connectionId = SqlEditorHost.Current.Active?.ConnectionProfileId;
         var wiki = settings.Current.Ai.Wiki;
-        var vm = new MyWikiQueriesViewModel(service, wiki.Areas, wiki.AreaFor(connectionId), author);
+        var vm = new MyWikiQueriesViewModel(service, wiki.Areas, wiki.AreaFor(SqlEditorHost.Current.Active?.ConnectionProfileId) /* 처음 고를 업무만, 다시 정리는 접속을 보지 않는다 */, author);
         var window = new MyWikiQueriesWindow { DataContext = vm };
-        var tabs = new HostWikiSqlTabs(services);
+        var tabs = services.GetService(typeof(IWikiSqlTabs)) as IWikiSqlTabs ?? new HostWikiSqlTabs(services); // 시험은 가짜를 넣는다
         vm.OpenSql = (title, sql) => tabs.Open(title, sql, null, new Dictionary<string, string>(), question: null) is not null;
         vm.OpenPath = FileLauncher.Open;
         vm.Confirm = message => ConnectionDialogs.ConfirmAsync(window, message);
         vm.OpenAutoRegister = () => WikiAutoRegisterCommands.ShowAsync(services);
         if (flow is not null)
         {
-            vm.ReIngest = (area, paths, progress, token) => flow.ReIngestAsync(area, paths, connectionId, progress, token);
+            vm.ReIngest = (area, paths, progress, token) => flow.ReIngestAsync(area, paths, progress, token); // 접속에 기대지 않는 엄격한 길(늘 값 가림)
         }
 
         if (services.GetService(typeof(IWikiRegisterDialogs)) is IWikiRegisterDialogs dialogs)

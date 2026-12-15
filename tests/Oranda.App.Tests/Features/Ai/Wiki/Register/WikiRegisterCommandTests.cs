@@ -453,6 +453,76 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.Empty(rig.Runner.Requests);
     }
 
+    private static string PutQuery(SqlWikiArea area, string file, string sql)
+    {
+        var folder = Path.Combine(area.SqlFolder, "queries", "m26");
+        Directory.CreateDirectory(folder);
+        var doc = new QueryDocument("반품 건수", "", "m26", ["TB_RTN_HDR"], [], [], "tester", new DateOnly(2026, 12, 3), "editor", "oracle", QueryStatus.Personal, sql);
+        File.WriteAllText(Path.Combine(folder, file), QueryDocumentFormat.Write(doc));
+        return "queries/m26/" + file;
+    }
+
+    [Fact]
+    public async Task Library_re_ingest_always_keeps_literal_files_from_the_ai_without_any_connection()
+    {
+        var rig = Make(claude: true, maskSetting: false); // 전역 값 가림 꺼짐, 접속 없음
+        var literal = PutQuery(rig.Area, "literal.md", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'");
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, [literal], null, CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Equal(WikiText.F(RegisterText.ValuesLeft, 1), outcome.Message);
+        Assert.Empty(rig.Runner.Requests);
+    }
+
+    [Fact]
+    public async Task Library_re_ingest_sends_clean_files_and_drops_only_the_literal_ones()
+    {
+        var rig = Make(claude: true, maskSetting: false, access: AiAccessLevel.Off); // 접속의 AI 허용은 보지 않는다
+        var clean = PutQuery(rig.Area, "clean.md", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = :PLANT_CD");
+        var literal = PutQuery(rig.Area, "literal.md", "SELECT * FROM EMP WHERE DEPTNO = 10");
+        var reports = new List<WikiIngestState>();
+
+        var outcome = await rig.Flow.ReIngestAsync(rig.Area, [clean, literal], new SyncProgress(o => reports.Add(o.State)), CancellationToken.None);
+
+        Assert.Equal(WikiIngestState.Done, outcome.State);
+        Assert.StartsWith(WikiText.F(RegisterText.ValuesLeft, 1), outcome.Message, StringComparison.Ordinal);
+        var ingest = Assert.Single(rig.Runner.Requests);
+        Assert.Equal(WikiToolProfile.Ingest, ingest.Profile);
+        Assert.Contains(clean, ingest.Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(literal, ingest.Prompt, StringComparison.Ordinal);
+        Assert.Equal([WikiIngestState.Running, WikiIngestState.Done], reports);
+    }
+
+    [Fact]
+    public async Task Library_re_ingest_keeps_the_global_ai_off_gate()
+    {
+        var off = Make(claude: false);
+        var file = PutQuery(off.Area, "clean.md", "SELECT * FROM TB_RTN_HDR");
+        Assert.Equal(WikiIngestState.Skipped, (await off.Flow.ReIngestAsync(off.Area, [file], null, CancellationToken.None)).State);
+        Assert.Empty(off.Runner.Requests);
+    }
+
+    [Fact]
+    public async Task Library_re_ingest_asks_for_wiki_consent_and_skips_when_refused()
+    {
+        var refused = Make(claude: true, consented: false);
+        refused.Consent.Accept = false;
+        var file = PutQuery(refused.Area, "clean.md", "SELECT * FROM TB_RTN_HDR");
+        var outcome = await refused.Flow.ReIngestAsync(refused.Area, [file], null, CancellationToken.None);
+        Assert.Equal(WikiIngestState.Skipped, outcome.State);
+        Assert.Equal(WikiText.L(RegisterText.ConsentRefused), outcome.Message);
+        Assert.Equal(1, refused.Consent.Confirms);
+        Assert.Empty(refused.Runner.Requests);
+
+        Assert.Equal(WikiIngestState.Skipped, (await refused.Flow.ReIngestAsync(refused.Area, ["../x.md"], null, CancellationToken.None)).State);
+    }
+
+    private sealed class SyncProgress(Action<WikiIngestOutcome> report) : IProgress<WikiIngestOutcome>
+    {
+        public void Report(WikiIngestOutcome value) => report(value);
+    }
+
     [Fact]
     public async Task Run_without_a_wiki_entry_for_the_area_skips_fill_and_ingest()
     {

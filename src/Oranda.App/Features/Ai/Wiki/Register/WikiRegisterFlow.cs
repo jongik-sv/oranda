@@ -355,6 +355,44 @@ public sealed class WikiRegisterFlow
         return Report(progress, await work.IngestAsync(relativePaths, ct).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// 「내 위키 쿼리」 의 다시 정리: 어느 접속에도 기대지 않는 엄격한 길. 저장된 쿼리는 어느 접속에서 왔는지 모르므로
+    /// 접속의 AI 허용 「끔」 은 보지 않고, 값 가림은 늘 켠 것으로 친다(리터럴·값 든 주석·힌트가 남은 파일은 AI 에 보내지 않는다, <see cref="Ingestable"/>).
+    /// 전역 AI 차단(AI 설정 없음)과 위키 사용 확인은 그대로 거친다. 올바르지 않은 경로는 빼고, 남은 것이 없으면 건너뛴다.
+    /// </summary>
+    public async Task<WikiIngestOutcome> ReIngestAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, IProgress<WikiIngestOutcome>? progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(relativePaths);
+        var service = _service ?? throw new InvalidOperationException("WikiRegisterService 가 없습니다.");
+        var valid = relativePaths.Where(p => WikiRegisterService.IsQueryPath(area, p)).Distinct(StringComparer.Ordinal).ToList();
+        if (valid.Count == 0)
+        {
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, ""));
+        }
+
+        if (!AiOn)
+        {
+            return Report(progress, await service.IngestAsync(area, valid, null, ct).ConfigureAwait(true)); // AI 설정이 없다는 안내
+        }
+
+        if (!await ConsentAsync(area, ct).ConfigureAwait(true))
+        {
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, WikiText.L(RegisterText.ConsentRefused)));
+        }
+
+        var (paths, left) = Ingestable(area, valid, mask: true);
+        var leftText = left > 0 ? WikiText.F(RegisterText.ValuesLeft, left) : "";
+        if (paths.Count == 0)
+        {
+            return Report(progress, new WikiIngestOutcome(WikiIngestState.Skipped, leftText));
+        }
+
+        progress?.Report(new WikiIngestOutcome(WikiIngestState.Running, ""));
+        var outcome = await service.IngestAsync(area, paths, null, ct).ConfigureAwait(true);
+        return Report(progress, left == 0 ? outcome : outcome with { Message = outcome.Message.Length == 0 ? leftText : leftText + " · " + outcome.Message });
+    }
+
     private SqlWikiConfig ConfigFor(SqlWikiArea area, string db) =>
         new(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
 
