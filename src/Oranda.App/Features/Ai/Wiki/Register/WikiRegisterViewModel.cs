@@ -60,8 +60,8 @@ public sealed partial class WikiRegisterValueRow : ObservableObject
     [ObservableProperty]
     private string _name;
 
-    /// <summary>이름이 바인드 이름으로 쓸 수 없으면 그 까닭. 아니면 null.</summary>
-    public string? Error => WikiRegisterViewModel.IsBindName(Name) ? null : WikiText.L(RegisterText.BadBindName);
+    /// <summary>이름이 바인드 이름으로 쓸 수 없으면 그 까닭. 아니면 null. 바꿀 수 없는 값(기간)은 이름을 쓰지 않으므로 늘 null.</summary>
+    public string? Error => !Bindable || WikiRegisterViewModel.IsBindName(Name) ? null : WikiText.L(RegisterText.BadBindName);
 
     public bool HasError => Error is not null;
 

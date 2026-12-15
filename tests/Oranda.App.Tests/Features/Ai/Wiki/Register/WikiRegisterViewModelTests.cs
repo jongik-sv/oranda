@@ -251,6 +251,7 @@ public sealed class WikiRegisterViewModelTests : IDisposable
         Assert.False(interval.IsChecked); // 운영이어도 기본 해제
         interval.IsChecked = true;
         Assert.False(interval.IsChecked); // 체크할 수 없다
+        Assert.False(interval.HasError); // 바꾸지 않는 값이라 이름 오류도 없다
 
         var doc = vm.BuildDocument();
         Assert.Contains("INTERVAL '5' DAY", doc.Sql, StringComparison.Ordinal);
