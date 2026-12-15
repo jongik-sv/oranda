@@ -234,8 +234,25 @@ public sealed partial class DataCompareViewModel : ObservableObject
         ISession? dst = null;
         try
         {
-            src = await _services.Copy.OpenSessionAsync(sourceProfile with { ReadOnly = true }, cts.Token).ConfigureAwait(true);
-            dst = src is null ? null : await _services.Copy.OpenSessionAsync(targetProfile with { ReadOnly = true }, cts.Token).ConfigureAwait(true);
+            if (sourceProfile.Id == targetProfile.Id)
+            {
+                // 같은 접속: 스트림이 세션을 붙잡으므로 세션 둘이 필요하다 — 비밀번호는 한 번만 묻는 경로로 함께 연다.
+                var batch = await _services.Copy.OpenSessionsAsync(sourceProfile with { ReadOnly = true }, 2, cts.Token).ConfigureAwait(true);
+                src = batch.Sessions.Count > 0 ? batch.Sessions[0] : null;
+                dst = batch.Sessions.Count > 1 ? batch.Sessions[1] : null;
+                if (dst is null)
+                {
+                    Say(batch.Error is { } why ? Fill(L("비교하지 못했습니다: {0}"), why)
+                        : L("세션을 열지 못했습니다(비밀번호 입력을 취소했거나 접속할 수 없음)."), error: true);
+                    return;
+                }
+            }
+            else
+            {
+                src = await _services.Copy.OpenSessionAsync(sourceProfile with { ReadOnly = true }, cts.Token).ConfigureAwait(true);
+                dst = src is null ? null : await _services.Copy.OpenSessionAsync(targetProfile with { ReadOnly = true }, cts.Token).ConfigureAwait(true);
+            }
+
             if (src is null || dst is null)
             {
                 Say(L("세션을 열지 못했습니다(비밀번호 입력을 취소했거나 접속할 수 없음)."), error: true);
@@ -257,11 +274,11 @@ public sealed partial class DataCompareViewModel : ObservableObject
                 keys.Length == 0 ? null : keys);
             if (planned.Plan is not { } plan)
             {
-                Say(planned.Error ?? L("비교 계획을 세우지 못했습니다."), error: true);
+                Say(planned.Error is { } why ? Text(why) : L("비교 계획을 세우지 못했습니다."), error: true);
                 return;
             }
 
-            NotesText = string.Join("\n", plan.Notes);
+            NotesText = string.Join("\n", plan.Notes.Select(Text));
             var sourceSql = DataCompareQueries.Select(plan, DataCompareSide.Source, sourceDialect, SourceWhere, sourceProfile.Dbms == Dbms.Oracle);
             var targetSql = DataCompareQueries.Select(plan, DataCompareSide.Target, targetDialect, TargetWhere, targetProfile.Dbms == Dbms.Oracle);
             Say(L("비교하는 중…"));
@@ -286,7 +303,7 @@ public sealed partial class DataCompareViewModel : ObservableObject
         }
         catch (DataCompareException e)
         {
-            Say(e.Message, error: true);
+            Say(Text(e), error: true);
         }
 #pragma warning disable CA1031 // 서버 오류(권한·없는 열·잘못된 WHERE)는 상태 줄에 보이고 창은 계속 쓴다.
         catch (Exception e)
@@ -300,6 +317,9 @@ public sealed partial class DataCompareViewModel : ObservableObject
             IsBusy = false;
             await CloseAsync(src).ConfigureAwait(true);
             await CloseAsync(dst).ConfigureAwait(true);
+
+            // 세션을 열며 기억한 비밀번호(모니터·외부 적재용)는 비교에 필요 없다 — 바로 지운다.
+            _services.Copy.ForgetSecrets();
         }
     }
 
@@ -341,7 +361,7 @@ public sealed partial class DataCompareViewModel : ObservableObject
         }
         catch (DataCompareException e)
         {
-            Say(e.Message, error: true);
+            Say(Text(e), error: true);
             return false;
         }
 
@@ -422,17 +442,18 @@ public sealed partial class DataCompareViewModel : ObservableObject
         var cells = new string[plan.Columns.Count];
         var changed = new bool[plan.Columns.Count];
         var values = row.Source ?? row.Target!;
+        var lob = L(DataCompareText.LobDisplay);
         for (var i = 0; i < cells.Length; i++)
         {
             var column = plan.Columns[i];
             if (row.Kind == DiffKind.Changed && row.ChangedColumns.Contains(i))
             {
                 changed[i] = true;
-                cells[i] = DataCompareValues.Display(column, row.Source![i]) + " → " + DataCompareValues.Display(column, row.Target![i]);
+                cells[i] = DataCompareValues.Display(column, row.Source![i], lob) + " → " + DataCompareValues.Display(column, row.Target![i], lob);
             }
             else
             {
-                cells[i] = DataCompareValues.Display(column, values[i]);
+                cells[i] = DataCompareValues.Display(column, values[i], lob);
             }
         }
 
@@ -478,16 +499,13 @@ public sealed partial class DataCompareViewModel : ObservableObject
     }
 
     /// <summary>{0}·{1}… 자리를 차례로 채운다(번역 글도 같은 자리를 쓴다).</summary>
-    private static string Fill(string template, params string[] values)
-    {
-        var text = template;
-        for (var i = 0; i < values.Length; i++)
-        {
-            text = text.Replace("{" + i.ToString(CultureInfo.InvariantCulture) + "}", values[i], StringComparison.Ordinal);
-        }
+    private static string Fill(string template, params string[] values) => CompareMessage.Fill(template, values);
 
-        return text;
-    }
+    /// <summary>Core 안내를 화면 말로: 틀을 번역하고, 쪽 이름(원본·대상) 값도 번역해 채운다.</summary>
+    internal static string Text(CompareMessage message) =>
+        CompareMessage.Fill(L(message.Template), [.. message.Args.Select(a => a is DataCompareText.SourceSide or DataCompareText.TargetSide ? L(a) : a)]);
+
+    private static string Text(DataCompareException e) => e.Info is { } info ? Text(info) : e.Message;
 
     private static string Name(DbObjectRef table) => table.Owner + "." + table.Name;
 

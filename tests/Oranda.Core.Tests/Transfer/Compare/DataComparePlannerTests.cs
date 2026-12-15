@@ -34,9 +34,9 @@ public class DataComparePlannerTests
         Assert.Equal(["EMPNO", "ENAME", "HIREDATE", "RESUME", "SAL"], plan.Columns.Select(c => c.Name));
         Assert.Equal(["EMPNO"], plan.KeyNames);
         Assert.Equal(CompareMode.Lob, plan.Columns[3].Mode);
-        Assert.Contains(plan.Notes, n => n.Contains("BONUS", StringComparison.Ordinal) && n.Contains("원본에만", StringComparison.Ordinal));
-        Assert.Contains(plan.Notes, n => n.Contains("DEPTNO", StringComparison.Ordinal) && n.Contains("대상에만", StringComparison.Ordinal));
-        Assert.Contains(plan.Notes, n => n.Contains("RESUME", StringComparison.Ordinal) && n.Contains("SHA-256", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Text.Contains("BONUS", StringComparison.Ordinal) && n.Text.Contains("원본에만", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Text.Contains("DEPTNO", StringComparison.Ordinal) && n.Text.Contains("대상에만", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Text.Contains("RESUME", StringComparison.Ordinal) && n.Text.Contains("SHA-256", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -54,9 +54,32 @@ public class DataComparePlannerTests
     public void Refuses_when_there_is_no_usable_key()
     {
         var noPk = Emp with { Constraints = [] };
-        Assert.Contains("키", DataComparePlanner.Plan(noPk, Kind, noPk, Kind, null).Error, StringComparison.Ordinal);
-        Assert.Contains("NOPE", DataComparePlanner.Plan(Emp, Kind, Emp, Kind, ["NOPE"]).Error, StringComparison.Ordinal);
-        Assert.Contains("RESUME", DataComparePlanner.Plan(Emp, Kind, Emp, Kind, ["RESUME"]).Error, StringComparison.Ordinal);
+        Assert.Contains("키", DataComparePlanner.Plan(noPk, Kind, noPk, Kind, null).Error?.Text, StringComparison.Ordinal);
+        Assert.Contains("NOPE", DataComparePlanner.Plan(Emp, Kind, Emp, Kind, ["NOPE"]).Error?.Text, StringComparison.Ordinal);
+        Assert.Contains("RESUME", DataComparePlanner.Plan(Emp, Kind, Emp, Kind, ["RESUME"]).Error?.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Warns_when_a_key_column_can_hold_null()
+    {
+        var source = Table("T", [new ColumnInfo("ID", 1, "NUMBER") { IsNullable = false }, C("CODE", 2, "VARCHAR2")], "ID");
+        var target = Table("T", [new ColumnInfo("ID", 1, "NUMBER") { IsNullable = false }, new ColumnInfo("CODE", 2, "VARCHAR2") { IsNullable = false }], "ID");
+
+        var byPk = DataComparePlanner.Plan(source, Kind, target, Kind, null).Plan!;
+        Assert.DoesNotContain(byPk.Notes, n => n.Template == DataCompareText.NullableKeyColumns);
+
+        var byCode = DataComparePlanner.Plan(source, Kind, target, Kind, ["CODE"]).Plan!;
+        var note = Assert.Single(byCode.Notes, n => n.Template == DataCompareText.NullableKeyColumns);
+        Assert.Equal(["CODE"], note.Args);
+        Assert.Contains("NULL", note.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Messages_carry_a_template_and_args_for_translation()
+    {
+        var m = new CompareMessage("{0} 와 {1} — {0}", "A{1}", "B");
+        Assert.Equal("A{1} 와 B — A{1}", m.Text);
+        Assert.Equal("{9} 그대로", new CompareMessage("{9} 그대로").Text);
     }
 
     [Fact]
@@ -67,9 +90,9 @@ public class DataComparePlannerTests
         var plan = DataComparePlanner.Plan(source, Kind, target, Kind, null).Plan!;
 
         Assert.Equal(["ID"], plan.Columns.Select(c => c.Name));
-        Assert.Contains(plan.Notes, n => n.Contains('A') && n.Contains("형식", StringComparison.Ordinal));
-        Assert.Contains(plan.Notes, n => n.Contains('X') && n.Contains("비교할 수 없는", StringComparison.Ordinal));
-        Assert.Contains(plan.Notes, n => n.Contains('V') && n.Contains("가상", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Text.Contains('A') && n.Text.Contains("형식", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Text.Contains('X') && n.Text.Contains("비교할 수 없는", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Text.Contains('V') && n.Text.Contains("가상", StringComparison.Ordinal));
     }
 
     [Fact]

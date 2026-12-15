@@ -21,7 +21,7 @@ public static class DataCompareEngine
         ArgumentNullException.ThrowIfNull(options);
         if (plan.KeyIndexes.Count == 0)
         {
-            throw new DataCompareException(DataCompareText.NoKey);
+            throw new DataCompareException(new CompareMessage(DataCompareText.NoKey));
         }
 
         var onlySource = new List<DiffRow>();
@@ -149,7 +149,10 @@ public static class DataCompareEngine
     }
 }
 
-/// <summary>엔진·계획·스크립트의 안내 글(화면이 그대로 보인다).</summary>
+/// <summary>
+/// 엔진·계획·스크립트의 안내 틀(한국어, <c>{0}</c>… 자리). 화면은 틀과 값(<see cref="CompareMessage"/>)을 받아 틀을 번역한 뒤 채운다 —
+/// 영어는 literals-en.json 에 같은 틀로 있다. 쪽 이름(<see cref="SourceSide"/>·<see cref="TargetSide"/>)도 값으로 넘겨 번역한다.
+/// </summary>
 public static class DataCompareText
 {
     public const string SourceSide = "원본";
@@ -158,15 +161,49 @@ public static class DataCompareText
 
     public const string NoKey = "비교 키 열이 없습니다.";
 
-    public static string Cap(string side, long cap) =>
-        $"{side} 행이 비교 한도 {cap.ToString("N0", CultureInfo.InvariantCulture)}행을 넘어 멈췄습니다. WHERE 조건으로 범위를 좁히거나 행 한도를 늘리세요.";
+    public const string CapTemplate = "{0} 행이 비교 한도 {1}행을 넘어 멈췄습니다. WHERE 조건으로 범위를 좁히거나 행 한도를 늘리세요.";
 
-    public static string ShortRow(string side) => $"{side} 조회가 열 수보다 적은 값을 돌려줬습니다.";
+    public const string ShortRowTemplate = "{0} 조회가 열 수보다 적은 값을 돌려줬습니다.";
 
-    public static string DuplicateKey(string side, string key) =>
-        $"{side}에서 키가 겹칩니다({key}). 비교 키는 행마다 달라야 합니다. 기본 키나 유일 키 열을 고르세요.";
+    public const string DuplicateKeyTemplate = "{0}에서 키가 겹칩니다({1}). 비교 키는 행마다 달라야 합니다. 기본 키나 유일 키 열을 고르세요.";
 
-    public static string OrderMismatch(string side, string key) =>
-        $"{side} 행이 키 정렬 순서대로 오지 않았습니다({key} 앞의 행이 더 큼). 언어 정렬(NLS_SORT)이나 문자셋 차이로 서버 정렬 순서가 다를 때 납니다. "
-        + "숫자 키를 쓰거나 키 값이 ASCII 인 열을 고르세요.";
+    public const string OrderMismatchTemplate =
+        "{0} 행이 키 정렬 순서대로 오지 않았습니다({1} 앞의 행이 더 큼). 언어 정렬(NLS_SORT)이나 문자셋 차이로 서버 정렬 순서가 다를 때 납니다. 숫자 키를 쓰거나 키 값이 ASCII 인 열을 고르세요.";
+
+    public const string SourceOnlyColumns = "원본에만 있는 열(비교하지 않음): {0}";
+
+    public const string TargetOnlyColumns = "대상에만 있는 열(비교하지 않음, 스크립트의 INSERT 에서 빠지므로 기본값이 들어감): {0}";
+
+    public const string DifferentTypeColumns = "두 쪽 형식이 달라 비교하지 않는 열: {0}";
+
+    public const string UnsupportedColumns = "비교할 수 없는 형식이라 뺀 열: {0}";
+
+    public const string VirtualColumns = "가상 열(비교하지 않음): {0}";
+
+    public const string LobColumns = "LOB 열은 길이와 SHA-256 으로 비교하고 동기화 스크립트에는 넣지 않습니다: {0}";
+
+    public const string IdentityColumns = "대상의 ID(IDENTITY) 열: {0} — GENERATED ALWAYS 면 스크립트의 INSERT 가 실패합니다(ORA-32795).";
+
+    public const string NullableKeyColumns = "키 열 {0} 에 NULL 이 들어갈 수 있습니다. 키 값이 NULL 인 행은 비교하지 않고 건수에도 넣지 않습니다.";
+
+    public const string NoCommonColumns = "두 테이블에 이름과 형식이 같은 열이 없습니다.";
+
+    public const string NoPrimaryKey = "두 테이블 모두 기본 키가 없습니다. 「비교 키 열」에 행마다 값이 다른 열(유일 키)을 쉼표로 적으세요.";
+
+    public const string KeyNotCommon = "키 열 {0} 이(가) 두 테이블에 같은 형식으로 함께 있지 않습니다.";
+
+    public const string KeyNotUsable = "키 열 {0} 은(는) LOB·이진 부동소수라 키로 쓸 수 없습니다.";
+
+    public const string ScriptTooLarge = "스크립트 문장이 {0}개로 한도 {1}개를 넘습니다. WHERE 조건으로 범위를 나눠 비교하거나, 많은 행은 데이터 복사로 옮기세요.";
+
+    /// <summary>표 칸의 LOB 값({0} = 길이, {1} = SHA-256 앞 12자).</summary>
+    public const string LobDisplay = "길이 {0} · SHA-256 {1}…";
+
+    public static CompareMessage Cap(string side, long cap) => new(CapTemplate, side, cap.ToString("N0", CultureInfo.InvariantCulture));
+
+    public static CompareMessage ShortRow(string side) => new(ShortRowTemplate, side);
+
+    public static CompareMessage DuplicateKey(string side, string key) => new(DuplicateKeyTemplate, side, key);
+
+    public static CompareMessage OrderMismatch(string side, string key) => new(OrderMismatchTemplate, side, key);
 }

@@ -121,13 +121,16 @@ public static class DataCompareValues
     }
 
     /// <summary>화면에 보일 글. NULL 은 <c>(NULL)</c>, 수는 다듬은 글(<c>.5</c> → <c>0.5</c>), LOB 은 길이와 해시 앞부분.</summary>
-    public static string Display(CompareColumn column, object? value)
+    /// <param name="column">열</param>
+    /// <param name="value">견줄 값</param>
+    /// <param name="lobTemplate">LOB 칸 틀(<see cref="DataCompareText.LobDisplay"/>, 화면이 번역한 것을 넘긴다)</param>
+    public static string Display(CompareColumn column, object? value, string lobTemplate = DataCompareText.LobDisplay)
     {
         ArgumentNullException.ThrowIfNull(column);
         return value switch
         {
             null => "(NULL)",
-            LobDigest d => $"길이 {d.Length.ToString(Inv)} · SHA-256 {d.Sha256[..Math.Min(12, d.Sha256.Length)]}…",
+            LobDigest d => CompareMessage.Fill(lobTemplate, [d.Length.ToString(Inv), d.Sha256[..Math.Min(12, d.Sha256.Length)]]),
             _ when FamilyOf(column.Source) == CompareFamily.Number && NumberKey.TryParse(Text(value, null), out var n) => n.ToDisplay(),
             _ => Canonical(column, value),
         };

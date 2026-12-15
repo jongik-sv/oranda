@@ -51,9 +51,8 @@ public static class DataSyncScriptBuilder
         var planned = (options.Insert ? result.OnlyInSource.Count : 0) + (options.Update ? result.Changed.Count : 0) + (options.Delete ? result.OnlyInTarget.Count : 0);
         if (planned > options.StatementLimit)
         {
-            throw new DataCompareException(
-                $"스크립트 문장이 {planned.ToString("N0", CultureInfo.InvariantCulture)}개로 한도 {options.StatementLimit.ToString("N0", CultureInfo.InvariantCulture)}개를 넘습니다. "
-                + "WHERE 조건으로 범위를 나눠 비교하거나, 많은 행은 데이터 복사로 옮기세요.");
+            throw new DataCompareException(new CompareMessage(DataCompareText.ScriptTooLarge,
+                planned.ToString("N0", CultureInfo.InvariantCulture), options.StatementLimit.ToString("N0", CultureInfo.InvariantCulture)));
         }
 
         var writer = new Writer(plan, targetDialect);

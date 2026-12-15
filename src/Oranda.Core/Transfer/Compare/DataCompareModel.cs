@@ -21,7 +21,7 @@ public sealed record CompareColumn(string Name, RollbackColumn Source, RollbackC
 /// </summary>
 public sealed record DataComparePlan(DbObjectRef SourceTable, DbObjectRef TargetTable, IReadOnlyList<CompareColumn> Columns, IReadOnlyList<int> KeyIndexes)
 {
-    public IReadOnlyList<string> Notes { get; init; } = [];
+    public IReadOnlyList<CompareMessage> Notes { get; init; } = [];
 
     /// <summary>키 열 이름(정렬 순서).</summary>
     public IReadOnlyList<string> KeyNames => [.. KeyIndexes.Select(i => Columns[i].Name)];
@@ -72,7 +72,49 @@ public sealed record DataCompareOptions
     public int ProgressEvery { get; init; } = 5000;
 }
 
-/// <summary>비교를 계속할 수 없을 때(정렬 순서·키 겹침·행 한도·계획 오류). 글은 사용자에게 그대로 보인다.</summary>
+/// <summary>
+/// 사용자에게 보이는 안내 한 줄: 한국어 틀(<see cref="DataCompareText"/> 의 상수, <c>{0}</c>·<c>{1}</c>… 자리)과 채울 값. 화면은 틀을 번역한 뒤 채운다
+/// (영어 화면: literals-en.json 에 틀이 있다). <see cref="Text"/> 는 한국어로 채운 글.
+/// </summary>
+public sealed record CompareMessage(string Template, IReadOnlyList<string> Args)
+{
+    public CompareMessage(string template, params string[] args)
+        : this(template, (IReadOnlyList<string>)args)
+    {
+    }
+
+    public string Text => Fill(Template, Args);
+
+    public override string ToString() => Text;
+
+    /// <summary>{0}·{1}… 자리를 차례로 채운다. 값 안의 중괄호는 다시 바꾸지 않는다(뒤 자리부터 채우지 않고 한 번에 훑는다).</summary>
+    public static string Fill(string template, IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(args);
+        var sb = new System.Text.StringBuilder(template.Length);
+        for (var i = 0; i < template.Length; i++)
+        {
+            if (template[i] == '{')
+            {
+                var close = template.IndexOf('}', i + 1);
+                if (close > i + 1 && int.TryParse(template.AsSpan(i + 1, close - i - 1), System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out var n) && n < args.Count)
+                {
+                    sb.Append(args[n]);
+                    i = close;
+                    continue;
+                }
+            }
+
+            sb.Append(template[i]);
+        }
+
+        return sb.ToString();
+    }
+}
+
+/// <summary>비교를 계속할 수 없을 때(정렬 순서·키 겹침·행 한도·계획 오류). <see cref="Info"/> 는 화면이 번역해 보일 틀과 값.</summary>
 public sealed class DataCompareException : Exception
 {
     public DataCompareException()
@@ -83,6 +125,15 @@ public sealed class DataCompareException : Exception
         : base(message)
     {
     }
+
+    public DataCompareException(CompareMessage info)
+        : base(info?.Text)
+    {
+        Info = info;
+    }
+
+    /// <summary>번역할 틀과 값. 글만으로 만든 예외면 null.</summary>
+    public CompareMessage? Info { get; }
 
     public DataCompareException(string message, Exception innerException)
         : base(message, innerException)

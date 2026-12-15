@@ -31,6 +31,7 @@ public sealed class DataCompareViewModelTests
     private sealed class Harness
     {
         public List<ConnectionProfile> Opened { get; } = [];
+        public List<(ConnectionProfile Profile, int Count)> Batches { get; } = [];
         public List<ISession> Closed { get; } = [];
         public List<string> Queries { get; } = [];
         public List<(string Text, Guid? Profile)> Editors { get; } = [];
@@ -46,6 +47,12 @@ public sealed class DataCompareViewModelTests
                 {
                     Opened.Add(p);
                     return Task.FromResult<ISession?>(new FakeSession(p, purpose: SessionPurpose.Dedicated));
+                },
+                SessionsOpener = (p, count, _) =>
+                {
+                    Batches.Add((p, count));
+                    var sessions = Enumerable.Range(0, count).Select(_ => (ISession)new FakeSession(p, purpose: SessionPurpose.Dedicated)).ToList();
+                    return Task.FromResult(new Oranda.App.Features.DedicatedSession.DedicatedSessionBatch(sessions, null));
                 },
             };
             return new DataCompareViewModel(new DataCompareServices
@@ -247,6 +254,44 @@ public sealed class DataCompareViewModelTests
         Assert.True(vm.StatusIsError);
         Assert.Empty(h.Opened);
     });
+
+    [Fact]
+    public Task Same_connection_opens_both_sessions_with_one_password_prompt() => HeadlessHost.Run(async () =>
+    {
+        var h = Standard();
+        var copyRef = new DbObjectRef("SCOTT", "EMP_COPY", "TABLE");
+        h.Metadata.Tables[copyRef] = Emp(copyRef);
+        var vm = h.Create(Prod);
+        await vm.InitializeAsync();
+        vm.SourceTable = "EMP";
+        vm.TargetTable = "EMP_COPY";
+
+        await vm.CompareAsync();
+
+        Assert.False(vm.StatusIsError, vm.StatusText);
+        Assert.Empty(h.Opened); // 하나씩 여는 경로(접속마다 비밀번호)를 타지 않는다
+        var batch = Assert.Single(h.Batches);
+        Assert.Equal(Prod.Id, batch.Profile.Id);
+        Assert.True(batch.Profile.ReadOnly);
+        Assert.Equal(2, batch.Count);
+        Assert.Equal(2, h.Closed.Count);
+        Assert.Contains("FROM \"SCOTT\".\"EMP_COPY\" t", h.Queries[1], StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void Core_messages_have_english_templates()
+    {
+        var templates = typeof(DataCompareText).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .ToList();
+        Assert.True(templates.Count >= 20);
+        Assert.All(templates, t => Assert.True(Oranda.App.Features.Localization.LiteralTranslator.Table.ContainsKey(t), t));
+
+        // 쪽 이름 값까지 번역해 채운다(영어 화면이 아니면 한국어 그대로).
+        var korean = DataCompareViewModel.Text(DataCompareText.DuplicateKey(DataCompareText.TargetSide, "EMPNO=1"));
+        Assert.StartsWith("대상에서 키가 겹칩니다(EMPNO=1)", korean, StringComparison.Ordinal);
+    }
 
     [Fact]
     public Task Prefill_from_the_schema_browser_sets_the_source() => HeadlessHost.Run(async () =>
