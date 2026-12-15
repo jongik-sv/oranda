@@ -2,4 +2,8 @@
 
   <!-- 도메인 모델·서비스 인터페이스. Oracle 드라이버·Avalonia 를 참조하지 않는다(Oranda.Architecture.Tests 가 검사). -->
 
+  <ItemGroup>
+    <EmbeddedResource Include="Ai/Wiki/Register/Templates/*" />
+  </ItemGroup>
+
 </Project>
