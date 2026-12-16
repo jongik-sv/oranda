@@ -339,7 +339,7 @@ public class AssistantCommandTests
             string[] ids =
             [
                 "oranda.grid.toggleTextMode", "oranda.grid.toggleRepeatHide", "oranda.grid.toggleFilterBar",
-                "oranda.grid.toggleQuickFilter", "oranda.grid.toggleColumnFilter", "oranda.grid.pinResultTab",
+                "oranda.grid.toggleQuickFilter", "oranda.grid.toggleColumnFilter", "oranda.grid.pinResultTab", "oranda.grid.freezeColumns",
             ];
             Assert.All(ids, id => Assert.Equal("unknown", AssistantToggleStates.Read(id, rig))); // 결과가 없다
 
@@ -357,6 +357,19 @@ public class AssistantCommandTests
             var bar = item.Pane.IsFilterBarVisible;
             item.Pane.IsFilterBarVisible = !bar;
             Assert.Equal(bar ? "off" : "on", AssistantToggleStates.Read("oranda.grid.toggleFilterBar", rig));
+
+            // 열 고정: 다른 열까지로 바꾸면 켜진 채이므로 「바뀌지 않았다」 는 실패가 아니다.
+            var model = item.Pane.Model!;
+            rig.Commands.Add("oranda.grid.freezeColumns");
+            Assert.Equal("off", Text(await rig.Call("oranda.grid.freezeColumns"), "state"));
+            model.FreezeColumns(1);
+            Assert.Equal("on", Text(await rig.Call("oranda.grid.freezeColumns"), "state"));
+
+            // 열 필터: 큰 결과에서는 걸린 필터를 지우느라 늦게 바뀐다. 기다린 시간 안에 그대로면 실패라 하지 않고 모른다고 한다.
+            rig.Commands.Add("oranda.grid.toggleColumnFilter");
+            var late = await rig.Call("oranda.grid.toggleColumnFilter");
+            Assert.Equal("done", Text(late, "status"));
+            Assert.Equal("unknown", Text(late, "state"));
         }
         finally
         {
@@ -367,14 +380,14 @@ public class AssistantCommandTests
 
     private sealed class OneRow : IResultSet
     {
-        public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number)];
+        public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number), new(1, "DEPTNO", "NUMBER", ColumnDataKind.Number)];
 
         public bool IsComplete => true;
 
         public long? KnownRowCount => 1;
 
         public Task<ResultPage> GetPageAsync(int pageIndex, CancellationToken ct) =>
-            Task.FromResult(new ResultPage(pageIndex, 0, 1, [[1m]]) { IsLast = true });
+            Task.FromResult(new ResultPage(pageIndex, 0, 1, [[1m], [10m]]) { IsLast = true });
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -397,7 +410,7 @@ public class AssistantCommandTests
         Assert.Equal(
             [
                 "oranda.exec.toggleBlankLineDelimiter", "oranda.exec.toggleDbmsOutput", "oranda.exec.toggleStatistics",
-                "oranda.grid.pinResultTab", "oranda.grid.toggleColumnFilter", "oranda.grid.toggleFilterBar", "oranda.grid.toggleQuickFilter",
+                "oranda.grid.freezeColumns", "oranda.grid.pinResultTab", "oranda.grid.toggleColumnFilter", "oranda.grid.toggleFilterBar", "oranda.grid.toggleQuickFilter",
                 "oranda.grid.toggleRepeatHide", "oranda.grid.toggleTextMode",
                 "oranda.monitor.locks.showHistory", "oranda.monitor.locks.toggleAutoRefresh", "oranda.monitor.toggleAutoRefresh", "oranda.monitor.toggleDelta",
                 "oranda.plsql.toggleSpecBody", "oranda.window.toggleResultPane",

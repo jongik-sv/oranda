@@ -163,7 +163,14 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             }
 
             var state = await StateAfterAsync(command.Id, before).ConfigureAwait(true);
-            return new AssistantRunResult(state is AssistantToggleStates.On or AssistantToggleStates.Off && state == before ? AssistantRunStatus.Unchanged : AssistantRunStatus.Done, State: state);
+            if (!SameState(state, before) || command.Id == AssistantToggleStates.FreezeColumns)
+            {
+                return new AssistantRunResult(AssistantRunStatus.Done, State: state);
+            }
+
+            return command.Id == AssistantToggleStates.ColumnFilter
+                ? new AssistantRunResult(AssistantRunStatus.Done, State: AssistantToggleStates.Unknown) // 아직 바뀌는 중일 수 있다
+                : new AssistantRunResult(AssistantRunStatus.Unchanged, State: state);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -191,11 +198,14 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
         return true;
     }
 
+    /// <summary>켬·끔을 읽었는데 실행 전과 같다.</summary>
+    private static bool SameState(string? state, string? before) => state is AssistantToggleStates.On or AssistantToggleStates.Off && state == before;
+
     private async Task<string?> StateAfterAsync(string id, string? before)
     {
         var started = Stopwatch.GetTimestamp();
         var state = AssistantToggleStates.Read(id, services);
-        while (state is AssistantToggleStates.On or AssistantToggleStates.Off && state == before && Stopwatch.GetElapsedTime(started) < StateWait)
+        while (SameState(state, before) && id != AssistantToggleStates.FreezeColumns && Stopwatch.GetElapsedTime(started) < StateWait)
         {
             await Task.Delay(25, CancellationToken.None).ConfigureAwait(true);
             state = AssistantToggleStates.Read(id, services);

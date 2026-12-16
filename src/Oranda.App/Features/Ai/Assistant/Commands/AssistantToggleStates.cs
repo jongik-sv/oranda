@@ -25,6 +25,12 @@ public static class AssistantToggleStates
     public const string Off = "off";
     public const string Unknown = "unknown";
 
+    /// <summary>이름과 달리 켜고 끄는 명령: 고른 열까지 고정하고, 같은 열에서 다시 부르면 푼다. 다른 열에서 부르면 켜진 채 자리만 바뀐다.</summary>
+    internal const string FreezeColumns = "oranda.grid.freezeColumns";
+
+    /// <summary>끌 때 걸린 열 필터를 먼저 지우므로 늦게 바뀌고, 반영하지 않은 편집이 있으면 바뀌지 않는다.</summary>
+    internal const string ColumnFilter = "oranda.grid.toggleColumnFilter";
+
     private static readonly Dictionary<string, Func<IServiceProvider, bool?>> Readers = new(StringComparer.Ordinal)
     {
         ["oranda.exec.toggleDbmsOutput"] = s => Execution(s)?.DbmsOutputEnabled,
@@ -35,7 +41,8 @@ public static class AssistantToggleStates
         ["oranda.grid.toggleRepeatHide"] = _ => ResultGridCommands.Active?.HideRepeatedValues,
         ["oranda.grid.toggleFilterBar"] = _ => ActiveResult()?.Pane?.IsFilterBarVisible,
         ["oranda.grid.toggleQuickFilter"] = _ => ActiveResult()?.Pane?.IsQuickFilterVisible,
-        ["oranda.grid.toggleColumnFilter"] = _ => ActiveResult()?.Pane?.ColumnFilterEnabled,
+        [FreezeColumns] = _ => ResultGridCommands.Active is { } grid ? grid.FrozenCount > 0 : null,
+        [ColumnFilter] = _ => ActiveResult()?.Pane?.ColumnFilterEnabled,
         ["oranda.grid.pinResultTab"] = _ => ActiveResult()?.IsPinned,
         ["oranda.monitor.toggleAutoRefresh"] = s => OpenPanel<SessionMonitorViewModel>(s)?.AutoRefresh,
         ["oranda.monitor.toggleDelta"] = s => OpenPanel<SessionMonitorViewModel>(s)?.DeltaMode,
