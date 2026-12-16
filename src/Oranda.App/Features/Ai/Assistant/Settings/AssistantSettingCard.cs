@@ -73,8 +73,8 @@ public sealed partial class AssistantSettingCard : ObservableObject
         }
     }
 
-    /// <summary>언제 쓰이는지(바꾸기 전과 바꾼 뒤에만). 저장하면 바로 쓰이는 항목은 빈 글.</summary>
-    public string Applies => State is SettingCardState.Confirm or SettingCardState.Applied ? SettingText.Applies(_entry) : string.Empty;
+    /// <summary>언제 쓰이는지(바꾸기 전·바꾼 뒤·되돌린 뒤). 저장하면 바로 쓰이는 항목은 빈 글.</summary>
+    public string Applies => State is SettingCardState.Confirm or SettingCardState.Applied or SettingCardState.Undone ? SettingText.Applies(_entry) : string.Empty;
 
     public bool HasApplies => Applies.Length > 0;
 

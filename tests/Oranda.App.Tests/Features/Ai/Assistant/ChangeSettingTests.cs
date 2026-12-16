@@ -832,6 +832,27 @@ public sealed class ChangeSettingTests
         Assert.Equal(expected, Field(output, "applies"));
         Assert.Equal(expected ?? string.Empty, rig.Card.Applies);
         Assert.Equal(expected is not null, rig.Card.HasApplies);
+
+        // 되돌린 값도 같은 때에 쓰인다.
+        if (rig.Card.CanDecide)
+        {
+            await rig.Card.ApplyCommand.ExecuteAsync(null);
+        }
+
+        await rig.Card.UndoCommand.ExecuteAsync(null);
+        Assert.Equal(SettingCardState.Undone, rig.Card.State);
+        Assert.Equal(expected ?? string.Empty, rig.Card.Applies);
+    }
+
+    [Fact]
+    public async Task A_dismissed_card_does_not_say_when_the_value_is_used()
+    {
+        var rig = new Rig();
+        await rig.CallAsync("history.maxEntries", "100");
+
+        rig.Card.CancelCommand.Execute(null);
+
+        Assert.False(rig.Card.HasApplies);
     }
 
     // ---- 설정 창이 흐리게 하는 칸 ----
