@@ -46,6 +46,12 @@ public sealed class PlsqlHidesSqlTabCommandsTests
             Assert.False(registry.CanExecute(id, keys));
             await registry.ExecuteAsync(id, keys);
             Assert.Equal("select a,b from t", sql.Document.Text);
+
+            // SQL 탭이 다시 앞에 오면 켜진다.
+            var dock = h.Get<DockWorkspace>();
+            dock.Activate(dock.Documents.Single(d => d.Panel is SqlWorkspaceViewModel));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(registry.CanExecute(id, keys));
         }
         finally
         {
