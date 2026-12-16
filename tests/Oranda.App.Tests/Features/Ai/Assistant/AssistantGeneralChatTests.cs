@@ -290,6 +290,23 @@ public class AssistantGeneralChatTests
         Assert.Single(h.Runner.Requests);
     }
 
+    /// <summary>위키를 끄고 보낸 보통 글은 위키 세션을 버린다. 곁다리가 아닌 앱 요청도 보통의 한 차례이므로 같다.</summary>
+    [Theory]
+    [InlineData(AppRequest)]
+    [InlineData("NVL 과 COALESCE 차이")]
+    public async Task A_turn_sent_with_the_wiki_off_ends_the_wiki_session(string text)
+    {
+        var h = new Harness(wiki: true);
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        h.TurnWikiOff();
+        await h.SendAsync(text);
+        h.UseWiki(ConnectionA);
+
+        await h.SendAsync("월별로");
+
+        Assert.Equal([null, null], h.Runner.Requests.Select(r => r.ResumeId));
+    }
+
     /// <summary>위키가 켜져 있어도 보낼 곳이 Claude Code 가 아니면 보통 글은 일반 대화로 간다: 앱 요청도 그 대화의 한 차례다.</summary>
     [Fact]
     public async Task With_a_model_the_wiki_cannot_use_an_app_request_is_part_of_the_conversation_and_shows_no_notice()

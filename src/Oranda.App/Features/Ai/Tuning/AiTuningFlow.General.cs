@@ -151,6 +151,11 @@ public sealed partial class AiTuningFlow
                 // 지금 이 접속에서 보통 글을 위키가 받으면 앱 요청은 곁다리 차례다: 위키 세션과 앞 일반 대화를 그대로 두고 이어받지 않는 대화로 보낸다.
                 // 위키가 받지 않으면(칩을 껐거나 이 접속에 위키가 없다) 다음 글도 일반 대화로 오므로 보통의 한 차례다.
                 aside = appRequest && scope is not null && WikiTakesOrdinaryText(scope);
+                if (appRequest && scope is not null && !aside)
+                {
+                    _wikiSession = null; // 위키 없이 보낸 보통 글과 같다(위의 !appRequest 갈래)
+                }
+
                 turn = scope is null ? null : await PrepareGeneralAsync(followUp, scope, aside, ct).ConfigureAwait(true);
             }
             catch
