@@ -495,72 +495,43 @@ public class AssistantCommandTests
     }
 
     [Fact]
-    public async Task Result_grid_toggles_read_the_grid_on_screen()
+    public Task Result_grid_toggles_read_the_grid_on_screen() => HeadlessHost.Run(async () =>
     {
-        var oldActive = ResultGridCommands.Active;
-        var oldHost = SqlEditorHost.Current;
-        try
-        {
-            ResultGridCommands.Active = null;
-            SqlEditorHost.Current = new SqlEditorHost();
-            var rig = new Rig();
-            string[] ids =
-            [
-                "oranda.grid.toggleTextMode", "oranda.grid.toggleRepeatHide", "oranda.grid.toggleFilterBar",
-                "oranda.grid.toggleQuickFilter", "oranda.grid.toggleColumnFilter", "oranda.grid.pinResultTab", "oranda.grid.freezeColumns",
-            ];
-            Assert.All(ids, id => Assert.Equal("unknown", AssistantToggleStates.Read(id, rig))); // 결과가 없다
+        using var desk = await ResultDesk.OpenAsync();
+        string[] ids =
+        [
+            "oranda.grid.toggleTextMode", "oranda.grid.toggleRepeatHide", "oranda.grid.toggleFilterBar",
+            "oranda.grid.toggleQuickFilter", "oranda.grid.toggleColumnFilter", "oranda.grid.pinResultTab", "oranda.grid.freezeColumns",
+        ];
+        string? Read(string id) => AssistantToggleStates.Read(id, desk.Shell.Services);
+        var tab = desk.OpenTab("A");
+        Assert.All(ids, id => Assert.Equal("unknown", Read(id))); // 결과가 없다
 
-            var tab = SqlEditorHost.Current.OpenTextTab("SELECT * FROM EMP", "t", null);
-            var results = new ResultTabsViewModel();
-            tab.ResultPane = results;
-            var item = results.AddQuery(new OneRow(), "결과 1", new SqlStatement("SELECT * FROM EMP", new TextRange(0, 17), StatementKind.Query));
-            await item.Pane!.Model!.LoadFirstPageAsync();
-            ResultGridCommands.Active = item.Pane.Model;
+        var item = await ResultDesk.AddResultAsync(tab);
+        Assert.All(ids, id => Assert.NotEqual("unknown", Read(id)));
+        Assert.Equal("off", Read("oranda.grid.pinResultTab"));
+        item.IsPinned = true;
+        Assert.Equal("on", Read("oranda.grid.pinResultTab"));
+        var bar = item.Pane!.IsFilterBarVisible;
+        item.Pane.IsFilterBarVisible = !bar;
+        Assert.Equal(bar ? "off" : "on", Read("oranda.grid.toggleFilterBar"));
 
-            Assert.All(ids, id => Assert.NotEqual("unknown", AssistantToggleStates.Read(id, rig)));
-            Assert.Equal("off", AssistantToggleStates.Read("oranda.grid.pinResultTab", rig));
-            item.IsPinned = true;
-            Assert.Equal("on", AssistantToggleStates.Read("oranda.grid.pinResultTab", rig));
-            var bar = item.Pane.IsFilterBarVisible;
-            item.Pane.IsFilterBarVisible = !bar;
-            Assert.Equal(bar ? "off" : "on", AssistantToggleStates.Read("oranda.grid.toggleFilterBar", rig));
-
-            // 열 고정: 다른 열까지로 바꾸면 켜진 채이므로 「바뀌지 않았다」 는 실패가 아니다.
-            var model = item.Pane.Model!;
-            Action freeze = () => { };
-            rig.Commands.Add("oranda.grid.freezeColumns", body: () =>
-            {
-                freeze();
-                return Task.CompletedTask;
-            });
-            Assert.Equal("off", Text(await rig.Call("oranda.grid.freezeColumns"), "state"));
-            model.FreezeColumns(1);
-            Assert.Equal("on", Text(await rig.Call("oranda.grid.freezeColumns"), "state"));
-
-            // 열 고정은 고른 열까지로 자리만 바꾸기도 한다. 다른 열을 고른 채 「풀어줘」 라고 하면 자리를 옮기지 않고 푼다.
-            freeze = model.FreezeUpToActive;
-            Assert.Equal(1, model.FrozenCount);
-            model.SelectCell(new GridCell(0, 1));
-            Assert.Equal("unchanged", Text(await rig.Call("oranda.grid.freezeColumns", state: "on"), "status"));
-            Assert.Equal(1, model.FrozenCount);
-            Assert.Equal("off", Text(await rig.Call("oranda.grid.freezeColumns", state: "off"), "state"));
-            Assert.Equal(0, model.FrozenCount);
-            Assert.Equal("on", Text(await rig.Call("oranda.grid.freezeColumns", state: "on"), "state"));
-            Assert.Equal(2, model.FrozenCount);
-
-            // 열 필터: 큰 결과에서는 걸린 필터를 지우느라 늦게 바뀐다. 기다린 시간 안에 그대로면 실패라 하지 않고 모른다고 한다.
-            rig.Commands.Add("oranda.grid.toggleColumnFilter");
-            var late = await rig.Call("oranda.grid.toggleColumnFilter");
-            Assert.Equal("done", Text(late, "status"));
-            Assert.Equal("unknown", Text(late, "state"));
-        }
-        finally
-        {
-            ResultGridCommands.Active = oldActive;
-            SqlEditorHost.Current = oldHost;
-        }
-    }
+        // 열 고정은 고른 열까지로 자리만 바꾸기도 한다(켜진 채이므로 「바뀌지 않았다」 는 실패가 아니다). 다른 열을 고른 채 「풀어줘」 라고 하면 자리를 옮기지 않고 푼다.
+        var model = item.Pane.Model!;
+        model.SelectCell(new GridCell(0, 0));
+        Assert.Equal("on", Text(await desk.Call("oranda.grid.freezeColumns"), "state"));
+        Assert.Equal(1, model.FrozenCount);
+        model.SelectCell(new GridCell(0, 1));
+        Assert.Equal("on", Text(await desk.Call("oranda.grid.freezeColumns"), "state"));
+        Assert.Equal(2, model.FrozenCount);
+        model.SelectCell(new GridCell(0, 0));
+        Assert.Equal("unchanged", Text(await desk.Call("oranda.grid.freezeColumns", state: "on"), "status"));
+        Assert.Equal(2, model.FrozenCount);
+        Assert.Equal("off", Text(await desk.Call("oranda.grid.freezeColumns", state: "off"), "state"));
+        Assert.Equal(0, model.FrozenCount);
+        Assert.Equal("on", Text(await desk.Call("oranda.grid.freezeColumns", state: "on"), "state"));
+        Assert.Equal(1, model.FrozenCount);
+    });
 
     /// <summary>
     /// 결과 영역에 부탁만 하고 돌아오는 명령: 처리기는 바로 끝나지만 질의는 아직 돈다. 실제 처리기와 결과 영역으로, 일이 끝났을 때와 아닐 때를 본다.
@@ -648,21 +619,15 @@ public class AssistantCommandTests
         });
 
     /// <summary>실제 그리드 처리기와 결과 영역에 이은 확인 카드. 질의는 <paramref name="gate"/> 가 열린 뒤 <paramref name="outcome"/> 으로 끝난다(취소면 행 수 세기와 모두 가져오기는 성공한다).</summary>
-    private static async Task OnRealGridAsync(string id, TaskCompletionSource gate, Exception outcome, Func<AssistantCommandCard, Task> body)
+    private static Task OnRealGridAsync(string id, TaskCompletionSource gate, Exception outcome, Func<AssistantCommandCard, Task> body) => HeadlessHost.Run(async () =>
     {
-        var (oldActive, oldHost, oldFetch) = (ResultGridCommands.Active, SqlEditorHost.Current, ResultGridCommands.RunFetch);
-        var (oldCount, oldFilter, oldRelated) = (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows);
+        using var desk = await ResultDesk.OpenAsync();
+        var (oldFetch, oldCount, oldFilter, oldRelated) = (ResultGridCommands.RunFetch, ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows);
         var failure = outcome is OperationCanceledException ? null : outcome;
         try
         {
-            SqlEditorHost.Current = new SqlEditorHost();
-            var tab = SqlEditorHost.Current.OpenTextTab("SELECT * FROM EMP", "t", null);
-            var results = new ResultTabsViewModel();
-            tab.ResultPane = results;
-            var item = results.AddQuery(new OneRowThenMore(gate.Task, failure), "결과 1", new SqlStatement("SELECT * FROM EMP", new TextRange(0, 17), StatementKind.Query));
-            await item.Pane!.Model!.LoadFirstPageAsync();
-            ResultGridCommands.Active = item.Pane.Model;
-            item.Pane.Model!.SelectCell(new GridCell(0, 0));
+            var item = await ResultDesk.AddResultAsync(desk.OpenTab("A"), rows: new OneRowThenMore(gate.Task, failure));
+            item.Pane!.Model!.SelectCell(new GridCell(0, 0));
             ResultGridCommands.CountRows = async (_, _) =>
             {
                 await gate.Task;
@@ -690,19 +655,14 @@ public class AssistantCommandTests
                 }
             };
 
-            var rig = new Rig();
-            rig.Commands.Add(id, body: () => new ResultGridCommandHandler().ExecuteAsync(new CommandContext(id, rig.Commands.Keys, null), default));
-            Assert.Equal("needs_user", Text(await rig.Call(id), "status"));
-
-            await body(Assert.IsType<AssistantCommandCard>(Assert.Single(rig.Cards)));
+            await body(await desk.AskAsync(id));
         }
         finally
         {
             gate.TrySetResult();
-            (ResultGridCommands.Active, SqlEditorHost.Current, ResultGridCommands.RunFetch) = (oldActive, oldHost, oldFetch);
-            (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows) = (oldCount, oldFilter, oldRelated);
+            (ResultGridCommands.RunFetch, ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows) = (oldFetch, oldCount, oldFilter, oldRelated);
         }
-    }
+    });
 
     /// <summary>첫 행은 바로, 다음 페이지는 문이 열린 뒤에 준다.</summary>
     private sealed class OneRowThenMore(Task gate, Exception? failure) : IResultSet
@@ -723,20 +683,6 @@ public class AssistantCommandTests
             await gate;
             return failure is null ? new ResultPage(pageIndex, 1, 0, [[]]) { IsLast = true } : throw failure;
         }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class OneRow : IResultSet
-    {
-        public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number), new(1, "DEPTNO", "NUMBER", ColumnDataKind.Number), new(2, "SAL", "NUMBER", ColumnDataKind.Number)];
-
-        public bool IsComplete => true;
-
-        public long? KnownRowCount => 1;
-
-        public Task<ResultPage> GetPageAsync(int pageIndex, CancellationToken ct) =>
-            Task.FromResult(new ResultPage(pageIndex, 0, 1, [[1m], [10m], [100m]]) { IsLast = true });
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

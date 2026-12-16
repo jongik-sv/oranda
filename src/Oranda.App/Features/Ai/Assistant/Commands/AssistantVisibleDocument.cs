@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Oranda.App.Features.Execution;
+using Oranda.App.Features.GridEdit;
 using Oranda.App.Features.PlsqlEditor;
 using Oranda.App.Features.PlsqlWorkspace;
+using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Docking;
@@ -12,11 +15,12 @@ using Oranda.Core.Shell;
 namespace Oranda.App.Features.Ai.Assistant.Commands;
 
 /// <summary>
-/// 대화에서 부른 명령을 눈에 보이는 문서(도킹의 활성 문서)에 맞춘다(설계 2026-12-16 ai-menu-help §3.3).
+/// 대화에서 부른 명령을 눈에 보이는 것(도킹의 활성 문서와 그 문서의 결과)에 맞춘다(설계 2026-12-16 ai-menu-help §3.2). 어느 명령이 무엇을 대상으로 삼는지는
+/// 이 클래스만 안다: 쓸 수 있는지(<see cref="WhyNot"/>), 활성 조건(<see cref="Keys"/>), 켬·끔, 처리기가 볼 대상(<see cref="Align"/>)이 모두 여기를 본다.
 /// <para>
-/// 명령 처리기는 두 가지로 대상을 고른다. <c>plsqlEditorFocus</c> 가 참이면 활성 PL/SQL 탭, 아니면 편집기 호스트의 활성 SQL 탭이다.
-/// 그런데 대화 입력 칸은 이름 붙은 포커스 자리가 아니라서 그 키는 마지막 화면의 값으로 남고, SQL 탭은 다른 문서 뒤에 가려져도 활성이다.
-/// 그래서 포커스 키는 앞에 있는 문서로 바꿔 주고(<see cref="Keys"/>), 앞에 있는 문서에 쓸 수 없는 명령은 실행하지 않는다(<see cref="WhyNot"/>).
+/// 명령 처리기는 대상을 앱이 기억하는 값에서 고른다: <c>plsqlEditorFocus</c> 가 참이면 활성 PL/SQL 탭, 아니면 편집기 호스트의 활성 SQL 탭, 결과 그리드 명령은
+/// 마지막으로 포커스를 받은 그리드(<see cref="ResultGridCommands.Active"/>)다. 그런데 대화 입력 칸은 이름 붙은 포커스 자리가 아니라서 그 값은 마지막 화면의 것으로
+/// 남고, SQL 탭은 다른 문서 뒤에 가려져도 활성이다.
 /// </para>
 /// 단축키·메뉴·외부 연결은 이 규칙을 쓰지 않는다. UI 스레드에서 부른다.
 /// </summary>
@@ -36,12 +40,26 @@ internal static class AssistantVisibleDocument
         AnyEditor = HostTab | Plsql,
     }
 
-    /// <summary>
-    /// 앞에 있어야 하는 문서가 정해진 명령의 유일한 목록. 점으로 끝나는 것은 앞부분이 같은 명령 전부이고, 온전한 id 가 먼저다. 여기 없으면 조건이 없다.
-    /// 처리기가 <c>SqlEditorHost.Active</c>·<c>ActiveWorkspace</c>(또는 그것을 읽는 <c>IEditorContext</c>)만 보는 명령은 <see cref="Kinds.HostTab"/> 이다.
-    /// </summary>
-    private static readonly Dictionary<string, Kinds> WorksOn = new(StringComparer.Ordinal)
+    /// <summary>명령이 쓰는 것.</summary>
+    /// <param name="Front">앞에 있어야 하는 문서.</param>
+    /// <param name="Result">그 문서에 보이는 조회 결과가 있어야 한다.</param>
+    private sealed record Rule(Kinds Front, bool Result = false)
     {
+        public static implicit operator Rule(Kinds front) => new(front);
+    }
+
+    /// <summary>앞에 있는 SQL 탭의 보이는 결과에 쓰는 명령.</summary>
+    private static readonly Rule VisibleGrid = new(Kinds.HostTab, Result: true);
+
+    /// <summary>
+    /// 명령이 쓰는 것의 유일한 목록. 점으로 끝나는 것은 그 아래 명령 전부이고, 온전한 id 가 먼저, 그다음 긴 앞부분이 먼저다. 여기 없으면 조건이 없다.
+    /// 처리기가 <c>SqlEditorHost.Active</c>·<c>ActiveWorkspace</c>(또는 그것을 읽는 <c>IEditorContext</c>)만 보는 명령은 <see cref="Kinds.HostTab"/> 이다.
+    /// 영역의 기본값이 조건이므로 새 명령은 목록에 없어도 가려진 것을 건드리지 않는다.
+    /// </summary>
+    private static readonly Dictionary<string, Rule> Rules = new(StringComparer.Ordinal)
+    {
+        ["oranda.grid."] = VisibleGrid,
+        ["oranda.view.rowView"] = VisibleGrid, // 행 보기 창에 활성 그리드를 잇는다
         ["oranda.edit."] = Kinds.AnyEditor,
         ["oranda.edit.insertSnippet"] = Kinds.HostTab,
         ["oranda.edit.pasteMyBatisLog"] = Kinds.HostTab,
@@ -70,39 +88,88 @@ internal static class AssistantVisibleDocument
     };
 
     /// <summary>목록에 온전한 id 로 적힌 명령(시험이 실제 명령인지 본다).</summary>
-    internal static IEnumerable<string> ListedIds => WorksOn.Keys.Where(k => !k.EndsWith('.'));
+    internal static IEnumerable<string> ListedIds => Rules.Keys.Where(k => !k.EndsWith('.'));
 
-    /// <summary>앞에 있는 문서에 이 명령을 쓸 수 없는 까닭과 앞으로 가져올 탭(화면 언어). 쓸 수 있거나 문서와 상관없는 명령이면 null.</summary>
-    /// <param name="id">정식 id.</param>
-    public static string? WhyNot(string id, DockWorkspace docking)
+    /// <summary>앞에 있는 SQL 탭에서 골라져 있는 조회 결과. 앞에 있는 문서가 SQL 탭이 아니거나, 고른 결과 탭이 오류·글이거나, 결과가 없으면 null.</summary>
+    public static ResultTabItem? VisibleResult(DockWorkspace? docking) =>
+        docking?.ActiveDocument?.Panel is SqlWorkspaceViewModel { ActiveTab.ResultPane: ResultTabsViewModel { Selected: { Pane.Model.HasResult: true } result } } ? result : null;
+
+    /// <summary>앞에 있는 것에 이 명령을 쓸 수 없는 까닭과, 앞으로 가져올 탭이나 먼저 할 일(화면 언어). 쓸 수 있거나 문서와 상관없는 명령이면 null.</summary>
+    public static string? WhyNot(CommandDefinition command, DockWorkspace docking)
     {
-        var works = WorksOn.TryGetValue(id, out var exact) ? exact : WorksOn.GetValueOrDefault(id[..(id.LastIndexOf('.') + 1)]);
-        if (works == Kinds.None || (works & KindOf(docking.ActiveDocument?.Panel)) != Kinds.None)
+        if (RuleOf(command) is not { } rule)
         {
             return null;
         }
 
-        var where = AssistantCommandText.L(works == Kinds.HostTab ? AssistantCommandText.SqlEditor : AssistantCommandText.AnyEditor);
+        var front = docking.ActiveDocument;
+        if ((rule.Front & KindOf(front?.Panel)) != Kinds.None)
+        {
+            return rule.Result && VisibleResult(docking) is null
+                ? AssistantCommandText.F(AssistantCommandText.NoVisibleResult, Short((front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? front.Title))
+                : null;
+        }
+
+        var where = AssistantCommandText.L(rule.Front == Kinds.HostTab ? AssistantCommandText.SqlEditor : AssistantCommandText.AnyEditor);
 
         // 여러 개면 마지막에 쓰던 SQL 작업 공간, 없으면 첫 탭.
-        var candidates = docking.Documents.Where(d => (works & KindOf(d.Panel)) != Kinds.None).ToList();
+        var candidates = docking.Documents.Where(d => (rule.Front & KindOf(d.Panel)) != Kinds.None).ToList();
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
         return bring is null
             ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, where)
             : AssistantCommandText.F(AssistantCommandText.EditorBehind, where, Short(bring.Title));
     }
 
-    /// <summary>앞에 있는 문서에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
-    public static IContextKeys Keys(IContextKeys inner, DockWorkspace docking) => new DocumentKeys(inner, () => KindOf(docking.ActiveDocument?.Panel));
+    /// <summary>앞에 있는 문서와 그 결과에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키와 결과 그리드의 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
+    public static IContextKeys Keys(IContextKeys inner, DockWorkspace docking) => new DocumentKeys(inner, docking);
 
-    /// <summary>처리기가 보는 활성 SQL 작업 공간·활성 PL/SQL 탭을 앞에 있는 문서로 맞춘다. 앞에 있는 문서가 편집기가 아니면 그대로 둔다.</summary>
-    public static void Align(DockWorkspace docking)
+    /// <summary>
+    /// 실행하기 바로 전에 처리기가 볼 대상을 앞에 있는 것으로 맞춘다: 활성 SQL 작업 공간·활성 PL/SQL 탭, 결과 그리드 명령이면 활성 그리드와 그 편집 세션.
+    /// 결과 창이 닫혀 있거나 다른 창 뒤에 있으면 보인다. 앞에 있는 문서가 편집기가 아니면 그대로 둔다.
+    /// </summary>
+    public static void Align(CommandDefinition command, DockWorkspace docking)
     {
         MenuControls.AlignEditorTarget(docking);
         if (PlsqlTab(docking.ActiveDocument?.Panel) is { } tab && !ReferenceEquals(PlsqlEditorViewModel.Active, tab))
         {
             PlsqlEditorViewModel.Active = tab;
         }
+
+        if (RuleOf(command) is { Result: true } && VisibleResult(docking)?.Pane is { Model: { } grid } pane)
+        {
+            docking.ShowTool(ExecutionController.ResultsPanelId);
+            ResultGridCommands.Active = grid;
+            GridEditCommands.Active = GridEditBinding.Of(grid); // 값 보기가 이 세션의 접속으로 읽는다
+
+            // 사용자가 그 그리드를 누른 것과 같다: 뒤이어 메뉴를 열어도 조건과 대상이 같은 결과를 가리킨다.
+            foreach (var (key, value) in GridContextKeys.Of(grid, pane))
+            {
+                ContextKeyService.Shared?.Set(key, value);
+            }
+        }
+    }
+
+    private static Rule? RuleOf(CommandDefinition command)
+    {
+        if (Rules.TryGetValue(command.Id, out var listed))
+        {
+            return listed;
+        }
+
+        if (command.When?.Contains("gridFocus", StringComparison.Ordinal) == true)
+        {
+            return VisibleGrid;
+        }
+
+        for (var dot = command.Id.LastIndexOf('.'); dot > 0; dot = command.Id.LastIndexOf('.', dot - 1))
+        {
+            if (Rules.TryGetValue(command.Id[..(dot + 1)], out var area))
+            {
+                return area;
+            }
+        }
+
+        return null;
     }
 
     private static Kinds KindOf(object? panel) => panel switch
@@ -122,17 +189,19 @@ internal static class AssistantVisibleDocument
     // 거절 글은 관문이 300자에서 자른다.
     private static string Short(string title) => title.Length <= 60 ? title : title[..59] + "…";
 
-    private sealed class DocumentKeys(IContextKeys inner, Func<Kinds> front) : IContextKeys
+    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking) : IContextKeys
     {
+        private Kinds Front => KindOf(docking.ActiveDocument?.Panel);
+
         public bool Evaluate(string? expression) => ContextKeyReasons.Evaluate(expression, Get, malformed: false);
 
         private bool Get(string name) => name switch
         {
-            "plsqlEditorFocus" or "plsqlDocActive" => front() == Kinds.Plsql,
-            "sqlEditorFocus" or "sqlDocFocus" => front() == Kinds.Sql,
-            "mybatisDocFocus" => front() == Kinds.MyBatis,
-            "editorFocus" => front() != Kinds.None,
-            _ => inner.Evaluate(name),
+            "plsqlEditorFocus" or "plsqlDocActive" => Front == Kinds.Plsql,
+            "sqlEditorFocus" or "sqlDocFocus" => Front == Kinds.Sql,
+            "mybatisDocFocus" => Front == Kinds.MyBatis,
+            "editorFocus" => Front != Kinds.None,
+            _ => GridContextKeys.Read(name, VisibleResult(docking)?.Pane) ?? inner.Evaluate(name),
         };
     }
 }

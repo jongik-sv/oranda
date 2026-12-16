@@ -25,13 +25,14 @@ internal static class AssistantStartedWork
     /// <summary>
     /// 실행하기 전에 부른다(새 결과 탭이 열리면 활성 결과가 바뀐다). 따로 볼 것이 없는 명령이면 null.
     /// 돌려준 함수는 처리기가 끝난 뒤에 부른다: 그 답은 시킨 일이 끝나면 끝나고, 되지 않았으면 예외로 끝난다(사람이 취소한 것은 실패가 아니다).
-    /// 함수의 답이 null 이면 알 수 없다(객체 상세의 데이터처럼 SQL 탭의 결과가 아니다).
+    /// 함수의 답이 null 이면 알 수 없다.
     /// </summary>
-    public static Func<Task?>? Watch(string id)
+    /// <param name="pane">명령이 적용되는 결과(<see cref="AssistantVisibleDocument.VisibleResult"/>).</param>
+    public static Func<Task?>? Watch(string id, SqlResultPaneViewModel? pane)
     {
         if (id == "oranda.grid.fetchAll")
         {
-            var model = ResultGridCommands.Active;
+            var model = pane?.Model;
             return () => model?.FetchAllError is { } error ? Task.FromException(error) : Task.CompletedTask;
         }
 
@@ -40,7 +41,6 @@ internal static class AssistantStartedWork
             return null;
         }
 
-        var pane = AssistantToggleStates.ActiveResult()?.Pane;
         return () => pane is null ? null : FinishAsync(pane, job.Working, job.Failed);
     }
 

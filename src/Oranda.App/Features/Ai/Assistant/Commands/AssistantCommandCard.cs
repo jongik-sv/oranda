@@ -148,6 +148,9 @@ public static class AssistantCommandText
     /// <summary>{0} = <see cref="SqlEditor"/>·<see cref="AnyEditor"/>.</summary>
     public const string EditorNotOpen = "{0} 탭에서 쓰는 명령인데, 열린 탭이 없습니다.";
 
+    /// <summary>결과 그리드 명령인데 앞에 있는 SQL 탭에 고른 조회 결과가 없다. {0} = 그 탭 이름.</summary>
+    public const string NoVisibleResult = "「{0}」 탭에 보이는 조회 결과가 없습니다. 먼저 조회를 실행하거나 결과 탭을 고르세요.";
+
     public const string SqlEditor = "SQL 편집기";
     public const string AnyEditor = "SQL·PL/SQL 편집기";
 
@@ -163,7 +166,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

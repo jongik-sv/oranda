@@ -141,7 +141,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>앞에 있는 문서에 쓸 수 없는 명령이면 그 까닭과 앞으로 가져올 탭. 아니면 null.</summary>
     public string? WhyNotOnFrontDocument(AssistantMenuItem item) =>
-        item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command.Id, docking) : null;
+        item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command, docking) : null;
 
     /// <summary>켜고 끄는 명령의 지금 상태(<see cref="AssistantToggleStates"/>). 아니면 null.</summary>
     public string? State(AssistantMenuItem item) => AssistantToggleStates.Read(item.Id, services);
@@ -184,11 +184,11 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
                     return NotUsable(null);
                 }
 
-                AssistantVisibleDocument.Align(docking);
+                AssistantVisibleDocument.Align(command, docking);
             }
 
             var before = State(item);
-            var watch = AssistantStartedWork.Watch(command.Id);
+            var watch = AssistantStartedWork.Watch(command.Id, AssistantVisibleDocument.VisibleResult(docking)?.Pane);
             var run = await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true);
             if (!run.Ran)
             {

@@ -543,23 +543,16 @@ public partial class SqlResultPaneView : UserControl
             return;
         }
 
-        keys.Set("gridHasResult", m.HasResult);
-        keys.Set("gridHasSelection", m.HasSelection);
-        keys.Set("gridHasMoreRows", m.HasMoreRows); // 「모두 가져오기」(이 키를 아무도 넣지 않아 늘 꺼져 있었다)
-        keys.Set("gridQueryResult", Vm?.CanCountRows ?? false); // 「전체 행 수 세기」: 질의 문장이 만든 결과
+        foreach (var (key, value) in GridContextKeys.Of(m, Vm))
+        {
+            keys.Set(key, value);
+        }
 
-        // 편집 모드 키(commands.md: 행 추가·반영 등의 활성 조건). 이 그리드의 세션을 편집 명령의 대상으로 둔다.
-        var es = Oranda.App.Features.GridEdit.GridEditBinding.Of(m);
-        if (es is not null)
+        // 이 그리드의 세션을 편집 명령의 대상으로 둔다.
+        if (Oranda.App.Features.GridEdit.GridEditBinding.Of(m) is { } es)
         {
             Oranda.App.Features.GridEdit.GridEditCommands.Active = es;
         }
-
-        keys.Set("gridEditing", es is { CanEdit: true });
-        keys.Set("gridRowsEditable", es is { CanEdit: true } || (es is null && (Vm?.CanStartEditMode ?? false))); // 행 삭제·복제: 편집 모드이거나 켤 수 있는 결과
-        keys.Set("gridDirty", es is { IsDirty: true });
-        keys.Set("gridNotEditable", es is { CanEdit: false });
-        keys.Set("singleTable", es?.Capability.CanAddRowId ?? false);
     }
 
     private async Task FindNextAsync()

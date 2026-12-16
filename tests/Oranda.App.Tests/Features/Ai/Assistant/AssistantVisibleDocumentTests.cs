@@ -168,6 +168,7 @@ public class AssistantVisibleDocumentTests
     [InlineData("oranda.file.saveAs")]
     [InlineData("oranda.edit.find")]
     [InlineData("oranda.edit.toggleLineComment")]
+    [InlineData("oranda.grid.find")] // 결과 창은 문서 탭과 따로 놓이지만 앞에 있는 SQL 탭의 결과를 보인다
     public Task With_a_monitor_in_front_the_hidden_editor_is_left_alone(string id) => HeadlessHost.Run(async () =>
     {
         using var desk = await Desk.OpenAsync();
@@ -266,15 +267,13 @@ public class AssistantVisibleDocumentTests
     [InlineData("oranda.format.profiles")]
     [InlineData("oranda.file.saveAll")]
     [InlineData("oranda.file.open")]
-    [InlineData("oranda.grid.find")] // 결과 창은 문서 탭과 따로 보인다
     [InlineData("oranda.exec.toggleDbmsOutput")]
     public Task Commands_that_do_not_work_on_a_document_have_no_condition(string id) => HeadlessHost.Run(async () =>
     {
         using var desk = await Desk.OpenAsync();
         desk.ShowMonitor();
 
-        Assert.NotNull(desk.Shell.Get<ICommandRegistry>().Find(id));
-        Assert.Null(AssistantVisibleDocument.WhyNot(id, desk.Docking));
+        Assert.Null(AssistantVisibleDocument.WhyNot(desk.Shell.Get<ICommandRegistry>().Find(id)!, desk.Docking));
     });
 
     /// <summary>포커스 키는 앞에 있는 문서를 따르고(마지막 포커스 자리가 아니라), 그 밖의 키는 그대로다.</summary>

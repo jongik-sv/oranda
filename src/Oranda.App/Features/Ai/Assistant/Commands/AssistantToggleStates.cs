@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.LockMonitor;
-using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.SessionMonitor;
-using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
 using Oranda.Core.Events;
 
@@ -37,13 +35,13 @@ public static class AssistantToggleStates
         ["oranda.exec.toggleBlankLineDelimiter"] = s => Execution(s)?.BlankLineDelimiter,
         ["oranda.txn.toggleAutoCommit"] = s => Execution(s)?.AutoCommit,
         ["oranda.window.toggleResultPane"] = s => Docking(s)?.IsToolVisible(ExecutionController.ResultsPanelId), // 메뉴의 체크 표시와 같은 값
-        ["oranda.grid.toggleTextMode"] = _ => ResultGridCommands.Active?.IsTextMode,
-        ["oranda.grid.toggleRepeatHide"] = _ => ResultGridCommands.Active?.HideRepeatedValues,
-        ["oranda.grid.toggleFilterBar"] = _ => ActiveResult()?.Pane?.IsFilterBarVisible,
-        ["oranda.grid.toggleQuickFilter"] = _ => ActiveResult()?.Pane?.IsQuickFilterVisible,
-        [FreezeColumns] = _ => ResultGridCommands.Active is { } grid ? grid.FrozenCount > 0 : null,
-        [ColumnFilter] = _ => ActiveResult()?.Pane?.ColumnFilterEnabled,
-        ["oranda.grid.pinResultTab"] = _ => ActiveResult()?.IsPinned,
+        ["oranda.grid.toggleTextMode"] = s => Result(s)?.Pane?.Model?.IsTextMode,
+        ["oranda.grid.toggleRepeatHide"] = s => Result(s)?.Pane?.Model?.HideRepeatedValues,
+        ["oranda.grid.toggleFilterBar"] = s => Result(s)?.Pane?.IsFilterBarVisible,
+        ["oranda.grid.toggleQuickFilter"] = s => Result(s)?.Pane?.IsQuickFilterVisible,
+        [FreezeColumns] = s => Result(s)?.Pane?.Model is { } grid ? grid.FrozenCount > 0 : null,
+        [ColumnFilter] = s => Result(s)?.Pane?.ColumnFilterEnabled,
+        ["oranda.grid.pinResultTab"] = s => Result(s)?.IsPinned,
         ["oranda.monitor.toggleAutoRefresh"] = s => OpenPanel<SessionMonitorViewModel>(s)?.AutoRefresh,
         ["oranda.monitor.toggleDelta"] = s => OpenPanel<SessionMonitorViewModel>(s)?.DeltaMode,
         [LockMonitorCommands.ToggleAutoRefresh] = s => OpenPanel<LockMonitorViewModel>(s)?.AutoRefresh,
@@ -77,10 +75,6 @@ public static class AssistantToggleStates
         where T : class =>
         Docking(services)?.Documents.Select(d => d.Panel).OfType<T>().FirstOrDefault();
 
-    /// <summary>그리드 명령이 대상으로 삼는 결과(<see cref="ResultGridCommands.Active"/>)가 든 결과 탭. SQL 편집기의 결과가 아니면 null.</summary>
-    internal static ResultTabItem? ActiveResult() =>
-        ResultGridCommands.Active is { } active
-            ? SqlEditorHost.Current.Tabs.Select(t => t.ResultPane).OfType<ResultTabsViewModel>()
-                .SelectMany(r => r.Tabs).FirstOrDefault(t => ReferenceEquals(t.Pane?.Model, active))
-            : null;
+    /// <summary>그리드 명령이 적용될 보이는 결과.</summary>
+    private static ResultTabItem? Result(IServiceProvider services) => AssistantVisibleDocument.VisibleResult(Docking(services));
 }
