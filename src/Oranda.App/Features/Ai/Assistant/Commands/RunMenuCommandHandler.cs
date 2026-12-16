@@ -99,7 +99,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
         var card = new AssistantCommandCard(
             item.Title,
             item.MenuPath,
-            token => AssistantMenuCommands.RunConfirmedAsync(services, item.Id, wanted, target, token),
+            AssistantMenuCommands.OnConfirm(services, item.Id, wanted, stateKnown: state != AssistantToggleStates.Unknown, target),
             wanted is not null && state == AssistantToggleStates.Unknown ? AssistantCommandText.L(AssistantCommandText.StateUnknown)
                 : item.Id == AssistantMenuCommands.ResetLayout ? AssistantCommandText.L(AssistantCommandText.ResetsLayout)
                 : target?.Note,

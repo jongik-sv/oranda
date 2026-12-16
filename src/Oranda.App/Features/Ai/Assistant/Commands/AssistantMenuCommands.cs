@@ -36,6 +36,9 @@ internal enum AssistantRunStatus
     /// <summary>실행했지만 켜고 끄는 상태가 그대로이거나 원하는 상태가 되지 않았다.</summary>
     Unchanged,
 
+    /// <summary>카드를 남길 때 읽던 켬·끔을 이제 읽을 수 없어 실행하지 않았다. 카드가 그렇게 말하고 다시 묻는다.</summary>
+    AskAgain,
+
     /// <summary>실행하다 예외가 났다.</summary>
     Failed,
 }
@@ -155,7 +158,8 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     /// 카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·대상·지금 상태·쓸 수 있는지를 다시 본다.
     /// 대상이 카드의 것(<paramref name="target"/>)과 다르면 다른 것은 보지 않고 실행하지 않는다.
     /// </summary>
-    public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, string? wanted, AssistantCommandTarget? target, CancellationToken ct)
+    private static Task<AssistantRunResult> RunConfirmedAsync(
+        IServiceProvider services, string id, string? wanted, bool askIfUnknown, AssistantCommandTarget? target, CancellationToken ct)
     {
         if (From(services) is not { } menu || menu.Find(id) is not { Grade: not AssistantCommandGrade.UserOnly } item)
         {
@@ -164,7 +168,22 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
         return AssistantCommandTarget.WhyMoved(target, menu.Target(item)) is { } moved
             ? Task.FromResult(NotUsable(moved))
+            : askIfUnknown && menu.State(item) == AssistantToggleStates.Unknown && menu.WhyNotUsable(item) is null
+            ? Task.FromResult(new AssistantRunResult(AssistantRunStatus.AskAgain))
             : menu.RunAsync(item, wanted, confirmed: true, ct);
+    }
+
+    /// <summary>카드의 「실행」 이 부를 일. 상태를 읽지 못하게 되었다고 한 번 말한 뒤 다시 누르면 실행한다.</summary>
+    /// <param name="stateKnown">카드를 남길 때 켜고 끄는 상태를 읽었다(읽지 못했으면 카드가 이미 그렇게 말했다).</param>
+    public static Func<CancellationToken, Task<AssistantRunResult>> OnConfirm(IServiceProvider services, string id, string? wanted, bool stateKnown, AssistantCommandTarget? target)
+    {
+        var askIfUnknown = stateKnown && wanted is not null;
+        return async token =>
+        {
+            var result = await RunConfirmedAsync(services, id, wanted, askIfUnknown, target, token).ConfigureAwait(true);
+            askIfUnknown &= result.Status != AssistantRunStatus.AskAgain;
+            return result;
+        };
     }
 
     /// <summary>쓸 수 있는지 보고 메뉴와 같은 길로 실행한다. 도구 창은 열기만 하고 닫지 않는다.</summary>

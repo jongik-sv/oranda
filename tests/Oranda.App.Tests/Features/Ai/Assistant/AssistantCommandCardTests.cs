@@ -247,6 +247,40 @@ public class AssistantCommandCardTests
         }
     });
 
+    /// <summary>카드를 남길 때는 읽던 상태를 누를 때 읽지 못하면, 거꾸로 뒤집지 않고 그렇다고 말한 뒤 다시 누르기를 기다린다.</summary>
+    [Fact]
+    public async Task A_state_that_cannot_be_read_any_more_is_asked_again()
+    {
+        const string delta = "oranda.monitor.toggleDelta";
+        var rig = new Rig();
+        rig.Commands.Add(delta); // 모니터가 없어 읽지 못한다
+        var run = AssistantMenuCommands.OnConfirm(rig, delta, AssistantToggleStates.On, stateKnown: true, target: null);
+        var card = new AssistantCommandCard("증분 보기", null, run);
+
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal((AssistantCommandText.StateUnknown, false), (card.Status, card.IsFinished));
+        Assert.Equal(0, rig.Runs(delta));
+
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal((AssistantCommandText.Ran, true), (card.Status, card.IsFinished));
+        Assert.Equal(1, rig.Runs(delta));
+    }
+
+    /// <summary>처음부터 읽지 못한 상태는 카드가 이미 말했으므로 한 번에 된다.</summary>
+    [Fact]
+    public async Task A_state_that_was_never_known_is_not_asked_twice()
+    {
+        const string statistics = "oranda.exec.toggleStatistics";
+        var rig = new Rig();
+        rig.Commands.Add(statistics);
+        Assert.Equal("needs_user", AssistantCommandTests.Text(await rig.Call(statistics, state: "on"), "status"));
+        var card = Assert.IsType<AssistantCommandCard>(rig.Cards[^1]);
+
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.True(card.IsFinished, card.Status);
+        Assert.Equal(1, rig.Runs(statistics));
+    }
+
     [Fact]
     public void Every_text_has_an_english_entry()
     {

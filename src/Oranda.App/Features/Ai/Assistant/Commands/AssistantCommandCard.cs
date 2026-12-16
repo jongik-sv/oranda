@@ -68,7 +68,7 @@ public sealed partial class AssistantCommandCard : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(RunCommand), nameof(DismissCommand))]
     private bool _isRunning;
 
-    /// <summary>문제 보고서의 한 줄: 메뉴 자리(없으면 이름)와 마지막 알림.</summary>
+    /// <summary>문제 보고서의 한 줄: 메뉴 자리(없으면 이름)와 마지막 알림. 대상은 넣지 않는다(접속·객체 이름).</summary>
     internal string ReportLine => (HasMenuPath ? MenuPath : Title) + (HasStatus ? " · " + Status : string.Empty);
 
     private bool CanAct() => !IsFinished && !IsRunning;
@@ -91,9 +91,10 @@ public sealed partial class AssistantCommandCard : ObservableObject
                 AssistantRunStatus.AlreadyThere => AssistantCommandText.L(AssistantCommandText.AlreadyThere),
                 AssistantRunStatus.Unchanged => AssistantCommandText.L(AssistantCommandText.Unchanged),
                 AssistantRunStatus.NotUsable => AssistantCommandText.F(AssistantCommandText.NotRun, result.Reason),
+                AssistantRunStatus.AskAgain => AssistantCommandText.L(AssistantCommandText.StateUnknown),
                 _ => AssistantCommandText.L(AssistantCommandText.Failed),
             };
-            IsFinished = result.Status != AssistantRunStatus.NotUsable;
+            IsFinished = result.Status is not (AssistantRunStatus.NotUsable or AssistantRunStatus.AskAgain);
             if (result.Pending is { } pending)
             {
                 _ = ShowLaterFailureAsync(pending);
