@@ -38,7 +38,7 @@ public sealed partial class DockWorkspace
     }
 
     /// <summary>떠 있는 창 안의 문서 탭(메인 배치 트리 밖이라 <see cref="Documents"/> 에는 없다).</summary>
-    private List<PanelDocument> FloatingDocuments()
+    internal List<PanelDocument> FloatingDocuments()
     {
         var found = new List<PanelDocument>();
         foreach (var window in (Layout as IRootDock)?.Windows ?? [])

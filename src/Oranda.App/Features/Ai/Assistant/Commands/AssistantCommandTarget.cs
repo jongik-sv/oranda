@@ -53,8 +53,8 @@ internal static partial class AssistantVisibleDocument
 
         if (rule is { Front: not Kinds.None })
         {
-            var document = docking.ActiveDocument is { } front && (rule.Front & KindOf(front.Panel)) != Kinds.None ? front
-                : rule.BringsForward ? docking.Documents.FirstOrDefault(d => (rule.Front & KindOf(d.Panel)) != Kinds.None) : null;
+            bool Fits(PanelDocument? d) => (rule.Front & KindOf(d?.Panel)) != Kinds.None;
+            var document = rule.BringsForward ? FrontFirst(docking).FirstOrDefault(Fits) : Fits(docking.ActiveDocument) ? docking.ActiveDocument : null;
             return document is null ? null
                 : rule.Result ? ResultTarget(command.Id, docking, document, services)
                 : document.Panel is LockMonitorViewModel locks && command.Id == LockMonitorCommands.ShowLockedRow ? WaiterTarget(docking, document, locks)

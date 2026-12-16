@@ -192,11 +192,35 @@ internal static partial class AssistantVisibleDocument
         }
 
         // 여러 개면 마지막에 쓰던 SQL 작업 공간, 없으면 첫 탭.
-        var candidates = docking.Documents.Where(d => (rule.Front & KindOf(d.Panel)) != Kinds.None).ToList();
+        var candidates = FrontFirst(docking).Where(d => (rule.Front & KindOf(d.Panel)) != Kinds.None).ToList();
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
         return bring is null ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(rule.Front))
             : rule.BringsForward ? null
             : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), TitleOf(bring));
+    }
+
+    /// <summary>
+    /// 명령의 모니터는 열려 있는데 접속이 없으면 그렇다고 하는 까닭. 아니면 null. 메뉴의 이유는 이때도 「탭을 열어야 쓸 수 있습니다」 이고, 세션 모니터와
+    /// SQL 모니터의 명령을 가리지 않는다. <see cref="WhyNot"/> 이 null 일 때 부른다.
+    /// </summary>
+    public static string? WhyNotConnected(CommandDefinition command, IContextKeys keys) =>
+        RuleOf(command) is { } rule && ConnectedKeys.TryGetValue(rule.Front, out var key) && !keys.Evaluate(key)
+            ? AssistantCommandText.F(AssistantCommandText.ScreenNotConnected, Name(rule.Front))
+            : null;
+
+    /// <summary>모니터가 접속해 있을 때만 켜지는 키.</summary>
+    private static readonly Dictionary<Kinds, string> ConnectedKeys = new()
+    {
+        [Kinds.SessionMonitor] = "monitorSessionOpen",
+        [Kinds.LockMonitor] = "lockMonitorOpen",
+        [Kinds.SqlMonitor] = "monitorSqlOpen",
+    };
+
+    /// <summary>열린 문서 전부: 앞에 있는 것, 도킹된 것, 떼어 낸 창의 것 차례.</summary>
+    public static IEnumerable<PanelDocument> FrontFirst(DockWorkspace docking)
+    {
+        var open = docking.Documents.Concat(docking.FloatingDocuments());
+        return docking.ActiveDocument is { } front ? open.Prepend(front).Distinct() : open;
     }
 
     /// <summary>앞에 있는 문서와 그 결과에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키와 결과 그리드의 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
@@ -213,8 +237,8 @@ internal static partial class AssistantVisibleDocument
     public static void Align(CommandDefinition command, DockWorkspace docking)
     {
         var rule = RuleOf(command);
-        if (rule is { BringsForward: true } && (rule.Front & KindOf(docking.ActiveDocument?.Panel)) == Kinds.None
-            && docking.Documents.FirstOrDefault(d => (rule.Front & KindOf(d.Panel)) != Kinds.None) is { } screen)
+        if (rule is { BringsForward: true } && FrontFirst(docking).FirstOrDefault(d => (rule.Front & KindOf(d.Panel)) != Kinds.None) is { } screen
+            && !ReferenceEquals(screen, docking.ActiveDocument))
         {
             docking.Activate(screen);
         }

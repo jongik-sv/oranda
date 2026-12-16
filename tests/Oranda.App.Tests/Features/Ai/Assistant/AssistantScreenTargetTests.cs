@@ -137,6 +137,86 @@ public class AssistantScreenTargetTests
         Assert.Same(monitor, desk.Docking.ActiveDocument);
     });
 
+    /// <summary>켬·끔은 명령이 적용될 모니터의 것이다: 앞에 있는 것이 떼어 낸 창의 모니터여도 도킹된 다른 모니터의 상태로 답하지 않는다.</summary>
+    [Fact]
+    public Task The_state_is_that_of_the_monitor_in_front_even_when_it_floats() => HeadlessHost.Run(async () =>
+    {
+        const string delta = "oranda.monitor.toggleDelta";
+        using var desk = await ResultDesk.OpenAsync();
+        desk.OpenTab("A");
+        var floating = desk.Docking.OpenDocument(SessionMonitorCommands.PanelId)!;
+        var one = Assert.IsType<SessionMonitorViewModel>(floating.Panel);
+        desk.Docking.Factory.FloatDockable(floating);
+        HeadlessHost.Pump(6);
+        Assert.DoesNotContain(floating, desk.Docking.Documents); // 시험의 전제
+
+        // 떼어 낸 것 하나뿐: 상태를 읽으므로 묻지 않는다.
+        one.DeltaMode = true;
+        desk.Keys.Set("monitorSessionOpen", true);
+        Assert.Equal("unchanged", Text(await desk.Call(delta, "on"), "status"));
+        desk.Keys.Set("monitorSessionOpen", true);
+        Assert.Equal("done", Text(await desk.Call(delta, "off"), "status"));
+        Assert.False(one.DeltaMode);
+
+        // 도킹된 것이 또 있다: 앞에 있는 떼어 낸 것을 보고, 그것만 바꾼다.
+        var docked = desk.Docking.OpenDocument(SessionMonitorCommands.PanelId)!;
+        var two = Assert.IsType<SessionMonitorViewModel>(docked.Panel);
+        Assert.NotSame(one, two);
+        two.DeltaMode = true;
+        desk.Show(floating);
+        desk.Keys.Set("monitorSessionOpen", true);
+        var output = await desk.Call(delta, "on");
+        Assert.Equal(("done", "on"), (Text(output, "status"), Text(output, "state")));
+        Assert.Equal((true, true), (one.DeltaMode, two.DeltaMode));
+        Assert.Empty(desk.Cards);
+    });
+
+    /// <summary>떼어 낸 모니터가 뒤에 있어도 열린 탭이 없다고 하지 않고 그것을 앞으로 가져온다.</summary>
+    [Fact]
+    public Task A_floating_monitor_behind_the_editor_is_brought_forward() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var floating = desk.Docking.OpenDocument(LockMonitorCommands.PanelId)!;
+        desk.Docking.Factory.FloatDockable(floating);
+        HeadlessHost.Pump(6);
+        desk.OpenTab("A");
+        Assert.NotSame(floating, desk.Docking.ActiveDocument);
+        desk.Keys.Set("lockMonitorOpen", true);
+
+        var card = await desk.AskAsync(LockMonitorCommands.ExportCsv);
+        Assert.Equal("대상: " + floating.Title, card.TargetText);
+        var before = Assert.IsType<LockMonitorViewModel>(floating.Panel).AutoRefresh;
+        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.ToggleAutoRefresh, before ? "off" : "on"), "status"));
+        Assert.Same(floating, desk.Docking.ActiveDocument);
+        Assert.Equal(!before, ((LockMonitorViewModel)floating.Panel).AutoRefresh);
+    });
+
+    /// <summary>거절은 그 명령의 화면을 말한다: 열려 있지 않으면 그 화면이, 열려 있는데 접속이 없으면 그 화면의 접속이 없다고.</summary>
+    [Fact]
+    public Task A_refusal_names_the_screen_of_the_command() => HeadlessHost.Run(async () =>
+    {
+        const string search = "oranda.monitor.sqlSearch";
+        using var desk = await ResultDesk.OpenAsync();
+        desk.OpenTab("A");
+        async Task SaysAsync(string id, string template, string screen)
+        {
+            var refused = await desk.Call(id);
+            AssertRefused(refused, AgentErrorCodes.CommandDisabled);
+            Assert.EndsWith(AssistantCommandText.F(template, screen), refused.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        await SaysAsync(search, AssistantCommandText.EditorNotOpen, AssistantCommandText.SqlMonitor);
+        desk.Show(desk.Docking.OpenDocument(SqlMonitorCommands.PanelId)!);
+        await SaysAsync(search, AssistantCommandText.ScreenNotConnected, AssistantCommandText.SqlMonitor);
+        desk.Keys.Set("monitorSessionOpen", true); // 세션 모니터는 접속해 있다
+        await SaysAsync(search, AssistantCommandText.ScreenNotConnected, AssistantCommandText.SqlMonitor);
+
+        desk.Keys.Set("monitorSessionOpen", false);
+        await SaysAsync("oranda.monitor.refresh", AssistantCommandText.EditorNotOpen, AssistantCommandText.SessionMonitor);
+        desk.Docking.OpenDocument(LockMonitorCommands.PanelId);
+        await SaysAsync(LockMonitorCommands.Refresh, AssistantCommandText.ScreenNotConnected, AssistantCommandText.LockMonitor);
+    });
+
     /// <summary>실행 취소는 앞에 있는 탭의 실행에만. 처리기는 SQL 문서가 앞이 아니면 지금 접속의 실행을 끊는데, 그것은 가려진 탭의 것일 수 있다.</summary>
     [Fact]
     public Task Cancel_needs_the_sql_tab_in_front() => HeadlessHost.Run(async () =>

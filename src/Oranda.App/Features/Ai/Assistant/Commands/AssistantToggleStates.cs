@@ -71,9 +71,10 @@ public static class AssistantToggleStates
 
     private static Shell.Docking.DockWorkspace? Docking(IServiceProvider services) => (services.GetService(typeof(IShellUi)) as IShellUi)?.Docking;
 
+    /// <summary>모니터 명령이 적용될 화면: 앞에 있는 것, 없으면 앞으로 가져올 것.</summary>
     private static T? OpenPanel<T>(IServiceProvider services)
         where T : class =>
-        Docking(services)?.Documents.Select(d => d.Panel).OfType<T>().FirstOrDefault();
+        Docking(services) is { } docking ? AssistantVisibleDocument.FrontFirst(docking).Select(d => d.Panel).OfType<T>().FirstOrDefault() : null;
 
     /// <summary>그리드 명령이 적용될 보이는 결과.</summary>
     private static ResultTabItem? Result(IServiceProvider services) => AssistantVisibleDocument.VisibleResult(Docking(services));

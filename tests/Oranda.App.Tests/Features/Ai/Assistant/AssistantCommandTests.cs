@@ -805,7 +805,7 @@ public class AssistantCommandTests
         var output = await CallOn(h.Services, "oranda.edit.find");
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains("이 명령이 쓰이는 탭", output.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains(AssistantCommandText.F(AssistantCommandText.EditorNotOpen, AssistantCommandText.AnyEditor), output.ErrorMessage, StringComparison.Ordinal);
     });
 
     [Fact]

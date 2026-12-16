@@ -156,10 +156,10 @@ public sealed partial class DockWorkspace
     public IReadOnlyList<string> VisibleToolIds =>
         Layout is null ? [] : LayoutPlanner.ToolIds(CaptureRoot()).Where(id => !IsScopedHidden(id)).ToList();
 
-    /// <summary>만들어진 도구 창 ViewModel 이 있는 ID(지연 생성 확인용).</summary>
     /// <summary>이미 만들어진 도구 창의 뷰 모델. 닫혀 있어도 준다. 아직 만들지 않았으면 만들지 않고 null.</summary>
     internal object? CreatedToolPanel(string toolId) => _tools.TryGetValue(toolId, out var tool) && tool.IsPanelCreated ? tool.Panel : null;
 
+    /// <summary>만들어진 도구 창 ViewModel 이 있는 ID(지연 생성 확인용).</summary>
     public IReadOnlyCollection<string> CreatedToolIds => _tools.Where(t => t.Value.IsPanelCreated).Select(t => t.Key).ToList();
 
     /// <summary>

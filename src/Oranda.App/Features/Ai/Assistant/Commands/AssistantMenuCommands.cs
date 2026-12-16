@@ -70,7 +70,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     /// <summary>처리기가 시작만 시킨 일(<see cref="AssistantStartedWork"/>)이 끝나기를 기다리는 시간. 처리기를 기다리는 시간과 같다.</summary>
     private static readonly TimeSpan WorkWait = TimeSpan.FromSeconds(2);
 
-    /// <summary>주 창(떼어 낸 창 포함) 위에 모달 창이 떠 있다: 사람도 메뉴를 쓸 수 없다.</summary>
+    /// <summary>주 창 위에 모달 창이 떠 있다: 사람도 메뉴를 쓸 수 없다.</summary>
     private bool IsModalOpen => (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow is { } window && HasModal(window);
 
     private static bool HasModal(Window window) => window.OwnedWindows.Any(w => w.IsVisible && (w.IsDialog || HasModal(w)));
@@ -119,7 +119,13 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             return null;
         }
 
+        // 메뉴의 이유보다 먼저: 메뉴는 화면이 열려 있는지를 화면마다 가르지 않는다(모니터 셋).
         var keys = Keys;
+        if (Docking is { } docking && (AssistantVisibleDocument.WhyNot(command, docking) ?? AssistantVisibleDocument.WhyNotConnected(command, keys)) is { } document)
+        {
+            return document;
+        }
+
         var phrase = DbmsServiceKeys.WrapPhrase(DbmsFeatureKeys.WrapPhrase(shell.Text.TryLookup));
         if (!MenuVisibility.InScope(command.When, keys))
         {
@@ -127,11 +133,6 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             var where = Words().Matches(command.When!).Select(m => MenuVisibility.TabScopes.GetValueOrDefault(m.Value))
                 .Select(scope => MenuVisibility.Reason(scope, keys, phrase)).FirstOrDefault(r => r is not null);
             return where is null ? AssistantCommandText.L(AssistantCommandText.TabNotOpen) : AssistantCommandText.F(AssistantCommandText.TabNotOpenWhere, where);
-        }
-
-        if (WhyNotOnFrontDocument(item) is { } document)
-        {
-            return document;
         }
 
         return !shell.Registry.CanExecute(command.Id, keys)
