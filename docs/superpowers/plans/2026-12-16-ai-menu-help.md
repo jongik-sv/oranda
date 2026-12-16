@@ -308,11 +308,12 @@ public sealed class AppRequestRoute(IReadOnlyList<string> names) { public bool I
 
 - 끝낼 때 사라지던 PL/SQL 탭, 닫은 운영 탭의 가림, 「모든 탭 닫기」와 × 의 매퍼 편집.
 - 읽히지 않던 설정 여섯. 자동 커밋·스크립트 오류 처리·빈 줄로 나누기는 새 키에 저장하고 옛 키를 읽지 않는다(`ExecutionSettings`). AI 대화는 자동 커밋만 바꾸지 않는다.
+- PL/SQL 문서가 앞일 때 뒤의 SQL 탭을 고치던 포맷·코드 조각(꺼진다).
 - 도구 호출을 500·501 로 거절하는 AI 서버. 502~504 와 답을 흘려보내는 도중의 거절은 다시 보내지 않는다.
 
 **앱 화면과 메뉴**
 
-- PL/SQL 문서가 앞일 때 메뉴의 포맷·코드 조각·탐색 명령이 뒤에 가려진 SQL 탭에 적용된다.
+- PL/SQL 문서가 앞일 때 메뉴의 탐색 명령이 뒤에 가려진 SQL 탭의 커서 자리를 본다(글은 바꾸지 않는다).
 - 메뉴의 결과 그리드 명령은 마지막에 포커스가 있던 그리드에 적용된다. 가려진 탭의 결과일 수 있다.
 - 모니터·튜닝의 메뉴 명령은 그 탭이 뒤에 있으면 아무 일도 하지 않는다.
 - `oranda.grid.edit.chooseTargetTable` 과 휴지통 명령은 켜질 수 없다. `file.saveWorkspace`·`file.openWorkspace` 는 키맵 편집기에만 있다.
