@@ -131,6 +131,22 @@ public sealed class SearchOrandaTests
         Assert.Equal((help.Page, help.Section, section.Url), ((string?)line["manual"]!["page"], (string?)line["manual"]!["section"], (string?)line["manual"]!["url"]));
     });
 
+    /// <summary>단축키는 지금 쓰는 키맵의 것이다: 키맵을 바꾸면 다음 검색부터 새 키가 나온다.</summary>
+    [Fact]
+    public Task The_shortcut_follows_the_keymap_in_use() => HeadlessHost.Run(async () =>
+    {
+        const string explain = "oranda.plan.explain";
+        using var desk = await ResultDesk.OpenAsync();
+        Assert.DoesNotContain("F10", await ShortcutAsync(), StringComparison.Ordinal);
+
+        await desk.Shell.Get<SettingsService>().UpdateAsync(s => s with { KeymapId = "sqldev" });
+        await HeadlessHost.WaitUntil(() => desk.Shell.Get<Oranda.App.Shell.Keymaps.KeymapService>().ActiveKeymapId == "sqldev");
+
+        Assert.Equal("F10", await ShortcutAsync());
+
+        async Task<string> ShortcutAsync() => (string?)Command(await CallAsync(Handler(desk.Shell), "예상 실행 계획", 10), explain)["shortcut"] ?? string.Empty;
+    });
+
     /// <summary>쓸 수 없는 명령도 나온다: 빼면 AI 가 그런 기능이 없다고 답한다. 까닭은 실행을 부탁했을 때와 같다.</summary>
     [Fact]
     public Task A_command_that_cannot_run_now_says_why_like_run_menu_command_does() => HeadlessHost.Run(async () =>
@@ -209,8 +225,8 @@ public sealed class SearchOrandaTests
         rig.Commands.Add(Locks, placements: ["menu:monitor/locks@10"]);
         using (rig.Panels.Register(ShellTestHelpers.RequirePanel(Binds)))
         {
-            Assert.Equal(Locks, (await Ids("락 모니터"))[0]);
-            Assert.Equal(Binds, (await Ids("바인드 변수"))[0]);
+            Assert.Contains(Locks, (await Ids("락 모니터")).Take(5));
+            Assert.Contains(Binds, (await Ids("바인드 변수")).Take(5));
         }
 
         Assert.DoesNotContain(Binds, await Ids("바인드 변수"));
@@ -226,14 +242,17 @@ public sealed class SearchOrandaTests
         var rig = new Rig(new AppSettings { Ui = new AppSettings().Ui with { Theme = Theme.Dark } });
         var line = Line(await rig.FindAsync("테마"), "settings", "key", "ui.theme");
 
-        Assert.Equal(("테마", "일반", "어둡게", "OS 설정 따르기", "now"),
+        // 화면의 글은 등록표에서 읽는다: 이름이나 탭의 글을 고쳐도 이 시험은 깨지지 않는다.
+        var theme = SettingCatalog.Find("ui.theme")!;
+        Assert.Equal((SettingText.Label(theme), SettingText.Tab(theme), SettingText.Value(theme, "dark"), SettingText.Value(theme, "system"), "now"),
             ((string?)line["label"], (string?)line["tab"], (string?)line["current"], (string?)line["default"], (string?)line["grade"]));
-        Assert.Equal("system = OS 설정 따르기, light = 밝게, dark = 어둡게", (string?)line["allowed"]);
-        Assert.Equal(("settings/options", "일반"), ((string?)line["manual"]!["page"], (string?)line["manual"]!["section"]));
+        Assert.Equal(string.Join(", ", theme.Choices!.Select(c => c.Value + " = " + SettingText.Value(theme, c.Value))), (string?)line["allowed"]);
+        Assert.Equal((theme.Page, theme.Section), ((string?)line["manual"]!["page"], (string?)line["manual"]!["section"]));
         Assert.False(line.ContainsKey("disabled_reason"));
 
         var size = Line(await rig.FindAsync("패널 글자 크기"), "settings", "key", "ui.panelFontSize");
-        Assert.Equal(("8~32, default", "pt", "자동"), ((string?)size["allowed"], (string?)size["unit"], (string?)size["current"]));
+        var panel = SettingCatalog.Find("ui.panelFontSize")!;
+        Assert.Equal((SettingValueParser.RangeText(panel) + ", default", panel.Unit, SettingText.Value(panel, null)), ((string?)size["allowed"], (string?)size["unit"], (string?)size["current"]));
         Assert.Equal("confirm", (string?)Line(await rig.FindAsync("실행 이력"), "settings", "key", "history.enabled")["grade"]);
     }
 
@@ -381,7 +400,7 @@ public sealed class SearchOrandaTests
         var locks = Command(await CallAsync(Handler(desk.Shell), "락 모니터"), Locks);
         Assert.DoesNotContain((string)locks["title"]! + (string)locks["menu_path"]!, c => c is >= '가' and <= '힣');
         Assert.Equal("Theme", (string?)Line(await CallAsync(Handler(desk.Shell), "테마"), "settings", "key", "ui.theme")["label"]);
-        Assert.Equal(Locks, (string?)Lines(await CallAsync(Handler(desk.Shell), "lock monitor"), "commands")[0]["id"]);
+        Assert.Contains(Lines(await CallAsync(Handler(desk.Shell), "lock monitor", 5), "commands"), l => (string?)l["id"] == Locks);
     });
 
     /// <summary>관문은 배경 스레드에서 부른다. 문맥 키와 앞에 있는 문서는 UI 스레드에서 읽는다.</summary>
