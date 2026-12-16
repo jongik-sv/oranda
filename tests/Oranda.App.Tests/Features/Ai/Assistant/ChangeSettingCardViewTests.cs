@@ -274,10 +274,14 @@ public sealed class ChangeSettingCardViewTests
         var texts = rig.VisibleTexts();
         Assert.Contains(StringCatalog.Get("en", "Ai.setting.card.applied")!, texts);
         Assert.Contains(StringCatalog.Get("en", "Ai.setting.card.undo")!, texts);
+        await HeadlessHost.WaitUntil(() => FirstMenu(rig) == "_File"); // 카드만이 아니라 메인 창도 따라간다
 
         await rig.PressAsync("SettingCardUndo");
 
         Assert.Equal("ko", LiteralTranslator.Language);
         Assert.Contains("설정을 되돌렸습니다", rig.VisibleTexts());
+        await HeadlessHost.WaitUntil(() => FirstMenu(rig) == "파일(_F)");
+
+        static string? FirstMenu(Rig r) => r.Shell.Window.Menus.Items.OfType<MenuItem>().First().Header as string;
     });
 }

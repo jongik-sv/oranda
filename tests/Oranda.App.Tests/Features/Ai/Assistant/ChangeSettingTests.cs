@@ -212,6 +212,23 @@ public sealed class ChangeSettingTests
         AssertUntouched(rig, before);
     }
 
+    [Theory]
+    [InlineData("자동")]
+    [InlineData("auto")]
+    public async Task The_words_the_refusal_names_put_the_setting_back_to_its_default(string word)
+    {
+        var rig = new Rig();
+        Assert.Null(rig.Settings.Current.Ui.PanelFontSize);
+        Assert.False((await rig.CallAsync("ui.panelFontSize", "15")).IsError);
+        Assert.NotNull(rig.Settings.Current.Ui.PanelFontSize);
+
+        var output = await rig.CallAsync("ui.panelFontSize", word);
+
+        Assert.Equal(AssistantStatus.Changed, Field(output, "status"));
+        Assert.Equal("자동", Field(output, "new"));
+        Assert.Null(rig.Settings.Current.Ui.PanelFontSize);
+    }
+
     [Fact]
     public async Task A_missing_value_is_not_read_as_the_default()
     {
