@@ -499,6 +499,27 @@ public class AppRequestRouteTests
     [InlineData("Oranda 에서 세션 모니터 어떻게 돼?")]
     public void Asking_what_to_do_goes_to_the_app_for_a_setting_or_with_the_screen_named(string text) => Assert.True(Route.IsAppRequest(text), text);
 
+    /// <summary>이름에 설정·창이 든 것(환경설정, 단축키 설정, 바인드 변수 창)은 화면을 말한 것이다. 「언어 영어로 바꿔줘」 는 조사가 없어도 앱 요청이다.</summary>
+    [Theory]
+    [InlineData("환경설정은 어떻게 하나요?")]
+    [InlineData("단축키 설정 어떻게 해?")]
+    [InlineData("바인드 변수 창 어떻게 해?")]
+    [InlineData("언어 영어로 바꿔줘")]
+    public void A_name_with_setting_or_window_in_it_names_the_screen(string text) => Assert.True(Route.IsAppRequest(text), text);
+
+    [Theory]
+    [InlineData("실행 계획 어떻게 돼?")]
+    [InlineData("컴파일 오류 어떻게 해?")]
+    [InlineData("락 어떻게 풀어?")]
+    [InlineData("설정 테이블 어떻게 조회해?")]
+    [InlineData("창고 재고 어떻게 구해?")]
+    [InlineData("설정 어떻게 해?")]
+    [InlineData("창 어떻게 해?")]
+    [InlineData("화면 어떻게 해?")]
+    [InlineData("설정 값 어떻게 돼?")]
+    [InlineData("데이터 설정 어떻게 해?")]
+    public void Words_setting_and_window_alone_do_not_take_a_data_question(string text) => Assert.False(Route.IsAppRequest(text), text);
+
     /// <summary>데이터 이야기에도 흔한 앱 이름(언어, 이력 기록, 사용자 문서, 변경 일지)은 이름만으로는 앱 물건이 아니다.</summary>
     [Theory]
     [InlineData("언어 EN으로")]

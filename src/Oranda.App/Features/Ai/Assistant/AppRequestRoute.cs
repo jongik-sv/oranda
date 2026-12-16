@@ -84,6 +84,8 @@ public sealed partial class AppRequestRoute
     /// <summary>앱 화면의 일부를 부르는 낱말. 이름 바로 뒤에 오면 그 이름은 앱 물건이다(「이력 창」).</summary>
     private static readonly HashSet<string> ScreenWords = Split("창 화면 패널 메뉴 탭 도구창 대화상자");
 
+    private static readonly string[] ScreenSuffixes = ["설정", "창", "화면"];
+
     /// <summary>앱 안이라고 밝히는 낱말(「메뉴에서 …」「Oranda 에서 …」). 「메뉴」 만으로는 메뉴 테이블 이야기일 수 있다.</summary>
     private static readonly HashSet<string> PlaceWords = Split("메뉴에서 메뉴에 앱에서 앱에 oranda 오란다 오란다에서");
 
@@ -200,7 +202,8 @@ public sealed partial class AppRequestRoute
             if (sentence.Verbs.Count == 0)
             {
                 return !hasData && (sentence.InApp || things.Any(t => t.OnScreen || (sentence.How
-                    ? sentence.AsksToDo && t.Name is { Setting: true, Window: false } // 「다크 모드 어떻게 해요?」. 「실행 계획 어떻게 돼?」 는 SQL 질문이다
+                    ? (sentence.AsksToDo && t.Name is { Setting: true, Window: false }) // 「다크 모드 어떻게 해요?」. 「실행 계획 어떻게 돼?」 는 SQL 질문이다
+                        || t.Name.NamesScreen || (t.Name.Key == "설정" && things.Count > 1) // 「환경설정은 어떻게 하나요?」「단축키 설정 어떻게 해?」「바인드 변수 창 어떻게 해?」
                     : t.Name.Window || t.Name.Setting))); // 「이력 창 어디 있어?」
             }
 
@@ -584,6 +587,9 @@ public sealed partial class AppRequestRoute
 
         /// <summary>앱이 알아서 하는 일(「시작할 때 업데이트 확인」 의 확인). 그 일을 켜고 끌 수 있다.</summary>
         public HashSet<string> Automatic { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>이름이 설정·창·화면으로 끝나 그 말이 곧 화면을 부른다(「환경설정」「바인드 변수 창」). 그 낱말 하나뿐인 이름(「설정」「창」)은 아니다.</summary>
+        public bool NamesScreen => Words > 1 ? ScreenSuffixes.Any(x => Key.EndsWith(x, StringComparison.Ordinal)) : Key.Length > 2 && Key.EndsWith("설정", StringComparison.Ordinal);
 
         /// <summary>이름이 곧 새 값이다(「어둡게」).</summary>
         public bool IsValue { get; set; }
