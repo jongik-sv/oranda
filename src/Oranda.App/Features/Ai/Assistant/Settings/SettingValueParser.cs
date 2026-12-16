@@ -44,6 +44,9 @@ public static partial class SettingValueParser
         ["count"] = "개", ["mb"] = "MB", ["byte"] = "바이트", ["col"] = "칸",
     };
 
+    private const int MaxSimilarFonts = 5;
+    private const double MinFontSimilarity = 0.25;
+
     private static readonly string[] BlankWords = ["", "기본", "기본값", "default", "auto", "자동", "none", "null", "없음", "비움"];
 
     // 숫자 하나와 뒤따르는 단위 글자(단위는 UnitOf 가 풀고 항목의 단위와 맞는지 본다). 천 단위 쉼표는 먼저 걷어 낸다.
@@ -53,7 +56,9 @@ public static partial class SettingValueParser
     [GeneratedRegex(@"(?<=\d),(?=\d{3})")]
     private static partial Regex ThousandsComma();
 
-    public static bool TryParse(SettingEntry entry, string? text, out object? value, out string error)
+    /// <summary>말한 글을 항목의 값으로 읽는다. 못 읽으면 <paramref name="error"/> 에 허용 값을 적는다.</summary>
+    /// <param name="installedFonts">이 PC 에 깔린 글꼴 이름(글꼴 항목만 부른다). 없으면 글꼴 이름은 모두 거부하고 「기본」만 받는다.</param>
+    public static bool TryParse(SettingEntry entry, string? text, out object? value, out string error, Func<IEnumerable<string>>? installedFonts = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         value = null;
@@ -70,7 +75,7 @@ public static partial class SettingValueParser
             case SettingKind.Choice:
                 return ParseChoice(entry, raw, out value, out error);
             default:
-                return ParseText(entry, raw, out value, out error);
+                return ParseFont(entry, raw, installedFonts, out value, out error);
         }
     }
 
@@ -213,7 +218,8 @@ public static partial class SettingValueParser
             StringCatalog.Get(l, "Shell.settings.editorFontDefault") is { } name && Squash(name).Trim('(', ')') == key);
     }
 
-    private static bool ParseText(SettingEntry entry, string raw, out object? value, out string error)
+    // 글자 값은 글꼴뿐이다. 깔리지 않은 글꼴은 화면이 말없이 다른 글꼴로 대신하므로 「바꿨다」고 답하지 않게 거부한다.
+    private static bool ParseFont(SettingEntry entry, string raw, Func<IEnumerable<string>>? installedFonts, out object? value, out string error)
     {
         value = null;
         error = string.Empty;
@@ -228,9 +234,30 @@ public static partial class SettingValueParser
             return false;
         }
 
-        // 글꼴은 설치된 글꼴인지 보지 않고 받는다(없는 글꼴은 화면이 기본 글꼴로 대신한다).
-        value = raw;
-        return true;
+        var fonts = (installedFonts?.Invoke() ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.Ordinal).ToList();
+        var key = Squash(raw);
+        value = fonts.Find(f => string.Equals(f, raw, StringComparison.OrdinalIgnoreCase)) ?? fonts.Find(f => key.Length > 0 && Squash(f) == key);
+        if (value is not null)
+        {
+            return true;
+        }
+
+        // 관문이 긴 오류 글을 뒤에서 자르므로 글꼴 이름을 맨 뒤에 둔다. 말한 글은 되풀이하지 않는다(무엇이든 될 수 있다).
+        var similar = fonts.Select(f => (Name: f, Score: Similarity(Squash(f), key))).Where(f => f.Score >= MinFontSimilarity)
+            .OrderByDescending(f => f.Score).ThenBy(f => f.Name, StringComparer.Ordinal).Take(MaxSimilarFonts).Select(f => f.Name).ToList();
+        error = "이 PC 에 설치된 글꼴이 아닙니다." + (entry.Nullable ? " 기본으로 되돌리려면 「기본」(default)이라고 합니다." : string.Empty)
+            + (similar.Count > 0 ? " 비슷한 글꼴: " + string.Join(", ", similar) : string.Empty);
+        return false;
+    }
+
+    /// <summary>이어진 두 글자 묶음이 겹치는 정도(0~1, Dice 계수).</summary>
+    private static double Similarity(string a, string b)
+    {
+        var left = Pairs(a);
+        var right = Pairs(b);
+        return left.Count + right.Count == 0 ? 0 : 2.0 * left.Intersect(right).Count() / (left.Count + right.Count);
+
+        static HashSet<string> Pairs(string text) => [.. Enumerable.Range(0, Math.Max(0, text.Length - 1)).Select(i => text.Substring(i, 2))];
     }
 
     private static string ShowChoice(SettingEntry entry, object value, string language)

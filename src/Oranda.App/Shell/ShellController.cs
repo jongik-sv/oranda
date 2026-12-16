@@ -287,8 +287,7 @@ public sealed class ShellController : IShellUi
 
     public void ShowSettings(Action<SettingsViewModel>? prepare)
     {
-        var fonts = FontManager.Current.SystemFonts.Select(f => f.Name);
-        var vm = new SettingsViewModel(Settings, _text, fonts, featureGate: _features); // 「기능」 탭의 재시작 안내는 이 셸의 게이트를 본다
+        var vm = new SettingsViewModel(Settings, _text, SystemFontNames.Get(), featureGate: _features); // 「기능」 탭의 재시작 안내는 이 셸의 게이트를 본다
         prepare?.Invoke(vm);
         var window = new SettingsWindow { DataContext = vm };
         Present(window, modal: true);

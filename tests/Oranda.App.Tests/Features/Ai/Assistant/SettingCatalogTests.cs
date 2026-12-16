@@ -281,13 +281,70 @@ public sealed class SettingCatalogTests
         Assert.Null(value);
     }
 
-    [Fact]
-    public void Font_names_are_accepted_without_checking_installation()
+    private static readonly string[] Fonts = ["Alt Sans", "Cascadia Code", "Cascadia Mono", "Consolas", "D2 Coding Nerd", "D2Coding", "JetBrains Mono", "Noto Sans Mono", "Roboto Mono", "SF Mono", "Ubuntu Mono"];
+
+    [Theory]
+    [InlineData("d2coding", "D2Coding")]
+    [InlineData(" D2 Coding ", "D2Coding")]
+    [InlineData("JETBRAINSMONO", "JetBrains Mono")]
+    [InlineData("jetbrains  mono", "JetBrains Mono")]
+    public void A_font_is_found_without_case_and_spaces_and_stored_by_its_installed_name(string text, string installed)
     {
-        var e = Entry("editor.fontFamily");
-        Assert.True(SettingValueParser.TryParse(e, " Not Installed Mono ", out var value, out _));
-        Assert.Equal("Not Installed Mono", value);
-        Assert.Equal("Not Installed Mono", e.Set(new AppSettings(), value).Editor.FontFamily);
+        foreach (var key in new[] { "editor.fontFamily", "grid.fontFamily" })
+        {
+            Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error, () => Fonts), error);
+            Assert.Equal(installed, value);
+        }
+
+        Assert.Equal(installed, Entry("editor.fontFamily").Set(new AppSettings(), installed).Editor.FontFamily);
+    }
+
+    [Theory]
+    [InlineData("D2Coding", "D2Coding")]
+    [InlineData("d2 coding", "D2 Coding")]
+    public void When_two_fonts_differ_only_by_spaces_the_closer_spelling_wins(string text, string installed)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry("editor.fontFamily"), text, out var value, out _, () => ["D2 Coding", "D2Coding"]));
+        Assert.Equal(installed, value);
+    }
+
+    [Fact]
+    public void A_font_that_is_not_installed_is_refused_with_up_to_five_similar_ones_and_without_the_text_that_was_said()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("grid.fontFamily"), "Hack Mono Zq", out var value, out var error, () => Fonts));
+
+        Assert.Null(value);
+        Assert.Contains("이 PC 에 설치된 글꼴이 아닙니다", error, StringComparison.Ordinal);
+        Assert.Contains("「기본」(default)", error, StringComparison.Ordinal);
+        Assert.Equal(5, Fonts.Count(f => error.Contains(f, StringComparison.Ordinal)));
+        Assert.Contains("SF Mono", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Consolas", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hack", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void The_most_similar_font_comes_first()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "cascadia", out _, out var error, () => Fonts));
+
+        Assert.EndsWith("비슷한 글꼴: Cascadia Code, Cascadia Mono", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Without_a_similar_font_the_refusal_names_none()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "맑은 고딕", out _, out var error, () => Fonts));
+
+        Assert.Contains("설치된 글꼴이 아닙니다", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("비슷한 글꼴", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_font_is_never_accepted_unseen_and_the_default_words_do_not_need_the_list()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "D2Coding", out _, out _)); // 목록을 주지 않았다
+        Assert.True(SettingValueParser.TryParse(Entry("editor.fontFamily"), "기본", out var value, out _, () => throw new InvalidOperationException()));
+        Assert.Null(value);
     }
 
     [Theory]

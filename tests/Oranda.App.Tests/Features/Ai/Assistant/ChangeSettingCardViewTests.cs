@@ -163,6 +163,12 @@ public sealed class ChangeSettingCardViewTests
         Assert.Equal(AgentErrorCodes.InvalidValue, (string?)json["code"]);
         Assert.Contains("8~32", (string?)json["error"], StringComparison.Ordinal);
         Assert.Contains("자동", (string?)json["error"], StringComparison.Ordinal);
+
+        // 조립된 앱은 설정 창과 같은 글꼴 목록을 본다(어느 PC 에도 없는 이름이라 시험하는 PC 의 글꼴에 기대지 않는다).
+        (isError, json) = await rig.CallAsync("editor.fontFamily", "qqzz no such font");
+        Assert.True(isError);
+        Assert.Equal(AgentErrorCodes.InvalidValue, (string?)json["code"]);
+        Assert.Null(rig.Settings.Current.Editor.FontFamily);
     });
 
     [Fact]

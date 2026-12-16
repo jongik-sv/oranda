@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using Oranda.App.Features.Localization;
 using Oranda.App.Features.Update;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
@@ -54,6 +55,9 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
     /// <summary>업데이트 표시를 새 설정에 맞춘다(시험이 바꾼다).</summary>
     internal Action RefreshUpdate { get; init; } = static () => UpdateService.Current?.RefreshSettings();
 
+    /// <summary>이 PC 에 깔린 글꼴 이름(시험이 바꾼다). 설정 창의 글꼴 칸과 같은 목록이다.</summary>
+    internal Func<IEnumerable<string>> InstalledFonts { get; init; } = SystemFontNames.Get;
+
     public async ValueTask<AgentToolOutput> ExecuteAsync(AssistantToolInvocation invocation, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(invocation);
@@ -79,7 +83,7 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
             return AgentToolOutput.Error(AgentErrorCodes.InvalidArguments, "value is required."); // 빠진 값을 「기본」으로 읽지 않는다
         }
 
-        if (!SettingValueParser.TryParse(entry, text, out var value, out var error))
+        if (!SettingValueParser.TryParse(entry, text, out var value, out var error, InstalledFonts))
         {
             return AgentToolOutput.Error(AgentErrorCodes.InvalidValue, error);
         }
@@ -159,7 +163,7 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
     private static AgentToolOutput Accepted(string status, JsonObject json, SettingEntry entry, object? old, object? value) =>
         AgentToolOutput.Ok(json) with { AuditNote = $"status={status},key={entry.Key},old={AuditValue(old)},new={AuditValue(value)}" };
 
-    // 화면 언어와 관계없이 저장되는 값으로 적는다. 글꼴 이름은 아무 글이나 받으므로 메모의 칸이나 줄을 흉내 내지 못하게 따옴표로 싸고 자른다.
+    // 화면 언어와 관계없이 저장되는 값으로 적는다. 설정 창의 글꼴 칸은 아무 글이나 받으므로, 전 값이 메모의 칸이나 줄을 흉내 내지 못하게 따옴표로 싸고 자른다.
     private static string AuditValue(object? value) => value switch
     {
         null => "default",
