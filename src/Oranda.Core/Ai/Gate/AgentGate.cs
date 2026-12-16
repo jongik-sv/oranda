@@ -252,7 +252,7 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
         }
 
         // 앱 도구(일반 대화): 접속·허용 수준·DB 세션·범위 검사 없이 앱 처리자로 간다. FindTool 이 켠 실행에만 이 정의를 낸다.
-        if (tool.Host == AgentToolHost.App)
+        if (AssistantTools.Find(tool.Name) is not null)
         {
             return await EvaluateAssistantAsync(session, tool, state, ct, token).ConfigureAwait(false);
         }
@@ -440,7 +440,7 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             Client = session.Client,
             RunId = session.RunId,
             Tool = shownName,
-            Arguments = FindTool(session, toolName) is null ? null : SummarizeArguments(state, bindsNamesOnly: session.Profile.Environment == Oranda.Core.Connection.ConnectionEnvironment.Production),
+            Arguments = SummarizeArguments(session, toolName, state),
             AccessLevel = level,
             Verdict = outcome.Judgement,
             Reason = outcome.Reason,
@@ -449,6 +449,19 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             Tier = session.Tier,
             Model = session.ModelLabel,
         };
+
+    // 이 세션에 없는 도구의 인자는 적지 않는다.
+    private static string? SummarizeArguments(AgentSession session, string toolName, CallState state)
+    {
+        if (FindTool(session, toolName) is not { } tool)
+        {
+            return null;
+        }
+
+        return AssistantTools.Find(tool.Name) is not null
+            ? SummarizeAssistantArguments(state)
+            : SummarizeArguments(state, bindsNamesOnly: session.Profile.Environment == Oranda.Core.Connection.ConnectionEnvironment.Production);
+    }
 
     /// <summary>
     /// 이 세션이 쓸 수 있는 도구 정의. 앱 안 AI 실행은 기존 12개에 일반 대화(<see cref="AgentRunScope.Assistant"/>)면 앱 도구 4개(Host 가 App)를 더하고,

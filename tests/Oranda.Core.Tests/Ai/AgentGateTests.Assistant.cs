@@ -204,6 +204,62 @@ public partial class AgentGateTests
         Assert.Equal(AiToolJudgement.Allowed, activity.Judgement);
     }
 
+    // 감사 줄: 사람이 대화에 친 글(비밀번호일 수도 있다)이 모델을 거쳐 인자로 올 수 있으므로 자유 글은 길이만 남긴다.
+    [Theory]
+    [InlineData(AssistantToolNames.ChangeSetting, """{"key":"editor.fontSize","value":"hunter2"}""", "key=editor.fontSize, value=<7 chars>")]
+    [InlineData(AssistantToolNames.ChangeSetting, """{"key":"내 비밀번호 hunter2","value":"14"}""", "key=<14 chars>, value=<2 chars>")]
+    [InlineData(AssistantToolNames.SearchOranda, """{"query":"password hunter2","limit":5}""", "query=<16 chars>, limit=5")]
+    [InlineData(AssistantToolNames.ReadManual, """{"page":"manual/tools/lock-monitor_2.md","section":"락 보기"}""", "page=manual/tools/lock-monitor_2.md, section=<4 chars>")]
+    [InlineData(AssistantToolNames.ReadManual, """{"page":"password: hunter2"}""", "page=<17 chars>")]
+    [InlineData(AssistantToolNames.RunMenuCommand, """{"id":"hunter2 hunter2"}""", "id=<15 chars>")]
+    [InlineData(AssistantToolNames.RunMenuCommand, """{"id":"oranda.view\n"}""", "id=<12 chars>")]
+    public async Task Assistant_audit_row_keeps_ids_and_only_the_length_of_free_text(string tool, string json, string expected)
+    {
+        var fx = new AssistantFixture();
+
+        var response = await fx.Call(AssistantSession(), tool, json);
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        Assert.Equal(expected, Assert.Single(fx.Inner.Audit.Entries).Arguments);
+    }
+
+    [Fact]
+    public async Task Assistant_audit_row_does_not_cut_a_long_id_but_logs_its_length()
+    {
+        var fx = new AssistantFixture();
+
+        await fx.Call(AssistantSession(), AssistantToolNames.RunMenuCommand, $$"""{"id":"{{new string('a', 101)}}"}""");
+
+        Assert.Equal("id=<101 chars>", Assert.Single(fx.Inner.Audit.Entries).Arguments);
+    }
+
+    // 거부된 호출의 인자도 감사에 남으므로 형이 틀린 값도 그대로 적지 않는다.
+    [Theory]
+    [InlineData(AssistantToolNames.ChangeSetting, """{"key":"editor.fontSize","value":271828}""", "key=editor.fontSize, value=<invalid>")]
+    [InlineData(AssistantToolNames.ChangeSetting, """{"key":["hunter2"],"value":{"pw":"hunter2"}}""", "key=<invalid>, value=<invalid>")]
+    [InlineData(AssistantToolNames.SearchOranda, """{"query":"글꼴","limit":"hunter2"}""", "query=<2 chars>, limit=<invalid>")]
+    public async Task Refused_assistant_calls_do_not_leave_their_values_in_the_audit_row(string tool, string json, string expected)
+    {
+        var fx = new AssistantFixture();
+
+        AssertDenied(await fx.Call(AssistantSession(), tool, json), AgentErrorCodes.InvalidArguments);
+
+        Assert.Equal(expected, Assert.Single(fx.Inner.Audit.Entries).Arguments);
+    }
+
+    [Fact]
+    public async Task Assistant_audit_row_has_no_literal_masking_mark_because_nothing_was_masked()
+    {
+        var fx = new AssistantFixture();
+        var run = AssistantSession(AiAccessLevel.QueryRows).Run;
+        var session = new AgentSession(run with { Literals = new LiteralVault(), Context = run.Context with { LocalAi = true } }) { Client = "test-client" };
+
+        await fx.Call(session, AssistantToolNames.RunMenuCommand, """{"id":"oranda.view.lockMonitor"}""");
+        await fx.Call(session, AssistantToolNames.RunMenuCommand, "[]");
+
+        Assert.Equal(["data=local_ai, id=oranda.view.lockMonitor", "data=local_ai"], fx.Inner.Audit.Entries.Select(e => e.Arguments));
+    }
+
     [Fact]
     public async Task Revoked_session_refuses_assistant_tools()
     {

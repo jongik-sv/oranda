@@ -251,6 +251,54 @@ public sealed partial class AgentGate
         return summary.Length > AuditArgumentsMaxChars ? summary[..AuditArgumentsMaxChars] : summary;
     }
 
+    /// <summary>
+    /// 앱 도구 4개(<see cref="AssistantTools"/>)의 감사 요약. 사람이 대화에 친 글이 모델을 거쳐 인자로 올 수 있으므로 <c>query</c>·<c>value</c>·<c>section</c> 은
+    /// 길이만 적고, <c>id</c>·<c>key</c>·<c>page</c> 는 식별자 꼴일 때만 그대로 적는다(바뀐 값은 처리자가 <see cref="AgentToolOutput.AuditNote"/> 로 남긴다).
+    /// 이 도구들의 인자는 가리지 않으므로 <c>literals=masked</c> 를 붙이지 않는다.
+    /// </summary>
+    private static string? SummarizeAssistantArguments(CallState state)
+    {
+        var parts = new List<string>();
+        if (state.LocalAi)
+        {
+            parts.Add("data=local_ai");
+        }
+
+        foreach (var pair in state.Clean)
+        {
+            parts.Add(pair.Key + "=" + AssistantAuditText(pair.Key, pair.Value));
+        }
+
+        return parts.Count == 0 ? null : Clip(string.Join(", ", parts), AuditArgumentsMaxChars);
+    }
+
+    // 거부된 호출의 인자도 여기로 오므로 형이 틀린 값은 내용을 적지 않는다.
+    private static string AssistantAuditText(string key, JsonNode? node)
+    {
+        if (node is not JsonValue value)
+        {
+            return "<invalid>";
+        }
+
+        if (key == AssistantFields.Limit)
+        {
+            return value.TryGetValue<int>(out var number) ? number.ToString(CultureInfo.InvariantCulture) : "<invalid>";
+        }
+
+        if (!value.TryGetValue<string>(out var text))
+        {
+            return "<invalid>";
+        }
+
+        return key is AssistantFields.Id or AssistantFields.Key or AssistantFields.Page && AssistantIdPattern().IsMatch(text)
+            ? text
+            : $"<{text.Length} chars>";
+    }
+
+    // 상한은 AuditValueMaxChars 와 같다(자르지 않고 길이로 적는다).
+    [GeneratedRegex(@"\A[A-Za-z0-9._/\-]{1,100}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex AssistantIdPattern();
+
     /// <summary><c>binds</c> 의 이름과 형식만(값 없음): <c>{ID:number,FROM_DT:date}</c>. 객체가 아니면 <c>&lt;invalid&gt;</c>.</summary>
     internal static string BindNamesAndTypes(JsonNode? binds)
     {
