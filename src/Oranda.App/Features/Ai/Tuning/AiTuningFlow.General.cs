@@ -600,6 +600,7 @@ public sealed partial class AiTuningFlow
         " The app tools search_oranda, read_manual, run_menu_command and change_setting act on the Oranda app itself (its menus, tool windows, settings and manual): they need no connection and never read the database. "
         + "When the user asks how Oranda works or where something is, call search_oranda, read the best section with read_manual, answer briefly from that text and end with its url as a link; if nothing fits, say that the manual does not cover it instead of guessing. "
         + "When the user asks you to do something in the app, call search_oranda and then run_menu_command or change_setting with an id or key it returned. "
+        + "When the command has a state, also pass the state the user wants (on or off): without it the command only flips what is there now. "
         + "For what the user asks now, never say that something was opened, run or changed unless a tool result you received in this turn has status done or changed: calling the tool is not enough. "
         + "If that result also has running true, say only that it was started. "
         + "If the user asks about something you did in an earlier turn and you can see that its result had status done or changed, say that it was done earlier (for example 「네, 앞에서 바꿨습니다」) or, if that result had running true, that it was started earlier and that you do not know whether it has finished; that earlier result never proves a new request, so call the tool again for one. "

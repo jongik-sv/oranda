@@ -474,6 +474,18 @@ public partial class AgentGateTests
         Assert.Contains("running", tool.Description, StringComparison.Ordinal); // 끝나지 않은 실행을 「했다」 고 하지 않게
     }
 
+    /// <summary>AI 는 이 설명으로 결과를 읽는다: 켜고 끄는 명령의 상태와, 지금 쓸 수 없는 까닭이 어디 있는지 적혀 있어야 한다.</summary>
+    [Fact]
+    public void Search_names_the_fields_that_tell_what_is_true_now()
+    {
+        var description = AssistantTools.Find(AssistantToolNames.SearchOranda)!.Description;
+        Assert.Contains("commands (id, menu_path, shortcut, grade, enabled, disabled_reason, state)", description, StringComparison.Ordinal);
+        Assert.Contains("settings (key, tab, current, default, allowed, grade, disabled_reason)", description, StringComparison.Ordinal);
+        Assert.Contains("manual (page, section, url)", description, StringComparison.Ordinal);
+        Assert.Contains("state (on, off or unknown) is there only for a command that switches something", description, StringComparison.Ordinal);
+        Assert.Contains("disabled_reason is there only when it cannot be used now", description, StringComparison.Ordinal);
+    }
+
     // ---------------------------------------------------------------- 정의와 처리자 찾기
 
     [Fact]

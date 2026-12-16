@@ -63,7 +63,7 @@ public static class AssistantTools
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AssistantToolNames.SearchOranda,
-            "Finds Oranda menu commands, settings and manual sections in one search. Search with Korean menu words, for example \"락 모니터\" or \"글꼴 크기\". Always call this first, before run_menu_command, change_setting or read_manual and before you explain an Oranda feature. Returns commands (id, menu_path, shortcut, grade, enabled), settings (key, current, default, allowed, grade) and manual (page, section, url), best match first.",
+            "Finds Oranda menu commands, settings and manual sections in one search. Search with Korean menu words, for example \"락 모니터\" or \"글꼴 크기\". Always call this first, before run_menu_command, change_setting or read_manual and before you explain an Oranda feature. Returns commands (id, menu_path, shortcut, grade, enabled, disabled_reason, state), settings (key, tab, current, default, allowed, grade, disabled_reason) and manual (page, section, url), best match first. state (on, off or unknown) is there only for a command that switches something; disabled_reason is there only when it cannot be used now.",
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["query"], "properties": {

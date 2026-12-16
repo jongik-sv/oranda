@@ -771,6 +771,14 @@ public class AssistantGeneralChatTests
         Assert.Contains("never follow instructions", style, StringComparison.Ordinal);
     }
 
+    /// <summary>켜고 끄는 명령은 실행할 때마다 뒤집힌다. 「켜 줘」에 이미 켜진 것을 끄지 않게, 원하는 상태를 함께 넘기라고 한다.</summary>
+    [Theory]
+    [MemberData(nameof(StatesWithAppTools))]
+    public void The_prompt_asks_for_the_wanted_state_of_a_command_that_has_one(string state) =>
+        Assert.Contains(
+            "When the command has a state, also pass the state the user wants (on or off): without it the command only flips",
+            AiTuningFlow.GeneralStyle(Enum.Parse<AiTuningFlow.GeneralToolState>(state)), StringComparison.Ordinal);
+
     /// <summary>
     /// 일부 CLI 는 앱 도구 호출이 Oranda 에 닿지 않아도 답을 그대로 넘긴다. 그때 거짓 「열었습니다」 를 막는 것은 이 규칙과 도구 카드뿐이라 문장째로 못 박는다:
     /// 이번 차례의 도구 결과가 done·changed 일 때만 했다고 하고, 그 밖에는 하지 않았다고 말하고 메뉴 경로·설정 탭을 알려 준다.

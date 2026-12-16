@@ -108,8 +108,10 @@ internal static class SettingText
 
     public static string Label(SettingEntry entry) => entry.LabelKey is { } key ? Get(key) : entry.Label;
 
+    public static string Tab(SettingEntry entry) => entry.TabKey is { } key ? Get(key) : entry.Tab;
+
     /// <summary>「탭 · 항목」. 「보관 기간」처럼 탭을 모르면 무엇인지 알 수 없는 이름이 있다.</summary>
-    public static string Item(SettingEntry entry) => (entry.TabKey is { } key ? Get(key) : entry.Tab) + " · " + Label(entry);
+    public static string Item(SettingEntry entry) => Tab(entry) + " · " + Label(entry);
 
     public static string Value(SettingEntry entry, object? value) => SettingValueParser.Show(entry, value, LiteralTranslator.Language);
 
