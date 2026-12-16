@@ -28,6 +28,8 @@ namespace Oranda.App.Tests.Features.Ai.Assistant;
 
 /// <summary>앱 안 대화의 <c>run_menu_command</c>: 앱 안 등급, 실행·거절·확인 카드, 도구 창 열기, 토글 상태(설계 2026-12-16 ai-menu-help §3.2·§3.3).</summary>
 [ResetUiLanguage]
+// SqlEditorHost.Current·ResultGridCommands 의 값을 바꿔 끼운다: 앱 전체가 같이 쓰므로 다른 시험과 동시에 돌면 그쪽 화면 시험이 깨진다.
+[Collection("GridEditStatics")]
 public class AssistantCommandTests
 {
     private const string Run = "run-menu";

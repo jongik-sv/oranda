@@ -15,6 +15,8 @@ namespace Oranda.App.Tests.Features.Ai.Assistant;
 
 /// <summary>확인 카드: 한 번만 실행, 누를 때 다시 검사, 대화가 바쁜 중에도 눌림, 그려짐, 영어 글(설계 2026-12-16 ai-menu-help §3.3).</summary>
 [ResetUiLanguage]
+// 실행한 명령이 ResultGridCommands.Active 를 읽는다: 다른 시험이 놓아 둔 결과가 끼어들지 않게 한다.
+[Collection("GridEditStatics")]
 public class AssistantCommandCardTests
 {
     private const string CountRows = "oranda.grid.countRows";
