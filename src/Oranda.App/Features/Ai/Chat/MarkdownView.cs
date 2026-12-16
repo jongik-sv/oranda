@@ -392,6 +392,7 @@ public sealed partial class MarkdownView : StackPanel
         button.Bind(TemplatedControl.ForegroundProperty, button.GetResourceObservable("OrandaIconBlueBrush"));
         button.Bind(TemplatedControl.FontSizeProperty, button.GetResourceObservable("OrandaFontSizeSmall"));
         ToolTip.SetTip(button, tip); // 고정 문구라야 영어 사전(literals-en.json)이 번역한다
+        ToolTip.SetShowOnDisabled(button, true); // 꺼진 「편집기에 적용」 이 왜 꺼졌는지 보인다
         return button;
     }
 

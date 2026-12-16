@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -243,6 +245,12 @@ public class AiChatMaskedDisplayTests
             MarkdownView.RefreshApply(apply, actions);
             Assert.False(apply.IsEnabled);
             Assert.Equal(MarkdownView.ApplyToEditorOtherConnectionTip, ToolTip.GetTip(apply));
+
+            // 왜 꺼졌는지는 꺼진 단추에 마우스를 올렸을 때 보여야 한다.
+            ToolTip.SetShowDelay(apply, 0);
+            window.MouseMove(apply.TranslatePoint(new Point(apply.Bounds.Width / 2, apply.Bounds.Height / 2), window)!.Value);
+            await HeadlessHost.WaitUntil(() => ToolTip.GetIsOpen(apply), timeoutMs: 5000);
+            Assert.False(apply.IsEnabled);
         }
         finally
         {
