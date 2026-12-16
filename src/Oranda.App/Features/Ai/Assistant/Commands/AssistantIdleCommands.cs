@@ -1,4 +1,7 @@
+using System;
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.ExecutionPlan;
+using Oranda.App.Features.HistoryScripts;
 using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.Rollback;
 using Oranda.App.Shell.Docking;
@@ -13,7 +16,7 @@ internal static class AssistantIdleCommands
 {
     /// <summary>실행해도 아무 일이 없는 까닭과 먼저 할 일(한국어 원문). 실행해도 되면 null.</summary>
     /// <param name="id">정식 id. 앞에 있는 문서의 조건(<see cref="AssistantVisibleDocument.WhyNot"/>)은 먼저 본 것으로 친다.</param>
-    public static string? Why(string id, DockWorkspace? docking) => id switch
+    public static string? Why(string id, DockWorkspace? docking, IServiceProvider services) => id switch
     {
         // 변경 일지 화면이 고른 묶음을 인자로 넘긴다.
         RollbackCommandIds.OpenScript => RollbackCommandHandler.NeedsGroup,
@@ -21,6 +24,7 @@ internal static class AssistantIdleCommands
         "oranda.plan.pinForCompare" => HasPlan(docking) ? null : PlanViewModel.NoPlanToPin,
         "oranda.plan.compare" => PlanPanelViewModel.Instance?.Shared.HasPinned != true ? PlanViewModel.NoPinnedPlan
             : HasPlan(docking) ? null : PlanViewModel.NoPlanToCompare,
+        "oranda.exec.toggleStatistics" => HistoryScriptsCommands.ResolveSession(services) is null ? ConnectionManagerCommands.TabNotConnected : null,
         "oranda.grid.hideColumn" => AssistantVisibleDocument.VisibleResult(docking) is { Pane.Model.HasSelection: false } ? AssistantCommandText.NoCellSelected : null,
         _ => null,
     };

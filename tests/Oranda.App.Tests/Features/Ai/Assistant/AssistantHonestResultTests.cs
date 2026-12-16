@@ -1,7 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Assistant.Commands;
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.ExecutionPlan;
+using Oranda.App.Features.HistoryScripts;
 using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.SchemaBrowser;
 using Oranda.App.Features.SqlEditor;
@@ -123,6 +125,22 @@ public class AssistantHonestResultTests
         var item = await ResultDesk.AddResultAsync(desk.OpenTab("A"));
         AssertRefused(await desk.Call("oranda.grid.hideColumn"), AgentErrorCodes.CommandDisabled);
         Assert.Equal(3, item.Pane!.Model!.VisibleColumns.Count);
+    });
+
+    /// <summary>접속이 없으면 앱은 켬·끔 표시만 뒤집고 세션에는 아무것도 보내지 않는다.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("on")]
+    public Task Statistics_without_a_connection_is_not_touched(string? state) => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        desk.OpenTab("A");
+        var before = HistoryScriptsCommands.StatisticsEnabled;
+        var refused = await desk.Call("oranda.exec.toggleStatistics", state);
+        AssertRefused(refused, AgentErrorCodes.CommandDisabled);
+        Assert.Contains(ConnectionManagerCommands.TabNotConnected, refused.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(before, HistoryScriptsCommands.StatisticsEnabled);
+        Assert.Empty(desk.Cards);
     });
 
     // ---- 앱이 거절한 거르기·정렬 ----

@@ -5,8 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.ExecutionPlan;
 using Oranda.App.Features.Localization;
+using Oranda.App.Features.Navigation;
 using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.Rollback;
 
@@ -177,6 +179,7 @@ public static class AssistantCommandText
     public const string TargetBehind = "이 명령의 대상이 앞에 없습니다. 「{0}」 탭을 앞으로 가져온 뒤 다시 누르세요.";
     public const string TargetGone = "이 명령의 대상이 닫혔거나 새로 바뀌었습니다. 필요하면 AI 에게 다시 부탁하세요.";
     public const string TargetConnectionChanged = "지금 접속이 카드의 접속과 다릅니다. 카드의 접속으로 바꾼 뒤 다시 누르세요.";
+    public const string TargetConnected = "카드의 접속은 이미 열려 있습니다. 다시 접속하지 않아도 됩니다.";
     public const string TargetNodeChanged = "스키마 브라우저에서 고른 객체가 카드의 대상과 다릅니다. 그 객체를 다시 고른 뒤 누르세요.";
 
     /// <summary>카드의 대상 가운데 고른 칸. {0} = 열 이름, {1} = 화면의 행 번호.</summary>
@@ -226,8 +229,9 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
-        PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetConnected, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, NavigationCommandHandler.NoName, NavigationCommandHandler.NoObject, NavigationCommandHandler.LookupFailed,
+        ObjectNavigationCommandHandler.NothingToReveal, ObjectNavigationCommandHandler.NotInTree, ConnectionManagerCommands.TabNotConnected, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

@@ -136,7 +136,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
         return !shell.Registry.CanExecute(command.Id, keys)
             ? MenuVisibility.Reason(command.Enablement, keys, phrase) ?? AssistantCommandText.L(AssistantCommandText.NotUsableNow)
-            : AssistantIdleCommands.Why(command.Id, Docking) is { } idle ? AssistantCommandText.L(idle) : null;
+            : AssistantIdleCommands.Why(command.Id, Docking, services) is { } idle ? AssistantCommandText.L(idle) : null;
     }
 
     /// <summary>앞에 있는 문서에 쓸 수 없는 명령이면 그 까닭과 앞으로 가져올 탭. 아니면 null.</summary>
@@ -287,14 +287,37 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
         }
     }
 
-    /// <summary>메뉴와 같은 길로 한 번 실행한다. <c>Ran</c> = 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓, <c>Pending</c> = 아직 끝나지 않은 실행.</summary>
+    /// <summary>
+    /// 메뉴와 같은 길로 한 번 실행한다. <c>Ran</c> = 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓, <c>Pending</c> = 아직 끝나지 않은 실행.
+    /// 처리기가 되지 않았다고 하면(<see cref="INotDoneListener"/>) <see cref="AssistantNotDoneException"/> 이다. 늦게 그러면 <c>Pending</c> 이 그 예외로 끝난다.
+    /// </summary>
     private async Task<(bool Ran, Task? Pending)> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
     {
-        var run = await new AgentCommandRunner(shell.Registry, Keys, AssistantCommandGrades.ForRunner).RunAsync(
+        var keys = Keys;
+        var run = await new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner).RunAsync(
             id,
             (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),
             ct).ConfigureAwait(true);
-        return (run.Refusal == CommandRefusal.None && run.Status is CommandRunStatus.Done or CommandRunStatus.Confirmed, run.Running);
+        if (run.Running is null)
+        {
+            ThrowIfNotDone(keys);
+        }
+
+        return (run.Refusal == CommandRefusal.None && run.Status is CommandRunStatus.Done or CommandRunStatus.Confirmed, run.Running is { } running ? CheckAsync(running, keys) : null);
+    }
+
+    private static async Task CheckAsync(Task running, IContextKeys keys)
+    {
+        await running.ConfigureAwait(true);
+        ThrowIfNotDone(keys);
+    }
+
+    private static void ThrowIfNotDone(IContextKeys keys)
+    {
+        if (AssistantVisibleDocument.NotDoneReason(keys) is { } reason)
+        {
+            throw new AssistantNotDoneException(reason);
+        }
     }
 
     /// <summary>처리기가 끝난 뒤 시킨 일까지 끝나기를 기다린다. 둘 가운데 하나라도 실패하면 예외로 끝난다.</summary>

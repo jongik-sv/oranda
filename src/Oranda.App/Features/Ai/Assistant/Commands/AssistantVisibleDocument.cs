@@ -140,6 +140,7 @@ internal static partial class AssistantVisibleDocument
         ["oranda.mybatis.save"] = new Rule(Kinds.MyBatis, Whole: true),
         ["oranda.mybatis.expandMapper"] = new Rule(Kinds.MyBatis, Whole: true),
         ["oranda.plsql.saveWorkspaceFile"] = new Rule(Kinds.Plsql, Whole: true),
+        ["oranda.plsql.toggleSpecBody"] = new Rule(Kinds.Plsql),
         ["oranda.format.document"] = new Rule(Kinds.HostTab),
         ["oranda.format.statement"] = new Rule(Kinds.HostTab),
         ["oranda.nav.goToDefinition"] = new Rule(Kinds.HostTab),
@@ -200,6 +201,9 @@ internal static partial class AssistantVisibleDocument
 
     /// <summary>앞에 있는 문서와 그 결과에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키와 결과 그리드의 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
     public static IContextKeys Keys(IContextKeys inner, DockWorkspace docking) => new DocumentKeys(inner, docking);
+
+    /// <summary>처리기가 <see cref="Keys"/> 로 받은 키에 남긴 되지 않은 까닭(화면 언어). 없으면 null.</summary>
+    public static string? NotDoneReason(IContextKeys keys) => keys is DocumentKeys { NotDoneReason: { } reason } ? AssistantCommandText.L(reason) : null;
 
     /// <summary>
     /// 실행하기 바로 전에 처리기가 볼 대상을 앞에 있는 것으로 맞춘다: 활성 SQL 작업 공간·활성 PL/SQL 탭, 결과 그리드 명령이면 활성 그리드와 그 편집 세션.
@@ -334,8 +338,12 @@ internal static partial class AssistantVisibleDocument
     // 거절 글은 관문이 300자에서 자른다.
     private static string Short(string title) => title.Length <= 60 ? title : title[..59] + "…";
 
-    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking) : IContextKeys, IFocusSlotSource
+    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking) : IContextKeys, IFocusSlotSource, INotDoneListener
     {
+        public string? NotDoneReason { get; private set; }
+
+        public void NotDone(string reason) => NotDoneReason = reason;
+
         private Kinds Front => KindOf(docking.ActiveDocument?.Panel);
 
         /// <summary>앞에 있는 화면의 포커스 자리. 앞서 쓰던 자리가 그 화면의 것이거나 열려 있는 스키마 브라우저면 그대로 둔다.</summary>

@@ -225,10 +225,10 @@ public class AssistantCommandCardTests
     public Task The_card_says_in_the_screen_language_that_pressing_reverses_an_unknown_state() => HeadlessHost.Run(async () =>
     {
         var rig = new Rig();
-        rig.Commands.Add("oranda.exec.toggleStatistics");
-        Assert.Equal("needs_user", AssistantCommandTests.Text(await rig.Call("oranda.exec.toggleStatistics", state: "on"), "status"));
+        rig.Commands.Add("oranda.plsql.toggleSpecBody");
+        Assert.Equal("needs_user", AssistantCommandTests.Text(await rig.Call("oranda.plsql.toggleSpecBody", state: "on"), "status"));
         var chat = new AiChatViewModel();
-        chat.BeginTurn("실행 통계 켜줘");
+        chat.BeginTurn("본문 켜줘");
         chat.AddCard(rig.Cards[^1]);
         var window = new Window { Width = 460, Height = 760, Content = new AiChatView { DataContext = chat } };
         window.Show();
@@ -270,15 +270,15 @@ public class AssistantCommandCardTests
     [Fact]
     public async Task A_state_that_was_never_known_is_not_asked_twice()
     {
-        const string statistics = "oranda.exec.toggleStatistics";
+        const string specBody = "oranda.plsql.toggleSpecBody";
         var rig = new Rig();
-        rig.Commands.Add(statistics);
-        Assert.Equal("needs_user", AssistantCommandTests.Text(await rig.Call(statistics, state: "on"), "status"));
+        rig.Commands.Add(specBody);
+        Assert.Equal("needs_user", AssistantCommandTests.Text(await rig.Call(specBody, state: "on"), "status"));
         var card = Assert.IsType<AssistantCommandCard>(rig.Cards[^1]);
 
         await card.RunCommand.ExecuteAsync(null);
         Assert.True(card.IsFinished, card.Status);
-        Assert.Equal(1, rig.Runs(statistics));
+        Assert.Equal(1, rig.Runs(specBody));
     }
 
     [Fact]

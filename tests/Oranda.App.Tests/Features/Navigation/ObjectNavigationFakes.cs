@@ -73,22 +73,37 @@ internal sealed class NavFakeMeta : IMetadataProvider
 
     public List<ObjectQuery> Queries { get; } = [];
 
+    /// <summary>있으면 객체 목록 조회가 이 예외로 실패한다.</summary>
+    public Exception? Fail { get; set; }
+
+    /// <summary>있으면 객체 목록 조회가 이 신호를 기다린다.</summary>
+    public TaskCompletionSource? Gate { get; set; }
+
     public Task<IReadOnlyList<string>> ListSchemasAsync(ISession s, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>([.. Schemas]);
 
-    public Task<IReadOnlyList<DbObjectRef>> ListObjectsAsync(ISession s, ObjectQuery q, CancellationToken ct)
+    public async Task<IReadOnlyList<DbObjectRef>> ListObjectsAsync(ISession s, ObjectQuery q, CancellationToken ct)
     {
         ListObjectsCalls++;
         Queries.Add(q);
+        if (Gate is { } gate)
+        {
+            await gate.Task;
+        }
+
+        if (Fail is { } fail)
+        {
+            throw fail;
+        }
+
         var like = q.NamePattern?.Trim('%');
-        IReadOnlyList<DbObjectRef> r =
+        return
         [
             .. Objects
                 .Where(o => q.Owner is null || o.Owner == q.Owner)
                 .Where(o => q.ObjectTypes.Count == 0 || q.ObjectTypes.Contains(o.ObjectType))
                 .Where(o => like is null || o.Name.Contains(like, StringComparison.Ordinal)),
         ];
-        return Task.FromResult(r);
     }
 
     public Task<TableInfo> GetTableAsync(ISession s, DbObjectRef table, CancellationToken ct) =>

@@ -104,6 +104,9 @@ public static class ConnectionManagerCommands
             shown is { Profile.Dbms: not Oranda.Core.Connection.Dbms.Oracle } && SessionMonitor.SessionMonitorCommands.DisconnectStatement(services, shown, new Oranda.Core.Monitoring.SessionKey(1, 1, 1), immediate: false, rac: false) is null);
     }
 
+    /// <summary>활성 탭이 쓸 접속이 열려 있지 않아 명령이 되지 않은 까닭.</summary>
+    internal const string TabNotConnected = "이 탭의 접속이 열려 있지 않습니다. 접속한 뒤 다시 하세요.";
+
     /// <summary>
     /// 저장된 프로필로 접속한다(비밀번호가 없으면 묻는다, 접속 관리자와 같은 순서). 접속 안 됨 탭의 「다시 접속」 이 쓴다.
     /// 연 작업 세션, 프로필이 없거나 못 열었거나 사용자가 취소하면 null.

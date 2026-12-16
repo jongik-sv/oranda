@@ -1,5 +1,7 @@
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.FormatterProfiles;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Shell;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Formatting;
 using Oranda.Core.Settings;
@@ -25,6 +27,11 @@ namespace Oranda.App.Features.Navigation;
     Placements = ["menu:edit/go/forward@410"])]
 public sealed class NavigationCommandHandler : ICommandHandler
 {
+    /// <summary>되지 않은 까닭(<see cref="NotDoneContext"/>). 이름·DB 의 글은 넣지 않는다.</summary>
+    internal const string NoName = "커서 자리에 찾을 이름이 없습니다. 편집기에서 이름 위에 커서를 두고 다시 하세요.";
+    internal const string NoObject = "커서 자리의 이름으로 DB 객체를 찾지 못했습니다.";
+    internal const string LookupFailed = "DB 에서 객체를 읽다가 오류가 났습니다. 접속을 확인하고 다시 하세요.";
+
     private readonly IServiceProvider? _services;
     private SqlEditorHost? _host;
 
@@ -65,6 +72,7 @@ public sealed class NavigationCommandHandler : ICommandHandler
                 {
                     var r = await svc.GoToDefinitionAsync(tab, tab.CaretOffset, cancellationToken).ConfigureAwait(true);
                     Notify?.Invoke(r.Message);
+                    ReportNotDone(context, r.Outcome);
                     break;
                 }
 
@@ -79,6 +87,7 @@ public sealed class NavigationCommandHandler : ICommandHandler
                         Show(tab, info, comma, connection);
                     }
 
+                    ReportNotDone(context, info is null ? NavigationOutcome.NoSymbol : info.Problem);
                     break;
                 }
 
@@ -88,6 +97,10 @@ public sealed class NavigationCommandHandler : ICommandHandler
                     if (refs is not null)
                     {
                         Show(tab, refs.Summary, CommaPosition.Trailing, tab.ConnectionProfileId);
+                    }
+                    else
+                    {
+                        ReportNotDone(context, NavigationOutcome.NoSymbol);
                     }
 
                     break;
@@ -101,6 +114,21 @@ public sealed class NavigationCommandHandler : ICommandHandler
                 break;
             default:
                 break;
+        }
+    }
+
+    private static void ReportNotDone(CommandContext context, NavigationOutcome? outcome)
+    {
+        if (outcome switch
+            {
+                NavigationOutcome.NoSymbol => NoName,
+                NavigationOutcome.NoSession => ConnectionManagerCommands.TabNotConnected,
+                NavigationOutcome.NotFound => NoObject,
+                NavigationOutcome.Failed => LookupFailed,
+                _ => null,
+            } is { } reason)
+        {
+            context.NotDone(reason);
         }
     }
 

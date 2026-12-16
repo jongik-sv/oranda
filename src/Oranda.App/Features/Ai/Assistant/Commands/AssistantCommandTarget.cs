@@ -39,6 +39,9 @@ internal static partial class AssistantVisibleDocument
     private const string Disconnect = "oranda.conn.disconnect";
     private const string Reconnect = "oranda.conn.reconnect";
 
+    /// <summary>보이는 접속의 세션에 켜고 끈다. 바깥 연결의 표(<see cref="CommandGradeTable"/>)에는 화면 명령으로 적혀 있다.</summary>
+    private const string Statistics = "oranda.exec.toggleStatistics";
+
     /// <summary>지금 실행하면 이 명령이 적용될 대상. 창·설정처럼 대상이 하나뿐인 명령이거나 지금 대상이 없으면 null.</summary>
     public static AssistantCommandTarget? TargetOf(CommandDefinition command, DockWorkspace docking, IServiceProvider services)
     {
@@ -59,7 +62,7 @@ internal static partial class AssistantVisibleDocument
         }
 
         return rule?.Tool == SchemaBrowserPanel ? NodeTarget(docking)
-            : CommandGradeTable.Scope(command.Id) != CommandScope.None && services is ServiceContainer container ? ConnectionTarget(command.Id, docking, container)
+            : (CommandGradeTable.Scope(command.Id) != CommandScope.None || command.Id == Statistics) && services is ServiceContainer container ? ConnectionTarget(command.Id, docking, container)
             : null;
     }
 
@@ -191,7 +194,8 @@ internal static partial class AssistantVisibleDocument
         if (id == Reconnect)
         {
             return ConnectionManagerCommands.ReconnectTarget(router) is { } profile
-                ? new AssistantCommandTarget(profile, router.ProfileName(profile) ?? "?", () => AssistantCommandText.L(AssistantCommandText.TargetConnectionChanged))
+                ? new AssistantCommandTarget(profile, router.ProfileName(profile) ?? "?", () => AssistantCommandText.L(
+                    connections.SessionOf(profile) is { } open && !connections.IsSessionBroken(open.Id) ? AssistantCommandText.TargetConnected : AssistantCommandText.TargetConnectionChanged))
                 : null;
         }
 

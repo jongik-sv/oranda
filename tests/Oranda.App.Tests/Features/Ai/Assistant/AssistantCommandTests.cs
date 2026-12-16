@@ -368,7 +368,7 @@ public class AssistantCommandTests
     {
         var rig = new Rig();
         rig.AddDbmsOutput(on: false);
-        rig.Commands.Add("oranda.exec.toggleStatistics");
+        rig.Commands.Add("oranda.plsql.toggleSpecBody");
         var gate = new TaskCompletionSource();
         rig.Commands.Add("oranda.schema.refresh", body: () => gate.Task);
         async Task<string?> Note(string id, string? state = null) => (await rig.Call(id, state)).AuditNote;
@@ -378,7 +378,7 @@ public class AssistantCommandTests
         Assert.Equal("grade=now,status=done,wanted=on", await Note(DbmsOutput, "on"));
         Assert.Equal("grade=now,status=unchanged,wanted=on", await Note(DbmsOutput, "on"));
         Assert.Equal("grade=confirm,status=needs_user", await Note(CommandIds.Save));
-        Assert.Equal("grade=now,status=needs_user,wanted=on", await Note("oranda.exec.toggleStatistics", "on"));
+        Assert.Equal("grade=now,status=needs_user,wanted=on", await Note("oranda.plsql.toggleSpecBody", "on"));
 
         // 실행하지 않은 거절은 메모가 없고 오류 코드로 가린다.
         Assert.Null(await Note(RunStatement));
@@ -417,9 +417,9 @@ public class AssistantCommandTests
     public async Task A_toggle_whose_state_cannot_be_read_says_unknown()
     {
         var rig = new Rig();
-        rig.Commands.Add("oranda.exec.toggleStatistics");
+        rig.Commands.Add("oranda.plsql.toggleSpecBody");
 
-        Assert.Equal("unknown", Text(await rig.Call("oranda.exec.toggleStatistics"), "state"));
+        Assert.Equal("unknown", Text(await rig.Call("oranda.plsql.toggleSpecBody"), "state"));
         Assert.Null(AssistantToggleStates.Read(CommandIds.History, rig));
     }
 
@@ -464,21 +464,21 @@ public class AssistantCommandTests
     [Fact]
     public async Task A_toggle_whose_state_cannot_be_read_asks_when_a_state_is_wanted()
     {
-        const string statistics = "oranda.exec.toggleStatistics";
+        const string specBody = "oranda.plsql.toggleSpecBody";
         var rig = new Rig();
-        rig.Commands.Add(statistics);
-        Assert.Equal(AssistantCommandGrade.Now, AssistantCommandGrades.Grade(statistics));
+        rig.Commands.Add(specBody);
+        Assert.Equal(AssistantCommandGrade.Now, AssistantCommandGrades.Grade(specBody));
 
-        var output = await rig.Call(statistics, state: "on");
+        var output = await rig.Call(specBody, state: "on");
 
         Assert.Equal("needs_user", Text(output, "status"));
         Assert.Equal("unknown", Text(output, "state"));
-        Assert.Equal(0, rig.Runs(statistics));
+        Assert.Equal(0, rig.Runs(specBody));
         var card = Assert.IsType<AssistantCommandCard>(Assert.Single(rig.Cards));
         Assert.Equal(AssistantCommandText.L(AssistantCommandText.StateUnknown), card.Note);
 
         await card.RunCommand.ExecuteAsync(null);
-        Assert.Equal(1, rig.Runs(statistics));
+        Assert.Equal(1, rig.Runs(specBody));
         Assert.True(card.IsFinished);
     }
 

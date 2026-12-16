@@ -33,6 +33,9 @@ public sealed record NavigationResult(NavigationOutcome Outcome, string Message,
 public sealed record ObjectInfo(string Title, IReadOnlyList<string> Lines)
 {
     public TableLayoutModel? Layout { get; init; }
+
+    /// <summary>객체의 정보가 아니라 보이지 못한 까닭이 <see cref="Lines"/> 에 들었으면 그 까닭. 아니면 null.</summary>
+    public NavigationOutcome? Problem { get; init; }
 }
 
 /// <summary>참조 찾기 결과. <see cref="Index"/> = 선택한 참조.</summary>
@@ -328,7 +331,7 @@ public sealed class NavigationService
         var meta = Meta;
         if (session is null || meta is null)
         {
-            return new ObjectInfo(Display(sym), ["접속이 없어 DB 정보를 볼 수 없다"]);
+            return new ObjectInfo(Display(sym), ["접속이 없어 DB 정보를 볼 수 없다"]) { Problem = NavigationOutcome.NoSession };
         }
 
         try
@@ -336,7 +339,7 @@ public sealed class NavigationService
             var (obj, member) = await ResolveAsync(meta, session, sym, ct).ConfigureAwait(true);
             if (obj is null)
             {
-                return new ObjectInfo(Display(sym), ["객체를 찾지 못했다"]);
+                return new ObjectInfo(Display(sym), ["객체를 찾지 못했다"]) { Problem = NavigationOutcome.NotFound };
             }
 
             var lines = new List<string>();
@@ -380,7 +383,7 @@ public sealed class NavigationService
         }
         catch (Exception ex)
         {
-            return new ObjectInfo(Display(sym), [ex.Message]);
+            return new ObjectInfo(Display(sym), [ex.Message]) { Problem = NavigationOutcome.Failed };
         }
     }
 

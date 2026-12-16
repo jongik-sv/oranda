@@ -33,6 +33,10 @@ public sealed class ObjectNavigationCommandHandler : ICommandHandler
 
     public const string RevealId = "oranda.schema.reveal";
 
+    /// <summary>되지 않은 까닭(<see cref="NotDoneContext"/>).</summary>
+    internal const string NothingToReveal = "스키마 브라우저에서 찾을 객체를 알 수 없습니다. 객체 상세나 PL/SQL 탭을 앞에 두고 다시 하세요.";
+    internal const string NotInTree = "스키마 브라우저에서 그 객체를 찾지 못했습니다.";
+
     private const string SchemaPanelId = "oranda.panel.schemaBrowser";
 
     private const string OpenSourceId = "oranda.plsql.openSource";
@@ -95,10 +99,15 @@ public sealed class ObjectNavigationCommandHandler : ICommandHandler
                     if (target is null)
                     {
                         Notify?.Invoke("스키마 브라우저에서 찾을 객체가 없다");
+                        context.NotDone(NothingToReveal);
                         return;
                     }
 
-                    await RevealAsync(target, inSession, cancellationToken).ConfigureAwait(true);
+                    if (!await RevealAsync(target, inSession, cancellationToken).ConfigureAwait(true))
+                    {
+                        context.NotDone(NotInTree);
+                    }
+
                     break;
                 }
         }

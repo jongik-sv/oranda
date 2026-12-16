@@ -2,13 +2,17 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.Chat;
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.Execution;
+using Oranda.App.Features.HistoryScripts;
 using Oranda.App.Features.LockMonitor;
 using Oranda.App.Features.SchemaBrowser;
 using Oranda.App.Features.SessionMonitor;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Tests.Features.GridEdit;
 using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
+using Oranda.Core.Execution;
 using Oranda.Core.Metadata;
 using Oranda.Core.Shell;
 
@@ -58,7 +62,7 @@ public class AssistantCardTargetTests
             }
         }
 
-        // 준비가 더 있어야 대상이 생기는 명령: 끊긴 접속, MyBatis 문서.
+        // 준비가 더 있어야 대상이 생기는 명령: 끊긴 접속(Reconnect_names_the_connection…), MyBatis 문서.
         string[] needsMore = ["oranda.conn.reconnect", "oranda.mybatis.expandMapper", "oranda.mybatis.save"];
         Assert.Equal(NoTarget.Concat(needsMore).Order(StringComparer.Ordinal), unknown.Order(StringComparer.Ordinal));
     });
@@ -220,6 +224,89 @@ public class AssistantCardTargetTests
         Assert.Equal((AssistantCommandText.DisconnectsOne, "대상: " + desk.Router.LabelOf(extra!)), (card.Note, card.TargetText));
         await card.RunCommand.ExecuteAsync(null);
         Assert.Equal([first], desk.Connections.Sessions);
+    });
+
+    /// <summary>실행 통계는 세션에 켠다: 카드가 그 접속을 밝히고, 다른 접속으로 바꿨으면 그 접속에는 보내지 않는다.</summary>
+    [Fact]
+    public Task A_statistics_card_keeps_its_connection() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var a = await desk.ConnectAsync("a");
+        desk.OpenTab("A");
+        var sent = new List<string>();
+        desk.Shell.Services.AddInstance<IExecutionService>(new GridEditTests.RecordingExecution
+        {
+            Gate = (session, statement, _, _) =>
+            {
+                sent.Add(session.Profile.Name + ": " + statement.Text);
+                return Task.FromResult(ExecutionStatus.Succeeded);
+            },
+        });
+        var before = HistoryScriptsCommands.StatisticsEnabled;
+        try
+        {
+            var card = await desk.AskAsync("oranda.exec.toggleStatistics", "on");
+            Assert.Equal(("대상: " + desk.Router.LabelOf(a), AssistantCommandText.StateUnknown), (card.TargetText, card.Note));
+
+            var b = await desk.ConnectAsync("b");
+            await desk.Router.SelectAsync(b);
+            HeadlessHost.Pump(6);
+            await card.RunCommand.ExecuteAsync(null);
+            Assert.False(card.IsFinished, card.Status);
+            Assert.Empty(sent);
+            Assert.Equal(before, HistoryScriptsCommands.StatisticsEnabled);
+
+            await desk.Router.SelectAsync(a);
+            HeadlessHost.Pump(6);
+            await card.RunCommand.ExecuteAsync(null);
+            Assert.True(card.IsFinished, card.Status);
+            Assert.Equal(["a: SET STATISTICS " + (before ? "OFF" : "ON")], sent);
+        }
+        finally
+        {
+            if (HistoryScriptsCommands.StatisticsEnabled != before)
+            {
+                HistoryScriptsCommands.ToggleStatistics();
+            }
+        }
+    });
+
+    /// <summary>끊긴 접속에 다시 붙기: 카드가 그 접속을 밝히고, 그 사이 다른 탭을 앞에 두었으면 그 탭의 접속에 붙지 않는다.</summary>
+    [Fact]
+    public Task Reconnect_names_the_connection_and_never_opens_another_one() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var a = await desk.ConnectAsync("a"); // 접속하면 활성 탭이 그 접속에 묶인다: 둘 다 연 뒤 탭을 묶는다
+        var b = await desk.ConnectAsync("b");
+        var tabA = desk.OpenTab("A");
+        tabA.ConnectionProfileId = a.Profile.Id;
+        var tabB = desk.OpenTab("B");
+        tabB.ConnectionProfileId = b.Profile.Id;
+        await desk.Connections.DisconnectAsync(a, default);
+        await desk.Connections.DisconnectAsync(b, default);
+        ResultDesk.Host.Active = tabA;
+        HeadlessHost.Pump(6);
+        desk.Keys.Set("sessionBroken", true);
+        Assert.Equal(a.Profile.Id, ConnectionManagerCommands.ReconnectTarget(desk.Router));
+
+        var card = await desk.AskAsync("oranda.conn.reconnect");
+        Assert.Equal("대상: a", card.TargetText);
+
+        ResultDesk.Host.Active = tabB;
+        HeadlessHost.Pump(6);
+        desk.Keys.Set("sessionBroken", true);
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal((AssistantCommandText.F(AssistantCommandText.NotRun, AssistantCommandText.TargetConnectionChanged), false), (card.Status, card.IsFinished));
+        Assert.Empty(desk.Connections.Sessions);
+
+        // 사람이 먼저 다시 접속했으면 바꾸라고 하지 않고 이미 열려 있다고 말한다.
+        var again = await desk.Connections.ConnectAsync(a.Profile, "pw", default);
+        Assert.True(again.IsConnected, again.Message);
+        HeadlessHost.Pump(6);
+        desk.Keys.Set("sessionBroken", true);
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal(AssistantCommandText.F(AssistantCommandText.NotRun, AssistantCommandText.TargetConnected), card.Status);
+        Assert.Equal([again.Session!], desk.Connections.Sessions);
     });
 
     // ---- 고른 객체 ----
