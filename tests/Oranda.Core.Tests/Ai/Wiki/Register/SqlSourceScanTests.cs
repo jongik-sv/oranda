@@ -137,10 +137,12 @@ public sealed class SqlSourceScanTests : IDisposable
     {
         Put("queries/m/a.md");
         Put("queries/m/b.md");
+        Put("x.md");
+        Put("queries/m/..\\..\\x.md"); // Windows 에서는 폴더 밖, 다른 OS 에서는 이런 이름의 파일
         PendingIngest.Add(_root, "queries/m/b.md");
         PendingIngest.Add(_root, "queries/m/a.md");
         PendingIngest.Add(_root, "queries/m/b.md");
-        File.AppendAllText(Path.Combine(_root, PendingIngest.RelativePath), "queries/m/gone.md\nqueries/../x.md\n");
+        File.AppendAllText(Path.Combine(_root, PendingIngest.RelativePath), "queries/m/gone.md\nqueries/../x.md\nqueries/m/..\\..\\x.md\n");
 
         Assert.Equal(["queries/m/b.md", "queries/m/a.md"], PendingIngest.Read(_root));
 

@@ -98,7 +98,7 @@ public static class PendingIngest
     }
 
     private static bool IsQuery(string sqlFolder, string relative) =>
-        relative.StartsWith(SqlWikiLayout.QueriesFolder + "/", StringComparison.Ordinal) && !relative.Split('/').Contains("..") // 「2024..2025 실적.md」 는 된다
+        relative.StartsWith(SqlWikiLayout.QueriesFolder + "/", StringComparison.Ordinal) && !relative.Contains('\\') && !relative.Split('/').Contains("..") // 「2024..2025 실적.md」 는 된다
         && File.Exists(Path.Combine(sqlFolder, relative));
 
     private static string PathOf(string sqlFolder) => Path.Combine(sqlFolder, RelativePath.Replace('/', Path.DirectorySeparatorChar));

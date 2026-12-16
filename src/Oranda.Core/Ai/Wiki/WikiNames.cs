@@ -113,7 +113,8 @@ public static class WikiNames
         static string Comparable(string folder)
         {
             var full = Path.GetFullPath(folder);
-            return Path.TrimEndingDirectorySeparator(WikiRealPath.Resolve(full) ?? full).Normalize(System.Text.NormalizationForm.FormC) + Path.DirectorySeparatorChar;
+            var real = Path.TrimEndingDirectorySeparator(WikiRealPath.Resolve(full) ?? full).Normalize(System.Text.NormalizationForm.FormC);
+            return Path.EndsInDirectorySeparator(real) ? real : real + Path.DirectorySeparatorChar; // 드라이브 맨 위는 구분자가 남는다
         }
     }
 

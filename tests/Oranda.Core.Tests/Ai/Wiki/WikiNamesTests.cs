@@ -96,6 +96,7 @@ public class WikiNamesTests
             Assert.True(WikiNames.Overlaps(At("영업", "SQL"), At("영업")));
             Assert.True(WikiNames.Overlaps(At("영업"), At("영업", "아직 없음", "SQL")));
             Assert.True(WikiNames.Overlaps(At("영업".Normalize(System.Text.NormalizationForm.FormD)), At("영업")));
+            Assert.True(WikiNames.Overlaps(Path.GetPathRoot(root)!, At("영업", "SQL"))); // 드라이브 맨 위
             Assert.False(WikiNames.Overlaps(At("영업"), At("영업 2", "SQL")));
             Assert.False(WikiNames.Overlaps(At("영업", "SQL"), At("영업", "SQL2")));
             if (!OperatingSystem.IsWindows())

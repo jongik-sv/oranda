@@ -575,9 +575,16 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         Assert.False(vm.BrowseSourceCommand.CanExecute(null));
         Assert.Equal("AI 허용이 꺼진 접속의 쿼리는 위키에 등록할 수 없습니다", vm.SourceStatus);
-        await vm.BrowseConnectCommand.ExecuteAsync(null);
-        Assert.Null(vm.SourceFolder);
-        Assert.Equal(SqlWikiSetupMode.Connect, vm.Mode); // 위키를 찾지 못했다는 안내만
+        foreach (var picked in new[] { source, SourceFolder("영업/SQL") }) // SQL 폴더에 .sql 만 있으면 「빠진 설정 만들기」 로 원본에 쓰게 된다
+        {
+            rig.Folders.Folder = picked;
+            await vm.BrowseConnectCommand.ExecuteAsync(null);
+            Assert.Null(vm.SourceFolder);
+            Assert.Null(vm.ConnectFolder);
+            Assert.Equal(vm.SourceStatus, vm.ConnectStatus);
+            Assert.False(vm.CanNext);
+            Assert.Equal(3, CountFiles(picked));
+        }
     }
 
     [Fact]

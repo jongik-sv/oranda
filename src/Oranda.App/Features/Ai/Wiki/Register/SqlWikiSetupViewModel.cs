@@ -663,7 +663,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         _connectProbe = probe;
         try
         {
-            sourceOnly = _request.SourceBlocked is null && await Task.Run(() => IsSourceOnly(picked, home, probe.Token), probe.Token).ConfigureAwait(true);
+            sourceOnly = await Task.Run(() => IsSourceOnly(picked, home, probe.Token), probe.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -675,6 +675,14 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             {
                 _connectProbe = null;
             }
+        }
+
+        if (sourceOnly && _request.SourceBlocked is { } blocked)
+        {
+            Mode = SqlWikiSetupMode.Connect; // 연결하면 빠진 설정을 원본 폴더 안에 쓰게 된다: 까닭만 보인다
+            ConnectFolder = null;
+            ConnectStatus = blocked;
+            return;
         }
 
         if (sourceOnly)
