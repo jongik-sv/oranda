@@ -198,6 +198,7 @@ public sealed partial class SqlResultPaneViewModel
     /// </summary>
     public async Task CountAllRowsAsync(CancellationToken ct = default)
     {
+        CountFailed = true; // 세지 못하고 돌아가면 그대로 남는다. 이미 세는 중이면 그 세기가 끝날 때 정한다
         if (_isCountingRows || !CanCountRows || Statement is not { } stmt)
         {
             return;
@@ -229,6 +230,7 @@ public sealed partial class SqlResultPaneViewModel
 
         long? total = null;
         string? message;
+        var canceled = false;
         try
         {
             total = await count(stmt, cts.Token).ConfigureAwait(true);
@@ -237,6 +239,7 @@ public sealed partial class SqlResultPaneViewModel
         catch (OperationCanceledException)
         {
             message = "전체 행 수 세기를 취소했습니다.";
+            canceled = true;
         }
         catch (Exception e)
         {
@@ -249,11 +252,15 @@ public sealed partial class SqlResultPaneViewModel
         }
 
         _cancelCount = null;
+        CountFailed = total is null && !canceled;
         _totalRows = total;
         _countMessage = message;
         IsCountingRows = false;
         UpdateStatus();
     }
+
+    /// <summary>마지막 「전체 행 수 세기」 가 되지 않았다(사람이 취소한 것은 빼고). 세는 중이면 뜻이 없다.</summary>
+    internal bool CountFailed { get; private set; }
 
     /// <summary>세는 중인 「전체 행 수 세기」를 취소한다(서버 중단은 실행 엔진 몫).</summary>
     public void CancelCountRows() => _cancelCount?.Invoke();

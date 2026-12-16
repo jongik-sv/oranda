@@ -185,7 +185,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             }
 
             var before = State(item);
-            var working = AssistantStartedWork.Watch(command.Id);
+            var watch = AssistantStartedWork.Watch(command.Id);
             var run = await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true);
             if (!run.Ran)
             {
@@ -195,12 +195,26 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             if (run.Pending is { } pending)
             {
                 var now = State(item);
-                return new AssistantRunResult(AssistantRunStatus.Done, State: SameState(now, before) ? AssistantToggleStates.Unknown : now, Running: true) { Pending = pending };
+                return new AssistantRunResult(AssistantRunStatus.Done, State: SameState(now, before) ? AssistantToggleStates.Unknown : now, Running: true)
+                {
+                    Pending = watch is null ? pending : ThenAsync(pending, watch),
+                };
             }
 
-            if (working is not null)
+            if (watch is not null)
             {
-                return new AssistantRunResult(AssistantRunStatus.Done, Running: await StillWorkingAsync(working).ConfigureAwait(true));
+                if (watch() is not { } rest)
+                {
+                    return new AssistantRunResult(AssistantRunStatus.Done, Running: true); // 알 수 없으면 끝났다고 하지 않는다
+                }
+
+                if (await Task.WhenAny(rest, Task.Delay(WorkWait, CancellationToken.None)).ConfigureAwait(true) != rest)
+                {
+                    return new AssistantRunResult(AssistantRunStatus.Done, Running: true) { Pending = rest };
+                }
+
+                await rest.ConfigureAwait(true); // 되지 않았으면 예외: 아래에서 실패로 알린다
+                return new AssistantRunResult(AssistantRunStatus.Done);
             }
 
             var state = await StateAfterAsync(command.Id, before).ConfigureAwait(true);
@@ -242,16 +256,11 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
         return (run.Refusal == CommandRefusal.None && run.Status is CommandRunStatus.Done or CommandRunStatus.Confirmed, run.Running);
     }
 
-    /// <summary>시킨 일이 기다리는 시간을 넘겨 아직 돈다. 알 수 없으면 끝났다고 하지 않는다.</summary>
-    private static async Task<bool> StillWorkingAsync(Func<bool?> working)
+    /// <summary>처리기가 끝난 뒤 시킨 일까지 끝나기를 기다린다. 둘 가운데 하나라도 실패하면 예외로 끝난다.</summary>
+    private static async Task ThenAsync(Task pending, Func<Task?> watch)
     {
-        var started = Stopwatch.GetTimestamp();
-        while (working() == true && Stopwatch.GetElapsedTime(started) < WorkWait)
-        {
-            await Task.Delay(25, CancellationToken.None).ConfigureAwait(true);
-        }
-
-        return working() != false;
+        await pending.ConfigureAwait(true);
+        await (watch() ?? Task.CompletedTask).ConfigureAwait(true);
     }
 
     private static AssistantRunResult NotUsable(string? reason) =>

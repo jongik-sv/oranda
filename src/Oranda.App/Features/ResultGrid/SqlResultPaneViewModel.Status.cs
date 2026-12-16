@@ -36,6 +36,7 @@ public sealed partial class SqlResultPaneViewModel
         _cancelCount = null;
         _totalRows = null;
         _countMessage = null;
+        CountFailed = false; // 결과가 바뀌어 버린 세기는 실패가 아니다
         IsCountingRows = false;
     }
 

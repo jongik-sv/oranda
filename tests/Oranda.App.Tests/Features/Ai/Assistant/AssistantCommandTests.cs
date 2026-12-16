@@ -557,63 +557,167 @@ public class AssistantCommandTests
 
     /// <summary>
     /// 결과 영역에 부탁만 하고 돌아오는 명령: 처리기는 바로 끝나지만 질의는 아직 돈다. 실제 처리기와 결과 영역으로, 일이 끝났을 때와 아닐 때를 본다.
+    /// 사람이 취소한 것은 실패가 아니다.
     /// </summary>
     [Theory]
     [InlineData("oranda.grid.countRows", false)]
     [InlineData("oranda.grid.countRows", true)]
+    [InlineData("oranda.grid.fetchAll", false)]
+    [InlineData("oranda.grid.fetchAll", true)]
     [InlineData("oranda.grid.filterByValue", false)]
     [InlineData("oranda.grid.followForeignKey", false)]
     public async Task A_grid_command_that_only_starts_a_query_is_reported_as_started(string id, bool finishes)
     {
-        var (oldActive, oldHost) = (ResultGridCommands.Active, SqlEditorHost.Current);
-        var (oldCount, oldFilter, oldRelated) = (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows);
         var gate = new TaskCompletionSource();
+        if (finishes)
+        {
+            gate.SetResult();
+        }
+
+        await OnRealGridAsync(id, gate, new OperationCanceledException(), async card =>
+        {
+            await card.RunCommand.ExecuteAsync(null);
+            var expected = AssistantCommandText.L(finishes ? AssistantCommandText.Ran : AssistantCommandText.Started);
+            Assert.Equal(expected, card.Status);
+            Assert.True(card.IsFinished);
+
+            gate.TrySetResult();
+            await Task.Delay(100);
+            Assert.Equal(expected, card.Status);
+        });
+    }
+
+    /// <summary>
+    /// 이 명령들은 질의가 실패해도 예외를 밖으로 내지 않고 결과 영역이나 기록에만 남긴다. 그래도 카드는 「실행했습니다」·「시작했습니다」 로 남지 않는다.
+    /// </summary>
+    [Theory]
+    [InlineData("oranda.grid.countRows", false)]
+    [InlineData("oranda.grid.countRows", true)]
+    [InlineData("oranda.grid.fetchAll", false)]
+    [InlineData("oranda.grid.fetchAll", true)]
+    [InlineData("oranda.grid.filterByValue", false)]
+    [InlineData("oranda.grid.filterByValue", true)]
+    [InlineData("oranda.grid.followForeignKey", false)]
+    [InlineData("oranda.grid.followForeignKey", true)]
+    public async Task A_query_failure_that_stays_in_the_result_pane_reaches_the_card(string id, bool late)
+    {
+        var gate = new TaskCompletionSource();
+        if (!late)
+        {
+            gate.SetResult();
+        }
+
+        await OnRealGridAsync(id, gate, new InvalidOperationException("boom"), async card =>
+        {
+            await card.RunCommand.ExecuteAsync(null);
+            if (late)
+            {
+                Assert.Equal(AssistantCommandText.L(AssistantCommandText.Started), card.Status);
+                gate.SetResult();
+                for (var i = 0; i < 200 && card.Status == AssistantCommandText.L(AssistantCommandText.Started); i++)
+                {
+                    await Task.Delay(25);
+                }
+            }
+
+            Assert.Equal(AssistantCommandText.L(AssistantCommandText.Failed), card.Status);
+            Assert.True(card.IsFinished);
+        });
+    }
+
+    /// <summary>결과 영역이 질의를 시작하지도 않고 상태 줄에 까닭만 보인 것을 「실행했습니다」 라고 하지 않는다.</summary>
+    [Theory]
+    [InlineData("oranda.grid.countRows")]
+    [InlineData("oranda.grid.filterByValue")]
+    [InlineData("oranda.grid.followForeignKey")]
+    public Task A_query_the_result_pane_refuses_is_not_shown_as_run(string id) =>
+        OnRealGridAsync(id, new TaskCompletionSource(), new OperationCanceledException(), async card =>
+        {
+            (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows) = (null, null, null);
+
+            await card.RunCommand.ExecuteAsync(null);
+
+            Assert.Equal(AssistantCommandText.L(AssistantCommandText.Failed), card.Status);
+        });
+
+    /// <summary>실제 그리드 처리기와 결과 영역에 이은 확인 카드. 질의는 <paramref name="gate"/> 가 열린 뒤 <paramref name="outcome"/> 으로 끝난다(취소면 행 수 세기와 모두 가져오기는 성공한다).</summary>
+    private static async Task OnRealGridAsync(string id, TaskCompletionSource gate, Exception outcome, Func<AssistantCommandCard, Task> body)
+    {
+        var (oldActive, oldHost, oldFetch) = (ResultGridCommands.Active, SqlEditorHost.Current, ResultGridCommands.RunFetch);
+        var (oldCount, oldFilter, oldRelated) = (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows);
+        var failure = outcome is OperationCanceledException ? null : outcome;
         try
         {
             SqlEditorHost.Current = new SqlEditorHost();
             var tab = SqlEditorHost.Current.OpenTextTab("SELECT * FROM EMP", "t", null);
             var results = new ResultTabsViewModel();
             tab.ResultPane = results;
-            var item = results.AddQuery(new OneRow(), "결과 1", new SqlStatement("SELECT * FROM EMP", new TextRange(0, 17), StatementKind.Query));
+            var item = results.AddQuery(new OneRowThenMore(gate.Task, failure), "결과 1", new SqlStatement("SELECT * FROM EMP", new TextRange(0, 17), StatementKind.Query));
             await item.Pane!.Model!.LoadFirstPageAsync();
             ResultGridCommands.Active = item.Pane.Model;
             item.Pane.Model!.SelectCell(new GridCell(0, 0));
             ResultGridCommands.CountRows = async (_, _) =>
             {
                 await gate.Task;
-                return 1;
+                return failure is null ? 1 : throw failure;
             };
             ResultGridCommands.Filter = async (_, _) =>
             {
                 await gate.Task;
-                throw new OperationCanceledException();
+                throw outcome;
             };
             ResultGridCommands.OpenRelatedRows = async (_, _) =>
             {
                 await gate.Task;
-                throw new OperationCanceledException();
+                throw outcome;
             };
-            if (finishes)
+            ResultGridCommands.RunFetch = async (fetch, ct) =>
             {
-                gate.SetResult();
-            }
+                try
+                {
+                    await fetch(ct);
+                }
+                catch (Exception)
+                {
+                    // 실행 엔진(ExecutionController.FetchAsync)처럼 기록에만 남긴다.
+                }
+            };
 
             var rig = new Rig();
             rig.Commands.Add(id, body: () => new ResultGridCommandHandler().ExecuteAsync(new CommandContext(id, rig.Commands.Keys, null), default));
             Assert.Equal("needs_user", Text(await rig.Call(id), "status"));
-            var card = Assert.IsType<AssistantCommandCard>(Assert.Single(rig.Cards));
 
-            await card.RunCommand.ExecuteAsync(null);
-
-            Assert.Equal(AssistantCommandText.L(finishes ? AssistantCommandText.Ran : AssistantCommandText.Started), card.Status);
-            Assert.True(card.IsFinished);
+            await body(Assert.IsType<AssistantCommandCard>(Assert.Single(rig.Cards)));
         }
         finally
         {
             gate.TrySetResult();
-            (ResultGridCommands.Active, SqlEditorHost.Current) = (oldActive, oldHost);
+            (ResultGridCommands.Active, SqlEditorHost.Current, ResultGridCommands.RunFetch) = (oldActive, oldHost, oldFetch);
             (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows) = (oldCount, oldFilter, oldRelated);
         }
+    }
+
+    /// <summary>첫 행은 바로, 다음 페이지는 문이 열린 뒤에 준다.</summary>
+    private sealed class OneRowThenMore(Task gate, Exception? failure) : IResultSet
+    {
+        public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number)];
+
+        public bool IsComplete => false;
+
+        public long? KnownRowCount => null;
+
+        public async Task<ResultPage> GetPageAsync(int pageIndex, CancellationToken ct)
+        {
+            if (pageIndex == 0)
+            {
+                return new ResultPage(0, 0, 1, [[1m]]);
+            }
+
+            await gate;
+            return failure is null ? new ResultPage(pageIndex, 1, 0, [[]]) { IsLast = true } : throw failure;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class OneRow : IResultSet

@@ -33,6 +33,9 @@ public sealed partial class SqlResultPaneViewModel
         OnPropertyChanged(nameof(OffersRerunForEdit));
     }
 
+    /// <summary>마지막 외래키 따라가기가 되지 않았다(사람이 취소한 것은 빼고). 여는 중이면 뜻이 없다.</summary>
+    internal bool RelatedRowsFailed { get; private set; }
+
     /// <summary>
     /// 외래키 따라가기(<c>oranda.grid.followForeignKey</c>·<c>oranda.grid.showReferencingRows</c>): 활성 행의 값과 활성 칸의 열로
     /// 부모 행(이 열이 든 외래키가 참조하는 행) 또는 자식 행(이 행의 키를 참조하는 행)을 조회해 새 결과 탭에 연다(<see cref="RelatedRowsOpened"/>).
@@ -40,6 +43,7 @@ public sealed partial class SqlResultPaneViewModel
     /// </summary>
     public async Task OpenRelatedRowsAsync(RelatedRowsKind kind, CancellationToken ct = default)
     {
+        RelatedRowsFailed = true; // 열지 못하고 돌아가면 그대로 남는다. 이미 여는 중이면 그 일이 끝날 때 정한다
         if (_isOpeningRelated || Statement is not { Kind: StatementKind.Query } query || _model is not { HasResult: true, HasSelection: true } m)
         {
             return;
@@ -88,6 +92,7 @@ public sealed partial class SqlResultPaneViewModel
 
         RelatedRowsResult? result = null;
         string? message = null;
+        var failed = false;
         try
         {
             result = await open(request, ct).ConfigureAwait(true);
@@ -100,8 +105,10 @@ public sealed partial class SqlResultPaneViewModel
         {
             message = (kind == RelatedRowsKind.Parent ? "부모 행을 열지 못했습니다: " : "참조하는 행을 열지 못했습니다: ")
                       + e.Message.ReplaceLineEndings(" ");
+            failed = true;
         }
 
+        RelatedRowsFailed = failed;
         _isOpeningRelated = false;
         OnPropertyChanged(nameof(IsOpeningRelatedRows));
         if (generation != _resultGeneration || RelatedRowsOpened is not { } opened)

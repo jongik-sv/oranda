@@ -29,6 +29,9 @@ public sealed partial class SqlResultPaneViewModel
         }
     }
 
+    /// <summary>마지막 거르기가 되지 않았다(사람이 취소한 것은 빼고). 거르는 중이면 뜻이 없다.</summary>
+    internal bool FilterFailed { get; private set; }
+
     /// <summary>
     /// 거르기 줄의 조건·정렬로 결과를 만든 질의를 감싸 다시 실행하고, 이 결과 영역의 결과를 바꾼다(줄의 글은 남는다).
     /// 편집 모드였으면 편집 없이 다시 연다(감싼 질의는 키·ROWID 를 알아낼 수 없다). 반영하지 않은 편집이 있으면 거르지 않는다.
@@ -36,6 +39,7 @@ public sealed partial class SqlResultPaneViewModel
     /// </summary>
     public async Task ApplyFilterAsync(CancellationToken ct = default)
     {
+        FilterFailed = true; // 거르지 못하고 돌아가면 그대로 남는다. 이미 거르는 중이면 그 거르기가 끝날 때 정한다
         if (_isFiltering || Statement is not { Kind: StatementKind.Query } query)
         {
             return;
@@ -48,6 +52,7 @@ public sealed partial class SqlResultPaneViewModel
         };
         if (request.IsEmpty && _activeFilter is null)
         {
+            FilterFailed = false;
             ShowFilterMessage(null); // 거른 적이 없고 조건도 없다: 다시 실행할 까닭이 없다
             return;
         }
@@ -72,6 +77,7 @@ public sealed partial class SqlResultPaneViewModel
 
         IResultSet? result = null;
         string? message = null;
+        var failed = false;
         try
         {
             result = await run(request, cts.Token).ConfigureAwait(true);
@@ -83,9 +89,11 @@ public sealed partial class SqlResultPaneViewModel
         catch (Exception e)
         {
             message = "거르지 못했습니다: " + e.Message.ReplaceLineEndings(" ");
+            failed = true;
         }
 
         _cancelFilter = null;
+        FilterFailed = failed;
         IsFiltering = false;
         if (generation != _resultGeneration)
         {
@@ -138,6 +146,7 @@ public sealed partial class SqlResultPaneViewModel
     /// </summary>
     public Task FilterByCellAsync(CellFilterKind kind, CancellationToken ct = default)
     {
+        FilterFailed = true; // 조건을 만들지 못하고 돌아가면 그대로 남는다
         if (!CanApplyFilter || Statement is not { } query || _model is not { HasResult: true, HasSelection: true } m)
         {
             return Task.CompletedTask;
