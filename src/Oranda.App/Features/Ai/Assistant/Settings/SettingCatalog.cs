@@ -100,14 +100,16 @@ public static class SettingCatalog
     private static SettingEntry Int(
         string key, string label, string labelKey, (string Name, string Key) tab, string[] words, int min, int max,
         Func<AppSettings, int> get, Func<AppSettings, int, AppSettings> set, SettingGrade grade = SettingGrade.Now) =>
-        new(key, label, tab.Name, SettingKind.Integer, grade, words, s => get(s), (s, v) => set(s, Convert.ToInt32(v, System.Globalization.CultureInfo.InvariantCulture)),
+        new(key, label, tab.Name, SettingKind.Integer, grade, words, s => get(s), (s, v) => set(s, Convert.ToInt32(v ?? throw new ArgumentNullException(nameof(v), key + " 은 비울 수 없는 숫자 항목이다."), System.Globalization.CultureInfo.InvariantCulture)),
             min, max, LabelKey: labelKey, TabKey: tab.Key);
 
     private static SettingEntry Num(
         string key, string label, string labelKey, (string Name, string Key) tab, string[] words, decimal min, decimal max,
         Func<AppSettings, double?> get, Func<AppSettings, double?, AppSettings> set, bool nullable = false) =>
         new(key, label, tab.Name, SettingKind.Number, SettingGrade.Now, words, s => get(s),
-            (s, v) => set(s, v is null ? null : Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)),
+            (s, v) => v is null && !nullable
+                ? throw new ArgumentNullException(nameof(v), key + " 은 비울 수 없는 숫자 항목이다.")
+                : set(s, v is null ? null : Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)),
             min, max, Nullable: nullable, LabelKey: labelKey, TabKey: tab.Key);
 
     private static SettingEntry Choice(
@@ -159,7 +161,8 @@ public static class SettingCatalog
             Int("ui.uiScale", "화면 글자 배율", "Shell.settings.uiScale", General,
                 W("화면 글자 배율", "화면 배율", "화면 확대", "UI 크기", "전체 글자 크기"), 80, 250,
                 s => (int)Math.Round(s.Ui.UiScale * 100),
-                (s, v) => s with { Ui = s.Ui with { UiScale = v / 100.0 } }),
+                // 보이는 값(퍼센트)을 그대로 되돌려 넣으면 손으로 고친 배수(1.255)를 반올림해 바꾸지 않는다.
+                (s, v) => (int)Math.Round(s.Ui.UiScale * 100) == v ? s : s with { Ui = s.Ui with { UiScale = v / 100.0 } }),
             Num("ui.panelFontSize", "패널·테이블 글자(pt)", "Shell.settings.panelFontSize", General,
                 W("패널 글자", "패널 글자 크기", "테이블 글자 크기", "도구 창 글자"), 8, 32,
                 s => s.Ui.PanelFontSize,

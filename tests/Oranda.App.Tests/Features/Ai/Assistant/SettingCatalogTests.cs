@@ -440,6 +440,25 @@ public sealed class SettingCatalogTests
     }
 
     [Fact]
+    public void Setting_the_value_that_is_shown_keeps_a_hand_edited_scale()
+    {
+        var e = Entry("ui.uiScale");
+        var edited = new AppSettings { Ui = new AppSettings().Ui with { UiScale = 1.255 } };
+        Assert.Equal(1.255, e.Set(edited, e.Get(edited)).Ui.UiScale);
+    }
+
+    [Theory]
+    [InlineData("editor.fontSize")]
+    [InlineData("grid.fontSize")]
+    [InlineData("grid.flashbackTrackDays")]
+    [InlineData("editor.tabSize")]
+    [InlineData("history.maxEntries")]
+    public void A_number_setter_that_cannot_be_empty_refuses_null_without_a_null_reference(string key)
+    {
+        Assert.Throws<ArgumentNullException>(() => Entry(key).Set(new AppSettings(), null));
+    }
+
+    [Fact]
     public void Ui_scale_is_a_percentage_and_stored_as_a_factor()
     {
         var e = Entry("ui.uiScale");
