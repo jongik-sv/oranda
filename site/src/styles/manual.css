@@ -33,3 +33,26 @@ html:has(.manual-hero) .content-panel .sl-container > * + * {
 html:has(.manual-hero) header site-search > button[data-open-modal] {
   display: none;
 }
+
+/* 명령 전체 목록 전용: 칸이 여섯인 표가 들어가도록 본문을 넓히고, 낱말 중간에서 줄을 바꾸지 않는다. 좁은 창에서는 표만 옆으로 민다. */
+html:has(nav a[aria-current='page'][href$='/reference/commands/']) {
+  --sl-content-width: 84rem;
+}
+
+html:has(nav a[aria-current='page'][href$='/reference/commands/']) .sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+  word-break: keep-all;
+}
+
+html:has(nav a[aria-current='page'][href$='/reference/commands/']) .sl-markdown-content :is(th, td) {
+  min-width: 6.5rem;
+}
+
+html:has(nav a[aria-current='page'][href$='/reference/commands/']) .sl-markdown-content :is(th, td):nth-child(4) {
+  min-width: 18rem;
+}
+
+html:has(nav a[aria-current='page'][href$='/reference/commands/']) .sl-markdown-content :is(th, td):last-child {
+  min-width: 0;
+  white-space: nowrap;
+}
