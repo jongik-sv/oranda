@@ -223,12 +223,12 @@ public sealed record ChatToolEntry(string Name, string ResponseSize, string Verd
     /// <summary>거부·실패·중단이거나, 했는지 확인되지 않은 앱 도구 호출이다.</summary>
     public bool HasProblem => Interrupted || (Done && (IsRefusedOrFailed || ToolCardText.ActionOf(Name, Note) == ToolCardText.ActionState.Unconfirmed));
 
-    /// <summary>앱 도구가 아직 하지 않았다: 사람이 확인 카드의 단추를 눌러야 한다. 누른 결과는 확인 카드가 보이고 이 카드는 그대로다.</summary>
-    public bool IsWaiting => Done && !IsRefusedOrFailed && ToolCardText.ActionOf(Name, Note) == ToolCardText.ActionState.Waiting;
+    /// <summary>앱 도구가 아직 하지 않았거나(사람이 확인 카드의 단추를 눌러야 한다) 시작만 했다. 그 뒤의 결과는 확인 카드나 화면이 보이고 이 카드는 그대로다.</summary>
+    public bool IsWaiting => Done && !IsRefusedOrFailed && ToolCardText.ActionOf(Name, Note) is ToolCardText.ActionState.Waiting or ToolCardText.ActionState.Started;
 
     private bool IsRefusedOrFailed => Verdict is "거부" or "실패";
 
-    /// <summary>카드 앞 상태 표식(시안 9, 묶음 머리 줄과 같은 뜻): 문제 없이 끝났으면 ✓, <see cref="HasProblem"/> 이면 !, 진행 중이거나 사람을 기다리면 …</summary>
+    /// <summary>카드 앞 상태 표식(시안 9, 묶음 머리 줄과 같은 뜻): 문제 없이 끝났으면 ✓, <see cref="HasProblem"/> 이면 !, 진행 중이거나 사람을 기다리거나 시작만 했으면 …</summary>
     public string Mark => HasProblem ? "!" : Done && !IsWaiting ? "✓" : "…";
 
     public bool ShowDoneMark => Done && !HasProblem && !IsWaiting;

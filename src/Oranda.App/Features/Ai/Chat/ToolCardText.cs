@@ -148,6 +148,9 @@ public static partial class ToolCardText
         /// <summary>실행했거나 바꿨다.</summary>
         Done,
 
+        /// <summary>명령을 시작만 했고 아직 끝나지 않았다. 끝난 것은 이 카드에 알리지 않는다.</summary>
+        Started,
+
         /// <summary>이미 그 값이라 바꾸지 않았다.</summary>
         Unchanged,
 
@@ -162,6 +165,7 @@ public static partial class ToolCardText
     internal static ActionState ActionOf(string tool, string? note) =>
         tool is not (AssistantToolNames.RunMenuCommand or AssistantToolNames.ChangeSetting) ? ActionState.NotAnAction : StatusOf(note) switch
         {
+            AssistantStatus.Done when IsRunning(note) => ActionState.Started,
             AssistantStatus.Done or AssistantStatus.Changed => ActionState.Done,
             AssistantStatus.Unchanged => ActionState.Unchanged,
             AssistantStatus.NeedsUser => ActionState.Waiting,
@@ -172,14 +176,20 @@ public static partial class ToolCardText
     internal static string? ActionVerdict(ActionState action) => action switch
     {
         ActionState.Unchanged => L("이미 그 상태"),
+        ActionState.Started => L("시작함"),
         ActionState.Waiting => L("확인 기다림"),
         ActionState.Unconfirmed => L("확인 안 됨"),
         _ => null,
     };
 
     /// <summary>처리자의 성공 메모(<see cref="Oranda.Core.Ai.Gate.AgentToolOutput.AuditNote"/>, 예 <c>grade=confirm,status=needs_user</c>)의 첫 <c>status</c>. 뒤에는 설정 값의 글이 올 수 있어 첫 것만 본다.</summary>
-    private static string? StatusOf(string? note) =>
-        note?.Split(',').Select(p => p.Trim()).FirstOrDefault(p => p.StartsWith("status=", StringComparison.Ordinal))?["status=".Length..];
+    private static string? StatusOf(string? note) => FromStatus(note).FirstOrDefault()?["status=".Length..];
+
+    /// <summary>메뉴 실행의 메모에서 <c>status</c> 바로 뒤에 <c>running=true</c> 가 왔는가(그 뒤의 글은 보지 않는다).</summary>
+    private static bool IsRunning(string? note) => FromStatus(note).Skip(1).FirstOrDefault() == "running=true";
+
+    private static IEnumerable<string> FromStatus(string? note) =>
+        (note ?? string.Empty).Split(',').Select(p => p.Trim()).SkipWhile(p => !p.StartsWith("status=", StringComparison.Ordinal));
 
     /// <summary>앱 도구의 글: 카드는 바인딩으로 보여 화면 번역기가 바꾸지 않으므로 영어 화면이면 문구 표(literals-en.json)의 영어를 쓴다.</summary>
     private static string L(string korean) =>
