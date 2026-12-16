@@ -60,7 +60,8 @@ B 는 A 가 느리다고 확인되면 더한다.
 
 | 명령 | 앱 안 등급 |
 |---|---|
-| 외부 표 「바로」 | 바로. 단, 결과 SELECT 를 더 돌리는 명령(`CommandScope.DataRead`)은 카드로 확인 |
+| 외부 표 「바로」 | 바로. 세션·Lock·SQL 모니터, DB 정보, 테이블 통계, 튜닝의 읽기 화면처럼 서버의 사전·동적 뷰만 읽는 창도 바로다(메뉴를 누른 것과 같다) |
+| 사용자 테이블을 읽는 명령: `oranda.grid.*` 가운데 `CommandScope.DataRead` 인 것, `oranda.monitor.locks.showLockedRow` | 카드로 확인. `DataRead` 인 새 명령도 분류하기 전까지는 확인 |
 | 외부 표 「띠 한 번」 | 카드로 확인 |
 | `oranda.ai.settings.open`, `oranda.ai.setup.open`, `oranda.ai.wikiMyQueries`, `oranda.ai.wikiAreas` | 바로(창만 연다) |
 | `oranda.tools.keymapPreset.*` | 카드로 확인 |
