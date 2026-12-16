@@ -403,8 +403,8 @@ public sealed partial class AiTuningFlow
         // 가리는 대화: 입력한 글은 가려지지 않고 나간다는 확인을 대화당 한 번 받는다(접속이나 대화가 바뀌면 다시). 이미지는 장마다 따로 확인한다.
         // 글 없이 이미지만 보낼 때는 입력한 글이 없으므로 글 확인은 묻지 않는다(이미지는 아래에서 따로 확인한다).
         // 붙인 파일의 내용도 가려지지 않는다: 같은 확인(대화당 한 번)을 받는다.
-        // 곁다리 차례는 위키 차례와 같은 접속·같은 받는 곳이라 위키의 확인을 함께 쓴다(AsideConfirmation).
-        var (confirmContext, confirmSignature) = aside ? AsideConfirmation(scope, context, route, generation) : (context, signature);
+        // 곁다리 차례는 위키 차례와 같은 접속·같은 받는 곳이라 위키의 확인을 함께 쓴다(TextConfirmationFor).
+        var (confirmContext, confirmSignature) = aside ? TextConfirmationFor(scope, context, route, generation) : (context, signature);
         if (scope.Masking && (followUp.Text.Length > 0 || followUp.Files.Count > 0)
             && !await ConfirmTextAsync(confirmContext, route, confirmSignature, generation, ct).ConfigureAwait(true))
         {
@@ -525,16 +525,17 @@ public sealed partial class AiTuningFlow
     }
 
     /// <summary>
-    /// 곁다리 차례와 위키 차례(둘 다 이 규칙을 쓴다)의 확인 창에 보일 접속과 확인의 열쇠. 위키와 같은 범위(<see cref="WikiScope"/>)를 써서 접속이 닫힌 탭에서도 둘이 서로의 확인을 쓰고, 「주석도 가리기」 는 붙이지 않는다.
-    /// 닫아야 하는 묶임(운영·찾을 수 없음)은 확인 창이 접속 이름을 보이지 못한다. 그때는 위키가 이미 받은 확인만 쓰고, 여기서 새로 받은 것은 그 접속의 확인으로 치지 않는다
-    /// (나중에 그 접속을 열면 이름을 보이고 다시 묻는다).
+    /// 위키 차례와 앱 요청 차례의 확인 창에 보일 접속과 확인의 열쇠. 둘 다 위키의 범위(<see cref="WikiScope"/>)를 써서 접속이 닫힌 탭에서도 서로의 확인을 쓰고, 「주석도 가리기」 는 붙이지 않는다.
+    /// 확인 창이 접속 이름을 보이지 못하는 때(닫아야 하는 묶임인 운영·찾을 수 없음, 접속 없음, 프로필을 읽지 못함)의 확인은 열쇠를 따로 둔다: 같은 탭에서만 쓰고,
+    /// 다른 탭으로 옮기거나 그 접속의 이름을 보일 수 있게 되면 다시 묻는다.
     /// </summary>
-    private (AiContext Context, string Signature) AsideConfirmation(AiGeneralScope scope, AiContext context, AiConversationTarget? route, int generation)
+    private (AiContext Context, string Signature) TextConfirmationFor(AiGeneralScope scope, AiContext context, AiConversationTarget? route, int generation)
     {
         var shared = WikiScope(scope);
-        return shared.Context is not null || IsTextConfirmed(route, SignatureOf(shared), generation)
-            ? (shared.Context ?? context, SignatureOf(shared))
-            : (context, SignatureOf(scope));
+        var signature = SignatureOf(shared);
+        return shared.Context is not null || IsTextConfirmed(route, signature, generation)
+            ? (shared.Context ?? context, signature)
+            : (context, "unnamed|" + signature);
     }
 
     private bool IsTextConfirmed(AiConversationTarget? route, string signature, int generation) =>

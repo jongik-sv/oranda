@@ -481,6 +481,56 @@ public class AssistantGeneralChatTests
         Assert.Equal(["(연결 없음)", Connection.ConnectionName!], h.Notices);
     }
 
+    /// <summary>이름을 보이지 못한 확인은 물은 그 탭에만 쓴다. 이름이 똑같이 「(연결 없음)」 이어도 다른 접속의 탭이면 다시 묻는다.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_confirmation_without_a_name_does_not_count_for_another_closed_connection(bool firstApp, bool thenApp)
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.CloseConnection(ConnectionA, known: false);
+        await h.SendAsync(firstApp ? AppRequest : "지난달 반품 건수를 공장별로");
+
+        h.UseWiki(ConnectionB);
+        h.CloseConnection(ConnectionB, known: false);
+        await h.SendAsync(thenApp ? AppRequest : "지난달 반품 건수를 공장별로");
+        await h.SendAsync(AppRequest);
+
+        Assert.Equal(["(연결 없음)", "(연결 없음)"], h.Notices);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_confirmation_without_any_connection_does_not_count_for_a_closed_one(bool thenApp)
+    {
+        var h = new Harness(wiki: true) { Masking = true, Connected = null, ConnectionId = null };
+        await h.SendAsync(AppRequest);
+
+        h.CloseConnection(ConnectionA, known: false);
+        await h.SendAsync(thenApp ? AppRequest : "지난달 반품 건수를 공장별로");
+
+        Assert.Equal(["(연결 없음)", "(연결 없음)"], h.Notices);
+    }
+
+    /// <summary>접속은 열려 있는데 프로필을 읽지 못한 차례의 확인도 이름을 보이지 못한다: 읽히면 이름을 보이고 다시 묻는다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_confirmation_for_an_unreadable_connection_is_asked_again_once_its_name_can_be_shown(bool app)
+    {
+        var h = new Harness(wiki: true) { Masking = true, Connected = null };
+        await h.SendAsync(app ? AppRequest : "지난달 반품 건수를 공장별로");
+        Assert.Equal(["(연결 없음)"], h.Notices);
+
+        h.Connected = Connection;
+        await h.SendAsync(app ? AppRequest : "지난달 반품 건수를 공장별로");
+
+        Assert.Equal(["(연결 없음)", Connection.ConnectionName!], h.Notices);
+    }
+
     [Fact]
     public async Task On_an_open_connection_wiki_and_app_turns_still_ask_once()
     {

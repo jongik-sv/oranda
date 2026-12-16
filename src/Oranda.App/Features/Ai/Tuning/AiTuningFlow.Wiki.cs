@@ -329,8 +329,8 @@ public sealed partial class AiTuningFlow
         // 입력한 글·붙인 파일은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다(글·파일 없이 이미지만 보내면 묻지 않는다).
         var context = scope.Context ?? new AiContext(null, null, AiAccessLevel.Off);
         var route = CurrentTarget(AiCommandTiers.General);
-        // 확인 창이 접속 이름을 보이지 못하면(닫아야 하는 묶임) 그 확인은 그 접속의 확인이 아니다: 앱 차례와 같은 규칙(AsideConfirmation, 읽은 그대로의 범위 asked 로).
-        var (confirmContext, confirmSignature) = AsideConfirmation(asked, context, route, generation);
+        // 확인 창이 접속 이름을 보이지 못하면(닫아야 하는 묶임) 그 확인은 그 접속의 확인이 아니다: 앱 차례와 같은 규칙(TextConfirmationFor, 읽은 그대로의 범위 asked 로).
+        var (confirmContext, confirmSignature) = TextConfirmationFor(asked, context, route, generation);
         if (scope.Masking && (!string.IsNullOrWhiteSpace(followUp.Text) || followUp.Files.Count > 0) && !await ConfirmTextAsync(confirmContext, route, confirmSignature, generation, ct).ConfigureAwait(true))
         {
             return null;
