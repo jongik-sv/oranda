@@ -1,12 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.GridEdit;
+using Oranda.App.Features.LockMonitor;
 using Oranda.App.Features.PlsqlEditor;
 using Oranda.App.Features.PlsqlWorkspace;
 using Oranda.App.Features.ResultGrid;
+using Oranda.App.Features.SessionMonitor;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Features.SqlMonitor;
+using Oranda.App.Features.Tuning.Assistant;
+using Oranda.App.Features.Tuning.Stats;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Docking;
 using Oranda.App.Shell.Menus;
@@ -24,20 +30,28 @@ namespace Oranda.App.Features.Ai.Assistant.Commands;
 /// </para>
 /// 단축키·메뉴·외부 연결은 이 규칙을 쓰지 않는다. UI 스레드에서 부른다.
 /// </summary>
-internal static class AssistantVisibleDocument
+internal static partial class AssistantVisibleDocument
 {
     [Flags]
     private enum Kinds
     {
-        /// <summary>편집기가 아닌 문서(모니터·객체 상세 등)이거나 문서가 없다.</summary>
+        /// <summary>명령이 대상으로 삼지 않는 문서(객체 상세 등)이거나 문서가 없다.</summary>
         None = 0,
         Sql = 1,
         MyBatis = 2,
         Plsql = 4,
+        SessionMonitor = 8,
+        LockMonitor = 16,
+        SqlMonitor = 32,
+        TuningAssistant = 64,
+        TableStats = 128,
 
         /// <summary>편집기 호스트(<see cref="SqlEditorHost"/>)가 가진 탭.</summary>
         HostTab = Sql | MyBatis,
         AnyEditor = HostTab | Plsql,
+
+        /// <summary>하나만 열리는 화면. 뒤에 있으면 거절하지 않고 앞으로 가져와서 실행한다.</summary>
+        Screens = SessionMonitor | LockMonitor | SqlMonitor | TuningAssistant,
     }
 
     /// <summary>명령이 쓰는 것.</summary>
@@ -46,45 +60,82 @@ internal static class AssistantVisibleDocument
     private sealed record Rule(Kinds Front, bool Result = false)
     {
         public static implicit operator Rule(Kinds front) => new(front);
+
+        /// <summary>뒤에 있으면 앞으로 가져와도 되는 대상이다.</summary>
+        public bool BringsForward => (Front & ~Kinds.Screens) == Kinds.None;
     }
+
+    private const string Cancel = "oranda.exec.cancel";
 
     /// <summary>앞에 있는 SQL 탭의 보이는 결과에 쓰는 명령.</summary>
     private static readonly Rule VisibleGrid = new(Kinds.HostTab, Result: true);
 
     /// <summary>
-    /// 명령이 쓰는 것의 유일한 목록. 점으로 끝나는 것은 그 아래 명령 전부이고, 온전한 id 가 먼저, 그다음 긴 앞부분이 먼저다. 여기 없으면 조건이 없다.
+    /// 명령의 보이는 조건(<see cref="CommandDefinition.When"/>)·활성 조건에 있는 키가 말하는 대상. 키는 이 글로 시작한다.
+    /// 한 영역에 화면이 여럿이어도(<c>oranda.monitor.</c>·<c>oranda.tuning.</c>) 어느 화면의 명령인지 목록에 적지 않아도 된다.
+    /// </summary>
+    private static readonly (string KeyStart, Rule Rule)[] Conditions =
+    [
+        ("gridFocus", VisibleGrid),
+        ("lockMonitor", Kinds.LockMonitor),
+        ("monitorSql", Kinds.SqlMonitor),
+        ("monitorSession", Kinds.SessionMonitor),
+        ("tuningAssistantOpen", Kinds.TuningAssistant),
+        (TableStatsCommands.ActiveKey, Kinds.TableStats),
+    ];
+
+    /// <summary>
+    /// 명령이 쓰는 것의 목록. 점으로 끝나는 것은 그 아래 명령 전부다. 온전한 id, 조건의 키(<see cref="Conditions"/>), 긴 앞부분 차례로 본다.
+    /// null 이거나 아무 데도 없으면 조건이 없다.
     /// 처리기가 <c>SqlEditorHost.Active</c>·<c>ActiveWorkspace</c>(또는 그것을 읽는 <c>IEditorContext</c>)만 보는 명령은 <see cref="Kinds.HostTab"/> 이다.
     /// 영역의 기본값이 조건이므로 새 명령은 목록에 없어도 가려진 것을 건드리지 않는다.
     /// </summary>
-    private static readonly Dictionary<string, Rule> Rules = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, Rule?> Rules = new(StringComparer.Ordinal)
     {
         ["oranda.grid."] = VisibleGrid,
         ["oranda.view.rowView"] = VisibleGrid, // 행 보기 창에 활성 그리드를 잇는다
-        ["oranda.edit."] = Kinds.AnyEditor,
-        ["oranda.edit.insertSnippet"] = Kinds.HostTab,
-        ["oranda.edit.pasteMyBatisLog"] = Kinds.HostTab,
-        ["oranda.edit.triggerCompletion"] = Kinds.HostTab, // 편집기에 포커스가 없으면 활성 SQL 탭에서 연다
-        ["oranda.edit.parameterHints"] = Kinds.HostTab,
-        ["oranda.file.save"] = Kinds.AnyEditor,
-        ["oranda.file.saveAs"] = Kinds.AnyEditor,
-        ["oranda.file.duplicateTab"] = Kinds.HostTab,
-        ["oranda.file.renameTab"] = Kinds.HostTab,
-        ["oranda.file.renameWorkspace"] = Kinds.HostTab,
-        ["oranda.file.closeWorkspace"] = Kinds.HostTab,
-        ["oranda.file.saveWorkspace"] = Kinds.HostTab,
-        ["oranda.file.saveWorkspaceFile"] = Kinds.HostTab,
-        ["oranda.file.saveWorkspaceFileAs"] = Kinds.HostTab,
-        ["oranda.format.document"] = Kinds.HostTab,
-        ["oranda.format.statement"] = Kinds.HostTab,
-        ["oranda.nav.goToDefinition"] = Kinds.HostTab,
-        ["oranda.nav.describeObject"] = Kinds.HostTab,
-        ["oranda.nav.findReferences"] = Kinds.HostTab,
-        ["oranda.exec.bindVariables"] = Kinds.HostTab,
-        ["oranda.exec.pasteBindValues"] = Kinds.HostTab,
-        ["oranda.exec.goToError"] = Kinds.HostTab,
-        ["oranda.schema.insertName"] = Kinds.HostTab,
-        ["oranda.schema.insertSelect"] = Kinds.HostTab,
-        ["oranda.schema.insertColumns"] = Kinds.HostTab,
+        ["oranda.monitor."] = new Rule(Kinds.SessionMonitor),
+        ["oranda.monitor.locks."] = new Rule(Kinds.LockMonitor),
+        ["oranda.plan."] = new Rule(Kinds.HostTab),
+        ["oranda.tuning."] = new Rule(Kinds.HostTab), // 앞에 있는 SQL 탭의 문장·커서 자리·세션
+        ["oranda.tuning.childCursors"] = new Rule(Kinds.HostTab | Kinds.SqlMonitor), // 앞에 있는 것의 SQL
+        ["oranda.tuning.report"] = new Rule(Kinds.HostTab | Kinds.SqlMonitor | Kinds.TuningAssistant),
+
+        // 화면을 스스로 열고 그 화면에만 동작한다.
+        ["oranda.monitor.sessions"] = null,
+        ["oranda.monitor.sql"] = null,
+        ["oranda.monitor.locks"] = null,
+        ["oranda.tuning.ashWaits"] = null,
+        ["oranda.tuning.awrHistory"] = null,
+        ["oranda.tuning.planControls"] = null,
+        ["oranda.tuning.recommend"] = null,
+
+        [Cancel] = new Rule(Kinds.HostTab), // 앞에 있는 것이 SQL 탭이 아니면 처리기는 지금 접속의 실행을 끊는데, 가려진 탭의 것일 수 있다
+        ["oranda.edit."] = new Rule(Kinds.AnyEditor),
+        ["oranda.edit.insertSnippet"] = new Rule(Kinds.HostTab),
+        ["oranda.edit.pasteMyBatisLog"] = new Rule(Kinds.HostTab),
+        ["oranda.edit.triggerCompletion"] = new Rule(Kinds.HostTab), // 편집기에 포커스가 없으면 활성 SQL 탭에서 연다
+        ["oranda.edit.parameterHints"] = new Rule(Kinds.HostTab),
+        ["oranda.file.save"] = new Rule(Kinds.AnyEditor),
+        ["oranda.file.saveAs"] = new Rule(Kinds.AnyEditor),
+        ["oranda.file.duplicateTab"] = new Rule(Kinds.HostTab),
+        ["oranda.file.renameTab"] = new Rule(Kinds.HostTab),
+        ["oranda.file.renameWorkspace"] = new Rule(Kinds.HostTab),
+        ["oranda.file.closeWorkspace"] = new Rule(Kinds.HostTab),
+        ["oranda.file.saveWorkspace"] = new Rule(Kinds.HostTab),
+        ["oranda.file.saveWorkspaceFile"] = new Rule(Kinds.HostTab),
+        ["oranda.file.saveWorkspaceFileAs"] = new Rule(Kinds.HostTab),
+        ["oranda.format.document"] = new Rule(Kinds.HostTab),
+        ["oranda.format.statement"] = new Rule(Kinds.HostTab),
+        ["oranda.nav.goToDefinition"] = new Rule(Kinds.HostTab),
+        ["oranda.nav.describeObject"] = new Rule(Kinds.HostTab),
+        ["oranda.nav.findReferences"] = new Rule(Kinds.HostTab),
+        ["oranda.exec.bindVariables"] = new Rule(Kinds.HostTab),
+        ["oranda.exec.pasteBindValues"] = new Rule(Kinds.HostTab),
+        ["oranda.exec.goToError"] = new Rule(Kinds.HostTab),
+        ["oranda.schema.insertName"] = new Rule(Kinds.HostTab),
+        ["oranda.schema.insertSelect"] = new Rule(Kinds.HostTab),
+        ["oranda.schema.insertColumns"] = new Rule(Kinds.HostTab),
     };
 
     /// <summary>목록에 온전한 id 로 적힌 명령(시험이 실제 명령인지 본다).</summary>
@@ -110,14 +161,17 @@ internal static class AssistantVisibleDocument
                 : null;
         }
 
-        var where = AssistantCommandText.L(rule.Front == Kinds.HostTab ? AssistantCommandText.SqlEditor : AssistantCommandText.AnyEditor);
+        if (command.Id == Cancel && PlsqlTab(front?.Panel) is { IsCompiling: true })
+        {
+            return AssistantCommandText.L(AssistantCommandText.CompileRunning);
+        }
 
         // 여러 개면 마지막에 쓰던 SQL 작업 공간, 없으면 첫 탭.
         var candidates = docking.Documents.Where(d => (rule.Front & KindOf(d.Panel)) != Kinds.None).ToList();
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
-        return bring is null
-            ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, where)
-            : AssistantCommandText.F(AssistantCommandText.EditorBehind, where, Short(bring.Title));
+        return bring is null ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(rule.Front))
+            : rule.BringsForward ? null
+            : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), Short(bring.Title));
     }
 
     /// <summary>앞에 있는 문서와 그 결과에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키와 결과 그리드의 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
@@ -125,17 +179,25 @@ internal static class AssistantVisibleDocument
 
     /// <summary>
     /// 실행하기 바로 전에 처리기가 볼 대상을 앞에 있는 것으로 맞춘다: 활성 SQL 작업 공간·활성 PL/SQL 탭, 결과 그리드 명령이면 활성 그리드와 그 편집 세션.
-    /// 결과 창이 닫혀 있거나 다른 창 뒤에 있으면 보인다. 앞에 있는 문서가 편집기가 아니면 그대로 둔다.
+    /// 결과 창이 닫혀 있거나 다른 창 뒤에 있으면 보이고, 하나만 열리는 화면(<see cref="Kinds.Screens"/>)이 뒤에 있으면 앞으로 가져온다.
+    /// <see cref="WhyNot"/> 이 null 일 때 부른다.
     /// </summary>
     public static void Align(CommandDefinition command, DockWorkspace docking)
     {
+        var rule = RuleOf(command);
+        if (rule is { BringsForward: true } && (rule.Front & KindOf(docking.ActiveDocument?.Panel)) == Kinds.None
+            && docking.Documents.FirstOrDefault(d => (rule.Front & KindOf(d.Panel)) != Kinds.None) is { } screen)
+        {
+            docking.Activate(screen);
+        }
+
         MenuControls.AlignEditorTarget(docking);
         if (PlsqlTab(docking.ActiveDocument?.Panel) is { } tab && !ReferenceEquals(PlsqlEditorViewModel.Active, tab))
         {
             PlsqlEditorViewModel.Active = tab;
         }
 
-        if (RuleOf(command) is { Result: true } && VisibleResult(docking)?.Pane is { Model: { } grid } pane)
+        if (rule is { Result: true } && VisibleResult(docking)?.Pane is { Model: { } grid } pane)
         {
             docking.ShowTool(ExecutionController.ResultsPanelId);
             ResultGridCommands.Active = grid;
@@ -156,9 +218,13 @@ internal static class AssistantVisibleDocument
             return listed;
         }
 
-        if (command.When?.Contains("gridFocus", StringComparison.Ordinal) == true)
+        var keys = Words().Matches(command.When + " " + command.Enablement).Select(m => m.Value).ToList();
+        foreach (var (start, rule) in Conditions)
         {
-            return VisibleGrid;
+            if (keys.Exists(k => k.StartsWith(start, StringComparison.Ordinal)))
+            {
+                return rule;
+            }
         }
 
         for (var dot = command.Id.LastIndexOf('.'); dot > 0; dot = command.Id.LastIndexOf('.', dot - 1))
@@ -176,8 +242,28 @@ internal static class AssistantVisibleDocument
     {
         SqlWorkspaceViewModel { MyBatis: not null } => Kinds.MyBatis,
         SqlWorkspaceViewModel => Kinds.Sql,
+        SessionMonitorViewModel => Kinds.SessionMonitor,
+        LockMonitorViewModel => Kinds.LockMonitor,
+        SqlMonitorViewModel => Kinds.SqlMonitor,
+        TuningAssistantViewModel => Kinds.TuningAssistant,
+        TableStatsViewModel => Kinds.TableStats,
         _ => PlsqlTab(panel) is null ? Kinds.None : Kinds.Plsql,
     };
+
+    /// <summary>화면 언어의 탭 종류. 둘 이상이면 가운뎃점으로 잇는다.</summary>
+    private static string Name(Kinds kinds) => kinds == Kinds.AnyEditor
+        ? AssistantCommandText.L(AssistantCommandText.AnyEditor)
+        : string.Join('·', Names.Where(n => (kinds & n.Kinds) != Kinds.None).Select(n => AssistantCommandText.L(n.Text)));
+
+    private static readonly (Kinds Kinds, string Text)[] Names =
+    [
+        (Kinds.HostTab, AssistantCommandText.SqlEditor),
+        (Kinds.SessionMonitor, AssistantCommandText.SessionMonitor),
+        (Kinds.LockMonitor, AssistantCommandText.LockMonitor),
+        (Kinds.SqlMonitor, AssistantCommandText.SqlMonitor),
+        (Kinds.TuningAssistant, AssistantCommandText.TuningAssistant),
+        (Kinds.TableStats, AssistantCommandText.TableStats),
+    ];
 
     private static PlsqlEditorViewModel? PlsqlTab(object? panel) => panel switch
     {
@@ -185,6 +271,9 @@ internal static class AssistantVisibleDocument
         PlsqlWorkspaceViewModel workspace => workspace.ActiveTab,
         _ => null,
     };
+
+    [GeneratedRegex(@"\w+", RegexOptions.CultureInvariant)]
+    private static partial Regex Words();
 
     // 거절 글은 관문이 300자에서 자른다.
     private static string Short(string title) => title.Length <= 60 ? title : title[..59] + "…";
@@ -200,7 +289,7 @@ internal static class AssistantVisibleDocument
             "plsqlEditorFocus" or "plsqlDocActive" => Front == Kinds.Plsql,
             "sqlEditorFocus" or "sqlDocFocus" => Front == Kinds.Sql,
             "mybatisDocFocus" => Front == Kinds.MyBatis,
-            "editorFocus" => Front != Kinds.None,
+            "editorFocus" => (Front & Kinds.AnyEditor) != Kinds.None,
             _ => GridContextKeys.Read(name, VisibleResult(docking)?.Pane) ?? inner.Evaluate(name),
         };
     }

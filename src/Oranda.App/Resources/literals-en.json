@@ -2422,6 +2422,8 @@
   "지금은 쓸 수 없는 명령입니다.": "This command cannot be used right now.",
   "{0} 탭에서 쓰는 명령입니다. 「{1}」 탭을 앞으로 가져온 뒤 다시 하세요.": "This command works in a {0} tab. Bring the \"{1}\" tab to the front and try again.",
   "{0} 탭에서 쓰는 명령인데, 열린 탭이 없습니다.": "This command works in a {0} tab, and none is open.",
+  "컴파일은 그 PL/SQL 탭의 「컴파일 취소」 단추로 멈춥니다.": "Use the \"Cancel Compile\" button of that PL/SQL tab to stop the compile.",
+  "SQL 모니터": "SQL Monitor",
   "「{0}」 탭에 보이는 조회 결과가 없습니다. 먼저 조회를 실행하거나 결과 탭을 고르세요.": "The tab \"{0}\" shows no query result. Run a query or select a result tab first.",
   "SQL·PL/SQL 편집기": "SQL or PL/SQL editor",
   "실행을 시작했습니다.": "The command has started.",

@@ -6,8 +6,6 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Oranda.App.Features.Ai.External.Commands;
-using Oranda.App.Features.SessionMonitor;
-using Oranda.App.Features.Tuning.Assistant;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Docking;
 using Oranda.App.Shell.Features;
@@ -65,20 +63,6 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>처리기가 시작만 시킨 일(<see cref="AssistantStartedWork"/>)이 끝나기를 기다리는 시간. 처리기를 기다리는 시간과 같다.</summary>
     private static readonly TimeSpan WorkWait = TimeSpan.FromSeconds(2);
-
-    /// <summary>
-    /// 처리기가 활성 문서의 이 화면에만 동작하는 명령. 화면이 다른 탭 뒤에 있으면 처리기는 아무 일도 하지 않고 끝나므로, 먼저 그 탭을 앞으로 가져온다.
-    /// </summary>
-    private static readonly Dictionary<string, Type> NeedsActiveScreen = new(StringComparer.Ordinal)
-    {
-        ["oranda.monitor.refresh"] = typeof(SessionMonitorViewModel),
-        ["oranda.monitor.toggleAutoRefresh"] = typeof(SessionMonitorViewModel),
-        ["oranda.monitor.toggleDelta"] = typeof(SessionMonitorViewModel),
-        ["oranda.monitor.blockingTree"] = typeof(SessionMonitorViewModel),
-        ["oranda.monitor.sessionDetail"] = typeof(SessionMonitorViewModel),
-        ["oranda.tuning.indexCandidates"] = typeof(TuningAssistantViewModel),
-        ["oranda.tuning.rewriteCandidates"] = typeof(TuningAssistantViewModel),
-    };
 
     private DockWorkspace? Docking => (services.GetService(typeof(IShellUi)) as IShellUi)?.Docking;
 
@@ -179,11 +163,6 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
             if (docking is not null)
             {
-                if (!BringForward(command.Id, docking))
-                {
-                    return NotUsable(null);
-                }
-
                 AssistantVisibleDocument.Align(command, docking);
             }
 
@@ -268,22 +247,6 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     private static AssistantRunResult NotUsable(string? reason) =>
         new(AssistantRunStatus.NotUsable, reason ?? AssistantCommandText.L(AssistantCommandText.NotUsableNow));
-
-    private static bool BringForward(string id, DockWorkspace docking)
-    {
-        if (!NeedsActiveScreen.TryGetValue(id, out var screen) || screen.IsInstanceOfType(docking.ActiveDocument?.Panel))
-        {
-            return true;
-        }
-
-        if (docking.Documents.FirstOrDefault(d => screen.IsInstanceOfType(d.Panel)) is not { } document)
-        {
-            return false;
-        }
-
-        docking.Activate(document);
-        return true;
-    }
 
     /// <summary>켬·끔을 읽었는데 실행 전과 같다.</summary>
     private static bool SameState(string? state, string? before) => state is AssistantToggleStates.On or AssistantToggleStates.Off && state == before;

@@ -153,6 +153,14 @@ public static class AssistantCommandText
 
     public const string SqlEditor = "SQL 편집기";
     public const string AnyEditor = "SQL·PL/SQL 편집기";
+    public const string SessionMonitor = "세션 모니터";
+    public const string LockMonitor = "Lock 모니터";
+    public const string SqlMonitor = "SQL 모니터";
+    public const string TuningAssistant = "튜닝 도우미";
+    public const string TableStats = "통계 보기";
+
+    /// <summary>실행 취소인데 앞에 있는 것이 컴파일 중인 PL/SQL 탭이다.</summary>
+    public const string CompileRunning = "컴파일은 그 PL/SQL 탭의 「컴파일 취소」 단추로 멈춥니다.";
 
     /// <summary>원하는 상태를 말했는데 지금 상태를 읽을 수 없는 명령의 카드에 붙는다.</summary>
     public const string StateUnknown = "지금 켜져 있는지 읽을 수 없습니다. 「실행」 을 누르면 지금 상태가 반대로 바뀝니다.";
@@ -166,7 +174,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
