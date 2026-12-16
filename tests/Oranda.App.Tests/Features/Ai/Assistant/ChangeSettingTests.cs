@@ -88,7 +88,14 @@ public sealed class ChangeSettingTests
             {
                 OnUiThread = body => body(),
                 SettingsWindowOpen = () => WindowOpen,
-                RefreshUpdate = () => UpdateRefreshes++,
+                RefreshUpdate = () =>
+                {
+                    UpdateRefreshes++;
+                    if (RefreshError is { } error)
+                    {
+                        throw error;
+                    }
+                },
                 InstalledFonts = () => Fonts,
             };
         }
@@ -111,6 +118,9 @@ public sealed class ChangeSettingTests
         public bool WindowOpen { get; set; }
 
         public int UpdateRefreshes { get; private set; }
+
+        /// <summary>저장한 뒤의 단계가 내는 예외.</summary>
+        public Exception? RefreshError { get; set; }
 
         public AssistantSettingCard Card => Assert.IsType<AssistantSettingCard>(Assert.Single(Cards));
 
@@ -234,6 +244,52 @@ public sealed class ChangeSettingTests
         Assert.Equal(AssistantStatus.Changed, Field(output, "status"));
         Assert.Equal("자동", Field(output, "new"));
         Assert.Null(rig.Settings.Current.Ui.PanelFontSize);
+    }
+
+    // ---- 저장한 뒤의 단계가 실패 ----
+
+    [Fact]
+    public async Task A_failure_after_the_save_is_logged_and_the_change_still_counts()
+    {
+        var rig = new Rig { RefreshError = new InvalidOperationException("after the save (test)") };
+        using var log = new TraceCapture();
+
+        var output = await rig.CallAsync("update.autoDownload", "false");
+
+        Assert.Equal(AssistantStatus.Changed, Field(output, "status"));
+        Assert.False(rig.Store.Saved.Update.AutoDownload);
+        Assert.Equal(SettingCardState.Applied, rig.Card.State);
+        Assert.True(rig.Card.UndoCommand.CanExecute(null));
+        Assert.False(rig.Card.HasStatus);
+        Assert.Contains("after the save (test)", log.Text, StringComparison.Ordinal);
+        Assert.Contains("update.autoDownload", log.Text, StringComparison.Ordinal);
+
+        await rig.Card.UndoCommand.ExecuteAsync(null);
+
+        Assert.True(rig.Settings.Current.Update.AutoDownload);
+        Assert.Equal(SettingCardState.Undone, rig.Card.State);
+        Assert.Equal(2, rig.UpdateRefreshes);
+    }
+
+    private sealed class TraceCapture : System.Diagnostics.TraceListener
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lines = new();
+
+        public TraceCapture() => System.Diagnostics.Trace.Listeners.Add(this);
+
+        public string Text => string.Join("\n", _lines);
+
+        public override void Write(string? message)
+        {
+        }
+
+        public override void WriteLine(string? message) => _lines.Enqueue(message ?? string.Empty);
+
+        protected override void Dispose(bool disposing)
+        {
+            System.Diagnostics.Trace.Listeners.Remove(this);
+            base.Dispose(disposing);
+        }
     }
 
     // ---- 화면 언어 ----

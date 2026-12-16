@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Ai.Protocol;
@@ -74,7 +75,16 @@ internal sealed class AssistantSettingWriter(SettingsService settings, Func<bool
             return new SettingRefusal(AgentErrorCodes.ToolFailed, "Ai.setting.refuse.saveFailed", ex.Message);
         }
 
-        saved(entry);
+        try
+        {
+            saved(entry);
+        }
+        catch (Exception ex)
+        {
+            // 값은 이미 바뀌어 저장됐다: 실패로 돌려주면 카드에 「되돌리기」가 남지 않고 AI 도 바뀌지 않았다고 답한다.
+            Trace.TraceError("설정 '{0}' 을(를) 저장한 뒤 화면을 맞추다 예외: {1}", entry.Key, ex);
+        }
+
         return null;
     }
 
