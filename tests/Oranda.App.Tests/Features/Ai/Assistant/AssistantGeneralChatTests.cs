@@ -684,8 +684,15 @@ public class AssistantGeneralChatTests
         var style = AiTuningFlow.GeneralStyle(Enum.Parse<AiTuningFlow.GeneralToolState>(state));
 
         Assert.Contains(
-            "Never say that something was opened, run or changed unless a tool result you received in this turn has status done or changed",
+            "For what the user asks now, never say that something was opened, run or changed unless a tool result you received in this turn has status done or changed: calling the tool is not enough",
             style, StringComparison.Ordinal);
+        Assert.Contains("If that result also has running true, say only that it was started", style, StringComparison.Ordinal);
+
+        // 앞 차례에 한 일은 앞에서 했다고 말할 수 있다. 새 부탁을 했다는 증거로는 쓰지 못한다.
+        Assert.Contains(
+            "If the user asks about something you did in an earlier turn and you can see that its result had status done or changed, say that it was done earlier",
+            style, StringComparison.Ordinal);
+        Assert.Contains("that earlier result never proves a new request", style, StringComparison.Ordinal);
         Assert.Contains(
             "If the call failed, was refused or returned nothing, or if the tool is missing, say plainly that it was not done",
             style, StringComparison.Ordinal);
