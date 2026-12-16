@@ -3,6 +3,7 @@
              xmlns:vm="using:Oranda.App.Features.Ai.Chat"
              xmlns:ad="using:Oranda.App.Features.TableEdit.Advisor"
              xmlns:kit="using:Oranda.App.Features.Ai.Kit"
+             xmlns:setting="using:Oranda.App.Features.Ai.Assistant.Settings"
              xmlns:icons="using:Oranda.App.Shell.Icons"
              xmlns:keymaps="using:Oranda.App.Shell.Keymaps"
              x:Class="Oranda.App.Features.Ai.Chat.AiChatView"
@@ -220,6 +221,28 @@
           </Grid>
           <TextBlock x:Name="WikiRunCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
                      Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:DataType="setting:AssistantSettingCard">
+      <!-- 설정 카드(change_setting): 항목 · 전 값 → 새 값 · 언제 적용되나 · 지워지는 기록 경고 · 누른 뒤 알림 · 「바꾸기」·「그만두기」 또는 「되돌리기」.
+           글은 카드가 화면 언어로 만든다(단추도 바인딩: 문구 표의 「바꾸기」는 찾아 바꾸기다). -->
+      <Border x:Name="SettingCard" Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="SettingCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock x:Name="SettingCardItem" Text="{Binding Item}" TextWrapping="Wrap" />
+          <TextBlock x:Name="SettingCardChange" Text="{Binding Change}" TextWrapping="Wrap" />
+          <TextBlock x:Name="SettingCardApplies" Text="{Binding Applies}" IsVisible="{Binding HasApplies}" Opacity="0.75" TextWrapping="Wrap"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBlock x:Name="SettingCardWarning" Text="{Binding Warning}" IsVisible="{Binding HasWarning}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource OrandaWarningForegroundBrush}" />
+          <TextBlock x:Name="SettingCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource OrandaWarningForegroundBrush}" />
+          <StackPanel x:Name="SettingCardButtons" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0" IsVisible="{Binding HasButtons}">
+            <Button x:Name="SettingCardCancel" Content="{Binding CancelLabel}" Command="{Binding CancelCommand}" IsVisible="{Binding CanDecide}" />
+            <Button x:Name="SettingCardApply" Classes="accent" Content="{Binding ApplyLabel}" Command="{Binding ApplyCommand}" IsVisible="{Binding CanDecide}" />
+            <Button x:Name="SettingCardUndo" Content="{Binding UndoLabel}" Command="{Binding UndoCommand}" IsVisible="{Binding CanUndo}" />
+          </StackPanel>
         </StackPanel>
       </Border>
     </DataTemplate>

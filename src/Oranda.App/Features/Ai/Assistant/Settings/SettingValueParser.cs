@@ -247,8 +247,10 @@ public static partial class SettingValueParser
 
     private static string Word(string language, string key, string fallback) => StringCatalog.Get(language, key) ?? fallback;
 
+    // 비울 수 있는 항목은 기본으로 되돌리는 말도 알린다(그 말을 모르면 AI 가 숫자로 짐작해 넣는다).
     private static string RangeHint(SettingEntry entry) =>
-        entry.Min is not null && entry.Max is not null ? $"허용 범위는 {RangeText(entry)} 입니다." : string.Empty;
+        (entry.Min is not null && entry.Max is not null ? $"허용 범위는 {RangeText(entry)} 입니다." : string.Empty)
+        + (entry.Nullable ? " 기본으로 되돌리려면 「자동」(auto)이라고 합니다." : string.Empty);
 
     private static string FormatDecimal(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 

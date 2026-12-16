@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Oranda.App.Features.Ai.Assistant.Settings;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Wiki;
@@ -144,6 +145,7 @@ public sealed class ChatProblemLog
                 ChatAssistantEntry assistant => assistant.Text,
                 ChatCardEntry { Card: WikiSqlRunCard card } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + card.Title,
                 ChatCardEntry { Card: WikiDiagnosisCard diagnosis } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + diagnosis.Title + " · " + string.Join(" / ", diagnosis.ReportLines),
+                ChatCardEntry { Card: AssistantSettingCard setting } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + setting.ReportLine,
                 ChatCardEntry card => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + card.Card.GetType().Name,
                 _ => null,
             };
