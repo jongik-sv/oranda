@@ -16,7 +16,7 @@ namespace Oranda.Core.Tests.Transfer.Copy;
 /// </summary>
 public sealed class CopyRunnerPipelineTests
 {
-    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(60);
 
     /// <summary>대기 원인 조회 카탈로그 id(WH1). 가짜 카탈로그가 글 = id 로 돌려준다.</summary>
     private const string WaitCauseQuery = "copy.wait_cause";

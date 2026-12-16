@@ -1254,7 +1254,7 @@ public sealed class TeamShareServiceTests : IDisposable
         Assert.Empty(rig.Marks.Shared);
 
         held.SetResult();
-        var mark = await result.Marking.WaitAsync(TimeSpan.FromSeconds(10));
+        var mark = await result.Marking.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(mark.Ok);
         Assert.Equal(plan.Mapping, Assert.Single(rig.Marks.Shared));

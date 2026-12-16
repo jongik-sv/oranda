@@ -385,7 +385,7 @@ public class AiGeneralChatTests
         h.Driver.Gate = new TaskCompletionSource();
         h.Chat.Draft = "느린 질문";
         h.Chat.SendCommand.Execute(null);
-        await Task.Delay(50);
+        await HeadlessHost.WaitUntil(() => h.Chat.IsRunning && h.Driver.Requests.Count == 1);
 
         Assert.True(h.Chat.IsRunning);
         Assert.False(h.Chat.CanType); // 실행 중에는 입력 잠금
@@ -395,13 +395,7 @@ public class AiGeneralChatTests
         Assert.True(h.Chat.StopCommand.CanExecute(null));
 
         h.Driver.Gate.SetResult();
-        while (h.Chat.IsRunning)
-        {
-            await Task.Delay(5);
-        }
-
-        Assert.True(h.Chat.CanType);
-        Assert.True(h.Chat.SendCommand.CanExecute(null));
+        await HeadlessHost.WaitUntil(() => h.Chat.CanType && h.Chat.SendCommand.CanExecute(null));
     }
 
     [Fact]
@@ -409,11 +403,16 @@ public class AiGeneralChatTests
     {
         var h = new Harness(withMasker: true) { Mask = true };
         var release = new TaskCompletionSource();
-        h.OnConfirm = () => release.Task;
+        var asked = new TaskCompletionSource();
+        h.OnConfirm = () =>
+        {
+            asked.TrySetResult();
+            return release.Task;
+        };
         await h.Chat.AddImagesAsync([AiChatImageAttachTests.Png()]);
         h.Chat.Draft = "첫 글";
         h.Chat.SendCommand.Execute(null);
-        await Task.Delay(50);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         // 확인 창이 떠 있는 동안: 튜닝 시작도, 겹쳐 보내기도 막는다.
         await h.Flow.StartAsync(new TuningStartChoice(false, false, "example-model"), Connection);
@@ -483,17 +482,12 @@ public class AiGeneralChatTests
         h.Driver.Gate = new TaskCompletionSource();
         h.Chat.Draft = "느린 질문";
         h.Chat.SendCommand.Execute(null);
-        await Task.Delay(50);
+        await HeadlessHost.WaitUntil(() => h.Chat.IsRunning && h.Driver.Requests.Count == 1); // 보낸 글이 AI 에 닿아 답을 기다리는 중
 
         Assert.False(h.Chat.NewConversationCommand.CanExecute(null));
 
         h.Driver.Gate.SetResult();
-        while (h.Chat.IsRunning || h.Chat.IsBusy) // 실행이 끝난 뒤 「준비 중」 도 꺼져야 새 대화를 열 수 있다
-        {
-            await Task.Delay(5);
-        }
-
-        Assert.True(h.Chat.NewConversationCommand.CanExecute(null));
+        await HeadlessHost.WaitUntil(() => h.Chat.NewConversationCommand.CanExecute(null)); // 실행이 끝난 뒤 「준비 중」 도 꺼져야 새 대화를 열 수 있다
     }
 
     [Fact]
@@ -573,7 +567,7 @@ public class AiGeneralChatTests
         Assert.NotNull(chat.UnavailableReason);
         chat.Draft = "질문";
         chat.SendCommand.Execute(null);
-        await Task.Delay(50);
+        await HeadlessHost.WaitUntil(() => chat.Entries.Count > 0 && chat.Draft == "질문");
 
         Assert.Contains(chat.Entries.OfType<ChatAssistantEntry>(), e => e.Text.StartsWith("오류: AI 드라이버를 쓸 수 없습니다", StringComparison.Ordinal));
         Assert.Equal("질문", chat.Draft); // 글을 잃지 않는다

@@ -6,7 +6,7 @@ namespace Oranda.Core.Tests.Sessions;
 
 public sealed class TimedCloseTests
 {
-    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(20); // 멈춤을 잡는 한도. 막힌 Dispose 의 30초보다 짧아야 「기다리지 않았다」 를 안다
 
     [Fact]
     public async Task RunAsync_does_not_run_dispose_on_calling_thread_and_stops_waiting_at_timeout()

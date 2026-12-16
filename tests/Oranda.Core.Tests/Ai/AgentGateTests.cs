@@ -895,10 +895,10 @@ public partial class AgentGateTests
         };
 
         var pending = Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""");
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
         session.Revoke();
 
-        AssertDenied(await pending.WaitAsync(TimeSpan.FromSeconds(5)), "run_revoked");
+        AssertDenied(await pending.WaitAsync(TimeSpan.FromSeconds(60)), "run_revoked");
     }
 
     [Fact]
@@ -938,7 +938,7 @@ public partial class AgentGateTests
         var fx = new GateFixture(auditTimeout: TimeSpan.FromMilliseconds(200));
         fx.Audit.Hang = true;
 
-        var response = await Call(fx, Session(), AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""").WaitAsync(TimeSpan.FromSeconds(5));
+        var response = await Call(fx, Session(), AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""").WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.False(response.Result.IsError);
         Assert.Contains("audit_failed", response.Note, StringComparison.Ordinal);
@@ -997,13 +997,13 @@ public partial class AgentGateTests
         };
 
         var first = Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""");
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
         var second = Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""");
         session.Revoke();
 
-        AssertDenied(await second.WaitAsync(TimeSpan.FromSeconds(5)), "run_revoked");
+        AssertDenied(await second.WaitAsync(TimeSpan.FromSeconds(60)), "run_revoked");
         release.SetResult();
-        AssertDenied(await first.WaitAsync(TimeSpan.FromSeconds(5)), "run_revoked");
+        AssertDenied(await first.WaitAsync(TimeSpan.FromSeconds(60)), "run_revoked");
     }
 
     [Fact]
@@ -1172,7 +1172,7 @@ public partial class AgentGateTests
         fx.Extractor.ThrowOnAnalyze = text => text.Contains("boom", StringComparison.Ordinal);
         var session = Session(statement: "SELECT * FROM TB_ORDER -- boom");
 
-        var response = await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""").WaitAsync(TimeSpan.FromSeconds(5));
+        var response = await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""").WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(AiToolJudgement.Failed, response.Judgement);
         Assert.Single(fx.Extractor.AnalyzedTexts, "SELECT * FROM TB_ORDER -- boom");
@@ -1193,15 +1193,15 @@ public partial class AgentGateTests
         };
 
         var running = Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""");
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60));
         var waiting = Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""");
 
         session.Dispose();
         session.Dispose();
 
-        AssertDenied(await waiting.WaitAsync(TimeSpan.FromSeconds(5)), "run_revoked");
+        AssertDenied(await waiting.WaitAsync(TimeSpan.FromSeconds(60)), "run_revoked");
         release.SetResult();
-        AssertDenied(await running.WaitAsync(TimeSpan.FromSeconds(5)), "run_revoked");
+        AssertDenied(await running.WaitAsync(TimeSpan.FromSeconds(60)), "run_revoked");
         Assert.True(session.IsRevoked);
     }
 

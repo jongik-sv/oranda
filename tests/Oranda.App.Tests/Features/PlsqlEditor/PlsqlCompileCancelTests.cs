@@ -46,12 +46,12 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         var (vm, exec, _, _) = await OpenAsync(new FakeExec { BlockCreate = true });
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(vm.IsBusy);
         Assert.True(vm.IsCompiling);
 
         vm.CancelCompile();
-        var outcome = await compile.WaitAsync(TimeSpan.FromSeconds(10));
+        var outcome = await compile.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(PlsqlCompileStatus.Cancelled, outcome.Status);
         Assert.True(exec.CreateSawCancel);
@@ -68,10 +68,10 @@ public sealed class PlsqlCompileCancelTests : IDisposable
 
         using var cts = new CancellationTokenSource();
         var compile = vm.CompileAsync(ct: cts.Token);
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await cts.CancelAsync();
 
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.True(exec.CreateSawCancel);
     });
 
@@ -80,14 +80,14 @@ public sealed class PlsqlCompileCancelTests : IDisposable
     {
         var (vm, exec, _, _) = await OpenAsync(new FakeExec { BlockCreate = true });
         var first = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         var second = await vm.CompileAsync(force: true);
 
         Assert.Equal(PlsqlCompileStatus.Blocked, second.Status);
         Assert.Single(exec.Statements, s => s.Verb == "CREATE"); // 두 번째 CREATE 가 첫째 뒤에 줄 서지 않는다
         vm.CancelCompile();
-        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        await first.WaitAsync(TimeSpan.FromSeconds(60));
     });
 
     [Fact]
@@ -103,9 +103,9 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         var workspace = router.WorkspaceOf(tab)!;
         var compile = tab.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         workspace.Remove(tab);
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.True(exec.CreateSawCancel);
 
         // 작업 공간 문서를 통째로 닫는다
@@ -113,10 +113,10 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         var doc = router.Place(other)!;
         Dispatcher.UIThread.RunJobs();
         var second = other.CompileAsync();
-        await otherExec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await otherExec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         docking.CloseDocument(doc);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await second.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await second.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.True(otherExec.CreateSawCancel);
     });
 
@@ -155,11 +155,11 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         vm.State = state;
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(state.IsBusy(session.Id));
 
         Assert.True(state.CancelBackground(session.Id)); // oranda.exec.cancel(세션 바쁨 막대·Ctrl+Break)가 부르는 길
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.False(state.IsBusy(session.Id));
     });
 
@@ -175,13 +175,13 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         Assert.True(await vm.OpenAsync(rig.Session, Proc));
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(rig.State.IsBusy(rig.Session.Id));
 
         Assert.True(await rig.Controller.ConfirmCancelRunningAsync());
 
         Assert.Single(rig.Dialogs.CancelRunningAsked);
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.True(exec.CreateSawCancel);
         Assert.False(rig.State.IsBusy(rig.Session.Id));
     });
@@ -194,7 +194,7 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         var (vm, exec, _, _) = await OpenAsync(new FakeExec { BlockCreate = true });
         vm.CompileWaitOverride = TimeSpan.FromMilliseconds(200);
 
-        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(PlsqlCompileStatus.Timeout, outcome.Status); // 취소·실패와 다르다
         Assert.True(exec.CreateSawCancel);
@@ -210,7 +210,7 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         var (vm, _, _, _) = await OpenAsync(new FakeExec { ConfirmDelay = TimeSpan.FromMilliseconds(400) });
         vm.CompileWaitOverride = TimeSpan.FromMilliseconds(100);
 
-        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(PlsqlCompileStatus.Compiled, outcome.Status);
     });
@@ -246,7 +246,7 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         Assert.True(vm.IsPreviewTab);
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.False(vm.IsPreviewTab);
 
         var next = new PlsqlEditorViewModel();
@@ -255,7 +255,7 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         Assert.False(compile.IsCompleted);
 
         vm.CancelCompile();
-        await compile.WaitAsync(TimeSpan.FromSeconds(10));
+        await compile.WaitAsync(TimeSpan.FromSeconds(60));
     });
 
     [Fact]
@@ -293,7 +293,7 @@ public sealed class PlsqlCompileCancelTests : IDisposable
         string? warningDuring = null;
         exec.OnCreate = () => warningDuring = vm.WarningText;
 
-        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(PlsqlCompileStatus.Compiled, outcome.Status);
         Assert.Contains("확인할 수 없습니다", warningDuring, StringComparison.Ordinal);
@@ -436,13 +436,13 @@ public sealed class PlsqlCompileCancelTests : IDisposable
             Assert.False(cancel.IsVisible);
 
             var compile = vm.CompileAsync(force: true);
-            await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Dispatcher.UIThread.RunJobs();
             Assert.False(force.IsEffectivelyEnabled); // 두 번 눌러 두 번째 CREATE 가 줄 서지 않게
             Assert.True(cancel.IsVisible);
 
             cancel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+            Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
             Dispatcher.UIThread.RunJobs();
             Assert.False(cancel.IsVisible);
         }

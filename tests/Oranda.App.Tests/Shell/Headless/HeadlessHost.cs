@@ -129,6 +129,8 @@ public sealed class ShellHarness : IDisposable
 
     private readonly StartupStatics _previousStatics = StartupStatics.Capture();
 
+    private readonly AppearanceResources _previousAppearance = AppearanceResources.Capture();
+
     public ShellHarness(string? dataDirectory = null, bool show = true, bool nativeMenu = false, bool allFeatures = true)
     {
         _ownsDirectory = dataDirectory is null;
@@ -142,6 +144,7 @@ public sealed class ShellHarness : IDisposable
         Services = AppComposition.Create(new AppCompositionOptions { DataDirectory = DataDirectory, DevBuild = true });
 
         // 편집기 호스트는 프로세스 정적이다. 앞 시험이 남긴 탭·결과가 새 셸(조회 결과 창)에 보이지 않게 셸마다 새로 둔다.
+        Oranda.App.Features.ExecutionPlan.PlanPanelViewModel.Instance?.Dispose(); // 계획 창 모델도 프로세스 정적이다: 앞 셸의 것이 남으면 계획 명령이 닫힌 셸의 모델에 쓴다
         _previousHost = Oranda.App.Features.SqlEditor.SqlEditorHost.Current;
         Oranda.App.Features.SqlEditor.SqlEditorHost.Current = new Oranda.App.Features.SqlEditor.SqlEditorHost();
         Window = new MainWindow { UseNativeMenu = nativeMenu };
@@ -168,8 +171,10 @@ public sealed class ShellHarness : IDisposable
         Dispatcher.UIThread.RunJobs();
         (Application.Current as Oranda.App.App)?.ReleaseServices(Services);
         Services.Dispose();
+        Oranda.App.Features.ExecutionPlan.PlanPanelViewModel.Instance?.Dispose();
         Oranda.App.Features.SqlEditor.SqlEditorHost.Current = _previousHost;
         _previousStatics.Restore();
+        _previousAppearance.Restore();
         if (_ownsDirectory)
         {
             try
@@ -231,5 +236,39 @@ internal sealed record StartupStatics(
         Oranda.App.Features.ResultGrid.SqlResultPaneViewModel.CodeLookupDefaultSaver = CodeLookupDefaultSaver;
         Oranda.App.Features.ResultGrid.ResultGridCommands.CodeNames = CodeNames; // 실행 명령 설치가 그 앱 컨테이너로 만든 풀이기
         Oranda.App.Shell.ShellText.TitleOverride = TitleOverride;
+    }
+}
+
+/// <summary>
+/// 편집기·그리드 글꼴과 들여쓰기 칸 수는 앱 리소스(프로세스에 하나)다. 설정을 저장하는 시험(예: 들여쓰기 2칸)이 남긴 값을 뒤 시험의 편집기가 읽지 않게
+/// 하네스가 시작 전 값을 잡아 두고 끝날 때 되돌린다(MultiCaretTests 의 Tab 시험이 1칸만 넣어 간헐로 떨어졌다).
+/// </summary>
+internal sealed record AppearanceResources(IReadOnlyDictionary<string, object?> Values)
+{
+    private static readonly string[] Keys =
+    [
+        Oranda.App.Shell.Appearance.ThemeService.UiFontSizeBaseKey,
+        Oranda.App.Shell.Appearance.ThemeService.UiFontSizeSmallKey,
+        Oranda.App.Shell.Appearance.ThemeService.TabHeaderFontSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.EditorFontFamilyKey,
+        Oranda.App.Shell.Appearance.ThemeService.EditorFontSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.EditorTabSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.GridFontFamilyKey,
+        Oranda.App.Shell.Appearance.ThemeService.GridFontSizeKey,
+    ];
+
+    public static AppearanceResources Capture() =>
+        new(Keys.ToDictionary(k => k, k => Application.Current!.Resources.TryGetValue(k, out var value) ? value : null));
+
+    public void Restore()
+    {
+        var resources = Application.Current!.Resources;
+        foreach (var (key, value) in Values)
+        {
+            if (value is not null && !(resources.TryGetValue(key, out var now) && Equals(now, value)))
+            {
+                resources[key] = value;
+            }
+        }
     }
 }

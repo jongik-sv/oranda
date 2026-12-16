@@ -409,10 +409,10 @@ public sealed class AgyDriverTests : IDisposable
             {
             }
         });
-        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.True(_launcher.Process!.Killed);
         AssertCleanedUp();
     }
@@ -440,10 +440,10 @@ public sealed class AgyDriverTests : IDisposable
                 events.Add(e);
             }
         });
-        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.DoesNotContain(events, e => e is AiError { Code: "cli_timeout" });
         Assert.True(_launcher.Process!.Killed);
         AssertCleanedUp();

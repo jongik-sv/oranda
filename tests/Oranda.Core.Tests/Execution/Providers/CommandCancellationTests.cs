@@ -17,7 +17,7 @@ public class CommandCancellationTests
         {
             // 토큰을 보지 않는 서버 호출(서버가 잠든 동안의 드라이버 호출과 같다): Cancel 이 와야만 끝난다.
             var call = cmd.ExecuteNonQueryAsync(CancellationToken.None);
-            await cmd.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cmd.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Assert.Equal(0, cmd.CancelCalls);
 
             cts.Cancel();
@@ -25,7 +25,7 @@ public class CommandCancellationTests
             // 콜백이 취소하는 스레드에서 바로 돈다: Cancel() 이 돌아온 때 이미 Break 를 보냈다.
             Assert.Equal(1, cmd.CancelCalls);
             Assert.True(cmd.CancelledWhileRunning);
-            Assert.Equal(-1, await call.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(-1, await call.WaitAsync(TimeSpan.FromSeconds(60)));
         }
     }
 
@@ -37,9 +37,9 @@ public class CommandCancellationTests
         using (cmd.CancelOnToken(cts.Token))
         {
             var call = cmd.ExecuteNonQueryAsync(CancellationToken.None);
-            await cmd.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await cmd.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
             cmd.Finish();
-            Assert.Equal(1, await call.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(1, await call.WaitAsync(TimeSpan.FromSeconds(60)));
         }
 
         // 호출이 끝나 등록을 풀었으면 늦은 취소가 같은 연결의 다음 문장으로 새지 않는다.

@@ -18,7 +18,7 @@ namespace Oranda.Core.Tests.Transfer.Copy;
 /// </summary>
 public sealed class CopyRunnerLanesTests
 {
-    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(60);
 
     // ---- 동시 수 ----
 

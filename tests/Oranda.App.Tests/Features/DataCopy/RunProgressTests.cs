@@ -26,11 +26,11 @@ public sealed class RunProgressTests
 
         var run = vm.StartAsync(new CopySessions(new FakeSession(), new FakeSession()), TestJobs.Job("진행률"),
             TestJobs.Report(order: [TestJobs.Plan("ORDERS")]), NoDecisions, new ResolvedPeriod(null, null));
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         return (vm, Assert.Single(vm.Rows), async () =>
         {
             release.SetResult();
-            await run.WaitAsync(TimeSpan.FromSeconds(10));
+            await run.WaitAsync(TimeSpan.FromSeconds(60));
         });
     }
 

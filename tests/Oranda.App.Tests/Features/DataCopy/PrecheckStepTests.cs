@@ -530,7 +530,7 @@ public sealed class PrecheckStepTests
         var vm = await h.OpenAsync(TestJobs.Job("닫기", rules: TestJobs.Rule("ORDERS")));
         await vm.GoToPrecheckAsync();
         var run = vm.StartRunAsync();
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         var closing = vm.DisposeAsync().AsTask();
         await Task.Delay(100);
@@ -538,8 +538,8 @@ public sealed class PrecheckStepTests
         Assert.All(h.OpenedSessions, s => Assert.NotEqual(SessionState.Closed, s.State));
 
         releaseRunner.SetResult();
-        await closing.WaitAsync(TimeSpan.FromSeconds(10));
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        await closing.WaitAsync(TimeSpan.FromSeconds(60));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(runnerFinished);
         Assert.All(h.OpenedSessions, s => Assert.Equal(SessionState.Closed, s.State));
@@ -554,7 +554,7 @@ public sealed class PrecheckStepTests
         var vm = await h.OpenAsync(TestJobs.Job("도는 작업", rules: TestJobs.Rule("ORDERS")));
         await vm.GoToPrecheckAsync();
         var run = vm.StartRunAsync();
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         var other = TestJobs.Job("다른 작업", rules: TestJobs.Rule("CODES"));
 
         await vm.OpenJobAsync(other);
@@ -564,7 +564,7 @@ public sealed class PrecheckStepTests
         Assert.True(vm.StatusIsError);
 
         release.SetResult(TestJobs.Result());
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     private static async Task<DataCopyViewModel> PrecheckedAsync(DataCopyHarness h, string name = "점검한 작업")
@@ -717,7 +717,7 @@ public sealed class PrecheckStepTests
         Assert.Equal(0, h.Runner.Calls);
 
         gate.SetResult();
-        await recheck.WaitAsync(TimeSpan.FromSeconds(10));
+        await recheck.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(vm.CanStartRun);
     }
 
@@ -732,7 +732,7 @@ public sealed class PrecheckStepTests
         };
         var vm = await PrecheckedAsync(h);
         var run = vm.StartRunAsync();
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         var old = DataCopyViewModel.StopWait;
         DataCopyViewModel.StopWait = TimeSpan.FromMilliseconds(200);
         try

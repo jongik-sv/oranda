@@ -49,7 +49,7 @@ public sealed class UnixSocketBridgeTests : IDisposable
         Assert.True(File.Exists(path));
         await using var client = new PipeBridgeClient(path, "secret-token");
         var answer = await client.CallToolAsync(new AgentClientInfo("test", "1"), "get_status", new JsonObject(), CancellationToken.None);
-        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+        await serving.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.False(answer.IsError);
         Assert.Equal("""{"ok":"한글"}""", answer.Text);

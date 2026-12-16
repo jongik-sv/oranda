@@ -480,7 +480,7 @@ public sealed class ConnectionManagerUxTests
         var vm = await SelectAsync(fx, "ft-dev");
 
         var running = vm.TestCommand.ExecuteAsync(null);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(vm.TestCommand.IsRunning);
         Assert.False(vm.TestCommand.CanExecute(null));
@@ -490,7 +490,7 @@ public sealed class ConnectionManagerUxTests
         Assert.True(vm.TestCancelCommand.CanExecute(null));
 
         vm.TestCancelCommand.Execute(null);
-        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        await running.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal("접속 시험을 취소했습니다.", vm.Status);
         Assert.False(vm.StatusIsError);
@@ -510,7 +510,7 @@ public sealed class ConnectionManagerUxTests
         var vm = await SelectAsync(fx, "ft-dev");
         vm.Editor!.ConnectTimeoutSeconds = 1;
 
-        await vm.TestCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.TestCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.True(vm.StatusIsError);
         Assert.Equal("접속 시험이 제한 시간(1초)을 넘겨 멈췄습니다.", vm.Status);

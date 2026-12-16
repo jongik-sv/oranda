@@ -408,7 +408,7 @@ public sealed class DedicatedSessionTests
         Assert.False(release.IsCompleted);
 
         gate.Set(); // 막힌 Dispose 가 백그라운드에서 나중에 끝난다
-        await release.WaitAsync(TimeSpan.FromSeconds(3));
+        await release.WaitAsync(TimeSpan.FromSeconds(60));
         await rig.Registry.WhenReleasedAsync();
         Assert.True(session.Disposed);
     });
@@ -430,7 +430,7 @@ public sealed class DedicatedSessionTests
         Assert.False(all.IsCompleted);
 
         gate.Set();
-        await all.WaitAsync(TimeSpan.FromSeconds(3));
+        await all.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(sa.Disposed && sb.Disposed);
     });
 

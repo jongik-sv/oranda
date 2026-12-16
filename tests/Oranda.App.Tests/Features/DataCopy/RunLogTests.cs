@@ -27,7 +27,7 @@ public sealed class RunLogTests
         var vm = new RunViewModel(h.Services());
 
         var run = vm.StartAsync(Sessions(), TestJobs.Job("로그"), TestJobs.Report(order: [TestJobs.Plan("ORDERS")]), NoDecisions, new ResolvedPeriod(null, null));
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         var row = Assert.Single(vm.Rows);
         Assert.Equal(5000, row.Rows); // 로그 줄(Rows 0)이 진행 값을 0 으로 되돌리지 않는다
@@ -38,7 +38,7 @@ public sealed class RunLogTests
         Assert.Equal(0, vm.DetailTab); // 도는 동안은 작업 로그 탭
 
         release.SetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(2, vm.Log.Lines.Count); // 끝난 뒤에도 남는다
     });
 

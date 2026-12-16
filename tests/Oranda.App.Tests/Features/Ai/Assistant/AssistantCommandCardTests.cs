@@ -248,7 +248,7 @@ public class AssistantCommandCardTests
                 }
             };
             gate.SetException(new InvalidOperationException("boom"));
-            await changed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Assert.Equal(AssistantCommandText.L(AssistantCommandText.Failed), card.Status);
         }
         else

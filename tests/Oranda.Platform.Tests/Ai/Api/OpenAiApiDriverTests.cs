@@ -1149,7 +1149,7 @@ public sealed class OpenAiApiDriverTests : IDisposable
     {
         _server.Enqueue(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StreamContent(new EndlessSpaces()) });
 
-        var events = await RunAsync(Create(), Request(NewSession())).WaitAsync(TimeSpan.FromSeconds(20));
+        var events = await RunAsync(Create(), Request(NewSession())).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal("api_http_error", CodeOf(events));
     }

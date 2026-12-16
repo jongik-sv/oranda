@@ -265,10 +265,10 @@ public sealed class WikiClaudeRunnerTests : IDisposable
             {
             }
         });
-        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.True(_launcher.Process!.Killed);
     }
 

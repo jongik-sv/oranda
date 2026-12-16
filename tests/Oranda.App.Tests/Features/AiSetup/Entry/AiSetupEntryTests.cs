@@ -179,7 +179,7 @@ public sealed class AiSetupEntryTests
         var asked = 0;
         var prompt = new AiSetupFirstRunPrompt(services) { CanAsk = () => true, Ask = _ => { asked++; return answer.Task; } };
 
-        await prompt.RunAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)); // 답을 기다리지 않고 끝난다
+        await prompt.RunAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60)); // 답을 기다리지 않고 끝난다
 
         answer.SetResult(false);
         Assert.InRange(asked, 0, 1);

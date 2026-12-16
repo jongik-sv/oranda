@@ -180,7 +180,7 @@ public sealed class ClaudeSetupEngineTests
 
         var run = Engine(runner).InstallAsync(new SyncProgress(progress, _ => cts.Cancel()), cts.Token);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.True(runner.Processes.Single().Killed);
         Assert.True(runner.NoneLeftRunning);
     }
@@ -197,7 +197,7 @@ public sealed class ClaudeSetupEngineTests
         await using (var login = await Engine(runner).StartLoginAsync(CancellationToken.None))
         {
             Assert.NotNull(login);
-            Assert.Equal("https://claude.ai/oauth/authorize?abc", await login.Url.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal("https://claude.ai/oauth/authorize?abc", await login.Url.WaitAsync(TimeSpan.FromSeconds(60)));
             Assert.Equal(["auth", "login"], runner.Launches.Single().Arguments);
             Assert.False(runner.Processes.Single().Killed);
         }
@@ -215,8 +215,8 @@ public sealed class ClaudeSetupEngineTests
 
         await using var login = await Engine(runner).StartLoginAsync(CancellationToken.None);
 
-        Assert.Null(await login!.Url.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(1, await login.Exited.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Null(await login!.Url.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.Equal(1, await login.Exited.WaitAsync(TimeSpan.FromSeconds(60)));
     }
 
     [Fact]

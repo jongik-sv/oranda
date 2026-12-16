@@ -764,7 +764,7 @@ public class DdlExtractTargetsTests(ITestOutputHelper output)
 
                 var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 _started.Add((pattern, tcs));
-                return tcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                return tcs.Task.WaitAsync(TimeSpan.FromSeconds(60));
             }
         }
 

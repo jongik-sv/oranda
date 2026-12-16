@@ -404,7 +404,7 @@ public sealed partial class GridEditTests
         var (pane, m, session, _) = await RowsPaneAsync(edit: true);
         pane.EditorInserter = _ => null; // 편집기 결과 탭처럼: 머리글 클릭 정렬이 더블클릭 시간만큼 미뤄진다
         var (window, _, grid, editor) = await ShowAsync(pane);
-        grid.HeaderSortDelayOverride = TimeSpan.FromMilliseconds(600);
+        grid.HeaderSortDelayOverride = TimeSpan.FromMilliseconds(50);
         grid.HeaderDoubleClickInserts = true;
         try
         {
@@ -413,15 +413,15 @@ public sealed partial class GridEditTests
             window.MouseUp(header, MouseButton.Left); // 정렬 예약
 
             await Task.Delay(700); // 앞 클릭과 묶이지 않게 두되, 예약은 이미 실행됐다 — 아래에서 다시 예약한다
+            grid.HeaderSortDelayOverride = TimeSpan.FromSeconds(3); // 부하로 아래 세 줄이 늦어도 편집기가 먼저 열린다
             window.MouseDown(header, MouseButton.Left);
             window.MouseUp(header, MouseButton.Left);
             DoubleClickEname(window, grid, m, 0); // 지연 안에 값 칸을 더블클릭해 셀 편집기가 열린다
             Assert.True(editor.IsVisible);
             editor.Text = "TYPED";
 
-            await Task.Delay(900); // 미룬 정렬이 실행될 시간
+            await HeadlessHost.WaitUntil(() => !editor.IsVisible); // 미룬 정렬이 실행되면서 열린 편집기를 먼저 확정한다
 
-            Assert.False(editor.IsVisible); // 열린 편집기는 먼저 확정됐다
             Assert.True(session!.IsDirty);
             Assert.True(m.TryGetValue(0, m.VisibleColumns[1], out var row0));
             Assert.Equal("TYPED", row0); // 입력한 값이 고른 행 그대로에 있다

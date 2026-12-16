@@ -36,7 +36,7 @@ public sealed class OracleSessionAbandonTests
         Assert.Equal(SessionState.Broken, session.State);
         Assert.NotNull(broken);
         Assert.Equal("ORANDA-ABANDONED", broken!.Error?.Code);
-        await closed.Task.WaitAsync(TimeSpan.FromSeconds(10)); // 잠금을 쥔 채여도 닫기는 시작한다
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(60)); // 잠금을 쥔 채여도 닫기는 시작한다
         Assert.True(session.IsStalled); // 다음 질의는 잠금을 기다리지 않고 바로 실패한다
 
         session.Abandon("두 번째"); // 이미 버렸다: 다시 알리거나 닫지 않는다

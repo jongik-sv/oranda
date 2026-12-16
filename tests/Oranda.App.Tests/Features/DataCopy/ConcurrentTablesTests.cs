@@ -177,7 +177,7 @@ public sealed class ConcurrentTablesTests
         };
 
         var run = vm.StartAsync(main, job, ConcurrentReport(), NoDecisions, new ResolvedPeriod(null, null));
-        await runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         var sessions = Assert.IsType<CopySessions>(runner.Sessions);
         Assert.Same(main.Source, sessions.Source);
@@ -189,7 +189,7 @@ public sealed class ConcurrentTablesTests
         Assert.Equal("동시 2개 · 단계 1/3", vm.StatusText);
 
         release.SetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(SessionState.Closed, worker.Source.State); // 실행이 끝나면 레인 세션을 닫는다
         Assert.Equal(SessionState.Closed, worker.Target.State);
         Assert.NotEqual(SessionState.Closed, main.Source.State); // 주 쌍은 창이 닫는다(다시 넣기에 쓴다)

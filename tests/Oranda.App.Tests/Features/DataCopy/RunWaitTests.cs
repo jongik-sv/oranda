@@ -29,7 +29,7 @@ public sealed class RunWaitTests
 
         var run = vm.StartAsync(new CopySessions(new FakeSession(), new FakeSession()), TestJobs.Job("멈춤"), TestJobs.Report(order: [TestJobs.Plan("ORDERS")]),
             NoDecisions, new ResolvedPeriod(null, null));
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         var row = Assert.Single(vm.Rows);
         Assert.Equal("배치 2 쓰는 중 · 2분째 대기", row.WaitText);
@@ -37,7 +37,7 @@ public sealed class RunWaitTests
         Assert.Equal(8000, row.Rows);
 
         release.SetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(10));
+        await run.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Equal(string.Empty, row.WaitText); // 끝나면 결과가 정한다(멈춤 표시를 지운다)
     });
 

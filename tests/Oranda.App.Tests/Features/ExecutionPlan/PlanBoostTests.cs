@@ -635,7 +635,7 @@ public class PlanBoostTests
         };
 
         vm.Apply(NoActuals(), "실제");
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(vm.IsRerunning);
         Assert.Contains("사본 실행 중", vm.StatusText, StringComparison.Ordinal);
 

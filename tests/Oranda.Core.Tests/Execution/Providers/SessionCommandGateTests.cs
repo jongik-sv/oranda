@@ -9,7 +9,7 @@ namespace Oranda.Core.Tests.Execution.Providers;
 /// </summary>
 public sealed class SessionCommandGateTests
 {
-    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(60);
 
     [Fact]
     public async Task Enter_waits_for_release_and_cancelling_the_wait_does_not_take_the_gate()

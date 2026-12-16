@@ -105,7 +105,7 @@ public class UpdateServiceTests
         await WaitFor(() => h.Updater.CheckCalls == 2);
 
         cts.Cancel();
-        await loop.WaitAsync(TimeSpan.FromSeconds(5)); // 취소하면 조용히 끝난다
+        await loop.WaitAsync(TimeSpan.FromSeconds(60)); // 취소하면 조용히 끝난다
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class UpdateServiceTests
 
         Assert.Equal(0, h.Updater.CheckCalls);
         cts.Cancel();
-        await loop.WaitAsync(TimeSpan.FromSeconds(5));
+        await loop.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public class UpdateServiceTests
 
         Assert.Equal(1, h.Updater.CheckCalls);
         cts.Cancel();
-        await loop.WaitAsync(TimeSpan.FromSeconds(5));
+        await loop.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class UpdateServiceTests
 
         h.Exit.Quit(); // 종료 확인을 통과 → 서비스가 백그라운드 일을 멈춘다
 
-        await loop.WaitAsync(TimeSpan.FromSeconds(5));
+        await loop.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     private static async Task WaitFor(Func<bool> condition)

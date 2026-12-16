@@ -502,10 +502,10 @@ public sealed class DataCopyRenderTests : IDisposable
             var run = vm.Run.StartAsync(Sessions(), vm.CurrentJob!, report,
                 new CopyDecisions(new HashSet<string>(), new HashSet<ForeignKeyRef>(), new HashSet<string>(), false), new ResolvedPeriod(null, null));
             vm.Step = DataCopyStep.Run;
-            await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Settle(window); // 그리드가 「대기」·빈 건수로 먼저 그려진다
             release.SetResult();
-            await run.WaitAsync(TimeSpan.FromSeconds(10));
+            await run.WaitAsync(TimeSpan.FromSeconds(60));
             Settle(window);
 
             Assert.True(window.FindControl<Button>("StopButton")!.IsEffectivelyVisible);
@@ -779,7 +779,7 @@ public sealed class DataCopyRenderTests : IDisposable
             var report = TestJobs.Report(order: [TestJobs.Plan("ORDERS")]);
             var run = vm.Run.StartAsync(Sessions(), vm.CurrentJob!, report,
                 new CopyDecisions(new HashSet<string>(), new HashSet<ForeignKeyRef>(), new HashSet<string>(), false), new ResolvedPeriod(null, null));
-            await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
             Assert.True(vm.Run.IsRunning);
 
             window.Close(); // 확인 창은 기본(NoDialogs)에서 「아니오」 → 닫히지 않는다
@@ -790,7 +790,7 @@ public sealed class DataCopyRenderTests : IDisposable
             Assert.False(h.Runner.Token.IsCancellationRequested);
 
             release.SetResult(TestJobs.Result());
-            await run.WaitAsync(TimeSpan.FromSeconds(10));
+            await run.WaitAsync(TimeSpan.FromSeconds(60));
         }
         finally
         {

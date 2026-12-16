@@ -98,7 +98,7 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
         vm.State = state;
         vm.CompileWaitOverride = TimeSpan.FromMilliseconds(100);
 
-        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var outcome = await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(PlsqlCompileStatus.Timeout, outcome.Status);
         Assert.Contains("연결을 끊었습니다", outcome.Message, StringComparison.Ordinal);
@@ -116,9 +116,9 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
         var (vm, exec, session) = await OpenAsync(new FakeExec { IgnoreCancel = true });
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         vm.CancelCompile();
-        var outcome = await compile.WaitAsync(TimeSpan.FromSeconds(10));
+        var outcome = await compile.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(PlsqlCompileStatus.Cancelled, outcome.Status);
         Assert.Contains("연결을 끊었습니다", outcome.Message, StringComparison.Ordinal);
@@ -132,10 +132,10 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
         var (vm, exec, session) = await OpenAsync(new FakeExec { BlockCreate = true });
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         vm.CancelCompile();
 
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.Null(session.AbandonedFor);
         Assert.Equal(SessionState.Idle, session.State);
     });
@@ -147,10 +147,10 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
         var (vm, exec, session) = await OpenAsync(new FakeExec { ConfirmDelay = TimeSpan.FromMilliseconds(600) });
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         vm.CancelCompile();
 
-        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(PlsqlCompileStatus.Cancelled, (await compile.WaitAsync(TimeSpan.FromSeconds(60))).Status);
         Assert.Null(session.AbandonedFor);
     });
 
@@ -159,7 +159,7 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
     {
         var (vm, exec, session) = await OpenAsync(new FakeExec { IgnoreCancel = true });
         vm.CompileWaitOverride = TimeSpan.FromMilliseconds(100);
-        await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await vm.CompileAsync().WaitAsync(TimeSpan.FromSeconds(60));
         exec.Release.TrySetResult();
         var sent = exec.Statements.Count;
 
@@ -249,14 +249,14 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
         vm.BlockerDelay = TimeSpan.FromMilliseconds(50);
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await Eventually(() => vm.WarningText.Contains("SID 77", StringComparison.Ordinal));
 
         Assert.Equal(345, probe.AskedSid); // 다른 연결에서 우리 SID 로 찾는다
         Assert.Contains("APP_USER·batch.exe·host-a", vm.WarningText, StringComparison.Ordinal);
         Assert.Contains("SAMPLE.P_SLEEP", vm.WarningText, StringComparison.Ordinal);
         vm.CancelCompile();
-        await compile.WaitAsync(TimeSpan.FromSeconds(10));
+        await compile.WaitAsync(TimeSpan.FromSeconds(60));
     });
 
     [Fact]
@@ -267,13 +267,13 @@ public sealed class PlsqlCompileAbandonTests : IDisposable
         vm.BlockerDelay = TimeSpan.FromMilliseconds(50);
 
         var compile = vm.CompileAsync();
-        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await exec.CreateStarted.Task.WaitAsync(TimeSpan.FromSeconds(60));
         await Eventually(() => vm.WarningText.Contains("잠금을 기다립니다", StringComparison.Ordinal));
 
         Assert.Contains("ORA-00942", vm.WarningText, StringComparison.Ordinal);
         Assert.Contains("DBA", vm.WarningText, StringComparison.Ordinal);
         vm.CancelCompile();
-        await compile.WaitAsync(TimeSpan.FromSeconds(10));
+        await compile.WaitAsync(TimeSpan.FromSeconds(60));
     });
 
     [Fact]

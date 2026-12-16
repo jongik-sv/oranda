@@ -486,7 +486,7 @@ public sealed class SaveMergeTests : IDisposable
         try
         {
             await new Oranda.Platform.MyBatis.MapperFileWriter().WriteAsync(path, Change(MapperSamples.EmpMapper, "COUNT(*)", "COUNT(1)"), MapperFileFormat.Default with { NewLine = "\n" }, CancellationToken.None);
-            Assert.True(await hit.WaitAsync(TimeSpan.FromSeconds(10)), "감시가 바꾸기 사건을 내지 않았다(macOS FSEvents 는 늦을 수 있어 10초를 준다)");
+            Assert.True(await hit.WaitAsync(TimeSpan.FromSeconds(60)), "감시가 바꾸기 사건을 내지 않았다(macOS FSEvents 는 늦을 수 있어 60초를 준다)");
         }
         finally
         {

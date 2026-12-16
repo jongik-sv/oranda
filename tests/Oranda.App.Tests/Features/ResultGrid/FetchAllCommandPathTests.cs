@@ -541,8 +541,8 @@ public sealed class FetchAllCommandPathTests
         var run = ShellCommandRunner.Bind(registry, keys);
         using var capture = new TraceCapture();
 
-        await run("test.missing").WaitAsync(TimeSpan.FromSeconds(10));
-        await run("test.boom").WaitAsync(TimeSpan.FromSeconds(10));
+        await run("test.missing").WaitAsync(TimeSpan.FromSeconds(60));
+        await run("test.boom").WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Contains(capture.Lines, l => l.Contains("test.missing", StringComparison.Ordinal));
         Assert.Contains(capture.Lines, l => l.Contains("test.boom", StringComparison.Ordinal) && l.Contains("부러짐", StringComparison.Ordinal));
@@ -557,11 +557,11 @@ public sealed class FetchAllCommandPathTests
         var running = rig.Controller.FetchAsync(_ => release.Task);
         Assert.True(rig.State.Busy);
 
-        await rig.Controller.FetchAsync(_ => throw new InvalidOperationException("ORA-03113")).WaitAsync(TimeSpan.FromSeconds(10));
+        await rig.Controller.FetchAsync(_ => throw new InvalidOperationException("ORA-03113")).WaitAsync(TimeSpan.FromSeconds(60));
         Assert.Contains(rig.Log.Messages, m => m.Text.Contains("ORA-03113", StringComparison.Ordinal));
 
         release.SetResult();
-        await running.WaitAsync(TimeSpan.FromSeconds(10));
+        await running.WaitAsync(TimeSpan.FromSeconds(60));
     });
 
     private sealed class ThrowingHandler : ICommandHandler

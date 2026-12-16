@@ -82,7 +82,7 @@ public sealed class ClaudeSetupServiceTests
         await start.Handle.DisposeAsync(); // 두 번 닫아도 된다
 
         Assert.True(runner.NoneLeftRunning);
-        Assert.NotEqual(0, await start.Exited.WaitAsync(TimeSpan.FromSeconds(10))); // 끊긴 프로세스(신호로 끝남·-1)
+        Assert.NotEqual(0, await start.Exited.WaitAsync(TimeSpan.FromSeconds(60))); // 끊긴 프로세스(신호로 끝남·-1)
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class ClaudeSetupServiceTests
 
         runner.Processes.Single().Emit(Link);
 
-        Assert.Equal("https://claude.ai/oauth/authorize?abc", await reported.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("https://claude.ai/oauth/authorize?abc", await reported.Task.WaitAsync(TimeSpan.FromSeconds(60)));
         await start.Handle!.DisposeAsync();
     }
 

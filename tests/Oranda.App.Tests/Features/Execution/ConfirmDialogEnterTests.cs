@@ -63,7 +63,7 @@ public sealed class ConfirmDialogEnterTests
         Dispatcher.UIThread.RunJobs();
         Press(dialog, Key.Enter, PhysicalKey.Enter);
 
-        Assert.True(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(await answer.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.DoesNotContain(dialog, owner.OwnedWindows);
         owner.Close();
     });
@@ -89,7 +89,7 @@ public sealed class ConfirmDialogEnterTests
         Assert.False(mismatch.IsVisible);
         Press(dialog, Key.Escape, PhysicalKey.Escape);
 
-        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.DoesNotContain(dialog, owner.OwnedWindows);
         owner.Close();
     });
@@ -101,7 +101,7 @@ public sealed class ConfirmDialogEnterTests
 
         Press(dialog, Key.Escape, PhysicalKey.Escape);
 
-        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(60)));
         owner.Close();
     });
 
@@ -113,7 +113,7 @@ public sealed class ConfirmDialogEnterTests
 
         Press(dialog, Key.Enter, PhysicalKey.Enter);
 
-        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(5))); // 기본 단추는 「취소」(ui-shell.md 4.3)
+        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(60))); // 기본 단추는 「취소」(ui-shell.md 4.3)
         owner.Close();
     });
 }

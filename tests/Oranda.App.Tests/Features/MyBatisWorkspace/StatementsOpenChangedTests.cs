@@ -7,6 +7,7 @@ using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
 using Oranda.App.Tests.Features.MyBatisWorkspace.Flow;
 using Oranda.App.Tests.Features.SqlEditor;
+using Oranda.App.Tests.Shell.Headless;
 using Oranda.Testing.MyBatis;
 
 namespace Oranda.App.Tests.Features.MyBatisWorkspace;
@@ -222,6 +223,7 @@ public sealed class StatementsOpenChangedTests
         // 폴더 훑기·파일 감시가 트리를 다시 지을 수 있어 노드는 볼 때마다 지금 트리에서 찾는다(다시 지은 노드도 표시를 받아야 한다).
         MapperFolderTreeNode File() => tree.Roots.Single(n => n.Name == "hr").Children.Single();
         MapperFolderTreeNode Node(string id) => File().Children.Single(n => n.ElementId == id);
+        MapperFolderTreeNode? Find(string id) => tree.Roots.FirstOrDefault(n => n.Name == "hr")?.Children.FirstOrDefault()?.Children.FirstOrDefault(n => n.ElementId == id);
         Assert.All(File().Children, n => Assert.False(n.IsOpen || n.IsUnsaved || n.IsSaved)); // 아직 매퍼를 열지 않았다
 
         var (ws, session) = await rig.OpenAsync(path);
@@ -247,7 +249,8 @@ public sealed class StatementsOpenChangedTests
             MyBatisFlowRig.Render(window, "mbst-folder-unsaved", 340, 420);
 
             Assert.True(await rig.Save.SaveAsync(ws, default), string.Join(" | ", rig.Dialogs.Messages)); // 실패하면 저장 처리기가 알린 이유를 보인다
-            MyBatisFlowRig.Pump();
+            // 저장은 임시 파일로 바꿔치기한다: 파일 감시가 그 사이를 보면 잠깐 매퍼가 빠진 트리가 나오므로 다시 지은 트리가 자리 잡을 때까지 기다린다.
+            await HeadlessHost.WaitUntil(() => Find(Count) is { IsUnsaved: false, IsSaved: true });
             Assert.False(Node(Count).IsUnsaved);
             Assert.True(Node(Count).IsSaved);
 

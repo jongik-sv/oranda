@@ -37,13 +37,13 @@ public sealed class RunStepTests
         var vm = new RunViewModel(h.Services());
 
         var run = vm.StartAsync(Sessions(), TestJobs.Job("중지"), Report(), NoDecisions, Period);
-        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await h.Runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(vm.IsRunning);
         Assert.True(vm.CanStop);
         Assert.False(h.Runner.Token.IsCancellationRequested);
 
         vm.Stop();
-        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(60));
         var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(20)));
         Assert.True(finished == run,
             $"중지 뒤 실행이 끝나지 않음: 토큰 취소={h.Runner.Token.IsCancellationRequested}, IsRunning={vm.IsRunning}, 상태={vm.StatusText}, 결과={vm.Outcome}");

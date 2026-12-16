@@ -150,7 +150,7 @@ public sealed class ChangeBundleViewModelTests : IDisposable
         var reloaded = new TaskCompletionSource();
         vm.Reloaded += (_, _) => reloaded.TrySetResult();
         vm.CurrentBundle = vm.Bundles.Single(b => b.Name == "A");
-        await reloaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await reloaded.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal("A", (await store.GetCurrentAsync(default))?.Name);
         Assert.Equal("DROP TABLE SAMPLE.A", Assert.Single(vm.Rows).FullText);

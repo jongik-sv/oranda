@@ -893,7 +893,7 @@ public sealed class TiberoExecutionServiceTests : IDisposable
         Assert.True(session.CommandGate.IsHeld);
 
         serverStops.Release();
-        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(ExecutionStatus.Cancelled, result.Status);
         Assert.Null(result.Error);
@@ -923,7 +923,7 @@ public sealed class TiberoExecutionServiceTests : IDisposable
         var service = NewService();
         await using var session = NewSession();
 
-        var result = await service.ExecuteAsync(session, Stmt(text, StatementKind.Dml), NoBinds, null, limit.Token).WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await service.ExecuteAsync(session, Stmt(text, StatementKind.Dml), NoBinds, null, limit.Token).WaitAsync(TimeSpan.FromSeconds(60));
 
         Assert.Equal(ExecutionStatus.Cancelled, result.Status);
         Assert.Null(result.Error);

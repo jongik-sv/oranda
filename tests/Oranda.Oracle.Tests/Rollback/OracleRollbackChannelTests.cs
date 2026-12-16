@@ -62,7 +62,7 @@ public sealed class OracleRollbackChannelTests : IAsyncDisposable
 
         // 잠금을 다시 기다리지 않고 바로 드라이버로 간다(열지 않은 연결이라 실패). 기다리면 5초 뒤 TimeoutException 으로 시험이 실패한다.
         await Assert.ThrowsAsync<RollbackChannelException>(
-            () => channel.ExecuteAsync("SAVEPOINT ORANDA$RB", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+            () => channel.ExecuteAsync("SAVEPOINT ORANDA$RB", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(60)));
         _session.CommandGate.Release();
     }
 

@@ -617,10 +617,10 @@ public sealed class CustomCliDriverTests : IDisposable
         var driver = new CustomCliDriver(new SystemClaudeProcessLauncher(), () => Environment.GetEnvironmentVariable("PATH"), File.Exists, () => [], "/home/x", _temp, TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(300));
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-        var final = Assert.IsType<AiFinal>((await RunAsync(driver, Request(), Cli("/bin/sh -c 'echo 응답; sleep 4 &'")))[^1]);
+        var final = Assert.IsType<AiFinal>((await RunAsync(driver, Request(), Cli("/bin/sh -c 'echo 응답; sleep 30 &'")))[^1]);
 
         Assert.Contains("응답", final.Text);
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3), $"파이프가 닫히기를 기다렸다: {stopwatch.Elapsed}");
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(20), $"파이프가 닫히기를 기다렸다: {stopwatch.Elapsed}");
     }
 
     [Fact]

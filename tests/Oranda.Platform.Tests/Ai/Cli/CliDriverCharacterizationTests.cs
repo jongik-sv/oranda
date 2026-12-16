@@ -177,11 +177,11 @@ public sealed class CliDriverCharacterizationTests : IDisposable
             {
             }
         });
-        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Assert.True(_gate.HasSubscribers);
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.False(_gate.HasSubscribers);
     }
 

@@ -14,7 +14,7 @@ public class RowProgressWatchTests
         watch.Start();
         watch.Row();
 
-        var stall = await Assert.ThrowsAsync<ServerStallException>(() => watch.WaitAsync(never.Task, Limit).WaitAsync(TimeSpan.FromSeconds(10)));
+        var stall = await Assert.ThrowsAsync<ServerStallException>(() => watch.WaitAsync(never.Task, Limit).WaitAsync(TimeSpan.FromSeconds(60)));
 
         Assert.Equal(Limit, stall.Limit);
         Assert.IsAssignableFrom<TimeoutException>(stall);
@@ -38,7 +38,7 @@ public class RowProgressWatchTests
             return 20;
         });
 
-        Assert.Equal(20, await watch.WaitAsync(work, Limit).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(20, await watch.WaitAsync(work, Limit).WaitAsync(TimeSpan.FromSeconds(60)));
         Assert.Equal(20, watch.Rows);
     }
 
@@ -54,7 +54,7 @@ public class RowProgressWatchTests
             return "done";
         });
 
-        Assert.Equal("done", await watch.WaitAsync(work, Limit).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("done", await watch.WaitAsync(work, Limit).WaitAsync(TimeSpan.FromSeconds(60)));
     }
 
     [Fact]

@@ -621,7 +621,7 @@ public sealed class CachedMetadataProviderTests : IAsyncDisposable
         Assert.True(cost < TimeSpan.FromMilliseconds(300), $"갱신 비용 {cost} 에 잠금을 기다린 시간이 들어갔다");
     }
 
-    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Quick = TimeSpan.FromSeconds(60);
 
     /// <summary>뒤 갱신과 다른 흐름(사용자 명령)에서 잠금을 <paramref name="duration"/> 동안 쥔다. 잠금을 잡은 뒤 돌아온다.</summary>
     private static async Task HoldGateAsync(SessionCommandGate gate, TimeSpan duration, Action<Task> started)

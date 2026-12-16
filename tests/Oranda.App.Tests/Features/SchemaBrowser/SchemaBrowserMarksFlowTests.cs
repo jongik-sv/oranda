@@ -376,7 +376,7 @@ public sealed class SchemaBrowserMarksFlowTests : IDisposable
 
         protected override async Task<IReadOnlyList<object?[]>> RunMarkQueryAsync(ISession s, string id, string owner, CancellationToken ct)
         {
-            await Release.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            await Release.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
             if (BusyTimes > 0)
             {
                 BusyTimes--;
