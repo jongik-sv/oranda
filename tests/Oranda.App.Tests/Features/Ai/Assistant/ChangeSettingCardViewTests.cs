@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
@@ -169,6 +170,24 @@ public sealed class ChangeSettingCardViewTests
         Assert.True(isError);
         Assert.Equal(AgentErrorCodes.InvalidValue, (string?)json["code"]);
         Assert.Null(rig.Settings.Current.Editor.FontFamily);
+    });
+
+    [Fact]
+    public Task The_audit_log_has_the_accepted_change_but_never_a_refused_value() => HeadlessHost.Run(async () =>
+    {
+        const string secret = "hunter2-secret";
+        using var rig = new Rig();
+
+        await rig.CallAsync("editor.tabSize", "8");
+        await rig.CallAsync("editor.tabSize", secret);
+        await rig.CallAsync("editor.fontFamily", secret);
+
+        var entries = await rig.Shell.Get<IAgentAuditStore>().ListRecentAsync(10, null, CancellationToken.None);
+        Assert.Equal(3, entries.Count);
+        var accepted = entries[^1]; // 최신 먼저
+        Assert.Equal("status=changed,key=editor.tabSize,old=4,new=8", accepted.Reason);
+        Assert.Contains("value=<1 chars>", accepted.Arguments, StringComparison.Ordinal);
+        Assert.All(entries, e => Assert.DoesNotContain(secret, JsonSerializer.Serialize(e), StringComparison.OrdinalIgnoreCase));
     });
 
     [Fact]
