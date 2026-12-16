@@ -201,7 +201,7 @@ public class AssistantNavigationResultTests
         await names.RefusedAsync(Reveal, ObjectNavigationCommandHandler.NotInTree);
     });
 
-    /// <summary>SQL 탭의 커서 이름으로 부르면 트리에서 정말 골라졌을 때만 했다고 답한다.</summary>
+    /// <summary>SQL 탭의 커서 이름으로 부르면 트리에서 그 객체를 고르고 했다고 답한다. 그 이름의 객체가 없으면 했다고 하지 않는다.</summary>
     [Fact]
     public Task Revealing_from_a_sql_tab_is_done_only_when_the_tree_shows_it() => HeadlessHost.Run(async () =>
     {
@@ -209,10 +209,12 @@ public class AssistantNavigationResultTests
         names.Meta.Schemas.Add("SCOTT");
         names.Meta.Objects.Add(new DbObjectRef("SCOTT", "EMP", "TABLE"));
         names.CaretOnEmp();
-        var output = await names.Desk.Call(Reveal);
-        HeadlessHost.Pump(4);
-        var browser = names.Desk.Docking.CreatedToolPanel("oranda.panel.schemaBrowser") as SchemaBrowserViewModel;
-        Assert.Equal(browser?.SelectedNode?.Ref?.Name == "EMP", !output.IsError);
+        await names.DoneAsync(Reveal);
+        var browser = Assert.IsType<SchemaBrowserViewModel>(names.Desk.Docking.CreatedToolPanel("oranda.panel.schemaBrowser"));
+        Assert.Equal("EMP", browser.SelectedNode?.Ref?.Name);
+
+        names.Meta.Objects.Clear();
+        await names.RefusedAsync(Reveal, ObjectNavigationCommandHandler.NothingToReveal);
     });
 
     /// <summary>메뉴·바깥 연결에서는 지금처럼 조용히 끝난다: 까닭은 듣는 키에만 간다.</summary>

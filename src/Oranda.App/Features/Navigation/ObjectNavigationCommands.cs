@@ -291,7 +291,7 @@ public sealed class ObjectNavigationCommandHandler : ICommandHandler
         }
 
         // 그 밖의 문서(결과 모니터 등)가 활성이면 뒤에 숨은 SQL 편집기의 커서를 쓰지 않는다.
-        if (active is not null and not SqlEditorViewModel)
+        if (active is not null and not SqlEditorViewModel and not SqlWorkspaceViewModel)
         {
             return (null, null);
         }
