@@ -123,7 +123,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
         // 메뉴의 이유보다 먼저: 메뉴는 화면이 열려 있는지를 화면마다 가르지 않는다(모니터 셋).
         var keys = Keys;
-        if (Docking is { } docking && (AssistantVisibleDocument.WhyNot(command, docking) ?? AssistantVisibleDocument.WhyNotConnected(command, keys, docking)) is { } document)
+        if (Docking is { } docking && (AssistantVisibleDocument.WhyNot(command, docking, named) ?? AssistantVisibleDocument.WhyNotConnected(command, keys, docking)) is { } document)
         {
             return document;
         }
