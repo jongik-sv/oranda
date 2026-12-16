@@ -419,6 +419,62 @@ public class AssistantGeneralChatTests
         Assert.Equal(2, h.Confirms); // 일반 대화의 확인은 전과 같다
     }
 
+    /// <summary>접속이 닫힌 탭에서도 같다. 어느 쪽이 먼저 묻든 확인 창은 같은 접속 이름을 보인다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task On_a_closed_connection_wiki_and_app_turns_also_share_one_confirmation_that_names_it(bool appFirst)
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.CloseConnection(ConnectionA);
+
+        foreach (var app in new[] { appFirst, !appFirst, appFirst, !appFirst })
+        {
+            await h.SendAsync(app ? AppRequest : "지난달 반품 건수를 공장별로");
+        }
+
+        Assert.Equal((2, 2), (h.Runner.Requests.Count, h.Driver.Requests.Count));
+        Assert.Equal(["CLOSED-APP"], h.Notices);
+
+        h.UseWiki(ConnectionB);
+        h.CloseConnection(ConnectionB);
+        await h.SendAsync(AppRequest);
+        Assert.Equal(2, h.Confirms); // 다른 접속의 탭이면 다시 묻는다
+    }
+
+    /// <summary>닫아야 하는 묶임(운영·찾을 수 없음)은 확인 창이 접속 이름을 보이지 못한다: 앱 요청의 확인이 그 접속의 확인을 대신하지 않는다.</summary>
+    [Fact]
+    public async Task A_confirmation_that_could_not_name_the_connection_does_not_count_for_it()
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.CloseConnection(ConnectionA, known: false);
+        await h.SendAsync(AppRequest);
+        await h.SendAsync(AppRequest);
+        Assert.Equal(["(연결 없음)"], h.Notices);
+
+        h.Connected = Connection; // 그 접속을 열었다
+        h.ConnectionId = ConnectionA;
+        h.Bound = null;
+        await h.SendAsync(AppRequest);
+
+        Assert.Equal(["(연결 없음)", Connection.ConnectionName!], h.Notices);
+    }
+
+    [Fact]
+    public async Task On_a_closed_connection_that_cannot_be_named_the_app_turn_uses_the_wiki_confirmation()
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.CloseConnection(ConnectionA, known: false);
+
+        foreach (var text in new[] { "지난달 반품 건수를 공장별로", AppRequest, "공장 이름도 같이", AppRequest })
+        {
+            await h.SendAsync(text);
+        }
+
+        Assert.Equal((2, 2), (h.Runner.Requests.Count, h.Driver.Requests.Count));
+        Assert.Equal(1, h.Confirms);
+    }
+
     // ── 답의 SQL 단추가 쓰는 접속 ──
 
     [Fact]
@@ -728,13 +784,14 @@ public class AssistantGeneralChatTests
                 Editor, Driver, Chat, (_, _, connection) => Opened.Add(connection),
                 generalSessionFactory: _sessions.Make,
                 masker: new SqlLiteralMasker(),
-                confirmText: (_, _) =>
+                confirmText: (notice, _) =>
                 {
                     Confirms++;
+                    Notices.Add(notice.ConnectionName);
                     return Task.FromResult(AllowText);
                 },
                 settings: () => Settings,
-                generalContext: _ => Task.FromResult(new AiGeneralScope(Connected, Masking, ConnectionId, true)),
+                generalContext: _ => Task.FromResult(new AiGeneralScope(Connected, Masking, ConnectionId, true, UnsafeBinding: Bound is { Context: null }, Bound: Bound)),
                 wikiRunner: Runner,
                 wikiConsent: new Consent(),
                 wikiTabs: null,
@@ -765,6 +822,9 @@ public class AssistantGeneralChatTests
 
         public int Confirms { get; private set; }
 
+        /// <summary>확인 창이 보인 접속 이름(물은 순서).</summary>
+        public List<string> Notices { get; } = [];
+
         /// <summary>「새 탭에 열기」 가 쓴 접속.</summary>
         public List<Guid?> Opened { get; } = [];
 
@@ -772,7 +832,18 @@ public class AssistantGeneralChatTests
 
         public Guid? ConnectionId { get; set; } = ConnectionA;
 
+        /// <summary>활성 SQL 탭이 묶인, 닫힌 접속.</summary>
+        public AiBoundConnection? Bound { get; set; }
+
         public AiTuningFlow Flow { get; }
+
+        /// <summary>앱을 다시 연 직후처럼 보이는 접속 없이 탭만 접속에 묶여 있다. <paramref name="known"/> 가 거짓이면 닫아야 하는 묶임(운영·찾을 수 없음)이다.</summary>
+        public void CloseConnection(Guid connection, bool known = true)
+        {
+            Connected = null;
+            ConnectionId = null;
+            Bound = new AiBoundConnection(connection, known ? new AiContext("CLOSED-APP", ConnectionEnvironment.Development, AiAccessLevel.Off) : null, Masking, null, null, AiAccessLevel.Off);
+        }
 
         public IEnumerable<string> Texts => Chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.Text);
 
