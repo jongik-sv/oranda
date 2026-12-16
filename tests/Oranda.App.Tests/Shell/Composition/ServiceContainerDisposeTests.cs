@@ -30,7 +30,6 @@ public sealed class ServiceContainerDisposeTests
                 Label: "dispose"));
             Assert.True(File.Exists(endpointFile), endpointFile); // 허가가 있으면 연결 파일이 생긴다
             harness.Services.AsyncDisposeTimeout = TimeSpan.FromSeconds(60); // 부하로 풀 스레드가 늦어도 닫기가 끝나길 기다린다(제한 시간은 다른 시험이 본다)
-            Assert.True(File.Exists(endpointFile), endpointFile);
         }
 
         var accepted = false;
@@ -77,10 +76,75 @@ public sealed class ServiceContainerDisposeTests
         container.Create(typeof(Throws));
         container.Create(typeof(ClosesLast));
 
-        container.Dispose(); // 만든 순서의 거꾸로 시작한다: ClosesLast → Throws → ClosesFirst
+        container.Dispose(); // 가운데 서비스가 던져도 앞뒤 서비스는 닫힌다
 
         Assert.True(ClosesFirst.Closed);
         Assert.True(ClosesLast.Closed);
+    }
+
+    [Fact]
+    public void A_throwing_idisposable_does_not_stop_the_others_or_the_dispose()
+    {
+        Both.Log.Clear();
+        var container = new ServiceContainer();
+        container.Create(typeof(SyncA));
+        container.Create(typeof(ThrowingSync));
+        container.Create(typeof(SyncB));
+
+        container.Dispose();
+
+        Assert.Equal(["B", "A"], Both.Log);
+    }
+
+    [Fact]
+    public void A_close_that_does_not_finish_is_traced_with_the_type_name()
+    {
+        using var text = new StringWriter();
+        using var listener = new TextWriterTraceListener(text);
+        Trace.Listeners.Add(listener);
+        try
+        {
+            var container = new ServiceContainer { AsyncDisposeTimeout = TimeSpan.FromMilliseconds(100) };
+            container.Create(typeof(NeverFinishes));
+
+            container.Dispose();
+            listener.Flush();
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.Contains(nameof(NeverFinishes), text.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_slow_services_share_one_limit()
+    {
+        var container = new ServiceContainer { AsyncDisposeTimeout = TimeSpan.FromMilliseconds(500) };
+        container.Create(typeof(NeverFinishes));
+        container.Create(typeof(SlowAsync));
+        container.Create(typeof(NeverFinishes2));
+
+        var clock = Stopwatch.StartNew();
+        container.Dispose();
+
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1.5)); // 서비스마다 0.5초씩 기다리지 않는다
+    }
+
+    private sealed class NeverFinishes : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(Task.Delay(TimeSpan.FromSeconds(8)));
+    }
+
+    private sealed class NeverFinishes2 : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(Task.Delay(TimeSpan.FromSeconds(8)));
+    }
+
+    private sealed class ThrowingSync : IDisposable
+    {
+        public void Dispose() => throw new InvalidOperationException("close failed (test)");
     }
 
     [Fact]
