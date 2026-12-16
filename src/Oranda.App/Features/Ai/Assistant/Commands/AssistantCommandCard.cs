@@ -12,6 +12,7 @@ namespace Oranda.App.Features.Ai.Assistant.Commands;
 /// <summary>
 /// AI 가 부탁한 확인 등급 명령의 카드(설계 2026-12-16 ai-menu-help §3.3): 명령 이름 · 메뉴 경로 · 「그만두기」·「실행」. 사람이 「실행」 을 눌러야 실행한다.
 /// 누를 때 등급과 쓸 수 있는지를 다시 보고, 쓸 수 없으면 까닭만 보이고 단추를 남긴다. 한 번 실행했거나 그만두면 단추가 꺼진다.
+/// 오래 걸리는 명령은 시작했다고만 하고, 나중에 실패하면 글을 실패로 바꾼다.
 /// 대화가 답하는 중에도 누를 수 있다. 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
 /// </summary>
 public sealed partial class AssistantCommandCard : ObservableObject
@@ -76,17 +77,31 @@ public sealed partial class AssistantCommandCard : ObservableObject
             var result = await _run(ct).ConfigureAwait(true);
             Status = result.Status switch
             {
-                AssistantRunStatus.Done => AssistantCommandText.L(AssistantCommandText.Ran),
+                AssistantRunStatus.Done => AssistantCommandText.L(result.Running ? AssistantCommandText.Started : AssistantCommandText.Ran),
                 AssistantRunStatus.AlreadyThere => AssistantCommandText.L(AssistantCommandText.AlreadyThere),
                 AssistantRunStatus.Unchanged => AssistantCommandText.L(AssistantCommandText.Unchanged),
                 AssistantRunStatus.NotUsable => AssistantCommandText.F(AssistantCommandText.NotRun, result.Reason),
                 _ => AssistantCommandText.L(AssistantCommandText.Failed),
             };
             IsFinished = result.Status != AssistantRunStatus.NotUsable;
+            if (result.Pending is { } pending)
+            {
+                _ = ShowLaterFailureAsync(pending);
+            }
         }
         finally
         {
             IsRunning = false;
+        }
+    }
+
+    /// <summary>「시작했습니다」 로 남긴 실행이 나중에 실패하면 글을 바꾼다. 끝나거나 취소되면 그대로 둔다(예외 글은 실행기가 기록에 남긴다).</summary>
+    private async Task ShowLaterFailureAsync(Task pending)
+    {
+        await pending.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        if (pending.IsFaulted)
+        {
+            Status = AssistantCommandText.L(AssistantCommandText.Failed);
         }
     }
 
@@ -110,6 +125,9 @@ public sealed partial class AssistantCommandCard : ObservableObject
 public static class AssistantCommandText
 {
     public const string Ran = "실행했습니다.";
+
+    /// <summary>기다리는 시간 안에 끝나지 않았다(긴 조회, 사람이 닫을 대화상자).</summary>
+    public const string Started = "실행을 시작했습니다.";
     public const string Unchanged = "실행했지만 켜짐·꺼짐이 바뀌지 않았습니다.";
     public const string AlreadyThere = "이미 그 상태라 실행하지 않았습니다.";
     public const string NotRun = "실행하지 않았습니다. {0}";
@@ -145,7 +163,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

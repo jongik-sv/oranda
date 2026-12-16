@@ -83,7 +83,7 @@ public static class AssistantTools
             """,
             Host: AgentToolHost.App),
         new(AssistantToolNames.RunMenuCommand,
-            "Runs one Oranda menu command, like choosing it from the menu. Only ids that search_oranda returned. A command that has a state only flips it, so pass state when the user said on or off. status done means it ran; state is then the state after it. status unchanged means it already had the wanted state and did not run. status needs_user means it has NOT run yet: a card with a button was added to the chat and the user must press it. An error means it did not run.",
+            "Runs one Oranda menu command, like choosing it from the menu. Only ids that search_oranda returned. A command that has a state only flips it, so pass state when the user said on or off. status done means it ran; state is then the state after it. With running true it has only started and is not finished (a long query, or a dialog that waits for the user): say started, not done. status unchanged means it already had the wanted state and did not run. status needs_user means it has NOT run yet: a card with a button was added to the chat and the user must press it. An error means it did not run.",
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["id"], "properties": {

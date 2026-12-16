@@ -25,7 +25,7 @@ internal sealed record AssistantMenuItem(string Id, string Title, string? MenuPa
 
 internal enum AssistantRunStatus
 {
-    /// <summary>실행했다(대화상자를 여는 명령은 열린 채).</summary>
+    /// <summary>실행했다. 아직 끝나지 않았으면 <see cref="AssistantRunResult.Running"/>.</summary>
     Done,
 
     /// <summary>지금 쓸 수 없어 실행하지 않았다. <see cref="AssistantRunResult.Reason"/> 에 까닭.</summary>
@@ -43,7 +43,12 @@ internal enum AssistantRunStatus
 
 /// <param name="Reason">쓸 수 없는 까닭(화면 언어).</param>
 /// <param name="State">실행한 뒤의 켬·끔(<see cref="AssistantToggleStates"/>). 켜고 끄는 명령이 아니면 null.</param>
-internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Reason = null, string? State = null);
+/// <param name="Running">시작했지만 기다리는 시간 안에 끝나지 않았다(<see cref="AssistantRunStatus.Done"/> 일 때만).</param>
+internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Reason = null, string? State = null, bool Running = false)
+{
+    /// <summary>아직 끝나지 않은 실행. 나중에 실패하면 예외로 끝난다. 지켜볼 것이 없으면 null.</summary>
+    public Task? Pending { get; init; }
+}
 
 /// <summary>
 /// 앱 안 대화가 메뉴 항목을 찾고, 쓸 수 있는지 보고, 실행하는 길. 도구(<see cref="RunMenuCommandHandler"/>)와 확인 카드(<see cref="AssistantCommandCard"/>)가 같이 쓴다.
@@ -54,6 +59,9 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 {
     /// <summary>늦게 바뀌는 상태(결과 열 필터처럼 처리기가 기다리지 않는 것)를 기다리는 시간.</summary>
     private static readonly TimeSpan StateWait = TimeSpan.FromSeconds(1);
+
+    /// <summary>처리기가 시작만 시킨 일(<see cref="AssistantStartedWork"/>)이 끝나기를 기다리는 시간. 처리기를 기다리는 시간과 같다.</summary>
+    private static readonly TimeSpan WorkWait = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// 처리기가 활성 문서의 이 화면에만 동작하는 명령. 화면이 다른 탭 뒤에 있으면 처리기는 아무 일도 하지 않고 끝나므로, 먼저 그 탭을 앞으로 가져온다.
@@ -177,16 +185,29 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             }
 
             var before = State(item);
-            if (!await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true))
+            var working = AssistantStartedWork.Watch(command.Id);
+            var run = await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true);
+            if (!run.Ran)
             {
                 return NotUsable(WhyNotUsable(item));
+            }
+
+            if (run.Pending is { } pending)
+            {
+                var now = State(item);
+                return new AssistantRunResult(AssistantRunStatus.Done, State: SameState(now, before) ? AssistantToggleStates.Unknown : now, Running: true) { Pending = pending };
+            }
+
+            if (working is not null)
+            {
+                return new AssistantRunResult(AssistantRunStatus.Done, Running: await StillWorkingAsync(working).ConfigureAwait(true));
             }
 
             var state = await StateAfterAsync(command.Id, before).ConfigureAwait(true);
             if (command.Id == AssistantToggleStates.FreezeColumns)
             {
                 // 다른 열을 고른 채 풀면 고정한 자리만 그 열로 옮겨진다. 같은 열에서 한 번 더 부르면 풀린다.
-                if (wanted == AssistantToggleStates.Off && state == AssistantToggleStates.On && await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true))
+                if (wanted == AssistantToggleStates.Off && state == AssistantToggleStates.On && (await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true)).Ran)
                 {
                     state = State(item);
                 }
@@ -211,14 +232,26 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
         }
     }
 
-    /// <summary>메뉴와 같은 길로 한 번 실행한다. 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓.</summary>
-    private async Task<bool> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
+    /// <summary>메뉴와 같은 길로 한 번 실행한다. <c>Ran</c> = 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓, <c>Pending</c> = 아직 끝나지 않은 실행.</summary>
+    private async Task<(bool Ran, Task? Pending)> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
     {
         var run = await new AgentCommandRunner(shell.Registry, Keys, AssistantCommandGrades.ForRunner).RunAsync(
             id,
             (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),
             ct).ConfigureAwait(true);
-        return run.Refusal == CommandRefusal.None && run.Status is CommandRunStatus.Done or CommandRunStatus.Confirmed;
+        return (run.Refusal == CommandRefusal.None && run.Status is CommandRunStatus.Done or CommandRunStatus.Confirmed, run.Running);
+    }
+
+    /// <summary>시킨 일이 기다리는 시간을 넘겨 아직 돈다. 알 수 없으면 끝났다고 하지 않는다.</summary>
+    private static async Task<bool> StillWorkingAsync(Func<bool?> working)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (working() == true && Stopwatch.GetElapsedTime(started) < WorkWait)
+        {
+            await Task.Delay(25, CancellationToken.None).ConfigureAwait(true);
+        }
+
+        return working() != false;
     }
 
     private static AssistantRunResult NotUsable(string? reason) =>

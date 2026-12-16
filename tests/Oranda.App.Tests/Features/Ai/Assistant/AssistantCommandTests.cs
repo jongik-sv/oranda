@@ -188,6 +188,7 @@ public class AssistantCommandTests
         Assert.Equal(rig.Commands.Text.Title(command), Text(output, "title"));
         Assert.Equal(CommandCatalog.MenuPath(command, rig.Commands.Text), Text(output, "menu_path"));
         Assert.False(output.Result!.AsObject().ContainsKey("state")); // 켜고 끄는 명령이 아니다
+        Assert.False(output.Result!.AsObject().ContainsKey("running")); // 끝났다
         Assert.Empty(rig.Cards);
     }
 
@@ -306,6 +307,23 @@ public class AssistantCommandTests
 
         AssertRefused(output, AgentErrorCodes.ToolFailed);
         Assert.DoesNotContain("secret detail", output.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>기다리는 시간을 넘긴 명령(긴 조회, 사람이 닫을 대화상자)은 시작만 했다. AI 가 「했다」 고 말하지 않게 따로 알린다.</summary>
+    [Fact]
+    public async Task A_command_that_is_still_running_after_the_wait_is_reported_as_started()
+    {
+        var rig = new Rig();
+        var gate = new TaskCompletionSource();
+        rig.Commands.Add("oranda.schema.refresh", body: () => gate.Task);
+
+        var output = await rig.Call("oranda.schema.refresh");
+        gate.SetResult();
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Equal("done", Text(output, "status"));
+        Assert.True(output.Result!["running"]!.GetValue<bool>());
+        Assert.Equal(1, rig.Runs("oranda.schema.refresh"));
     }
 
     // ---- 토글 상태 ----
@@ -507,6 +525,67 @@ public class AssistantCommandTests
         {
             ResultGridCommands.Active = oldActive;
             SqlEditorHost.Current = oldHost;
+        }
+    }
+
+    /// <summary>
+    /// 결과 영역에 부탁만 하고 돌아오는 명령: 처리기는 바로 끝나지만 질의는 아직 돈다. 실제 처리기와 결과 영역으로, 일이 끝났을 때와 아닐 때를 본다.
+    /// </summary>
+    [Theory]
+    [InlineData("oranda.grid.countRows", false)]
+    [InlineData("oranda.grid.countRows", true)]
+    [InlineData("oranda.grid.filterByValue", false)]
+    [InlineData("oranda.grid.followForeignKey", false)]
+    public async Task A_grid_command_that_only_starts_a_query_is_reported_as_started(string id, bool finishes)
+    {
+        var (oldActive, oldHost) = (ResultGridCommands.Active, SqlEditorHost.Current);
+        var (oldCount, oldFilter, oldRelated) = (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows);
+        var gate = new TaskCompletionSource();
+        try
+        {
+            SqlEditorHost.Current = new SqlEditorHost();
+            var tab = SqlEditorHost.Current.OpenTextTab("SELECT * FROM EMP", "t", null);
+            var results = new ResultTabsViewModel();
+            tab.ResultPane = results;
+            var item = results.AddQuery(new OneRow(), "결과 1", new SqlStatement("SELECT * FROM EMP", new TextRange(0, 17), StatementKind.Query));
+            await item.Pane!.Model!.LoadFirstPageAsync();
+            ResultGridCommands.Active = item.Pane.Model;
+            item.Pane.Model!.SelectCell(new GridCell(0, 0));
+            ResultGridCommands.CountRows = async (_, _) =>
+            {
+                await gate.Task;
+                return 1;
+            };
+            ResultGridCommands.Filter = async (_, _) =>
+            {
+                await gate.Task;
+                throw new OperationCanceledException();
+            };
+            ResultGridCommands.OpenRelatedRows = async (_, _) =>
+            {
+                await gate.Task;
+                throw new OperationCanceledException();
+            };
+            if (finishes)
+            {
+                gate.SetResult();
+            }
+
+            var rig = new Rig();
+            rig.Commands.Add(id, body: () => new ResultGridCommandHandler().ExecuteAsync(new CommandContext(id, rig.Commands.Keys, null), default));
+            Assert.Equal("needs_user", Text(await rig.Call(id), "status"));
+            var card = Assert.IsType<AssistantCommandCard>(Assert.Single(rig.Cards));
+
+            await card.RunCommand.ExecuteAsync(null);
+
+            Assert.Equal(AssistantCommandText.L(finishes ? AssistantCommandText.Ran : AssistantCommandText.Started), card.Status);
+            Assert.True(card.IsFinished);
+        }
+        finally
+        {
+            gate.TrySetResult();
+            (ResultGridCommands.Active, SqlEditorHost.Current) = (oldActive, oldHost);
+            (ResultGridCommands.CountRows, ResultGridCommands.Filter, ResultGridCommands.OpenRelatedRows) = (oldCount, oldFilter, oldRelated);
         }
     }
 

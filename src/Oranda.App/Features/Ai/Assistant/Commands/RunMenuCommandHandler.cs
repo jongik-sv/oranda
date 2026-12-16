@@ -80,7 +80,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
         var run = await menu.RunAsync(item, wanted, confirmed: false, ct).ConfigureAwait(true);
         return run.Status switch
         {
-            AssistantRunStatus.Done => Ok(item, AssistantStatus.Done, run.State, wanted),
+            AssistantRunStatus.Done => Ok(item, AssistantStatus.Done, run.State, wanted, run.Running),
             AssistantRunStatus.AlreadyThere => Ok(item, AssistantStatus.Unchanged, run.State, wanted),
             AssistantRunStatus.NotUsable => Disabled(run.Reason),
             AssistantRunStatus.Unchanged => AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "The command was started, but nothing changed: it is still " + run.State + "."),
@@ -118,7 +118,8 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
 
     /// <param name="state">켜고 끄는 명령의 지금 상태(<c>needs_user</c> 면 아직 바꾸기 전). 아니면 null.</param>
     /// <param name="wanted">원하는 상태(감사에 남긴다). 말하지 않았으면 null.</param>
-    private static AgentToolOutput Ok(AssistantMenuItem item, string status, string? state, string? wanted)
+    /// <param name="running">시작했지만 아직 끝나지 않았다. AI 가 「했다」 고 말하지 않게 <c>running</c> 칸으로 알린다.</param>
+    private static AgentToolOutput Ok(AssistantMenuItem item, string status, string? state, string? wanted, bool running = false)
     {
         var json = new JsonObject
         {
@@ -135,9 +136,17 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             json["state"] = state;
         }
 
+        if (running)
+        {
+            json["running"] = true;
+        }
+
+        // 대화의 도구 카드(ToolCardText)가 여기서 첫 status 를 읽는다. 꼴은 시험이 붙잡아 둔다.
         return AgentToolOutput.Ok(json) with
         {
-            AuditNote = "grade=" + AssistantCommandGrades.ToWire(item.Grade) + ",status=" + status + (wanted is null ? string.Empty : ",wanted=" + wanted),
+            AuditNote = "grade=" + AssistantCommandGrades.ToWire(item.Grade) + ",status=" + status
+                + (running ? ",running=true" : string.Empty)
+                + (wanted is null ? string.Empty : ",wanted=" + wanted),
         };
     }
 }

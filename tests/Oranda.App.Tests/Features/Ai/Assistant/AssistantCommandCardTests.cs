@@ -135,6 +135,47 @@ public class AssistantCommandCardTests
         AssertButtons(card, on: false);
     }
 
+    /// <summary>기다리는 시간을 넘기면 「시작했습니다」. 나중에 실패하면 그 글이 실패로 바뀐다. 어느 쪽이든 다시 누를 수 없다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_long_command_shows_that_it_started_and_a_later_failure(bool fails)
+    {
+        const string fetchAll = "oranda.grid.fetchAll";
+        var rig = new Rig();
+        var gate = new TaskCompletionSource();
+        rig.Commands.Add(fetchAll, body: () => gate.Task);
+        var card = await CardAsync(rig, fetchAll);
+
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal(AssistantCommandText.L(AssistantCommandText.Started), card.Status);
+        AssertButtons(card, on: false);
+
+        if (fails)
+        {
+            var changed = new TaskCompletionSource();
+            card.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(card.Status))
+                {
+                    changed.TrySetResult();
+                }
+            };
+            gate.SetException(new InvalidOperationException("boom"));
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(AssistantCommandText.L(AssistantCommandText.Failed), card.Status);
+        }
+        else
+        {
+            gate.SetResult();
+            await Task.Delay(100);
+            Assert.Equal(AssistantCommandText.L(AssistantCommandText.Started), card.Status);
+        }
+
+        AssertButtons(card, on: false);
+        Assert.Equal(1, rig.Runs(fetchAll));
+    }
+
     [Fact]
     public Task The_card_is_drawn_in_the_chat_and_its_button_works_while_the_chat_is_busy() => HeadlessHost.Run(async () =>
     {

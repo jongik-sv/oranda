@@ -54,6 +54,9 @@ public enum CommandConfirmAnswer
 /// <param name="Grade">등급(못 찾았으면 거부).</param>
 public sealed record CommandRunResult(CommandRefusal Refusal, CommandRunStatus Status, CommandDefinition? Command, CommandGrade Grade)
 {
+    /// <summary><see cref="AgentCommandRunner.StartWait"/> 안에 끝나지 않은 실행. 나중에 실패하면 예외로 끝난다. 끝났거나 실행하지 않았으면 null.</summary>
+    public Task? Running { get; init; }
+
     public static CommandRunResult Refused(CommandRefusal refusal, CommandDefinition? command, CommandGrade grade) => new(refusal, CommandRunStatus.Disabled, command, grade);
 }
 
@@ -144,6 +147,6 @@ public sealed class AgentCommandRunner(ICommandRegistry registry, IContextKeys k
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);
-        return check with { Status = status };
+        return check with { Status = status, Running = run };
     }
 }

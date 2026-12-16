@@ -78,7 +78,7 @@ public static class AssistantToggleStates
         Docking(services)?.Documents.Select(d => d.Panel).OfType<T>().FirstOrDefault();
 
     /// <summary>그리드 명령이 대상으로 삼는 결과(<see cref="ResultGridCommands.Active"/>)가 든 결과 탭. SQL 편집기의 결과가 아니면 null.</summary>
-    private static ResultTabItem? ActiveResult() =>
+    internal static ResultTabItem? ActiveResult() =>
         ResultGridCommands.Active is { } active
             ? SqlEditorHost.Current.Tabs.Select(t => t.ResultPane).OfType<ResultTabsViewModel>()
                 .SelectMany(r => r.Tabs).FirstOrDefault(t => ReferenceEquals(t.Pane?.Model, active))

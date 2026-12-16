@@ -471,6 +471,7 @@ public partial class AgentGateTests
         var tool = AssistantTools.Find(AssistantToolNames.RunMenuCommand)!;
         Assert.Contains(AssistantStatus.Unchanged, tool.Description, StringComparison.Ordinal);
         Assert.Contains(AssistantStatus.NeedsUser, tool.Description, StringComparison.Ordinal);
+        Assert.Contains("running", tool.Description, StringComparison.Ordinal); // 끝나지 않은 실행을 「했다」 고 하지 않게
     }
 
     // ---------------------------------------------------------------- 정의와 처리자 찾기
