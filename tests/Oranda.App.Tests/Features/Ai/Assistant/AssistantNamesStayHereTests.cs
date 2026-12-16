@@ -68,6 +68,8 @@ public sealed class AssistantNamesStayHereTests
         desk.Docking.Factory.FloatDockable(floating);
         HeadlessHost.Pump(6);
         Assert.Contains(Marker, floating.Title, StringComparison.Ordinal);
+        Assert.NotEmpty(desk.Docking.Layout!.Windows!); // 정말 따로 떠 있다
+        Assert.NotSame(sql.Owner, floating.Owner);
         await LookAsync("떼어 낸 창", () => { }, floating);
 
         Assert.True(leaks.Count == 0, leaks.Count + "개: " + string.Join(Environment.NewLine, leaks.Take(12)));
