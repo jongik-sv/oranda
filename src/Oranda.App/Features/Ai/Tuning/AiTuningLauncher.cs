@@ -442,6 +442,9 @@ public sealed class AiTuningLauncher(IServiceProvider services)
     /// <summary>시험용: 세션 등록(앱의 에이전트 세션 출처 대신).</summary>
     internal Func<AgentSession, AgentSession>? SessionTracker { get; set; }
 
+    /// <summary>시험용: 가려지지 않는 글을 보내기 전 확인(주 창의 확인 창 대신).</summary>
+    internal Func<AiImageSendNotice, CancellationToken, Task<bool>>? ConfirmTextOverride { get; set; }
+
     /// <summary>시험용: 활성 문서가 SQL 작업 공간 문서인지 알려 주는 쪽(기본은 세션 라우터).</summary>
     internal Func<bool?>? SqlDocumentActiveProvider { get; set; }
 
@@ -464,7 +467,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
 
     /// <summary>
     /// 일반 대화의 접속 정보: 보이는 세션의 접속을 저장소의 최신 값으로 읽어 이름·환경·허용 수준을 만든다. 접속이 없으면 문맥은 null(DB 도구 없이 답한다)이고
-    /// 가리는 대화인지는 전역 가림 설정을 따른다. 접속이 있는데 저장소를 읽을 수 없거나 저장소에서 사라졌으면 접속을 믿지 않고(문맥 null) 가리는 대화로 본다.
+    /// 가리는 대화인지는 전역 가림 설정을 따르되, 활성 탭이 닫힌 운영 접속(또는 환경을 알 수 없는 접속)에 묶여 있으면 설정과 관계없이 가리는 대화다. 접속이 있는데 저장소를 읽을 수 없거나 저장소에서 사라졌으면 접속을 믿지 않고(문맥 null) 가리는 대화로 본다.
     /// 접속이 있으면 도구 실행 범위가 쓸 <c>_profile</c> 도 이 접속으로 맞춘다.
     /// 보이는 접속이 없는데 활성 SQL 탭이 접속하지 않은 운영 아닌 접속에 묶여 있으면 그 접속을 <see cref="AiGeneralScope.Bound"/> 에 싣는다(위키로 보내기만 쓴다).
     /// 일반 대화가 보는 값(문맥·가림·접속 id·닫힌 묶임)은 그대로라 일반 대화·도구의 동작은 바뀌지 않는다.
@@ -476,11 +479,12 @@ public sealed class AiTuningLauncher(IServiceProvider services)
         var shownProfile = services.GetService(typeof(IEventBus)) is IEventBus bus ? ExecutionState.For(bus).ShownProfile : null;
         if (shownProfile is not { } shown)
         {
-            // 접속하지 않은 접속에 묶인 탭(앱을 다시 연 직후 등): 일반 대화는 지금처럼 「연결 없음」 으로 보고(가림 = 전역 설정, 운영이면 닫힘),
+            // 접속하지 않은 접속에 묶인 탭(앱을 다시 연 직후 등): 일반 대화는 지금처럼 「연결 없음」 으로 보고(가림 = 전역 설정, 운영이면 늘 가림이고 닫힘),
             // 그 접속은 위키로 보내기만 쓰게 따로 싣는다(사용자 문제 제보 2026-12-11: DB·스키마 「모름」, 접속 없음의 위키). 닫아야 하는 접속은 id 만.
             var (unsafeBinding, missingId, bound) = await ShownMissingAsync(ct).ConfigureAwait(true);
-            return new AiGeneralScope(null, globalMask, UnsafeBinding: unsafeBinding, Bound: missingId is not { } boundId ? null : bound is null
-                ? new AiBoundConnection(boundId, null, globalMask, null, null, AiAccessLevel.Off) // 닫아야 하는 접속: 위키 고르기에만 쓴다
+            // 닫아야 하는 묶임(운영, 환경을 알 수 없음)은 접속이 닫혀 있어도 가리는 대화다: 가림 설정이 꺼져 있다고 입력한 글과 이미지가 확인 없이 나가면 안 된다.
+            return new AiGeneralScope(null, globalMask || unsafeBinding, UnsafeBinding: unsafeBinding, Bound: missingId is not { } boundId ? null : bound is null
+                ? new AiBoundConnection(boundId, null, true, null, null, AiAccessLevel.Off) // 닫아야 하는 접속: 위키 고르기에만 쓴다
                 : new AiBoundConnection(
                     boundId,
                     new AiContext(bound.Name, bound.Environment, AiAccessLevel.Off),
@@ -796,6 +800,11 @@ public sealed class AiTuningLauncher(IServiceProvider services)
     private async Task<bool> ConfirmTextAsync(AiImageSendNotice notice, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (ConfirmTextOverride is { } ask)
+        {
+            return await ask(notice, ct).ConfigureAwait(true);
+        }
+
         return (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow is { } owner
             && await AiTextWarningDialog.ShowAsync(owner, notice).ConfigureAwait(true);
     }

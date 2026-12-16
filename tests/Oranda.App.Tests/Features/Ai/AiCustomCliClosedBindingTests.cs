@@ -185,17 +185,55 @@ public sealed class AiCustomCliClosedBindingTests
     });
 
     [Fact]
-    public Task A_closed_production_tab_does_not_change_what_claude_code_receives() => Ui.Run(async () =>
+    public Task Text_typed_on_a_closed_production_tab_leaves_only_after_a_confirmation() => Ui.Run(async () =>
     {
-        using var rig = new Rig(); // 기본 설정 = Claude Code
+        using var rig = new Rig(); // 기본 설정 = Claude Code, 가림 설정은 꺼짐
+        var asked = 0;
+        var answer = false;
+        rig.Launcher.ConfirmTextOverride = (notice, _) =>
+        {
+            asked++;
+            Assert.True(notice.Masking);
+            return Task.FromResult(answer);
+        };
         var session = await rig.TabOnAsync("prod", ConnectionEnvironment.Production);
+        await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
+        HeadlessHost.PumpIfOnUiThread();
+
+        rig.Launcher.EnsureChat(rig.Chat);
+        rig.Chat.Draft = "질문";
+        rig.Chat.SendCommand.Execute(null);
+        await HeadlessHost.WaitUntil(() => asked == 1 || rig.Driver.Last is not null);
+        await HeadlessHost.WaitUntil(() => !rig.Chat.IsBusy && !rig.Chat.IsRunning);
+        Assert.Equal(1, asked);
+        Assert.Null(rig.Driver.Last); // 취소하면 아무것도 나가지 않는다
+
+        answer = true;
+        await rig.SendAsync("질문");
+
+        Assert.Equal(2, asked);
+        Assert.NotNull(rig.Driver.Last);
+        Assert.Null(rig.Driver.Last!.Expected!.CustomCliCommandHash);
+    });
+
+    [Fact]
+    public Task Text_typed_on_a_closed_development_tab_is_not_asked_about() => Ui.Run(async () =>
+    {
+        using var rig = new Rig();
+        var asked = 0;
+        rig.Launcher.ConfirmTextOverride = (_, _) =>
+        {
+            asked++;
+            return Task.FromResult(true);
+        };
+        var session = await rig.TabOnAsync("dev", ConnectionEnvironment.Development);
         await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
         HeadlessHost.PumpIfOnUiThread();
 
         await rig.SendAsync("질문");
 
-        Assert.NotNull(rig.Driver.Last); // 연결 없음 대화로 그대로 나간다(Claude 경로의 가림 동작은 바꾸지 않았다)
-        Assert.Null(rig.Driver.Last!.Expected!.CustomCliCommandHash);
+        Assert.NotNull(rig.Driver.Last);
+        Assert.Equal(0, asked);
     });
 
     private sealed class FakeDocument(ISession? session) : IConnectionDocument
@@ -360,8 +398,10 @@ public sealed class AiCustomCliClosedBindingTests
         var scope = await rig.Launcher.GeneralContextAsync(CancellationToken.None);
 
         Assert.True(scope.UnsafeBinding);
+        Assert.True(scope.Masking); // 가림 설정이 꺼져 있어도 운영 접속의 대화다
         Assert.Null(scope.Context);
         var bound = Assert.IsType<AiBoundConnection>(scope.Bound);
+        Assert.True(bound.Masking);
         Assert.Equal(session.Profile.Id, bound.Id); // 위키 고르기에만
         Assert.Null(bound.Context);
         Assert.Null(bound.Schema);
@@ -391,11 +431,18 @@ public sealed class AiCustomCliClosedBindingTests
         using var rig = new Rig();
         var session = await rig.TabOnAsync("prod", ConnectionEnvironment.Production);
         var runner = await UseWikiAsync(rig, session.Profile.Id);
+        var asked = 0;
+        rig.Launcher.ConfirmTextOverride = (_, _) =>
+        {
+            asked++;
+            return Task.FromResult(true);
+        };
         await rig.Fx.Service.DisconnectAsync(session, CancellationToken.None);
         HeadlessHost.PumpIfOnUiThread();
 
         await SendWikiAsync(rig, runner, "쿼리에 비즈니스 설명을 붙여줘");
 
+        Assert.Equal(1, asked); // 운영 접속의 대화: 입력한 글은 확인을 받고 나간다
         var prompt = Assert.Single(runner.Requests).Prompt; // 그 접속의 위키(위키 칩이 보이는 것과 같다)
         Assert.Contains("- DB: 모름 · 접속 스키마: 모름", prompt, StringComparison.Ordinal);
         Assert.Contains("- 지금 편집기 SQL: 없음", prompt, StringComparison.Ordinal);
