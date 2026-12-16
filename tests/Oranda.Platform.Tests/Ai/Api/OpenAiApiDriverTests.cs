@@ -6,6 +6,7 @@ using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Composition;
 using Oranda.Core.Connection;
 using Oranda.Core.Settings;
@@ -1234,6 +1235,210 @@ public sealed class OpenAiApiDriverTests : IDisposable
         public override void SetLength(long value) => throw new NotSupportedException();
 
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    // ---------------------------------------------------------------- 앱 도구를 받지 않는 서버(일반 대화)
+
+    private const string NoToolSupport = """{"error":{"message":"model-test does not support tools"}}""";
+
+    private static AgentToolInfo[] AppToolInfos() =>
+        [.. AssistantTools.All.Select(t => new AgentToolInfo(t.Name, t.Description, JsonNode.Parse(t.InputSchemaJson)!.AsObject()))];
+
+    private static string SystemText(RecordedRequest request)
+    {
+        // 시스템 메시지가 처음 하나가 아니면 거부하는 서버 템플릿이 있다.
+        Assert.Equal("system", Assert.Single(request.Messages.Select(m => (string?)m!["role"]), role => role == "system"));
+        Assert.Equal("system", (string?)request.Messages[0]!["role"]);
+        return (string)request.Messages[0]!["content"]!;
+    }
+
+    private static void AssertSentWithoutTools(RecordedRequest request)
+    {
+        Assert.Null(request.Json["tools"]);
+        Assert.Contains("앱 도구를 쓸 수 없습니다", SystemText(request), StringComparison.Ordinal);
+    }
+
+    private static void AssertSentWithTools(RecordedRequest request)
+    {
+        Assert.NotNull(request.Json["tools"]);
+        Assert.DoesNotContain("앱 도구를 쓸 수 없습니다", SystemText(request), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.UnprocessableEntity)]
+    public async Task A_server_that_refuses_the_app_tools_gets_the_same_question_once_more_without_them(HttpStatusCode status)
+    {
+        _gate.Tools = AppToolInfos();
+        _server.Enqueue(FakeOpenAiServer.Error(status, NoToolSupport));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("보기 메뉴에 있습니다"));
+
+        var events = await RunAsync(Create(), Request(NewSession(), "락 모니터 열어 줘"));
+
+        Assert.Equal("보기 메뉴에 있습니다", Assert.IsType<AiFinal>(events.Last()).Text);
+        Assert.Empty(events.OfType<AiError>());
+        Assert.Equal(2, _server.Requests.Count);
+        AssertSentWithTools(_server.Requests[0]);
+        AssertSentWithoutTools(_server.Requests[1]);
+        Assert.Equal("락 모니터 열어 줘", (string?)_server.Requests[1].Messages[^1]!["content"]);
+        Assert.Equal(_server.Requests[0].Messages.Count, _server.Requests[1].Messages.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "api_auth_failed")]
+    [InlineData(HttpStatusCode.PaymentRequired, "api_http_error")]
+    [InlineData(HttpStatusCode.Forbidden, "api_auth_failed")]
+    [InlineData(HttpStatusCode.RequestTimeout, "api_http_error")]
+    [InlineData(HttpStatusCode.TooManyRequests, "api_rate_limited")]
+    [InlineData(HttpStatusCode.InternalServerError, "api_http_error")]
+    public async Task Refusals_about_the_key_the_quota_or_the_server_are_not_sent_again(HttpStatusCode status, string code)
+    {
+        _gate.Tools = AppToolInfos();
+        _server.Enqueue(FakeOpenAiServer.Error(status, NoToolSupport));
+
+        Assert.Equal(code, CodeOf(await RunAsync(Create(), Request(NewSession()))));
+        Assert.Single(_server.Requests);
+    }
+
+    [Fact]
+    public async Task A_run_with_database_tools_is_not_sent_again_without_tools()
+    {
+        _gate.Tools = [.. _gate.Tools, .. AppToolInfos()];
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, NoToolSupport));
+
+        Assert.Equal("api_http_error", CodeOf(await RunAsync(Create(), Request(NewSession()))));
+        Assert.Single(_server.Requests);
+    }
+
+    [Fact]
+    public async Task A_run_that_needs_a_structured_result_is_not_sent_again_without_tools()
+    {
+        _gate.Tools = AppToolInfos();
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, NoToolSupport));
+
+        Assert.Equal("api_http_error", CodeOf(await RunAsync(Create(), Request(NewSession(), schema: Schema))));
+        Assert.Single(_server.Requests);
+    }
+
+    [Fact]
+    public async Task A_run_without_any_tool_is_not_sent_again()
+    {
+        _gate.Tools = [];
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, "{\"error\":\"bad\"}"));
+
+        Assert.Equal("api_http_error", CodeOf(await RunAsync(Create(), Request(NewSession()))));
+        Assert.DoesNotContain("앱 도구", SystemText(Assert.Single(_server.Requests)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_refusal_after_a_tool_call_ends_the_run()
+    {
+        _gate.Tools = AppToolInfos();
+        _server.EnqueueSse(FakeOpenAiServer.ToolCallTurn("c1", AssistantToolNames.SearchOranda, """{"query":"락"}"""));
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, NoToolSupport));
+
+        Assert.Equal("api_http_error", CodeOf(await RunAsync(Create(), Request(NewSession()))));
+        Assert.Equal(2, _server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task The_next_turns_go_straight_without_tools_and_the_notice_is_not_kept_in_the_conversation()
+    {
+        _gate.Tools = AppToolInfos();
+        var driver = Create();
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, NoToolSupport));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("첫 답"));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("둘째 답"));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("새 대화 답"));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("DB 도구가 있는 답"));
+
+        var first = await RunAsync(driver, Request(NewSession(), "첫 질문"));
+        var id = first.OfType<AiFinal>().Single().ResumeId;
+        await RunAsync(driver, Request(NewSession(), "둘째 질문", id));
+        await RunAsync(driver, Request(NewSession(), "새 질문"));
+
+        Assert.Equal(4, _server.Requests.Count);
+        AssertSentWithoutTools(_server.Requests[2]);
+        AssertSentWithoutTools(_server.Requests[3]);
+        Assert.Equal(["system", "user", "assistant", "user"], _server.Requests[2].Messages.Select(m => (string?)m!["role"]));
+        Assert.Equal(SystemText(_server.Requests[1]), SystemText(_server.Requests[2]));
+
+        // DB 도구가 함께 있는 실행은 거부를 기억한 서버에도 전과 같이 도구를 보낸다. 대화에 저장된 시스템 메시지에도 안내가 남아 있지 않다.
+        _gate.Tools = [new AgentToolInfo("describe_object", "describe", new JsonObject { ["type"] = "object" }), .. AppToolInfos()];
+        await RunAsync(driver, Request(NewSession(), "셋째 질문", id));
+        AssertSentWithTools(_server.Requests[4]);
+    }
+
+    [Fact]
+    public async Task A_refusal_is_forgotten_when_the_model_or_the_address_changes()
+    {
+        _gate.Tools = AppToolInfos();
+        var driver = Create();
+        var otherModel = Profile with { Model = "model-with-tools" };
+        var otherAddress = Profile with { BaseUrl = "http://llm2.example:8080" };
+        var sameServer = Profile with { BaseUrl = "http://llm.example:8080/v1/", Name = "새 이름" };
+        var otherProfile = Profile with { Id = Guid.NewGuid() };
+
+        async Task<RecordedRequest> AskAsync(AiLlmProfile profile)
+        {
+            _server.EnqueueSse(FakeOpenAiServer.TextTurn("답"));
+            Assert.IsType<AiFinal>((await RunAsync(driver, Request(NewSession()), Route(profile))).Last());
+            return _server.Requests[^1];
+        }
+
+        async Task RefuseAsync()
+        {
+            _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, NoToolSupport));
+            AssertSentWithoutTools(await AskAsync(Profile));
+        }
+
+        await RefuseAsync();
+        AssertSentWithoutTools(await AskAsync(sameServer));
+        AssertSentWithTools(await AskAsync(otherProfile));
+        AssertSentWithoutTools(await AskAsync(Profile));
+
+        // 바꾼 뒤에 되돌려도 다시 물어본다.
+        AssertSentWithTools(await AskAsync(otherModel));
+        await RefuseAsync();
+        AssertSentWithTools(await AskAsync(otherAddress));
+        AssertSentWithTools(await AskAsync(Profile));
+    }
+
+    [Fact]
+    public async Task When_the_request_without_tools_fails_too_its_error_is_reported_and_nothing_is_remembered()
+    {
+        _gate.Tools = AppToolInfos();
+        var driver = Create();
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, """{"error":"first refusal"}"""));
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.NotFound, """{"error":"unknown model"}"""));
+
+        var events = await RunAsync(driver, Request(NewSession()));
+
+        var error = Assert.Single(events.OfType<AiError>());
+        Assert.Contains("unknown model", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("first refusal", error.Message, StringComparison.Ordinal);
+        Assert.Equal(2, _server.Requests.Count);
+
+        // 도구 때문이 아니었으므로 다음 차례는 도구를 다시 보낸다.
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("답"));
+        await RunAsync(driver, Request(NewSession()));
+        AssertSentWithTools(_server.Requests[2]);
+    }
+
+    [Fact]
+    public async Task A_session_revoked_during_the_refusal_is_not_sent_again()
+    {
+        _gate.Tools = AppToolInfos();
+        var session = NewSession();
+        _server.Enqueue(_ =>
+        {
+            session.Revoke();
+            return FakeOpenAiServer.Error(HttpStatusCode.BadRequest, NoToolSupport);
+        });
+
+        Assert.Equal("session_revoked", CodeOf(await RunAsync(Create(), Request(session))));
+        Assert.Single(_server.Requests);
     }
 
     // ---------------------------------------------------------------- 등록

@@ -103,7 +103,8 @@ internal sealed partial class OpenAiApiDriver : IApiAiDriver, IDisposable
         // 파이프의 hello 가 없으므로 드라이버가 직접 채운다(비면 감사 기록의 client 칸이 빈다).
         session.Client = ClientName;
 
-        var (lease, openError) = _conversations.Open(request.ResumeId, $"{profile.Id:N}|{AiProfileUrl.BaseFor(AiApiFormat.OpenAi, profile.BaseUrl)}", OpenAiRequestBuilder.SystemMessage(SystemPrompt));
+        var endpoint = AiProfileUrl.BaseFor(AiApiFormat.OpenAi, profile.BaseUrl)!;
+        var (lease, openError) = _conversations.Open(request.ResumeId, $"{profile.Id:N}|{endpoint}", OpenAiRequestBuilder.SystemMessage(SystemPrompt));
         if (openError is not null)
         {
             yield return openError;
@@ -137,7 +138,12 @@ internal sealed partial class OpenAiApiDriver : IApiAiDriver, IDisposable
             lease.Checkpoint(messages, bytes);
 
             var structured = request.OutputSchema is { ValueKind: JsonValueKind.Object };
-            var toolsJson = OpenAiRequestBuilder.BuildTools(_gate.ListTools(session), structured ? request.OutputSchema : null);
+            var tools = _gate.ListTools(session);
+            var onlyAppTools = HasOnlyAppTools(tools, structured);
+
+            // 앞서 앱 도구를 거부한 서버에는 처음부터 도구 없이 보낸다(차례마다 실패할 요청을 먼저 보내지 않게).
+            var withoutAppTools = onlyAppTools && RemembersAppToolRefusal(profile, endpoint);
+            var toolsJson = withoutAppTools ? null : OpenAiRequestBuilder.BuildTools(tools, structured ? request.OutputSchema : null);
 
             var modelCalls = 0;
             var toolCalls = 0;
@@ -171,8 +177,20 @@ internal sealed partial class OpenAiApiDriver : IApiAiDriver, IDisposable
                 }
 
                 modelCalls++;
-                var body = OpenAiRequestBuilder.BuildBody(profile, messages, toolsJson);
-                var (response, sendError) = await SendAsync(url, route.ApiKey, body, session, ct, run).ConfigureAwait(false);
+                var body = OpenAiRequestBuilder.BuildBody(profile, withoutAppTools ? WithNoAppToolsNotice(messages) : messages, toolsJson);
+                var (response, sendError, refusedStatus) = await SendAsync(url, route.ApiKey, body, session, ct, run).ConfigureAwait(false);
+                if (onlyAppTools && !withoutAppTools && toolCalls == 0 && RefusesRequest(refusedStatus))
+                {
+                    (withoutAppTools, toolsJson) = (true, null);
+                    body = OpenAiRequestBuilder.BuildBody(profile, WithNoAppToolsNotice(messages), toolsJson);
+                    (response, sendError, _) = await SendAsync(url, route.ApiKey, body, session, ct, run).ConfigureAwait(false);
+                    if (sendError is null)
+                    {
+                        // 도구를 빼니 받았다: 거부의 원인이 도구였을 때만 기억한다(모델 이름 오류 같은 거부는 도구를 빼도 실패한다).
+                        _appToolRefusals[profile.Id] = (endpoint, profile.Model);
+                    }
+                }
+
                 if (sendError is not null)
                 {
                     yield return sendError;

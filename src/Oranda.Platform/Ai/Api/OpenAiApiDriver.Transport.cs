@@ -44,13 +44,14 @@ internal sealed partial class OpenAiApiDriver
     private static string FormatTimeout(TimeSpan timeout) =>
         timeout.TotalSeconds >= 120 ? $"{(int)timeout.TotalMinutes}분" : $"{Math.Max(1, (int)Math.Ceiling(timeout.TotalSeconds))}초";
 
-    private async Task<(HttpResponseMessage? Response, AiError? Error)> SendAsync(
+    // RefusedStatus 는 서버가 오류 상태로 답했을 때만 있다(연결 실패·시간 초과·폐기는 null).
+    private async Task<(HttpResponseMessage? Response, AiError? Error, HttpStatusCode? RefusedStatus)> SendAsync(
         string url, string? apiKey, byte[] body, AgentSession session, CancellationToken ct, CancellationToken run)
     {
         // 헤더에 실을 수 없는 문자(줄바꿈 등)가 키에 들어 있으면 보내기 전에 오류로 닫는다. 키 값은 메시지에 넣지 않는다.
         if (!string.IsNullOrEmpty(apiKey) && apiKey.Any(c => char.IsControl(c) || c > '~'))
         {
-            return (null, KeyInvalid());
+            return (null, KeyInvalid(), null);
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url)) { Version = HttpVersion.Version11 };
@@ -74,29 +75,29 @@ internal sealed partial class OpenAiApiDriver
             if (response.IsSuccessStatusCode)
             {
                 handedOver = true;
-                return (response, null);
+                return (response, null, null);
             }
 
             var httpError = await HttpErrorAsync(response, apiKey, ct, timeout.Token).ConfigureAwait(false);
-            return (null, session.IsRevoked ? Revoked() : httpError);
+            return session.IsRevoked ? (null, Revoked(), null) : (null, httpError, response.StatusCode);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && !run.IsCancellationRequested && !timeout.IsCancellationRequested)
         {
             // 우리 취소·무응답 제한이 아닌 취소는 연결 시간 초과(SocketsHttpHandler.ConnectTimeout)다.
-            return (null, new AiError("서버에 연결하지 못했습니다: 연결 시간이 초과되었습니다. 서버 주소와 네트워크를 확인하세요.", "api_connect_failed"));
+            return (null, new AiError("서버에 연결하지 못했습니다: 연결 시간이 초과되었습니다. 서버 주소와 네트워크를 확인하세요.", "api_connect_failed"), null);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return (null, CancelError(session));
+            return (null, CancelError(session), null);
         }
         catch (HttpRequestException ex)
         {
             ct.ThrowIfCancellationRequested();
-            return (null, new AiError($"서버에 연결하지 못했습니다: {Redact(ex.Message, apiKey)}", "api_connect_failed"));
+            return (null, new AiError($"서버에 연결하지 못했습니다: {Redact(ex.Message, apiKey)}", "api_connect_failed"), null);
         }
         catch (FormatException)
         {
-            return (null, KeyInvalid());
+            return (null, KeyInvalid(), null);
         }
         finally
         {
