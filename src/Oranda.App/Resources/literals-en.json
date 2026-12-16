@@ -2440,6 +2440,7 @@
   "지금 접속이 카드의 접속과 다릅니다. 카드의 접속으로 바꾼 뒤 다시 누르세요.": "The current connection is not the one on this card. Switch to that connection and press again.",
   "스키마 브라우저에서 고른 객체가 카드의 대상과 다릅니다. 그 객체를 다시 고른 뒤 누르세요.": "The object selected in the schema browser is not the one on this card. Select that object and press again.",
   "이 접속으로 연 세션이 모두 닫힙니다({0}개).": "All sessions of this connection will close ({0}).",
+  "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 이 대화 창은 다시 열립니다.": "The tool windows go back to their default position and size. This chat window opens again.",
   "이 작업 공간이 따로 연 세션만 닫힙니다.": "Only the session this workspace opened for itself will close.",
   "PL/SQL 편집기": "PL/SQL editor",
   "「{0}」 탭에 보이는 조회 결과가 없습니다. 먼저 조회를 실행하거나 결과 탭을 고르세요.": "The tab \"{0}\" shows no query result. Run a query or select a result tab first.",

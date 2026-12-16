@@ -4,10 +4,12 @@ using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.LockMonitor;
+using Oranda.App.Features.SchemaBrowser;
 using Oranda.App.Features.SessionMonitor;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
+using Oranda.Core.Metadata;
 using Oranda.Core.Shell;
 
 namespace Oranda.App.Tests.Features.Ai.Assistant;
@@ -201,6 +203,51 @@ public class AssistantCardTargetTests
         await card.RunCommand.ExecuteAsync(null);
         Assert.True(card.IsFinished, card.Status);
         Assert.Empty(desk.Connections.Sessions);
+    });
+
+    /// <summary>작업 공간이 따로 연 세션이면 그것만 닫힌다: 카드도 그렇게 말한다.</summary>
+    [Fact]
+    public Task Disconnecting_an_extra_session_says_only_that_one_closes() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var first = await desk.ConnectAsync("a");
+        desk.OpenTab("A");
+        var extra = await desk.Router.NewSessionAsync();
+        HeadlessHost.Pump(6);
+        Assert.Same(extra, desk.Router.ShownSession);
+        desk.Keys.Set("hasSession", true);
+
+        var card = await desk.AskAsync("oranda.conn.disconnect");
+        Assert.Equal((AssistantCommandText.DisconnectsOne, "대상: " + desk.Router.LabelOf(extra!)), (card.Note, card.TargetText));
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal([first], desk.Connections.Sessions);
+    });
+
+    // ---- 고른 객체 ----
+
+    [Fact]
+    public Task A_card_for_the_selected_object_does_not_run_on_another_object() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        desk.Docking.ShowTool("oranda.panel.schemaBrowser");
+        HeadlessHost.Settle(desk.Shell.Window);
+        var browser = Assert.IsType<SchemaBrowserViewModel>(desk.Docking.CreatedToolPanel("oranda.panel.schemaBrowser"));
+        static SchemaNode Table(string name) => new(null, SchemaNodeKind.Item, name) { Ref = new DbObjectRef("SCOTT", name, "TABLE") };
+        browser.SelectedNode = Table("EMP");
+        desk.Keys.Set("tableNodeSelected", true);
+        var card = await desk.AskAsync("oranda.schema.tableStats");
+        Assert.Equal("대상: SCOTT.EMP", card.TargetText);
+
+        browser.SelectedNode = Table("DEPT");
+        desk.Keys.Set("tableNodeSelected", true);
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal(AssistantCommandText.F(AssistantCommandText.NotRun, AssistantCommandText.TargetNodeChanged), card.Status);
+        Assert.DoesNotContain(desk.Docking.Documents, d => d.Panel is Oranda.App.Features.Tuning.Stats.TableStatsViewModel);
+
+        browser.SelectedNode = Table("EMP"); // 트리를 다시 그려 노드가 새것이어도 같은 객체다
+        desk.Keys.Set("tableNodeSelected", true);
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.True(card.IsFinished, card.Status);
     });
 
     // ---- 모양 ----

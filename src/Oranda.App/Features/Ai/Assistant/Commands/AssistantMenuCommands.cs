@@ -58,6 +58,8 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     /// <summary>도구 창을 모두 기본 배치로 되돌리는 명령.</summary>
     internal const string ResetLayout = "oranda.view.resetLayout";
 
+    private const string ChatPanel = "oranda.panel.aiChat";
+
     /// <summary>늦게 바뀌는 상태(결과 열 필터처럼 처리기가 기다리지 않는 것)를 기다리는 시간.</summary>
     private static readonly TimeSpan StateWait = TimeSpan.FromSeconds(1);
 
@@ -195,6 +197,11 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             {
                 work?.Dispose();
                 return NotUsable(WhyNotUsable(item));
+            }
+
+            if (command.Id == ResetLayout)
+            {
+                docking?.ShowTool(ChatPanel); // 기본 배치에는 대화 창이 없다. 창의 뷰 모델은 남아 있어 같은 대화가 이어진다
             }
 
             if (run.Pending is { } pending)

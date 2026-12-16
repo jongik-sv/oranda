@@ -177,6 +177,9 @@ public static class AssistantCommandText
     public const string DisconnectsAll = "이 접속으로 연 세션이 모두 닫힙니다({0}개).";
     public const string DisconnectsOne = "이 작업 공간이 따로 연 세션만 닫힙니다.";
 
+    /// <summary>「기본 배치로」 카드: 누르면 무엇이 바뀌는지.</summary>
+    public const string ResetsLayout = "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 이 대화 창은 다시 열립니다.";
+
     public const string SqlEditor = "SQL 편집기";
     public const string PlsqlEditor = "PL/SQL 편집기";
     public const string MyBatisEditor = "MyBatis";
@@ -211,7 +214,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, DisconnectsAll, DisconnectsOne, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
