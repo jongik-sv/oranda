@@ -92,6 +92,28 @@ public class ObjectDetailTests
         Assert.Equal(["열", "인덱스", "트리거", "참조됨", "통계", "의존", "정의"], props.Tabs.Select(t => t.Title));
     }
 
+    /// <summary>속성 창의 표는 행 머리에 번호가 있으므로 구역의 자체 번호 칸(「#」)을 또 보이지 않는다.</summary>
+    [Fact]
+    public async Task Schema_properties_leave_out_the_number_column_the_row_heads_already_show()
+    {
+        var meta = new FakeMeta
+        {
+            Sections =
+            [
+                new DetailSection("열", ["#", "이름", "형식"], [[1, "ID", "NUMBER"], [2, "NAME", "VARCHAR2"]]),
+                new DetailSection("권한", ["이름", "권한"], [["HR", "SELECT"]]),
+            ],
+        };
+        using var props = new SchemaPropertiesViewModel(() => meta, () => new FakeSession()) { Delay = TimeSpan.Zero };
+
+        await props.ShowAsync(Emp);
+
+        Assert.Equal(["이름", "형식"], props.Tabs[0].Columns);
+        Assert.Equal([["ID", "NUMBER"], ["NAME", "VARCHAR2"]], props.Tabs[0].Rows.Select(r => r.ToArray()));
+        Assert.Equal(["이름", "권한"], props.Tabs[1].Columns);
+        Assert.Equal(["HR", "SELECT"], props.Tabs[1].Rows[0]);
+    }
+
     [Fact]
     public async Task Schema_properties_report_a_failed_read_in_the_header()
     {

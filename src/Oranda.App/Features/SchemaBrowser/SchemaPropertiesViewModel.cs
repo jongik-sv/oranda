@@ -143,7 +143,7 @@ public sealed partial class SchemaPropertiesViewModel : ObservableObject, IDispo
             Tabs.Clear();
             foreach (var s in detail.Sections.OrderBy(s => Rank(s.Title)))
             {
-                Tabs.Add(new PropertyTab(s.Title, s.Columns, s.Rows));
+                Tabs.Add(TabOf(s));
             }
 
             Tabs.Add(PropertyTab.Definition());
@@ -205,6 +205,11 @@ public sealed partial class SchemaPropertiesViewModel : ObservableObject, IDispo
             }
         }
     }
+
+    /// <summary>표의 행 머리에 번호가 있으므로 구역의 자체 번호 칸(「#」, 열 위치 등)은 뺀다(사용자 요청 2026-12-16).</summary>
+    private static PropertyTab TabOf(DetailSection s) => s.Columns is ["#", ..]
+        ? new PropertyTab(s.Title, [.. s.Columns.Skip(1)], [.. s.Rows.Select(r => (IReadOnlyList<object?>)[.. r.Skip(1)])])
+        : new PropertyTab(s.Title, s.Columns, s.Rows);
 
     private static int Rank(string title)
     {
