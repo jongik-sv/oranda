@@ -97,10 +97,12 @@ public static class SettingCatalog
         new(key, label, tab.Name, SettingKind.Toggle, grade, words, s => get(s), (s, v) => set(s, (bool)v!),
             LabelKey: labelKey, TabKey: tab.Key);
 
+    private static ArgumentNullException NullValue(string key) => new(nameof(key), key + " 은 비울 수 없는 숫자 항목이다.");
+
     private static SettingEntry Int(
         string key, string label, string labelKey, (string Name, string Key) tab, string[] words, int min, int max,
         Func<AppSettings, int> get, Func<AppSettings, int, AppSettings> set, SettingGrade grade = SettingGrade.Now) =>
-        new(key, label, tab.Name, SettingKind.Integer, grade, words, s => get(s), (s, v) => set(s, Convert.ToInt32(v ?? throw new ArgumentNullException(nameof(v), key + " 은 비울 수 없는 숫자 항목이다."), System.Globalization.CultureInfo.InvariantCulture)),
+        new(key, label, tab.Name, SettingKind.Integer, grade, words, s => get(s), (s, v) => set(s, Convert.ToInt32(v ?? throw NullValue(key), System.Globalization.CultureInfo.InvariantCulture)),
             min, max, LabelKey: labelKey, TabKey: tab.Key);
 
     private static SettingEntry Num(
@@ -108,7 +110,7 @@ public static class SettingCatalog
         Func<AppSettings, double?> get, Func<AppSettings, double?, AppSettings> set, bool nullable = false) =>
         new(key, label, tab.Name, SettingKind.Number, SettingGrade.Now, words, s => get(s),
             (s, v) => v is null && !nullable
-                ? throw new ArgumentNullException(nameof(v), key + " 은 비울 수 없는 숫자 항목이다.")
+                ? throw NullValue(key)
                 : set(s, v is null ? null : Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture)),
             min, max, Nullable: nullable, LabelKey: labelKey, TabKey: tab.Key);
 

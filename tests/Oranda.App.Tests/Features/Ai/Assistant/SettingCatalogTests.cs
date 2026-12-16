@@ -11,6 +11,8 @@ using Oranda.Core.Settings;
 namespace Oranda.App.Tests.Features.Ai.Assistant;
 
 /// <summary>설정 등록표(설계 3.4, 4.3): 키·값 왕복·매뉴얼 표·설정 창 범위가 코드와 같고, 말한 글을 값으로 읽는다.</summary>
+[Collection("UiLanguage")] // 화면 언어(프로세스 하나)를 바꾸는 시험이 있어 같은 묶음끼리 차례로 돈다
+[Oranda.App.Tests.TestSupport.ResetUiLanguage]
 public sealed class SettingCatalogTests
 {
     public static IEnumerable<object[]> Keys() => SettingCatalog.All.Select(e => new object[] { e.Key });
@@ -254,7 +256,7 @@ public sealed class SettingCatalogTests
     [InlineData("rollback.maxRowsPerStatement", "1000001", "1~1000000")]
     public void Out_of_range_is_not_clamped_and_the_error_names_the_range(string key, string text, string range)
     {
-        Assert.False(SettingValueParser.TryParse(Entry(key), text, out var value, out var error));
+        Assert.False(SettingValueParser.TryParse(Entry(key), text, out var value, out var error, language: "ko"));
         Assert.Null(value);
         Assert.Contains(range, error);
     }
@@ -417,14 +419,14 @@ public sealed class SettingCatalogTests
     [Fact]
     public void Similar_fonts_are_found_by_either_name_too()
     {
-        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "나눔코딩고딕", out _, out var error, () => ["Arial", "NanumGothicCoding"]));
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "나눔코딩고딕", out _, out var error, () => ["Arial", "NanumGothicCoding"], "ko"));
         Assert.EndsWith("비슷한 글꼴: NanumGothicCoding", error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_font_that_is_not_installed_is_refused_with_up_to_five_similar_ones_and_without_the_text_that_was_said()
     {
-        Assert.False(SettingValueParser.TryParse(Entry("grid.fontFamily"), "Hack Mono Zq", out var value, out var error, () => Fonts));
+        Assert.False(SettingValueParser.TryParse(Entry("grid.fontFamily"), "Hack Mono Zq", out var value, out var error, () => Fonts, "ko"));
 
         Assert.Null(value);
         Assert.Contains("이 PC 의 글꼴 목록에 없는 글꼴입니다", error, StringComparison.Ordinal);
@@ -438,7 +440,7 @@ public sealed class SettingCatalogTests
     [Fact]
     public void The_most_similar_font_comes_first()
     {
-        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "cascadia", out _, out var error, () => Fonts));
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "cascadia", out _, out var error, () => Fonts, "ko"));
 
         Assert.EndsWith("비슷한 글꼴: Cascadia Code, Cascadia Mono", error, StringComparison.Ordinal);
     }
@@ -446,7 +448,7 @@ public sealed class SettingCatalogTests
     [Fact]
     public void Without_a_similar_font_the_refusal_names_none()
     {
-        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "맑은 고딕", out _, out var error, () => Fonts));
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "맑은 고딕", out _, out var error, () => Fonts, "ko"));
 
         Assert.Contains("글꼴 목록에 없는 글꼴입니다", error, StringComparison.Ordinal);
         Assert.DoesNotContain("비슷한 글꼴", error, StringComparison.Ordinal);
@@ -477,7 +479,7 @@ public sealed class SettingCatalogTests
     [Fact]
     public void Unknown_choice_lists_the_choices()
     {
-        Assert.False(SettingValueParser.TryParse(Entry("ui.theme"), "보라색", out _, out var error));
+        Assert.False(SettingValueParser.TryParse(Entry("ui.theme"), "보라색", out _, out var error, language: "ko"));
         Assert.Contains("dark", error);
         Assert.Contains("light", error);
         Assert.False(SettingValueParser.TryParse(Entry("ui.language"), "fr", out _, out _));
@@ -510,6 +512,47 @@ public sealed class SettingCatalogTests
         Assert.False(SettingValueParser.TryParse(Entry("editor.lintEnabled"), "글쎄", out var value, out var error));
         Assert.Null(value);
         Assert.False(string.IsNullOrEmpty(error));
+    }
+
+    [Fact]
+    public void Every_unit_name_an_error_shows_is_accepted_by_its_own_setting_in_both_languages()
+    {
+        foreach (var entry in SettingCatalog.All.Where(e => e.Unit is not null))
+        {
+            foreach (var language in new[] { "ko", "en" })
+            {
+                var name = SettingValueParser.UnitName(entry.Unit!, language);
+                Assert.True(SettingValueParser.TryParse(entry, $"{SettingValueParser.RangeText(entry).Split('~')[0]} {name}", out _, out var error, language: language), $"{entry.Key} {language} '{name}': {error}");
+                Assert.True(SettingValueParser.TryParse(entry, $"{SettingValueParser.RangeText(entry).Split('~')[0]}{name}", out _, out error, language: language), $"{entry.Key} {language} '{name}' (붙여 씀): {error}");
+
+                // 단위가 틀린 글의 오류가 보이는 이름은 바로 그 이름이다.
+                Assert.False(SettingValueParser.TryParse(entry, "1 zzz", out _, out error, language: language));
+                Assert.Contains(name, error, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("editor.lintEnabled", "멈추세요", false)]
+    [InlineData("editor.lintEnabled", "멈추십시오", false)]
+    [InlineData("editor.lintEnabled", "꺼 주십시오", false)]
+    [InlineData("editor.lintEnabled", "켜 주십시오", true)]
+    public void More_polite_endings_work_for_toggles(string key, string text, bool expected)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData("끄지 마")]
+    [InlineData("끄지 마세요")]
+    [InlineData("멈추지 마")]
+    [InlineData("멈추지 마세요")]
+    [InlineData("켜지 마")]
+    [InlineData("켜지 마십시오")]
+    public void A_negated_request_is_not_read_as_on_or_off(string text)
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("editor.lintEnabled"), text, out _, out _));
     }
 
     [Fact]
@@ -627,7 +670,7 @@ public sealed class SettingCatalogTests
     public void A_unit_other_than_the_entrys_own_is_an_error_naming_unit_and_range(string key, string text)
     {
         var e = Entry(key);
-        Assert.False(SettingValueParser.TryParse(e, text, out var value, out var error));
+        Assert.False(SettingValueParser.TryParse(e, text, out var value, out var error, language: "ko"));
         Assert.Null(value);
         Assert.Contains(SettingValueParser.RangeText(e), error);
         Assert.Contains("단위", error);

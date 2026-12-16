@@ -17,10 +17,10 @@ public static partial class SettingValueParser
 
     private static readonly HashSet<string> Off = new(StringComparer.Ordinal)
     {
-        "false", "off", "no", "n", "0", "끔", "꺼", "끄", "끄기", "꺼라", "끄자", "멈춰", "멈춤", "중지", "사용안함", "사용안해", "비활성", "비활성화", "해제", "disable", "disabled",
+        "false", "off", "no", "n", "0", "끔", "꺼", "끄", "끄기", "꺼라", "끄자", "멈춰", "멈추", "멈춤", "중지", "사용안함", "사용안해", "비활성", "비활성화", "해제", "disable", "disabled",
     };
 
-    private static readonly string[] Polite = ["해주세요", "해줘", "주세요", "줘", "십시오", "세요", "해", "요"];
+    private static readonly string[] Polite = ["해주세요", "해줘", "주세요", "줘", "주십시오", "십시오", "세요", "해", "요"];
 
     private static readonly string[] ChoiceTails = ["으로해주세요", "로해주세요", "으로해줘", "로해줘", "으로바꿔줘", "로바꿔줘", "으로바꿔", "로바꿔", "으로", "로", "모드", "바꿔주세요", "바꿔줘", "바꿔", "해주세요", "해줘", "주세요", "줘", "세요", "해", "요"];
 
@@ -32,10 +32,10 @@ public static partial class SettingValueParser
         ["초"] = "sec", ["s"] = "sec", ["sec"] = "sec", ["secs"] = "sec", ["second"] = "sec", ["seconds"] = "sec",
         ["일"] = "day", ["날"] = "day", ["day"] = "day", ["days"] = "day",
         ["행"] = "row", ["row"] = "row", ["rows"] = "row",
-        ["개"] = "count",
+        ["개"] = "count", ["item"] = "count", ["items"] = "count", ["entry"] = "count", ["entries"] = "count",
         ["mb"] = "mb", ["메가"] = "mb", ["메가바이트"] = "mb", ["megabyte"] = "mb", ["megabytes"] = "mb",
         ["바이트"] = "byte", ["byte"] = "byte", ["bytes"] = "byte",
-        ["칸"] = "col",
+        ["칸"] = "col", ["col"] = "col", ["cols"] = "col", ["column"] = "col", ["columns"] = "col",
     };
 
     // 오류 글에 쓸 단위 이름(한국어 글, 리소스 키가 있으면 화면 언어로 바꾼다). 키가 없는 것은 어느 언어에서나 같다.
@@ -308,7 +308,7 @@ public static partial class SettingValueParser
         return args.Length == 0 ? text : string.Format(CultureInfo.InvariantCulture, text, args);
     }
 
-    private static string UnitName(string unit, string language) =>
+    internal static string UnitName(string unit, string language) =>
         UnitNames[unit] is var (korean, key) && key is not null ? Word(language, key, korean) : UnitNames[unit].Korean;
 
     // 비울 수 있는 항목은 기본으로 되돌리는 말도 알린다(그 말을 모르면 AI 가 숫자로 짐작해 넣는다).
