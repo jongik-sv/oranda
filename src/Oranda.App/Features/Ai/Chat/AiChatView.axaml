@@ -460,6 +460,7 @@
                            Foreground="{DynamicResource OrandaSuccessForegroundBrush}" IsVisible="{Binding Group.ShowDoneMark}" />
                 <TextBlock Text="{Binding Group.Mark}" FontWeight="Bold" FontSize="{DynamicResource OrandaFontSizeSmall}"
                            Foreground="{DynamicResource OrandaWarningForegroundBrush}" IsVisible="{Binding Group.ShowProblemMark}" />
+                <TextBlock Text="{Binding Group.Mark}" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" IsVisible="{Binding Group.ShowWaitingMark}" />
                 <TextBlock x:Name="ToolGroupSummary" Grid.Column="1" Text="{Binding Group.Summary}" TextTrimming="CharacterEllipsis"
                            FontSize="{DynamicResource OrandaFontSizeSmall}" ToolTip.Tip="{Binding Group.Summary}" />
                 <TextBlock Grid.Column="2" Text="{Binding Group.ToggleText}" Opacity="0.65" FontSize="{DynamicResource OrandaFontSizeSmall}" />
@@ -474,7 +475,11 @@
                 <Grid ColumnDefinitions="16,*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" ClipToBounds="True">
                   <Arc x:Name="ToolCardSpinner" Classes="aiSpinner" Classes.aiSpin="{Binding IsSpinning}" Width="10" Height="10" HorizontalAlignment="Left"
                        IsVisible="{Binding IsSpinning}" />
-                  <TextBlock Text="{Binding Mark}" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" IsVisible="{Binding ShowMark}" />
+                  <TextBlock Text="{Binding Mark}" FontWeight="Bold" FontSize="{DynamicResource OrandaFontSizeSmall}"
+                             Foreground="{DynamicResource OrandaSuccessForegroundBrush}" IsVisible="{Binding ShowDoneMark}" />
+                  <TextBlock Text="{Binding Mark}" FontWeight="Bold" FontSize="{DynamicResource OrandaFontSizeSmall}"
+                             Foreground="{DynamicResource OrandaWarningForegroundBrush}" IsVisible="{Binding ShowProblemMark}" />
+                  <TextBlock Text="{Binding Mark}" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" IsVisible="{Binding ShowWaitingMark}" />
                   <TextBlock Grid.Column="1" Text="{Binding Headline}" TextTrimming="CharacterEllipsis"
                              FontSize="{DynamicResource OrandaFontSizeSmall}" ToolTip.Tip="{Binding Headline}" />
                   <TextBlock Grid.Column="2" Text="{Binding Elapsed}" Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" />

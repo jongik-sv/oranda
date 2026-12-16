@@ -217,10 +217,22 @@ public sealed record ChatToolEntry(string Name, string ResponseSize, string Verd
     /// <summary>지금 실행 중인 카드다(앞에 회전 표식을 보인다).</summary>
     public bool IsSpinning => !Done && !Interrupted;
 
-    public bool ShowMark => !IsSpinning;
+    /// <summary>거부·실패·중단이거나, 했는지 확인되지 않은 앱 도구 호출이다.</summary>
+    public bool HasProblem => Interrupted || (Done && (IsRefusedOrFailed || ToolCardText.ActionOf(Name, Note) == ToolCardText.ActionState.Unconfirmed));
 
-    /// <summary>카드 앞 상태 표식(시안 9): 끝났으면 ✓, 진행 중이면 …</summary>
-    public string Mark => Done ? "✓" : "…";
+    /// <summary>앱 도구가 아직 하지 않았다: 사람이 확인 카드의 단추를 눌러야 한다. 누른 결과는 확인 카드가 보이고 이 카드는 그대로다.</summary>
+    public bool IsWaiting => Done && !IsRefusedOrFailed && ToolCardText.ActionOf(Name, Note) == ToolCardText.ActionState.Waiting;
+
+    private bool IsRefusedOrFailed => Verdict is "거부" or "실패";
+
+    /// <summary>카드 앞 상태 표식(시안 9, 묶음 머리 줄과 같은 뜻): 문제 없이 끝났으면 ✓, <see cref="HasProblem"/> 이면 !, 진행 중이거나 사람을 기다리면 …</summary>
+    public string Mark => HasProblem ? "!" : Done && !IsWaiting ? "✓" : "…";
+
+    public bool ShowDoneMark => Done && !HasProblem && !IsWaiting;
+
+    public bool ShowProblemMark => HasProblem;
+
+    public bool ShowWaitingMark => IsWaiting;
 
     /// <summary>사람 말 한 줄(예 「인덱스 정보 조회 · APS.TB_A」). 모르는 도구는 이름 그대로.</summary>
     public string Headline
@@ -293,22 +305,29 @@ public sealed partial class ChatToolGroup : ObservableObject
     [ObservableProperty]
     private string _summary = string.Empty;
 
-    /// <summary>머리 줄 앞 표식: 진행 중 …, 문제 없이 끝남 ✓, 거부·실패가 있으면 !.</summary>
+    /// <summary>머리 줄 앞 표식: 진행 중 …, 문제 없이 끝남 ✓, 문제가 있는 카드(<see cref="ChatToolEntry.HasProblem"/>)가 있으면 !, 사람을 기다리는 카드가 있으면 ….</summary>
     [ObservableProperty]
     private string _mark = "…";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowDoneMark), nameof(ShowProblemMark))]
+    [NotifyPropertyChangedFor(nameof(ShowDoneMark), nameof(ShowProblemMark), nameof(ShowWaitingMark))]
     private bool _hasProblem;
+
+    /// <summary>사람이 확인 카드의 단추를 눌러야 하는 호출이 있다: 묶음을 끝난 것(✓)으로 보이지 않는다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDoneMark), nameof(ShowWaitingMark))]
+    private bool _isWaiting;
 
     /// <summary>묶음 안에 지금 실행 중인 카드가 있다(머리 줄 앞에 회전 표식을 보인다).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowDoneMark), nameof(ShowProblemMark))]
+    [NotifyPropertyChangedFor(nameof(ShowDoneMark), nameof(ShowProblemMark), nameof(ShowWaitingMark))]
     private bool _isToolRunning;
 
-    public bool ShowDoneMark => !IsToolRunning && !HasProblem;
+    public bool ShowDoneMark => !IsToolRunning && !HasProblem && !IsWaiting;
 
     public bool ShowProblemMark => !IsToolRunning && HasProblem;
+
+    public bool ShowWaitingMark => !IsToolRunning && !HasProblem && IsWaiting;
 
     internal void Update(IReadOnlyList<ChatToolEntry> cards)
     {
@@ -333,8 +352,9 @@ public sealed partial class ChatToolGroup : ObservableObject
 
         Summary = string.Join(" · ", parts);
         IsToolRunning = running;
-        HasProblem = done.Any(c => c.Verdict is "거부" or "실패") || cards.Any(c => c.Interrupted);
-        Mark = running ? "…" : HasProblem ? "!" : "✓";
+        HasProblem = cards.Any(c => c.HasProblem);
+        IsWaiting = cards.Any(c => c.IsWaiting);
+        Mark = running ? "…" : HasProblem ? "!" : IsWaiting ? "…" : "✓";
     }
 }
 

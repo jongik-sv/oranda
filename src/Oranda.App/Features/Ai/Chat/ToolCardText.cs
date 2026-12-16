@@ -83,7 +83,8 @@ public static partial class ToolCardText
     /// </summary>
     public static string? ReasonText(string? note)
     {
-        if (string.IsNullOrWhiteSpace(note))
+        // 앱 도구의 성공 메모(grade=now,status=done)는 사유가 아니다.
+        if (string.IsNullOrWhiteSpace(note) || StatusOf(note) is not null)
         {
             return null;
         }
@@ -137,6 +138,48 @@ public static partial class ToolCardText
         };
         return string.IsNullOrEmpty(kind) ? text : $"{text} ({kind})";
     }
+
+    /// <summary>허용된 앱 도구 호출이 앱에서 실제로 어디까지 갔는가.</summary>
+    internal enum ActionState
+    {
+        /// <summary>앱을 움직이는 도구가 아니다(DB 도구·찾기·읽기): 게이트 판단만 보인다.</summary>
+        NotAnAction,
+
+        /// <summary>실행했거나 바꿨다.</summary>
+        Done,
+
+        /// <summary>이미 그 값이라 바꾸지 않았다.</summary>
+        Unchanged,
+
+        /// <summary>아직 하지 않았다: 사람이 확인 카드의 단추를 눌러야 한다.</summary>
+        Waiting,
+
+        /// <summary>상태를 받지 못했다: 일부 CLI 드라이버는 Oranda 에 닿지 않은 호출도 오류 표시가 없으면 허용으로 낸다.</summary>
+        Unconfirmed,
+    }
+
+    /// <summary>메뉴 실행·설정 바꾸기는 처리자가 <see cref="AssistantStatus"/> 를 메모에 남겼을 때만 한 일로 본다.</summary>
+    internal static ActionState ActionOf(string tool, string? note) =>
+        tool is not (AssistantToolNames.RunMenuCommand or AssistantToolNames.ChangeSetting) ? ActionState.NotAnAction : StatusOf(note) switch
+        {
+            AssistantStatus.Done or AssistantStatus.Changed => ActionState.Done,
+            AssistantStatus.Unchanged => ActionState.Unchanged,
+            AssistantStatus.NeedsUser => ActionState.Waiting,
+            _ => ActionState.Unconfirmed,
+        };
+
+    /// <summary>게이트 판단 「허용」 대신 보일 글. 「허용」 그대로면 null.</summary>
+    internal static string? ActionVerdict(ActionState action) => action switch
+    {
+        ActionState.Unchanged => L("이미 그 상태"),
+        ActionState.Waiting => L("확인 기다림"),
+        ActionState.Unconfirmed => L("확인 안 됨"),
+        _ => null,
+    };
+
+    /// <summary>처리자의 성공 메모(<see cref="Oranda.Core.Ai.Gate.AgentToolOutput.AuditNote"/>, 예 <c>grade=confirm,status=needs_user</c>)의 첫 <c>status</c>. 뒤에는 설정 값의 글이 올 수 있어 첫 것만 본다.</summary>
+    private static string? StatusOf(string? note) =>
+        note?.Split(',').Select(p => p.Trim()).FirstOrDefault(p => p.StartsWith("status=", StringComparison.Ordinal))?["status=".Length..];
 
     /// <summary>앱 도구의 글: 카드는 바인딩으로 보여 화면 번역기가 바꾸지 않으므로 영어 화면이면 문구 표(literals-en.json)의 영어를 쓴다.</summary>
     private static string L(string korean) =>

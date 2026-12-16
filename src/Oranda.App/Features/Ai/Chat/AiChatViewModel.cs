@@ -750,7 +750,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
                 var seconds = SecondsSince(card.StartedUtc);
                 Entries[i] = card with
                 {
-                    ResponseSize = SizeText(result.Size), Verdict = VerdictText(result.Judgement), Done = true, Note = result.Note,
+                    ResponseSize = SizeText(result.Size), Verdict = VerdictText(result), Done = true, Note = result.Note,
                     Elapsed = ElapsedText(seconds), Seconds = seconds, Output = result.Output,
                 };
                 if (card.Group is { } group)
@@ -762,7 +762,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
             }
         }
 
-        AddToolCard(new ChatToolEntry(result.ToolName, SizeText(result.Size), VerdictText(result.Judgement), true, result.CallId) { Note = result.Note, Output = result.Output, Vault = DisplayVault });
+        AddToolCard(new ChatToolEntry(result.ToolName, SizeText(result.Size), VerdictText(result), true, result.CallId) { Note = result.Note, Output = result.Output, Vault = DisplayVault });
     }
 
     private static string SizeText(int size) => string.Create(CultureInfo.CurrentCulture, $"{size:N0} 자");
@@ -772,13 +772,13 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     private static string ElapsedText(double seconds) =>
         seconds < 0.1 ? string.Empty : string.Create(CultureInfo.CurrentCulture, $"{seconds:0.0} 초");
 
-    private static string VerdictText(AiToolJudgement judgement) => judgement switch
+    private static string VerdictText(AiToolResult result) => result.Judgement switch
     {
-        AiToolJudgement.Allowed => "허용",
+        AiToolJudgement.Allowed => ToolCardText.ActionVerdict(ToolCardText.ActionOf(result.ToolName, result.Note)) ?? "허용",
         AiToolJudgement.Masked => "가림",
         AiToolJudgement.Denied => "거부",
         AiToolJudgement.Failed => "실패",
-        _ => judgement.ToString(),
+        _ => result.Judgement.ToString(),
     };
 
     /// <summary>실행이 끝났거나 멈췄다.</summary>
