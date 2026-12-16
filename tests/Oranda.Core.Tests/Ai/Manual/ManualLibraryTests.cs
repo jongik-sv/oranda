@@ -145,13 +145,55 @@ public sealed class ManualLibraryTests
     }
 
     [Fact]
-    public void Real_manual_sections_can_be_searched()
+    public void Only_mdx_statements_are_dropped_not_prose_that_starts_with_import_or_export()
+    {
+        var page = ManualLibrary.Parse("a", "---\ntitle: t\n---\n## 절\nimport X from '../x.astro'\nimport { A, B } from \"y\";\nimport 'z.css'\nexport const meta = 1;\nexport default Foo;\nimport 하면 데이터가 들어온다\nexport 버튼은 오른쪽에 있다\nimport data from the file is fine\n```js\nimport X from 'x'\n```\n");
+
+        var text = page.Sections[0].Text;
+        Assert.DoesNotContain("astro", text);
+        Assert.DoesNotContain("z.css", text);
+        Assert.DoesNotContain("meta", text);
+        Assert.DoesNotContain("Foo", text);
+        Assert.Contains("import 하면 데이터가 들어온다", text);
+        Assert.Contains("export 버튼은 오른쪽에 있다", text);
+        Assert.Contains("import data from the file is fine", text);
+        Assert.Contains("import X from 'x'", text);
+    }
+
+    [Fact]
+    public void A_relative_link_keeps_its_escapes_and_its_korean()
+    {
+        var page = ManualLibrary.Parse("settings/options", "---\ntitle: t\n---\n## 절\n[a](../my%20page/#배치-1) [b](../한글/쪽/) [c](x.png?a=1&b=2)\n");
+
+        var text = page.Sections[0].Text;
+        Assert.Contains("(https://jongik-sv.github.io/oranda/settings/my%20page/#배치-1)", text);
+        Assert.Contains("(https://jongik-sv.github.io/oranda/settings/한글/쪽/)", text);
+        Assert.Contains("?a=1&b=2)", text);
+    }
+
+    [Fact]
+    public void An_inline_picture_keeps_only_its_text_and_is_not_rewritten_as_a_link()
+    {
+        var page = ManualLibrary.Parse("a/b", "---\ntitle: t\n---\n## 절\n앞 ![설명](rel.png) 뒤\n앞 ![](rel2.png) 뒤 [링크](../c/)\n");
+
+        var text = page.Sections[0].Text;
+        Assert.Contains("앞 설명 뒤", text);
+        Assert.Contains("앞  뒤 [링크](https://jongik-sv.github.io/oranda/a/c/)", text);
+        Assert.DoesNotContain("rel", text);
+        Assert.DoesNotContain("![", text);
+    }
+
+    [Theory]
+    [InlineData("글자 크기 바꾸기", "settings/options", "테마와 글자 크기 바꾸기")]
+    [InlineData("단축키 바꾸기", "settings/shortcuts", "단축키 바꾸기")]
+    [InlineData("Lock 모니터", "tools/monitor", "Lock 모니터")]
+    public void Real_questions_find_their_page_and_section_first(string question, string page, string heading)
     {
         var index = new TextSearchIndex<ManualSection>(ManualLibrary.Pages.SelectMany(p => p.Sections)
             .Select(s => new SearchDocument<ManualSection>(s, [s.Heading, s.PageTitle], [], s.Text)));
 
-        var hits = index.Search("글자 크기 바꾸기", 5);
+        var top = index.Search(question, 5)[0].Item;
 
-        Assert.Contains(hits, h => h.Item.Page == "settings/options");
+        Assert.Equal((page, heading), (top.Page, top.Heading));
     }
 }

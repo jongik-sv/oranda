@@ -167,7 +167,7 @@ public static partial class ManualLibrary
                     continue;
                 }
 
-                line = RewriteLinks(line, pageUrl);
+                line = RewriteLinks(StripInlinePictures(line), pageUrl);
             }
 
             Append(line);
@@ -276,9 +276,17 @@ public static partial class ManualLibrary
                     return m.Value;
                 }
 
-                return Uri.TryCreate(new Uri(pageUrl), target, out var abs) ? "](" + abs.ToString() + m.Groups[2].Value + ")" : m.Value;
+                return Uri.TryCreate(new Uri(pageUrl), target, out var abs) ? "](" + KeepKorean(abs.AbsoluteUri) + m.Groups[2].Value + ")" : m.Value;
             })
             : line;
+
+    /// <summary>줄 가운데 그림 <c>![설명](rel.png)</c> 은 괄호 안 글만 남긴다(그림은 AI 에 쓸모없다).</summary>
+    private static string StripInlinePictures(string line) =>
+        line.Contains("![", StringComparison.Ordinal) ? PictureRegex().Replace(line, m => m.Groups[1].Value) : line;
+
+    /// <summary>AbsoluteUri 는 한글도 %XX 로 쓴다. 절 주소(<see cref="ManualSection.Url"/>)는 한글 그대로이므로, 한글 부분만 되돌리고 %20 같은 나머지는 둔다.</summary>
+    private static string KeepKorean(string uri) =>
+        EscapedNonAsciiRegex().Replace(uri, m => Uri.UnescapeDataString(m.Value));
 
     private static List<ManualPage> Load()
     {
@@ -329,7 +337,7 @@ public static partial class ManualLibrary
     [GeneratedRegex(@"^\s*!\[[^\]]*\]\([^)]*\)\s*$")]
     private static partial Regex ImageLineRegex();
 
-    [GeneratedRegex(@"^(import|export)\s")]
+    [GeneratedRegex(@"^(?:import\s+(?:[\w$*{][^'""]*?\s+from\s+)?['""][^'""]+['""]\s*;?|export\s+(?:const|let|var|function|default)\b.*)\s*$")]
     private static partial Regex ImportLineRegex();
 
     [GeneratedRegex(@"^\s*<[A-Z][\w.]*[^>]*/>\s*$")]
@@ -337,4 +345,10 @@ public static partial class ManualLibrary
 
     [GeneratedRegex(@"\]\(([^)\s]+)((?:\s+""[^""]*"")?)\)")]
     private static partial Regex LinkRegex();
+
+    [GeneratedRegex(@"!\[([^\]]*)\]\([^)]*\)")]
+    private static partial Regex PictureRegex();
+
+    [GeneratedRegex("(?:%[89A-Fa-f][0-9A-Fa-f])+")]
+    private static partial Regex EscapedNonAsciiRegex();
 }
