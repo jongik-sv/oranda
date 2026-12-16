@@ -221,6 +221,44 @@ public class AgentGrantStoreTests
         Assert.Single(writer.Removed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_writer_detached_right_after_the_grant_ended_still_removes_the_file(bool revokeById)
+    {
+        // 다리를 닫는 쪽이 허가 폐기 직후 쓰는 쪽을 떼어도(AttachWriter(null)), 이미 가져간 허가의 연결 파일은 지워진다.
+        // 허가를 가져가는 잠금과 쓰는 쪽을 읽는 잠금이 달랐을 때만 드물게 어긋나므로 되풀이해 본다.
+        for (var i = 0; i < 3000; i++)
+        {
+            var (store, writer, _) = NewStore();
+            var issue = store.Create(Request(null, Dev()));
+            using var go = new ManualResetEventSlim();
+            var detach = Task.Run(() =>
+            {
+                go.Wait();
+                while (store.Find(issue.Grant.GrantId) is not null)
+                {
+                    Thread.SpinWait(1);
+                }
+
+                store.AttachWriter(null);
+            });
+
+            go.Set();
+            if (revokeById)
+            {
+                store.Revoke(issue.Grant.GrantId);
+            }
+            else
+            {
+                store.RevokeAll();
+            }
+
+            await detach;
+            Assert.Single(writer.Removed);
+        }
+    }
+
     private sealed class FakeWriter : IAgentEndpointWriter
     {
         public bool FailPublish { get; init; }

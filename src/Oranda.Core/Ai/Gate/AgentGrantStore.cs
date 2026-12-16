@@ -230,6 +230,7 @@ public sealed class AgentGrantStore : IAgentGrants, IAgentGrantSessions, IDispos
     public void Revoke(string grantId)
     {
         Entry? entry;
+        IAgentEndpointWriter? writer;
         lock (_gate)
         {
             entry = _entry is { } e && e.Id == grantId ? e : null;
@@ -237,26 +238,30 @@ public sealed class AgentGrantStore : IAgentGrants, IAgentGrantSessions, IDispos
             {
                 _entry = null;
             }
+
+            writer = _writer; // 허가를 가져간 같은 잠금 안에서 쓰는 쪽도 읽는다: 그 사이 AttachWriter(null) 이 끼면 연결 파일이 남는다.
         }
 
         if (entry is not null)
         {
-            End(entry, CurrentWriter());
+            End(entry, writer);
         }
     }
 
     public void RevokeAll()
     {
         Entry? entry;
+        IAgentEndpointWriter? writer;
         lock (_gate)
         {
             entry = _entry;
             _entry = null;
+            writer = _writer;
         }
 
         if (entry is not null)
         {
-            End(entry, CurrentWriter());
+            End(entry, writer);
         }
     }
 
