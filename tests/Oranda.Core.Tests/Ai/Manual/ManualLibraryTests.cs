@@ -187,6 +187,8 @@ public sealed class ManualLibraryTests
     [InlineData("글자 크기 바꾸기", "settings/options", "테마와 글자 크기 바꾸기")]
     [InlineData("단축키 바꾸기", "settings/shortcuts", "단축키 바꾸기")]
     [InlineData("Lock 모니터", "tools/monitor", "Lock 모니터")]
+    [InlineData("AI가 만든 화면에서 단추 누르기", "ai/chat", "AI가 만든 화면")]
+    [InlineData("AI가 화면을 그리게 하기 끄기", "ai/models", "그 밖의 항목")]
     public void Real_questions_find_their_page_and_section_first(string question, string page, string heading)
     {
         var index = new TextSearchIndex<ManualSection>(ManualLibrary.Pages.SelectMany(p => p.Sections)

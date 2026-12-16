@@ -311,6 +311,33 @@ public class AiChatA2uiTests
     });
 
     [Fact]
+    public Task Sql_next_to_a_panel_keeps_its_buttons() => HeadlessHost.Run(() =>
+    {
+        using var rig = new Rig();
+        var sql = new SqlButtons();
+        rig.Chat.SqlActions = sql;
+        rig.Say("이 문장입니다.\n```sql\nselect ename from emp\n```\n" + Form + "\n다른 방법:\n```sql\nselect 1 from dual\n```\n", piece: 9);
+        Assert.Single(rig.Surfaces);
+        var open = rig.View.GetVisualDescendants().OfType<Button>().Where(b => b.Content as string == MarkdownView.OpenInNewTabText).ToList();
+        Assert.Equal(2, open.Count);
+        Assert.Equal(2, rig.View.GetVisualDescendants().OfType<Button>().Count(b => b.Content as string == MarkdownView.ApplyToEditorText));
+        rig.Press(open[0]);
+        rig.Press(open[1]);
+        Assert.Equal(["select ename from emp", "select 1 from dual"], sql.Opened);
+    });
+
+    private sealed class SqlButtons : IChatSqlActions
+    {
+        public List<string> Opened { get; } = [];
+
+        public bool CanApplyToEditor => true;
+
+        public Task<bool> ApplyToEditorAsync(string sql, CancellationToken ct) => Task.FromResult(true);
+
+        public void OpenInNewTab(string sql) => Opened.Add(sql.Trim());
+    }
+
+    [Fact]
     public Task Masked_values_come_back_in_read_only_text_only() => HeadlessHost.Run(() =>
     {
         using var rig = new Rig();
