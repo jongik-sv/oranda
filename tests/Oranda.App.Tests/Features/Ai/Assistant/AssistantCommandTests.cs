@@ -326,6 +326,33 @@ public class AssistantCommandTests
         Assert.Equal(1, rig.Runs("oranda.schema.refresh"));
     }
 
+    /// <summary>
+    /// 감사 메모의 꼴. 대화의 도구 카드(<c>ToolCardText.ActionOf</c>)가 여기서 첫 <c>status=</c> 를 읽어 한 일·이미 그 상태·확인 기다림을 가른다.
+    /// 꼴이 바뀌면 카드가 조용히 「확인 안 됨」 이 되므로 글자 그대로 붙잡아 둔다.
+    /// </summary>
+    [Fact]
+    public async Task The_audit_note_of_every_result_is_fixed()
+    {
+        var rig = new Rig();
+        rig.AddDbmsOutput(on: false);
+        rig.Commands.Add("oranda.exec.toggleStatistics");
+        var gate = new TaskCompletionSource();
+        rig.Commands.Add("oranda.schema.refresh", body: () => gate.Task);
+        async Task<string?> Note(string id, string? state = null) => (await rig.Call(id, state)).AuditNote;
+
+        Assert.Equal("grade=now,status=done", await Note(CommandIds.History));
+        Assert.Equal("grade=now,status=done,running=true", await Note("oranda.schema.refresh"));
+        Assert.Equal("grade=now,status=done,wanted=on", await Note(DbmsOutput, "on"));
+        Assert.Equal("grade=now,status=unchanged,wanted=on", await Note(DbmsOutput, "on"));
+        Assert.Equal("grade=confirm,status=needs_user", await Note(CommandIds.Save));
+        Assert.Equal("grade=now,status=needs_user,wanted=on", await Note("oranda.exec.toggleStatistics", "on"));
+
+        // 실행하지 않은 거절은 메모가 없고 오류 코드로 가린다.
+        Assert.Null(await Note(RunStatement));
+        Assert.Null(await Note("oranda.nope"));
+        gate.SetResult();
+    }
+
     // ---- 토글 상태 ----
 
     [Fact]
