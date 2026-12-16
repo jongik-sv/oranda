@@ -58,8 +58,8 @@ public class AssistantCardTargetTests
             }
         }
 
-        // 준비가 더 있어야 대상이 생기는 명령: 끊긴 접속, MyBatis 문서, 스키마 브라우저에서 고른 노드.
-        string[] needsMore = ["oranda.conn.reconnect", "oranda.mybatis.expandMapper", "oranda.mybatis.save", "oranda.schema.tableStats"];
+        // 준비가 더 있어야 대상이 생기는 명령: 끊긴 접속, MyBatis 문서.
+        string[] needsMore = ["oranda.conn.reconnect", "oranda.mybatis.expandMapper", "oranda.mybatis.save"];
         Assert.Equal(NoTarget.Concat(needsMore).Order(StringComparer.Ordinal), unknown.Order(StringComparer.Ordinal));
     });
 
@@ -146,17 +146,16 @@ public class AssistantCardTargetTests
         using var desk = await ResultDesk.OpenAsync();
         var monitor = desk.Docking.OpenDocument(LockMonitorCommands.PanelId)!;
         desk.Keys.Set("lockMonitorOpen", true);
-        var card = await desk.AskAsync(LockMonitorCommands.ToggleAutoRefresh);
+        var card = await desk.AskAsync(LockMonitorCommands.ExportCsv);
         Assert.Equal("대상: " + monitor.Title, card.TargetText);
 
         desk.Docking.CloseDocument(monitor);
         HeadlessHost.Pump(4);
-        var again = Assert.IsType<LockMonitorViewModel>(desk.Docking.OpenDocument(LockMonitorCommands.PanelId)!.Panel);
+        Assert.NotSame(monitor, desk.Docking.OpenDocument(LockMonitorCommands.PanelId));
         desk.Keys.Set("lockMonitorOpen", true);
-        var before = again.AutoRefresh;
         await card.RunCommand.ExecuteAsync(null);
 
-        Assert.Equal(before, again.AutoRefresh);
+        Assert.False(card.IsFinished);
         Assert.Contains(AssistantCommandText.TargetGone, card.Status, StringComparison.Ordinal);
     });
 
@@ -225,6 +224,7 @@ public class AssistantCardTargetTests
 
     // ---- 고른 객체 ----
 
+    /// <summary>고른 객체에 하는 명령 가운데 지금 카드로 묻는 것은 없다(통계 보기는 바로 연다). 생기면 카드가 고른 객체를 지키도록 카드의 길을 곧바로 부른다.</summary>
     [Fact]
     public Task A_card_for_the_selected_object_does_not_run_on_another_object() => HeadlessHost.Run(async () =>
     {
@@ -235,8 +235,11 @@ public class AssistantCardTargetTests
         static SchemaNode Table(string name) => new(null, SchemaNodeKind.Item, name) { Ref = new DbObjectRef("SCOTT", name, "TABLE") };
         browser.SelectedNode = Table("EMP");
         desk.Keys.Set("tableNodeSelected", true);
-        var card = await desk.AskAsync("oranda.schema.tableStats");
-        Assert.Equal("대상: SCOTT.EMP", card.TargetText);
+        const string stats = "oranda.schema.tableStats";
+        var menu = AssistantMenuCommands.From(desk.Shell.Services)!;
+        var target = menu.Target(menu.Find(stats)!);
+        Assert.Equal("SCOTT.EMP", target?.Name);
+        var card = new AssistantCommandCard("테이블 통계 보기", null, AssistantMenuCommands.OnConfirm(desk.Shell.Services, stats, null, stateKnown: true, target), target: target?.Name);
 
         browser.SelectedNode = Table("DEPT");
         desk.Keys.Set("tableNodeSelected", true);

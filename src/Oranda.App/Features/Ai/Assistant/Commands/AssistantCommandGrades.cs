@@ -21,7 +21,7 @@ public enum AssistantCommandGrade
 /// <summary>
 /// 앱 안 대화의 명령 등급(설계 2026-12-16 ai-menu-help §3.2). 바깥 에이전트의 표(<see cref="CommandGradeTable"/>)를 바꾸지 않고 그 위에 얹는다.
 /// <list type="bullet">
-/// <item>바깥 「바로」 → 바로. 단, 사용자 데이터를 읽는 SELECT 를 띄우는 명령(<see cref="CommandScope.DataRead"/>)과 정렬·기본 배치로 되돌리기는 확인.</item>
+/// <item>바깥 「바로」 → 바로. 단, 사용자 테이블을 읽는 명령(<see cref="CommandScope.DataRead"/> 가운데 <see cref="ReadsServerViews"/> 가 아닌 것)과 정렬·기본 배치로 되돌리기는 확인.</item>
 /// <item>바깥 「띠 한 번」 → 확인.</item>
 /// <item>바깥 「거부」 → 사용자만. 단, AI 설정·도우미·위키 창을 여는 네 명령은 바로, 키맵 묶음 바꾸기는 확인.</item>
 /// <item>모르는 id → 사용자만.</item>
@@ -45,6 +45,22 @@ public static class AssistantCommandGrades
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
+    /// <see cref="CommandScope.DataRead"/> 가운데 서버의 사전·동적 뷰만 읽는 조회 화면. 사용자 테이블은 읽지 않으므로 메뉴를 누른 것처럼 바로 연다(「락 모니터 열어줘」).
+    /// 여기 없는 <see cref="CommandScope.DataRead"/> 명령은 묻는다. 진단 팩이 필요한 화면은 접속에 선언이 없으면 앱이 서버로 보내지 않는다.
+    /// </summary>
+    private static readonly FrozenSet<string> ReadsServerViews = new[]
+    {
+        "oranda.db.info",
+        "oranda.monitor.blockingTree", "oranda.monitor.locks", "oranda.monitor.locks.goToSession", "oranda.monitor.locks.refresh",
+        "oranda.monitor.locks.showDdlLocks", "oranda.monitor.locks.showHistory", "oranda.monitor.locks.showSql", "oranda.monitor.locks.toggleAutoRefresh",
+        "oranda.monitor.refresh", "oranda.monitor.sessionDetail", "oranda.monitor.sessions", "oranda.monitor.sql", "oranda.monitor.sqlSearch",
+        "oranda.monitor.sqlShowBinds", "oranda.monitor.sqlShowPlan", "oranda.monitor.toggleAutoRefresh", "oranda.monitor.toggleDelta",
+        "oranda.schema.tableStats",
+        "oranda.tuning.ashWaits", "oranda.tuning.assistant", "oranda.tuning.awrHistory", "oranda.tuning.childCursors", "oranda.tuning.planControls",
+        "oranda.tuning.recommend", "oranda.tuning.report", "oranda.tuning.stats", "oranda.tuning.traceViewer",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
     /// 명령 또는 도구 창의 등급. 도구 창 id(<c>oranda.panel.*</c>)는 열기만 하므로 바로다 — 이 함수는 글자만 보므로 메뉴에 있는 창인지는
     /// <see cref="AssistantToolWindows.Find"/> 가 가린다.
     /// </summary>
@@ -63,7 +79,7 @@ public static class AssistantCommandGrades
 
         return CommandGradeTable.Grade(id) switch
         {
-            CommandGrade.Now when AsksFirst.Contains(id) || CommandGradeTable.Scope(id) == CommandScope.DataRead => AssistantCommandGrade.Confirm,
+            CommandGrade.Now when AsksFirst.Contains(id) || (CommandGradeTable.Scope(id) == CommandScope.DataRead && !ReadsServerViews.Contains(id)) => AssistantCommandGrade.Confirm,
             CommandGrade.Now => AssistantCommandGrade.Now,
             CommandGrade.Confirm => AssistantCommandGrade.Confirm,
             _ => AssistantCommandGrade.UserOnly,

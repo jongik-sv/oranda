@@ -157,9 +157,35 @@ public class AssistantCommandTests
                 "oranda.tools.keymapPreset.default", "oranda.tools.keymapPreset.orange5", "oranda.tools.keymapPreset.plsqldev", "oranda.tools.keymapPreset.sqldev",
             ],
             opened);
-        Assert.All(
-            CommandGradeTable.KnownIds.Where(id => CommandGradeTable.Scope(id) == CommandScope.DataRead),
-            id => Assert.NotEqual(AssistantCommandGrade.Now, AssistantCommandGrades.Grade(id)));
+    }
+
+    /// <summary>
+    /// 사용자 테이블을 읽는 명령은 묻고, 서버의 사전·동적 뷰만 읽는 조회 화면(「락 모니터 열어줘」)은 메뉴를 누른 것처럼 바로 연다.
+    /// 데이터를 읽는 명령이 새로 생기면 여기서 어느 쪽인지 정한다: 정하기 전까지는 묻는다.
+    /// </summary>
+    [Fact]
+    public void Screens_that_read_only_server_views_open_at_once_and_commands_that_read_user_tables_ask()
+    {
+        var byGrade = CommandGradeTable.KnownIds.Where(id => CommandGradeTable.Scope(id) == CommandScope.DataRead).ToLookup(AssistantCommandGrades.Grade);
+
+        Assert.Equal(
+            [
+                "oranda.grid.countRows", "oranda.grid.fetchAll", "oranda.grid.filterByValue", "oranda.grid.filterExcludeValue", "oranda.grid.filterNullRows",
+                "oranda.grid.flashback.asOf", "oranda.grid.flashback.history", "oranda.grid.followForeignKey", "oranda.grid.showReferencingRows",
+                "oranda.monitor.locks.showLockedRow",
+            ],
+            byGrade[AssistantCommandGrade.Confirm].Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [
+                "oranda.db.info", "oranda.monitor.blockingTree", "oranda.monitor.locks", "oranda.monitor.locks.goToSession", "oranda.monitor.locks.refresh",
+                "oranda.monitor.locks.showDdlLocks", "oranda.monitor.locks.showHistory", "oranda.monitor.locks.showSql", "oranda.monitor.locks.toggleAutoRefresh",
+                "oranda.monitor.refresh", "oranda.monitor.sessionDetail", "oranda.monitor.sessions", "oranda.monitor.sql", "oranda.monitor.sqlSearch",
+                "oranda.monitor.sqlShowBinds", "oranda.monitor.sqlShowPlan", "oranda.monitor.toggleAutoRefresh", "oranda.monitor.toggleDelta",
+                "oranda.schema.tableStats", "oranda.tuning.ashWaits", "oranda.tuning.assistant", "oranda.tuning.awrHistory", "oranda.tuning.childCursors",
+                "oranda.tuning.planControls", "oranda.tuning.recommend", "oranda.tuning.report", "oranda.tuning.stats", "oranda.tuning.traceViewer",
+            ],
+            byGrade[AssistantCommandGrade.Now].Order(StringComparer.Ordinal));
+        Assert.Empty(byGrade[AssistantCommandGrade.UserOnly]);
     }
 
     [Fact]
@@ -827,17 +853,15 @@ public class AssistantCommandTests
         var before = vm.DeltaMode;
 
         var output = await CallOn(h.Services, "oranda.monitor.toggleDelta");
-        Assert.Equal("needs_user", Text(output, "status"));
-        Assert.Equal(before ? "on" : "off", Text(output, "state")); // 아직 바꾸지 않았다
-        var card = Assert.IsType<AssistantCommandCard>(Assert.Single(cards));
-        await card.RunCommand.ExecuteAsync(null);
 
+        Assert.Equal("done", Text(output, "status"));
+        Assert.Equal(before ? "off" : "on", Text(output, "state"));
+        Assert.Empty(cards);
         Assert.NotEqual(before, vm.DeltaMode);
         Assert.Same(monitor, docking.ActiveDocument);
-        Assert.True(card.IsFinished);
     });
 
-    /// <summary>확인 등급 토글: 이미 원하는 상태면 카드도 남기지 않는다. 카드는 누를 때 다시 보고, 그 사이 사람이 바꿨으면 실행하지 않는다.</summary>
+    /// <summary>카드로 묻는 토글(지금은 상태를 읽지 못할 때뿐이다): 누를 때 다시 보고, 그 사이 사람이 바꿨으면 실행하지 않는다.</summary>
     [Fact]
     public Task The_card_of_a_toggle_keeps_the_wanted_state() => HeadlessHost.Run(async () =>
     {
@@ -851,12 +875,8 @@ public class AssistantCommandTests
         Assert.Equal("unchanged", Text(await CallOn(h.Services, "oranda.monitor.toggleDelta", state: "off"), "status"));
         Assert.Empty(cards);
 
-        var output = await CallOn(h.Services, "oranda.monitor.toggleDelta", state: "on");
-        Assert.Equal("needs_user", Text(output, "status"));
-        Assert.Equal("off", Text(output, "state"));
-        var card = Assert.IsType<AssistantCommandCard>(Assert.Single(cards));
-        Assert.False(card.HasNote); // 지금 상태를 안다
-
+        AssistantCommandCard Card() => new("델타 모드", null, AssistantMenuCommands.OnConfirm(h.Services, "oranda.monitor.toggleDelta", "on", stateKnown: true, target: null));
+        var card = Card();
         vm.DeltaMode = true; // 사람이 화면에서 먼저 켰다
         await card.RunCommand.ExecuteAsync(null);
         Assert.True(vm.DeltaMode);
@@ -864,8 +884,7 @@ public class AssistantCommandTests
         Assert.True(card.IsFinished);
 
         vm.DeltaMode = false;
-        await CallOn(h.Services, "oranda.monitor.toggleDelta", state: "on");
-        await Assert.IsType<AssistantCommandCard>(cards[^1]).RunCommand.ExecuteAsync(null);
+        await Card().RunCommand.ExecuteAsync(null);
         Assert.True(vm.DeltaMode);
     });
 }

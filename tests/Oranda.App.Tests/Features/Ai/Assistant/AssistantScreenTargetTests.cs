@@ -130,10 +130,9 @@ public class AssistantScreenTargetTests
         desk.Keys.Set("lockMonitorOpen", true);
         var before = vm.AutoRefresh;
 
-        var card = await desk.AskAsync(LockMonitorCommands.ToggleAutoRefresh, before ? "off" : "on");
-        await card.RunCommand.ExecuteAsync(null);
+        var output = await desk.Call(LockMonitorCommands.ToggleAutoRefresh, before ? "off" : "on");
 
-        Assert.True(card.IsFinished, card.Status);
+        Assert.Equal("done", Text(output, "status"));
         Assert.Equal(!before, vm.AutoRefresh);
         Assert.Same(monitor, desk.Docking.ActiveDocument);
     });
