@@ -118,9 +118,6 @@ public sealed partial class AiTuningFlow
         // 위키를 켠 대화라도 앱에 대한 부탁(「락 모니터 열어줘」)은 일반 대화로 보낸다(설계 2026-12-16 ai-menu-help §3.5). 첨부가 있으면 앱 요청으로 보지 않는다.
         var wikiOn = settings?.Invoke()?.Wiki.Entries.Count > 0;
         var appRequest = wikiOn && followUp.Images.Count == 0 && followUp.Files.Count == 0 && isAppRequest?.Invoke(followUp.Text) == true;
-
-        // 이 대화에 위키 차례가 있었으면 앱 요청은 곁다리 차례다: 위키 세션과 앞 일반 대화를 그대로 두고 이어받지 않는 대화로 보낸다.
-        var aside = appRequest && (_wikiSession?.Generation == chat.ConversationGeneration || _wikiLastTab?.Generation == chat.ConversationGeneration);
         if (!appRequest)
         {
             // 이 접속에 위키가 켜져 있고 보낼 곳이 Claude Code 면 이 글은 위키로 간다(설계 결정 3). 그 밖에는 아래 일반 대화 그대로.
@@ -141,6 +138,7 @@ public sealed partial class AiTuningFlow
 
         _command = null; // 튜닝 없이 보내는 일반 대화로 넘어왔다: 앞 명령 대화의 종류(상한·스키마·레포트 조건)가 남지 않게
         GeneralTurn? turn;
+        var aside = false;
         var before = (chat.ConversationGeneration, _route, _generalSignature, _generalVault);
         _preparing = true;
         chat.IsBusy = true; // 준비하는 동안 새 대화로 바뀌지 않게
@@ -148,7 +146,12 @@ public sealed partial class AiTuningFlow
         {
             try
             {
-                turn = await PrepareGeneralAsync(followUp, aside, ct).ConfigureAwait(true);
+                var scope = await ReadGeneralScopeAsync(followUp, ct).ConfigureAwait(true);
+
+                // 지금 이 접속에서 보통 글을 위키가 받으면 앱 요청은 곁다리 차례다: 위키 세션과 앞 일반 대화를 그대로 두고 이어받지 않는 대화로 보낸다.
+                // 위키가 받지 않으면(칩을 껐거나 이 접속에 위키가 없다) 다음 글도 일반 대화로 오므로 보통의 한 차례다.
+                aside = appRequest && scope is not null && WikiTakesOrdinaryText(scope);
+                turn = scope is null ? null : await PrepareGeneralAsync(followUp, scope, aside, ct).ConfigureAwait(true);
             }
             catch
             {
@@ -208,14 +211,26 @@ public sealed partial class AiTuningFlow
         + (scope.Masking ? "|mask" : "|plain");
 
     /// <summary>
-    /// 일반 대화 한 차례를 보내도 되는지 확인하고 요청 글을 만든다. 보낼 곳이 바뀌었거나 접속·가림 상태가 바뀌었으면 앞 대화를 이어 보내지 않고 새 대화로 시작한다
-    /// (앞 대화의 내용·이미지·도구 결과가 다른 곳으로 가지 않게). 보내면 안 되면 사유를 남기고 null.
+    /// 지금 이 접속에서 보통 글을 위키가 받는가. <see cref="WikiFollowUpAsync"/> 와 같은 판단(<see cref="ActiveWiki"/>·<see cref="WikiScope"/>)을 그대로 물어 둘이 어긋나지 않게 한다.
+    /// 물어만 보는 것이므로 그 판단이 남기는 「Claude Code 만」 안내는 보인 것으로 쳐서 막고, 끝나면 되돌려 실제로 보낼 때 보이게 한다.
     /// </summary>
-    /// <param name="aside">위키 대화 사이의 곁다리 차례(<see cref="GeneralTurn.Aside"/>): 잇는 대화가 없는 것으로 보고, 앞 대화를 잊게 하지도 않는다(잊으면 대화 세대가 바뀌어 위키 세션이 끊긴다).</param>
-    private async Task<GeneralTurn?> PrepareGeneralAsync(ChatFollowUp followUp, bool aside, CancellationToken ct)
+    private bool WikiTakesOrdinaryText(AiGeneralScope scope)
     {
-        bool Resumes() => !aside && chat.ResumeId is not null;
+        var shown = _wikiNoticeShown;
+        _wikiNoticeShown = chat.ConversationGeneration;
+        try
+        {
+            return ActiveWiki(WikiScope(scope).ConnectionId) is not null;
+        }
+        finally
+        {
+            _wikiNoticeShown = shown;
+        }
+    }
 
+    /// <summary>보낼 수 있는 때인지 보고 접속 정보를 한 번 읽는다. 보내지 않으면 사유를 남기고 null.</summary>
+    private async Task<AiGeneralScope?> ReadGeneralScopeAsync(ChatFollowUp followUp, CancellationToken ct)
+    {
         if (IsRunning)
         {
             return null;
@@ -227,12 +242,20 @@ public sealed partial class AiTuningFlow
             return null;
         }
 
-        var startGeneration = chat.ConversationGeneration;
+        var generation = chat.ConversationGeneration;
         var scope = generalContext is null ? new AiGeneralScope(null, false) : await generalContext(ct).ConfigureAwait(true);
-        if (startGeneration != chat.ConversationGeneration)
-        {
-            return null; // 읽는 사이 대화가 바뀌었다: 옛 대화의 글을 새 대화로 보내지 않는다
-        }
+        return generation == chat.ConversationGeneration ? scope : null; // 읽는 사이 대화가 바뀌었으면 옛 대화의 글을 새 대화로 보내지 않는다
+    }
+
+    /// <summary>
+    /// 일반 대화 한 차례를 보내도 되는지 확인하고 요청 글을 만든다. 보낼 곳이 바뀌었거나 접속·가림 상태가 바뀌었으면 앞 대화를 이어 보내지 않고 새 대화로 시작한다
+    /// (앞 대화의 내용·이미지·도구 결과가 다른 곳으로 가지 않게). 보내면 안 되면 사유를 남기고 null.
+    /// </summary>
+    /// <param name="scope">방금 읽은 접속 정보(<see cref="ReadGeneralScopeAsync"/>).</param>
+    /// <param name="aside">위키 대화 사이의 곁다리 차례(<see cref="GeneralTurn.Aside"/>): 잇는 대화가 없는 것으로 보고, 앞 대화를 잊게 하지도 않는다(잊으면 대화 세대가 바뀌어 위키 세션이 끊긴다).</param>
+    private async Task<GeneralTurn?> PrepareGeneralAsync(ChatFollowUp followUp, AiGeneralScope scope, bool aside, CancellationToken ct)
+    {
+        bool Resumes() => !aside && chat.ResumeId is not null;
 
         // 기타 CLI 는 글만 주고받는다: 이미지·편집기 문장·DB 도구를 쓰지 않고, 값을 가려 보낼 수 없으므로 가림 대상 접속에는 보내지 않는다.
         // 보낼 곳은 아래 요청의 기대값(_route)이 되는 같은 값으로 한 번만 읽어, 판단과 실제 전송처가 어긋나지 않게 한다.
@@ -375,7 +398,9 @@ public sealed partial class AiTuningFlow
         // 가리는 대화: 입력한 글은 가려지지 않고 나간다는 확인을 대화당 한 번 받는다(접속이나 대화가 바뀌면 다시). 이미지는 장마다 따로 확인한다.
         // 글 없이 이미지만 보낼 때는 입력한 글이 없으므로 글 확인은 묻지 않는다(이미지는 아래에서 따로 확인한다).
         // 붙인 파일의 내용도 가려지지 않는다: 같은 확인(대화당 한 번)을 받는다.
-        if (scope.Masking && (followUp.Text.Length > 0 || followUp.Files.Count > 0) && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
+        // 곁다리 차례는 위키 차례와 같은 접속·같은 받는 곳이라 위키의 확인(SignatureOf)을 함께 쓴다. 「주석도 가리기」 글을 붙이면 둘이 서로의 기록을 덮어 매번 묻는다.
+        if (scope.Masking && (followUp.Text.Length > 0 || followUp.Files.Count > 0)
+            && !await ConfirmTextAsync(context, route, aside ? SignatureOf(scope) : signature, generation, ct).ConfigureAwait(true))
         {
             return null;
         }

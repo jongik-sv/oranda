@@ -252,6 +252,154 @@ public class AssistantGeneralChatTests
         Assert.Equal("general-1", h.Driver.Requests[^1].ResumeId); // 위키를 끄면 앞 일반 대화를 잇는다
     }
 
+    /// <summary>앱 요청이 곁다리 차례인지는 지난 위키 차례가 아니라 지금 이 접속에서 위키가 보통 글을 받는지로 정한다.</summary>
+    [Fact]
+    public async Task An_app_request_as_the_first_message_on_a_wiki_connection_keeps_the_earlier_general_conversation()
+    {
+        var h = new Harness();
+        await h.SendAsync("NVL 과 COALESCE 차이"); // 접속 A 의 일반 대화(general-1)
+        h.UseWiki(ConnectionB);
+        h.ConnectionId = ConnectionB;
+        var generation = h.Chat.ConversationGeneration;
+
+        await h.SendAsync(AppRequest); // 위키 차례가 아직 한 번도 없었다
+
+        Assert.Null(h.Driver.Requests[1].ResumeId);
+        Assert.DoesNotContain(AiTuningFlow.GeneralConnectionChangedText, h.Texts);
+        Assert.Equal(generation, h.Chat.ConversationGeneration);
+
+        h.ConnectionId = ConnectionA;
+        await h.SendAsync("그럼 DECODE 는?");
+        Assert.Equal("general-1", h.Driver.Requests[^1].ResumeId);
+        Assert.DoesNotContain(AiTuningFlow.GeneralConnectionChangedText, h.Texts);
+    }
+
+    [Fact]
+    public async Task With_the_wiki_turned_off_an_app_request_is_part_of_the_conversation_that_follows()
+    {
+        var h = new Harness(wiki: true);
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        h.TurnWikiOff();
+
+        await h.SendAsync(AppRequest);
+        await h.SendAsync("방금 연 창에서 뭘 봐야 해?");
+
+        Assert.Equal([null, "general-1"], h.Driver.Requests.Select(r => r.ResumeId)); // 앱 요청을 아는 대화로 잇는다
+        Assert.Single(h.Runner.Requests);
+    }
+
+    /// <summary>위키가 켜져 있어도 보낼 곳이 Claude Code 가 아니면 보통 글은 일반 대화로 간다: 앱 요청도 그 대화의 한 차례다.</summary>
+    [Fact]
+    public async Task With_a_model_the_wiki_cannot_use_an_app_request_is_part_of_the_conversation_and_shows_no_notice()
+    {
+        var h = new Harness(wiki: true);
+        h.Settings = h.Settings with { SystemCliId = AiProfilePresets.CodexCliId };
+
+        await h.SendAsync(AppRequest);
+        Assert.DoesNotContain(AiTuningFlow.WikiNotClaudeCodeText, h.Texts); // 물어만 본 것은 안내를 남기지 않는다
+
+        await h.SendAsync("방금 연 창에서 뭘 봐야 해?");
+        Assert.Equal([null, "general-1"], h.Driver.Requests.Select(r => r.ResumeId));
+        Assert.Single(h.Texts, t => t == AiTuningFlow.WikiNotClaudeCodeText); // 보통 글이 올 때 한 번 알리는 것은 그대로다
+    }
+
+    [Fact]
+    public async Task A_cancelled_app_request_leaves_both_conversations_as_they_were()
+    {
+        var h = new Harness();
+        await h.SendAsync("NVL 과 COALESCE 차이");
+        h.UseWiki(ConnectionB);
+        h.ConnectionId = ConnectionB;
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        h.Driver.OnRun = _ =>
+        {
+            h.Flow.Stop();
+            throw new OperationCanceledException();
+        };
+
+        await h.SendAsync(AppRequest);
+        h.Driver.OnRun = null;
+        await h.SendAsync("공장 이름도 같이");
+        h.ConnectionId = ConnectionA;
+        await h.SendAsync("그럼 DECODE 는?");
+
+        Assert.Equal("wiki-sess", h.Runner.Requests[^1].ResumeId);
+        Assert.Equal("general-1", h.Driver.Requests[^1].ResumeId);
+        Assert.DoesNotContain(AiTuningFlow.GeneralConnectionChangedText, h.Texts);
+    }
+
+    // ── 가리는 대화의 곁다리 차례 ──
+
+    [Fact]
+    public async Task A_masked_aside_turn_has_its_own_vault_and_the_earlier_conversation_keeps_its_values()
+    {
+        var h = new Harness { Masking = true };
+        h.Driver.Answer = "JOB 은 :v1 입니다.";
+        h.Editor.Sql = "SELECT * FROM EMP WHERE JOB = 'CLERK'";
+        await h.SendAsync("이 문장 설명해줘");
+        h.UseWiki(ConnectionA);
+        h.Editor.Sql = "SELECT * FROM EMP WHERE JOB = 'ANALYST'";
+
+        await h.SendAsync(AppRequest);
+
+        Assert.DoesNotContain("ANALYST", h.Driver.Requests[1].Prompt, StringComparison.Ordinal);
+        Assert.Contains("JOB = :v1", h.Driver.Requests[1].Prompt, StringComparison.Ordinal);
+        Assert.NotNull(h.Driver.Requests[1].Session!.Run.Literals);
+        Assert.NotSame(h.Driver.Requests[0].Session!.Run.Literals, h.Driver.Requests[1].Session!.Run.Literals);
+        Assert.Equal(["JOB 은 'CLERK' 입니다.", "JOB 은 'ANALYST' 입니다."], h.Answers);
+
+        h.TurnWikiOff();
+        h.Editor.Sql = "SELECT * FROM EMP WHERE JOB = 'CLERK'";
+        await h.SendAsync("다시 설명해줘");
+        Assert.Equal("general-1", h.Driver.Requests[2].ResumeId);
+        Assert.Same(h.Driver.Requests[0].Session!.Run.Literals, h.Driver.Requests[2].Session!.Run.Literals); // 앞 대화의 사전을 잇는다
+        Assert.Equal("JOB 은 'CLERK' 입니다.", h.Answers[^1]);
+    }
+
+    /// <summary>위키와 앱 요청은 같은 접속·같은 받는 곳으로 같은 글을 보낸다: 입력 글 확인은 「주석도 가리기」 와 상관없이 대화당 한 번이다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Wiki_and_app_turns_share_one_text_confirmation_but_another_connection_asks_again(bool maskComments)
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.Settings = h.Settings with { MaskComments = maskComments };
+
+        foreach (var text in new[] { "지난달 반품 건수를 공장별로", AppRequest, "공장 이름도 같이", AppRequest, "월별로" })
+        {
+            await h.SendAsync(text);
+        }
+
+        Assert.Equal(1, h.Confirms);
+        Assert.Equal((3, 2), (h.Runner.Requests.Count, h.Driver.Requests.Count));
+
+        h.UseWiki(ConnectionB);
+        h.Settings = h.Settings with { MaskComments = maskComments };
+        h.ConnectionId = ConnectionB;
+        h.AllowText = false;
+        await h.SendAsync(AppRequest);
+
+        Assert.Equal(2, h.Confirms); // 다른 접속이면 다시 묻는다
+        Assert.Equal(2, h.Driver.Requests.Count); // 거절하면 보내지 않고 글을 돌려준다
+        Assert.Equal(AppRequest, h.Chat.Draft);
+    }
+
+    [Fact]
+    public async Task A_general_turn_that_masks_comments_still_asks_for_itself()
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.Settings = h.Settings with { MaskComments = true };
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        await h.SendAsync(AppRequest);
+        Assert.Equal(1, h.Confirms);
+
+        h.TurnWikiOff();
+        h.Settings = h.Settings with { MaskComments = true };
+        await h.SendAsync("NVL 과 COALESCE 차이");
+
+        Assert.Equal(2, h.Confirms); // 일반 대화의 확인은 전과 같다
+    }
+
     // ── 답의 SQL 단추가 쓰는 접속 ──
 
     [Fact]
