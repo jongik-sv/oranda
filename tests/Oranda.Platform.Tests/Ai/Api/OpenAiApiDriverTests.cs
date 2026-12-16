@@ -1405,12 +1405,49 @@ public sealed class OpenAiApiDriverTests : IDisposable
         AssertSentWithTools(await AskAsync(Profile));
     }
 
+    public static TheoryData<string, bool> RefusalTexts() => new()
+    {
+        { NoToolSupport, true },
+        { """{"error":{"message":"Invalid request","param":"TOOLS"}}""", true },
+        { """{"detail":"Function calling is not enabled for this model"}""", true },
+        { "{\"error\":\"" + new string('x', 3000) + " tools are not supported\"}", true },
+        { """{"error":{"message":"This model's maximum context length is 4096 tokens. However, your messages resulted in 4200 tokens."}}""", false },
+        { """{"error":{"message":"This model's maximum context length is 8192 tokens. However, you requested 8210 tokens (7910 in the messages, 100 in the functions, and 200 in the completion)."}}""", false },
+        { """{"error":{"message":"Too long, please shorten the messages or tools.","code":"context_length_exceeded"}}""", false },
+        { string.Empty, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusalTexts))]
+    public async Task Only_a_refusal_that_speaks_about_tools_is_remembered(string body, bool remembered)
+    {
+        _gate.Tools = AppToolInfos();
+        var driver = Create();
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, body));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("첫 답"));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("둘째 답"));
+
+        Assert.Equal("첫 답", Assert.IsType<AiFinal>((await RunAsync(driver, Request(NewSession()))).Last()).Text);
+        AssertSentWithoutTools(_server.Requests[1]);
+
+        Assert.Equal("둘째 답", Assert.IsType<AiFinal>((await RunAsync(driver, Request(NewSession()))).Last()).Text);
+        Assert.Equal(3, _server.Requests.Count);
+        if (remembered)
+        {
+            AssertSentWithoutTools(_server.Requests[2]);
+        }
+        else
+        {
+            AssertSentWithTools(_server.Requests[2]);
+        }
+    }
+
     [Fact]
     public async Task When_the_request_without_tools_fails_too_its_error_is_reported_and_nothing_is_remembered()
     {
         _gate.Tools = AppToolInfos();
         var driver = Create();
-        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, """{"error":"first refusal"}"""));
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.BadRequest, """{"error":"first refusal of tools"}"""));
         _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.NotFound, """{"error":"unknown model"}"""));
 
         var events = await RunAsync(driver, Request(NewSession()));

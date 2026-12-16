@@ -178,15 +178,15 @@ internal sealed partial class OpenAiApiDriver : IApiAiDriver, IDisposable
 
                 modelCalls++;
                 var body = OpenAiRequestBuilder.BuildBody(profile, withoutAppTools ? WithNoAppToolsNotice(messages) : messages, toolsJson);
-                var (response, sendError, refusedStatus) = await SendAsync(url, route.ApiKey, body, session, ct, run).ConfigureAwait(false);
-                if (onlyAppTools && !withoutAppTools && toolCalls == 0 && RefusesRequest(refusedStatus))
+                var (response, sendError, refusal) = await SendAsync(url, route.ApiKey, body, session, ct, run).ConfigureAwait(false);
+                if (onlyAppTools && !withoutAppTools && toolCalls == 0 && RefusesRequest(refusal))
                 {
                     (withoutAppTools, toolsJson) = (true, null);
                     body = OpenAiRequestBuilder.BuildBody(profile, WithNoAppToolsNotice(messages), toolsJson);
                     (response, sendError, _) = await SendAsync(url, route.ApiKey, body, session, ct, run).ConfigureAwait(false);
-                    if (sendError is null)
+                    if (sendError is null && refusal is { AboutTools: true })
                     {
-                        // 도구를 빼니 받았다: 거부의 원인이 도구였을 때만 기억한다(모델 이름 오류 같은 거부는 도구를 빼도 실패한다).
+                        // 서버가 도구를 말하며 거부했고 도구를 빼니 받았을 때만 기억한다. 다른 이유의 거부였으면 다음 차례에 도구를 다시 보낸다.
                         _appToolRefusals[profile.Id] = (endpoint, profile.Model);
                     }
                 }

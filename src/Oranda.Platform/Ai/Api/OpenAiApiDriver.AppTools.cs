@@ -25,10 +25,19 @@ internal sealed partial class OpenAiApiDriver
         !structured && tools.Count > 0 && tools.All(t => AssistantTools.Find(t.Name) is not null);
 
     /// <summary>서버가 요청 내용을 거부했는가. 인증·결제·요청 수·시간 초과는 도구를 빼도 달라지지 않으므로 아니다.</summary>
-    private static bool RefusesRequest(HttpStatusCode? status) =>
-        status is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
+    private static bool RefusesRequest(ServerRefusal? refusal) =>
+        refusal?.Status is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
             and not (HttpStatusCode.Unauthorized or HttpStatusCode.PaymentRequired or HttpStatusCode.Forbidden
                 or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
+
+    /// <summary>
+    /// 오류 글이 도구를 말하는가(거부를 기억할 조건). 문맥 길이 오류는 글에 도구의 토큰 수가 나오더라도(<c>… in the functions</c>) 아니다:
+    /// 조금 긴 질문 하나 때문에 앱 도구가 계속 꺼지면 안 된다.
+    /// </summary>
+    private static bool SpeaksAboutTools(string text) =>
+        (text.Contains("tool", StringComparison.OrdinalIgnoreCase) || text.Contains("function", StringComparison.OrdinalIgnoreCase))
+        && !text.Contains("context length", StringComparison.OrdinalIgnoreCase)
+        && !text.Contains("context_length", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>이 프로필의 서버가 앞서 앱 도구를 거부했는가. 주소나 모델이 바뀌었으면 잊는다.</summary>
     private bool RemembersAppToolRefusal(AiLlmProfile profile, string endpoint)

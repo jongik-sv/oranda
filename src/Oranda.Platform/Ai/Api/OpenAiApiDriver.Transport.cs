@@ -44,8 +44,11 @@ internal sealed partial class OpenAiApiDriver
     private static string FormatTimeout(TimeSpan timeout) =>
         timeout.TotalSeconds >= 120 ? $"{(int)timeout.TotalMinutes}분" : $"{Math.Max(1, (int)Math.Ceiling(timeout.TotalSeconds))}초";
 
-    // RefusedStatus 는 서버가 오류 상태로 답했을 때만 있다(연결 실패·시간 초과·폐기는 null).
-    private async Task<(HttpResponseMessage? Response, AiError? Error, HttpStatusCode? RefusedStatus)> SendAsync(
+    /// <summary>서버가 오류 상태로 답했다. <paramref name="AboutTools"/> 는 오류 글이 도구를 말하는가다.</summary>
+    private readonly record struct ServerRefusal(HttpStatusCode Status, bool AboutTools);
+
+    // Refusal 은 서버가 오류 상태로 답했을 때만 있다(연결 실패·시간 초과·폐기는 null).
+    private async Task<(HttpResponseMessage? Response, AiError? Error, ServerRefusal? Refusal)> SendAsync(
         string url, string? apiKey, byte[] body, AgentSession session, CancellationToken ct, CancellationToken run)
     {
         // 헤더에 실을 수 없는 문자(줄바꿈 등)가 키에 들어 있으면 보내기 전에 오류로 닫는다. 키 값은 메시지에 넣지 않는다.
@@ -78,8 +81,8 @@ internal sealed partial class OpenAiApiDriver
                 return (response, null, null);
             }
 
-            var httpError = await HttpErrorAsync(response, apiKey, ct, timeout.Token).ConfigureAwait(false);
-            return session.IsRevoked ? (null, Revoked(), null) : (null, httpError, response.StatusCode);
+            var (httpError, aboutTools) = await HttpErrorAsync(response, apiKey, ct, timeout.Token).ConfigureAwait(false);
+            return session.IsRevoked ? (null, Revoked(), null) : (null, httpError, new ServerRefusal(response.StatusCode, aboutTools));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && !run.IsCancellationRequested && !timeout.IsCancellationRequested)
         {
@@ -132,14 +135,16 @@ internal sealed partial class OpenAiApiDriver
     private static AiError KeyInvalid() =>
         new("API 키에 헤더로 보낼 수 없는 문자가 들어 있습니다. 프로필 관리에서 키를 다시 입력하세요.", "api_key_invalid");
 
-    private static async Task<AiError> HttpErrorAsync(HttpResponseMessage response, string? apiKey, CancellationToken ct, CancellationToken timeout)
+    private static async Task<(AiError Error, bool AboutTools)> HttpErrorAsync(HttpResponseMessage response, string? apiKey, CancellationToken ct, CancellationToken timeout)
     {
         var excerpt = string.Empty;
+        var aboutTools = false;
         try
         {
             // 본문의 charset 선언은 믿지 않는다(모르는 이름·등록 안 된 코드 페이지면 ReadAsStringAsync 가 예외를 낸다). 오류 글은 UTF-8 로 읽는다.
             // 본문은 앞부분만 읽는다(끝없이 큰 오류 본문이 메모리와 정규식을 쓰지 못하게).
             var raw = await ReadCappedAsync(response.Content, timeout).ConfigureAwait(false);
+            aboutTools = SpeaksAboutTools(raw);
             excerpt = Clip(Redact(ExtractErrorMessage(raw), apiKey));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
@@ -153,7 +158,7 @@ internal sealed partial class OpenAiApiDriver
 
         var status = (int)response.StatusCode;
         var detail = excerpt.Length > 0 ? $": {excerpt}" : string.Empty;
-        return response.StatusCode switch
+        var error = response.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
                 new AiError($"서버가 인증을 거부했습니다(HTTP {status}). 프로필의 API 키를 확인하세요{detail}", "api_auth_failed"),
@@ -163,6 +168,7 @@ internal sealed partial class OpenAiApiDriver
                 new AiError($"서버가 다른 주소로 옮기라고 응답했습니다({RedirectTarget(response, apiKey)}). 프로필 URL 을 확인하세요.", "api_redirect"),
             _ => new AiError($"서버가 오류를 응답했습니다(HTTP {status}){detail}", "api_http_error"),
         };
+        return (error, aboutTools);
     }
 
     // 이동 대상 주소를 보여 주되 쿼리 값은 지운다(토큰이 쿼리에 실려 있을 수 있다). 따라가지는 않는다.
