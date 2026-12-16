@@ -178,6 +178,14 @@ public static class AssistantCommandText
     public const string TargetGone = "이 명령의 대상이 닫혔거나 새로 바뀌었습니다. 필요하면 AI 에게 다시 부탁하세요.";
     public const string TargetConnectionChanged = "지금 접속이 카드의 접속과 다릅니다. 카드의 접속으로 바꾼 뒤 다시 누르세요.";
     public const string TargetNodeChanged = "스키마 브라우저에서 고른 객체가 카드의 대상과 다릅니다. 그 객체를 다시 고른 뒤 누르세요.";
+
+    /// <summary>카드의 대상 가운데 고른 칸. {0} = 열 이름, {1} = 화면의 행 번호.</summary>
+    public const string TargetColumn = "{0} 열";
+    public const string TargetCell = "{0} 열 {1}행";
+    public const string TargetRow = "{0}행";
+    public const string TargetCellChanged = "고른 칸이 카드의 칸과 다릅니다. 그 칸을 다시 고른 뒤 누르거나 AI 에게 다시 부탁하세요.";
+    public const string TargetWaiterChanged = "고른 대기 세션이 카드의 세션과 다릅니다. 그 세션을 다시 고른 뒤 누르거나 AI 에게 다시 부탁하세요.";
+
     public const string DisconnectsAll = "이 접속으로 연 세션이 모두 닫힙니다({0}개).";
     public const string DisconnectsOne = "이 작업 공간이 따로 연 세션만 닫힙니다.";
 
@@ -218,7 +226,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>

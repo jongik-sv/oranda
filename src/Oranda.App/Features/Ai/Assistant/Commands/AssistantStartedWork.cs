@@ -16,7 +16,10 @@ internal sealed class AssistantNotDoneException(string reason) : Exception(reaso
 /// </summary>
 internal sealed class AssistantStartedWork : IDisposable
 {
-    private const string FetchAll = "oranda.grid.fetchAll";
+    internal const string FetchAll = "oranda.grid.fetchAll";
+    private const string ClearSort = "oranda.grid.clearSort";
+    private const string SortAscending = "oranda.grid.sortAscending";
+    private const string SortDescending = "oranda.grid.sortDescending";
 
     private static readonly Dictionary<string, (Func<SqlResultPaneViewModel, bool> Working, Func<SqlResultPaneViewModel, bool> Failed)> Jobs = new(StringComparer.Ordinal)
     {
@@ -75,12 +78,15 @@ internal sealed class AssistantStartedWork : IDisposable
 
     public void Dispose() => _grid.NoticeRequested -= OnNotice;
 
+    /// <summary>정렬하거나 푸는 명령. 큰 결과는 사람이 고르면 서버에서 다시 조회한다.</summary>
+    internal static bool IsSort(string id) => id is ClearSort or SortAscending or SortDescending;
+
     /// <summary>정렬 명령이 만들 차례. 정렬 명령이 아니거나 정렬할 열이 없으면 null.</summary>
     internal static Sort? SortOf(string id, ResultGridModel grid) => id switch
     {
-        "oranda.grid.clearSort" => new Sort(-1, false),
-        "oranda.grid.sortAscending" => ResultGridCommandHandler.SortTarget(grid) is { } column ? new Sort(column, false) : null,
-        "oranda.grid.sortDescending" => ResultGridCommandHandler.SortTarget(grid) is { } column ? new Sort(column, true) : null,
+        ClearSort => new Sort(-1, false),
+        SortAscending => ResultGridCommandHandler.SortTarget(grid) is { } column ? new Sort(column, false) : null,
+        SortDescending => ResultGridCommandHandler.SortTarget(grid) is { } column ? new Sort(column, true) : null,
         _ => null,
     };
 
