@@ -7,12 +7,13 @@ namespace Oranda.App.Features.Ai.Assistant;
 /// 그 물건에 할 수 있는 일(「락 모니터 열어줘」「글자 좀 키워줘」), 또는 그 물건을 쓰는 법을 묻는 말(「실행 계획은 어떻게 봐?」).
 /// <para>
 /// 묻는 말도 하는 일이 그 물건에 맞아야 한다: 「실행 계획 어떻게 <u>고쳐</u>?」「락 어떻게 <u>풀어</u>?」 는 SQL 질문이다. 하는 일이 없으면(「이력 창 어디 있어?」)
-/// 창·설정의 이름이거나 화면·앱을 함께 말했을 때만 참이다. 제목에서 일을 떼고 남은 조각(「정렬 해제」 의 정렬)은 그 일과 함께일 때만 앱 물건이다.
+/// 창·설정의 이름이거나 화면·앱을 함께 말했을 때만 참이다. 그중 「어떻게」 로 물으면 창 이름만으로는 안 된다: 「실행 계획 어떻게 <u>돼</u>?」「컴파일 오류 어떻게 <u>해</u>?」 는
+/// SQL 질문이고, 창이 아닌 설정을 「하다」 로 물은 것(「다크 모드 어떻게 해요?」)만 앱 질문이다. 제목에서 일을 떼고 남은 조각(「정렬 해제」 의 정렬)은 그 일과 함께일 때만 앱 물건이다.
 /// </para>
 /// <para>
 /// SQL 질문을 빼앗는 쪽이 더 나쁘므로 애매하면 거짓이다. 그래서 글 전체를 낱말로 나눠 <b>모든 낱말</b>이 앱 물건·하는 일·묻는 말·군말 중 하나일 때만 참이 될 수 있다.
 /// 모르는 낱말이 하나라도 있으면(「<u>주문</u> 목록 보여줘」「업데이트 <u>일시가</u> 오늘인 행」) 거짓이다.
-/// 데이터 이야기에도 쓰는 낱말뿐인 이름(「바인드 값」「조회 결과」)은 창·메뉴를 함께 말했거나 「열어·켜」 처럼 앱에만 하는 일일 때만 앱 물건으로 본다.
+/// 데이터 이야기에도 쓰는 이름(「바인드 값」「조회 결과」「언어」)은 창·메뉴를 함께 말했거나 「열어·켜」 처럼 앱에만 하는 일일 때만 앱 물건으로 본다.
 /// </para>
 /// 만든 뒤에는 읽기만 하므로 스레드에 안전하다. 이름은 한국어만 안다(영어로만 쓴 글은 거짓).
 /// </summary>
@@ -91,7 +92,10 @@ public sealed partial class AppRequestRoute
     private static readonly HashSet<string> AskWords = Split("어떻게 어디 어디서 어디에 어디에서 방법 법");
 
     /// <summary>묻는 말과 함께일 때만 군말인 낱말.</summary>
-    private static readonly HashSet<string> AskFillers = Split("있어 있어요 있지 있지요 있나 있나요 있니 있습니까 있을까 있을까요 알려 알려줘 알려줘요 알려줄래 가르쳐줘 궁금해 궁금해요 뭐야 뭐지 하나요 하지 하나 합니까 해요 해야 하는지 하면 돼 돼요 되나 되나요 됩니까");
+    private static readonly HashSet<string> AskFillers = Split("있어 있어요 있지 있지요 있나 있나요 있니 있습니까 있을까 있을까요 알려 알려줘 알려줘요 알려줄래 가르쳐줘 궁금해 궁금해요 뭐야 뭐지 돼 돼요 되나 되나요 됩니까");
+
+    /// <summary>묻는 말과 함께일 때만 군말인 「하다」(「어떻게 하나요?」). 「되다」 와 달리 할 일을 묻는다.</summary>
+    private static readonly HashSet<string> AskDoFillers = Split("하나요 하지 하나 합니까 해요 해야 하는지 하면");
 
     /// <summary>「~해줘」 만 떨어져 나온 꼴(「초기화 해줘」「크게 해줘」).</summary>
     private static readonly HashSet<string> DoWords = Split("해 해줘 해줘요 해줄래 해줄래요 하고 할래");
@@ -99,13 +103,14 @@ public sealed partial class AppRequestRoute
     private static readonly HashSet<string> Fillers = Split(
         "좀 지금 바로 이제 한번 제발 혹시 근데 그럼 그냥 줘 줘요 있는지 싶어 싶어요 싶은데 싶습니다 더 조금 많이 살짝 다시 마이바티스 그리드 편집기 내 은 는 이 가 을 를 도 의 에 에서 에서는");
 
-    /// <summary>제목·설정 이름에 없지만 흔히 쓰는 말. <c>w</c> 여닫는 것, <c>s</c> 값을 바꾸는 것, <c>z</c> 크기만 바꾸는 것, <c>l</c> 화면 배치, <c>m</c> 만드는 것, <c>v</c> 그 말이 곧 새 값인 것(「어둡게 해줘」), <c>c</c> 새것이 있는지 확인하는 것.</summary>
+    /// <summary>제목·설정 이름에 없지만 흔히 쓰는 말. <c>w</c> 여닫는 것, <c>s</c> 값을 바꾸는 것, <c>z</c> 크기만 바꾸는 것, <c>l</c> 화면 배치, <c>m</c> 만드는 것, <c>v</c> 그 말이 곧 새 값인 것(「어둡게 해줘」), <c>c</c> 새것이 있는지 확인하는 것, <c>d</c> 데이터 이야기에도 흔한 앱 이름.</summary>
     private static readonly (string Name, string Kind)[] CommonNames =
     [
         ("도움말", "w"), ("매뉴얼", "w"), ("환경설정", "w"), ("환경 설정", "w"), ("설정", "w"), ("이력", "w"), ("출력", "w"), ("메시지", "w"), ("바인드 변수", "w"), ("단축키", "ws"), ("단축키 목록", "w"),
         ("테마", "s"), ("글꼴", "s"), ("다크 모드", "s"), ("라이트 모드", "s"), ("어두운 모드", "s"), ("밝은 모드", "s"), ("다크 테마", "s"), ("라이트 테마", "s"),
         ("글자", "z"), ("화면", "z"), ("화면 전체", "z"), ("레이아웃", "l"), ("창 배치", "l"), ("테이블 정의서", "m"), ("AI 챗", "w"), ("AI 채팅", "w"),
         ("옵션 창", "w"), ("접속 창", "w"), ("새 접속", "m"), ("새 버전", "c"), ("어둡게", "v"), ("밝게", "v"), ("영어 화면", "v"), ("한국어 화면", "v"), ("한글 화면", "v"),
+        ("언어", "d"), ("이력 기록", "d"), ("사용자 문서", "d"), ("변경 일지", "d"), ("화면 언어", "s"), ("앱 언어", "s"),
     ];
 
     private readonly Dictionary<string, AppName> _names = new(StringComparer.Ordinal);
@@ -138,6 +143,7 @@ public sealed partial class AppRequestRoute
             entry.Setting |= kind.Contains('s', StringComparison.Ordinal) || kind == "v";
             entry.Size |= kind == "z";
             entry.IsValue |= kind == "v";
+            entry.DataOnly |= kind == "d";
             if (kind == "l")
             {
                 entry.Own.UnionWith([Reset, "저장", "적용", "지우"]);
@@ -187,7 +193,9 @@ public sealed partial class AppRequestRoute
         {
             if (sentence.Verbs.Count == 0)
             {
-                return !hasData && (sentence.InApp || things.Any(t => t.OnScreen || t.Name.Window || t.Name.Setting)); // 「이력 창 어디 있어?」
+                return !hasData && (sentence.InApp || things.Any(t => t.OnScreen || (sentence.How
+                    ? sentence.AsksToDo && t.Name is { Setting: true, Window: false } // 「다크 모드 어떻게 해요?」. 「실행 계획 어떻게 돼?」 는 SQL 질문이다
+                    : t.Name.Window || t.Name.Setting))); // 「이력 창 어디 있어?」
             }
 
             // 「결과를 엑셀로 내보내는 방법」: 데이터 낱말이 섞여도 그 일이 앱 물건의 일이면 쓰는 법을 묻는 말이다.
@@ -266,6 +274,7 @@ public sealed partial class AppRequestRoute
             else if (AskWords.Contains(bare) || AskWords.Contains(word))
             {
                 sentence.Asks = true;
+                sentence.How |= word == "어떻게";
             }
             else if (PlaceWords.Contains(word))
             {
@@ -297,9 +306,10 @@ public sealed partial class AppRequestRoute
                     sentence.Verbs.Add(Do);
                 }
             }
-            else if (AskFillers.Contains(word))
+            else if (AskDoFillers.Contains(word) || AskFillers.Contains(word))
             {
                 askOnly = true;
+                sentence.AsksToDo |= AskDoFillers.Contains(word);
             }
             else if (!Fillers.Contains(word))
             {
@@ -316,7 +326,7 @@ public sealed partial class AppRequestRoute
 
         if (sentence.Asks)
         {
-            sentence.Verbs.Remove(Do); // 「어떻게 해?」
+            sentence.AsksToDo |= sentence.Verbs.Remove(Do); // 「어떻게 해?」
         }
         else if (sentence.Verbs.Count == 0 && valueEnd == words.Count && sentence.Things.Any(t => t.Name.Setting))
         {
@@ -536,17 +546,21 @@ public sealed partial class AppRequestRoute
             _names[key] = entry = new AppName(
                 key,
                 words.Count,
-                DataOnly: words.All(w => DataWords.Contains(w) || DataWords.Contains(Bare(w))) || (words.Count == 1 && key != "화면" && ScreenWords.Contains(key)),
-                EndsWithRow: words.Count > 1 && words[^1] == "행");
+                EndsWithRow: words.Count > 1 && words[^1] == "행")
+            {
+                DataOnly = words.All(w => DataWords.Contains(w) || DataWords.Contains(Bare(w))) || (words.Count == 1 && key != "화면" && ScreenWords.Contains(key)),
+            };
         }
 
         return entry;
     }
 
     /// <summary>앱 이름 하나.</summary>
-    /// <param name="DataOnly">데이터 이야기에도 쓰는 낱말뿐이다.</param>
-    private sealed record AppName(string Key, int Words, bool DataOnly, bool EndsWithRow)
+    private sealed record AppName(string Key, int Words, bool EndsWithRow)
     {
+        /// <summary>데이터 이야기에도 쓰는 낱말뿐이거나 흔히 쓰는 이름이다(「언어」).</summary>
+        public bool DataOnly { get; set; }
+
         public bool Window { get; set; }
 
         public bool Setting { get; set; }
@@ -590,14 +604,21 @@ public sealed partial class AppRequestRoute
 
         public bool Asks { get; set; }
 
+        /// <summary>「어디·방법」 이 아니라 「어떻게」 로 물었다.</summary>
+        public bool How { get; set; }
+
+        /// <summary>「하다」 로 물었다(「어떻게 해요?」).</summary>
+        public bool AsksToDo { get; set; }
+
         public bool InApp { get; set; }
 
         public bool HasValue { get; set; }
 
         public bool HasDataWord { get; set; }
 
-        /// <summary>앱 물건이 분명한가. 데이터 낱말뿐인 이름은 화면·앱을 함께 말했거나 앱에만 하는 일일 때만.</summary>
-        public bool IsAppThing(Thing thing) => !thing.Name.DataOnly || thing.OnScreen || InApp || Verbs.Contains(Open) || Verbs.Contains(TurnOn);
+        /// <summary>앱 물건이 분명한가. 데이터 이야기에도 쓰는 이름은 화면·앱을 함께 말했거나 앱에만 하는 일일 때만. 설정 이름이면 「설정에서」 도 앱을 말한 것이다.</summary>
+        public bool IsAppThing(Thing thing) => !thing.Name.DataOnly || thing.OnScreen || InApp || Verbs.Contains(Open) || Verbs.Contains(TurnOn)
+            || (thing.Name.Setting && Things.Any(t => t is { Inside: true, Name.Key: "설정" or "환경설정" }));
     }
 
     private static HashSet<string> Split(string words) => new(words.Split(' '), StringComparer.Ordinal);
