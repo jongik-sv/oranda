@@ -149,6 +149,9 @@ public static class AssistantCommandText
     public const string Failed = "실행하다 오류가 났습니다. 화면을 확인하세요.";
     public const string Dismissed = "그만두었습니다. 실행하지 않았습니다.";
 
+    /// <summary>모달 창이 떠 있어 메뉴를 쓸 수 없다.</summary>
+    public const string ModalOpen = "열려 있는 창이 있어 메뉴를 쓸 수 없습니다. 그 창을 먼저 닫으세요.";
+
     /// <summary>명령의 탭이 없는데 그 탭의 문구도 없을 때.</summary>
     public const string TabNotOpen = "이 명령이 쓰이는 탭(예: SQL 편집기)이 열려 있지 않습니다.";
 
@@ -214,7 +217,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>

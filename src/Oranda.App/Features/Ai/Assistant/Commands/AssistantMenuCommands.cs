@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Oranda.App.Features.Ai.External.Commands;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Docking;
@@ -50,7 +51,7 @@ internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Rea
 
 /// <summary>
 /// 앱 안 대화가 메뉴 항목을 찾고, 쓸 수 있는지 보고, 실행하는 길. 도구(<see cref="RunMenuCommandHandler"/>)와 확인 카드(<see cref="AssistantCommandCard"/>)가 같이 쓴다.
-/// 쓸 수 있다 = 메뉴가 보이고(<see cref="MenuVisibility.InScope"/>) 앞에 있는 문서에 쓰는 명령이며(<see cref="AssistantVisibleDocument"/>)
+/// 쓸 수 있다 = 모달 창이 떠 있지 않고 메뉴가 보이고(<see cref="MenuVisibility.InScope"/>) 앞에 있는 문서에 쓰는 명령이며(<see cref="AssistantVisibleDocument"/>)
 /// 회색이 아니다(<see cref="ICommandRegistry.CanExecute"/>). UI 스레드에서 부른다.
 /// </summary>
 internal sealed partial class AssistantMenuCommands(CommandShell shell, IServiceProvider services)
@@ -65,6 +66,11 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>처리기가 시작만 시킨 일(<see cref="AssistantStartedWork"/>)이 끝나기를 기다리는 시간. 처리기를 기다리는 시간과 같다.</summary>
     private static readonly TimeSpan WorkWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>주 창(떼어 낸 창 포함) 위에 모달 창이 떠 있다: 사람도 메뉴를 쓸 수 없다.</summary>
+    private bool IsModalOpen => (services.GetService(typeof(ShellController)) as ShellController)?.MainWindow is { } window && HasModal(window);
+
+    private static bool HasModal(Window window) => window.OwnedWindows.Any(w => w.IsVisible && (w.IsDialog || HasModal(w)));
 
     private DockWorkspace? Docking => (services.GetService(typeof(IShellUi)) as IShellUi)?.Docking;
 
@@ -100,6 +106,11 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     /// <summary>지금 쓸 수 없는 까닭(메뉴의 이유 툴팁과 같은 문구). 쓸 수 있으면 null.</summary>
     public string? WhyNotUsable(AssistantMenuItem item)
     {
+        if (IsModalOpen)
+        {
+            return AssistantCommandText.L(AssistantCommandText.ModalOpen);
+        }
+
         if (item.Command is not { } command)
         {
             return null;
