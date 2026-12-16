@@ -39,10 +39,10 @@ public static class CommandHelpTable
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(json);
 
-        List<Raw>? raws;
+        List<Raw?>? raws;
         try
         {
-            raws = JsonSerializer.Deserialize<List<Raw>>(json, Options);
+            raws = JsonSerializer.Deserialize<List<Raw?>>(json, Options);
         }
         catch (JsonException ex)
         {
@@ -57,6 +57,11 @@ public static class CommandHelpTable
         var result = new List<CommandHelp>(raws.Count);
         foreach (var r in raws)
         {
+            if (r is null)
+            {
+                throw new InvalidOperationException($"{area}.json: 배열에 null 항목이 있다.");
+            }
+
             var id = r.Id?.Trim() ?? "";
             if (id.Length == 0)
             {
