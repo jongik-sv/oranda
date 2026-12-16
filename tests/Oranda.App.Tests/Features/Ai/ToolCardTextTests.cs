@@ -52,17 +52,37 @@ public class ToolCardTextTests
         });
     }
 
+    /// <summary>앱 도구 처리자의 소스에 나오는 사유 코드를 모두 모은다(새 코드가 생기면 표에 문장이 없을 때 여기서 걸린다).</summary>
+    [Fact]
+    public void Every_reason_code_in_the_app_tool_sources_has_a_sentence_and_its_english_entry()
+    {
+        var sources = Path.Combine(FindRepoRoot(), "src", "Oranda.App", "Features", "Ai", "Assistant");
+        var names = Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories)
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"AgentErrorCodes\.(?<name>\w+)").Select(m => m.Groups["name"].Value))
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.Contains(nameof(AgentErrorCodes.NotAllowed), names);
+        Assert.Contains(nameof(AgentErrorCodes.ManualNotFound), names);
+        Assert.All(names, name => AssertReason((string)typeof(AgentErrorCodes).GetField(name)!.GetRawConstantValue()!));
+    }
+
     /// <summary>앱 도구가 돌려주는 사유 코드. 이 코드들은 처리자가 내므로 아래의 게이트 소스 검색에 걸리지 않는다.</summary>
     [Theory]
     [InlineData(AgentErrorCodes.SettingsWindowOpen)]
     [InlineData(AgentErrorCodes.SettingsReadOnly)]
     [InlineData(AgentErrorCodes.InvalidValue)]
+    [InlineData(AgentErrorCodes.NotAllowed)]
+    [InlineData(AgentErrorCodes.InvalidArguments)]
+    [InlineData(AgentErrorCodes.NotImplemented)]
+    [InlineData(AgentErrorCodes.ToolFailed)]
     [InlineData(AgentErrorCodes.SettingNotFound)]
     [InlineData(AgentErrorCodes.ManualNotFound)]
     [InlineData(AgentErrorCodes.CommandDenied)]
     [InlineData(AgentErrorCodes.CommandDisabled)]
     [InlineData(AgentErrorCodes.CommandNotFound)]
-    public void Every_reason_code_of_an_app_tool_has_a_sentence_and_its_english_entry(string code)
+    public void Every_reason_code_of_an_app_tool_has_a_sentence_and_its_english_entry(string code) => AssertReason(code);
+
+    private static void AssertReason(string code)
     {
         var text = ToolCardText.ReasonText(code)!;
 
