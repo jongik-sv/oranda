@@ -3,6 +3,7 @@ using Oranda.App.Features.Binds;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.ExecutionPlan;
 using Oranda.App.Shell.Settings;
+using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.Features.Ai;
 using Oranda.Core.Connection;
 using Oranda.Core.Execution;
@@ -691,7 +692,7 @@ public class PlanBoostTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Always_hint_that_cannot_be_saved_goes_back_with_a_notice(bool on)
+    public Task Always_hint_that_cannot_be_saved_goes_back_with_a_notice(bool on) => HeadlessHost.Run(async () =>
     {
         var store = new TestSettingsStore(new AppSettings { Execution = new ExecutionSettings { GatherPlanStatisticsHint = !on } }) { FailSave = true };
         var settings = new SettingsService(store);
@@ -703,6 +704,7 @@ public class PlanBoostTests
 
         vm.AlwaysHint = on;
         await save!;
+        HeadlessHost.Pump(); // 되돌리기는 다음 UI 차례에 한다
 
         Assert.Equal(!on, vm.AlwaysHint); // 다음 계획 때 말없이 바뀌지 않고, 알림과 함께 바로 돌아간다
         Assert.Contains("disk full (test)", vm.StatusText, StringComparison.Ordinal);
@@ -711,8 +713,36 @@ public class PlanBoostTests
         store.FailSave = false;
         vm.AlwaysHint = on;
         await save!;
+        HeadlessHost.Pump();
 
         Assert.Equal(on, vm.AlwaysHint);
         Assert.Equal(on, store.Saved.Execution.GatherPlanStatisticsHint);
-    }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_bound_checkbox_goes_back_too_when_the_save_fails_at_once(bool on) => HeadlessHost.Run(async () =>
+    {
+        // 확인란의 양방향 바인딩이 값을 쓰는 도중에 되돌리면 확인란이 그 변경을 받지 않는다(저장이 기다림 없이 실패할 때).
+        var store = new TestSettingsStore(new AppSettings { Execution = new ExecutionSettings { GatherPlanStatisticsHint = !on } }) { FailSave = true };
+        var settings = new SettingsService(store);
+        await settings.LoadAsync();
+        var vm = NewVm(new FakePlans(), out _);
+        vm.SetAlwaysHintFromSettings(!on);
+        Task? save = null;
+        vm.SaveAlwaysHint = value => save = ExecutionPlanCommandHandler.SaveAlwaysHintAsync(settings, vm, value);
+        var box = new Avalonia.Controls.CheckBox { DataContext = vm };
+        box.Bind(Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty, new Avalonia.Data.Binding(nameof(PlanViewModel.AlwaysHint)) { Mode = Avalonia.Data.BindingMode.TwoWay });
+        Assert.Equal(!on, box.IsChecked);
+
+        box.IsChecked = on; // 사용자가 누른다
+        await save!;
+        HeadlessHost.Pump();
+
+        Assert.Equal(!on, vm.AlwaysHint);
+        Assert.Equal(!on, box.IsChecked); // 화면의 확인란도 앞의 값
+        Assert.Equal(!on, settings.Current.Execution.GatherPlanStatisticsHint);
+        Assert.Contains("disk full (test)", vm.StatusText, StringComparison.Ordinal);
+    });
 }

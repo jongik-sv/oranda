@@ -316,9 +316,15 @@ public sealed class ExecutionPlanCommandHandler : ICommandHandler
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            vm.SetAlwaysHintFromSettings(settings.Current.Execution.GatherPlanStatisticsHint);
-            vm.StatusText = UiText.Format(
+            // 저장이 기다림 없이 실패하면 이 줄은 확인란의 양방향 바인딩이 값을 쓰는 도중에 돈다. 그때 되돌리면 확인란이 변경을 받지 않아
+            // 화면만 바뀐 채 남으므로 다음 UI 차례에 되돌린다.
+            var notice = UiText.Format(
                 "Shell.settings.planHintNotSaved", "「늘 힌트 넣기」를 설정 파일에 저장하지 못해 앞의 값으로 되돌렸습니다: {0}", ex.Message.Split('\n', 2)[0].Trim());
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                vm.SetAlwaysHintFromSettings(settings.Current.Execution.GatherPlanStatisticsHint);
+                vm.StatusText = notice;
+            });
         }
     }
 
