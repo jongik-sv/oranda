@@ -151,6 +151,9 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     public bool IsAlreadyThere(AssistantMenuItem item, string? wanted) =>
         (wanted is not null && State(item) == wanted) || AssistantIdleCommands.IsAlreadySorted(item.Id, AssistantVisibleDocument.VisibleResult(Docking)?.Pane?.Model);
 
+    /// <summary>실행하면 열려 있는 튜닝 도우미의 다른 문장의 벤치마크가 사라진다. 바로 실행하는 명령이어도 먼저 묻는다.</summary>
+    public bool ClearsBenchmark(AssistantMenuItem item) => AssistantOpenBenchmark.Find(item.Id, Docking, services) is { IsForFrontStatement: false };
+
     /// <summary>지금 실행하면 적용될 대상(<see cref="AssistantVisibleDocument.TargetOf"/>). 대상이 하나뿐인 명령이면 null.</summary>
     public AssistantCommandTarget? Target(AssistantMenuItem item) =>
         item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.TargetOf(command, docking, services) : null;
@@ -210,6 +213,12 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             if (item.Command is not { } command)
             {
                 return docking?.ShowTool(item.Id) == true ? new AssistantRunResult(AssistantRunStatus.Done) : NotUsable(null);
+            }
+
+            if (AssistantOpenBenchmark.Find(command.Id, docking, services) is { IsForFrontStatement: true } open)
+            {
+                docking!.Activate(open.Document); // 같은 문장의 벤치마크가 있다: 다시 읽으면 지워지므로 앞으로 가져오기만 한다
+                return new AssistantRunResult(AssistantRunStatus.Done);
             }
 
             if (docking is not null)

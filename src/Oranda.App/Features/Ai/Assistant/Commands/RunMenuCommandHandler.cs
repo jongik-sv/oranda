@@ -72,7 +72,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             return Ok(item, AssistantStatus.Unchanged, state, wanted);
         }
 
-        if (item.Grade == AssistantCommandGrade.Confirm || (wanted is not null && state == AssistantToggleStates.Unknown))
+        if (item.Grade == AssistantCommandGrade.Confirm || (wanted is not null && state == AssistantToggleStates.Unknown) || menu.ClearsBenchmark(item))
         {
             return AskUser(menu, item, runId, state, wanted);
         }
@@ -102,6 +102,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             AssistantMenuCommands.OnConfirm(services, item.Id, wanted, stateKnown: state != AssistantToggleStates.Unknown, target),
             wanted is not null && state == AssistantToggleStates.Unknown ? AssistantCommandText.L(AssistantCommandText.StateUnknown)
                 : item.Id == AssistantMenuCommands.ResetLayout ? AssistantCommandText.L(AssistantCommandText.ResetsLayout)
+                : menu.ClearsBenchmark(item) ? AssistantCommandText.L(AssistantCommandText.ClearsBenchmark)
                 : target?.Note,
             target?.Name);
         return services.GetService(typeof(AssistantCardHost)) is AssistantCardHost host && host.TryAdd(runId, card)

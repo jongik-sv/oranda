@@ -2442,6 +2442,7 @@
   "이 탭의 접속이 열려 있지 않습니다. 접속한 뒤 다시 하세요.": "The connection of this tab is not open. Connect and try again.",
   "{0} 탭에 접속이 없습니다. DB 에 접속한 뒤 다시 하세요.": "The {0} tab has no connection. Connect to the database and try again.",
   "대상: {0}": "Target: {0}",
+  "열려 있는 튜닝 도우미가 이 문장으로 바뀌면서 벤치마크 결과가 지워집니다. 벤치마크가 돌고 있으면 멈춥니다.": "The open Tuning Assistant switches to this statement and its benchmark results are cleared. A running benchmark stops.",
   "이 명령의 대상이 앞에 없습니다. 「{0}」 탭을 앞으로 가져온 뒤 다시 누르세요.": "The target of this command is not in front. Bring the tab \"{0}\" to the front and press again.",
   "이 명령의 대상이 닫혔거나 새로 바뀌었습니다. 필요하면 AI 에게 다시 부탁하세요.": "The target of this command was closed or replaced. Ask the AI again if you still need it.",
   "지금 접속이 카드의 접속과 다릅니다. 카드의 접속으로 바꾼 뒤 다시 누르세요.": "The current connection is not the one on this card. Switch to that connection and press again.",

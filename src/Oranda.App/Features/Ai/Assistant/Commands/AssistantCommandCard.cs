@@ -198,6 +198,9 @@ public static class AssistantCommandText
     /// <summary>「기본 배치로」 카드: 누르면 무엇이 바뀌는지.</summary>
     public const string ResetsLayout = "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 나눈 문서 영역과 떼어 낸 문서는 한 영역으로 모입니다. 이 대화 창은 다시 열립니다.";
 
+    /// <summary>「튜닝 도우미」 카드: 열려 있는 도우미가 다른 문장의 벤치마크를 갖고 있다.</summary>
+    public const string ClearsBenchmark = "열려 있는 튜닝 도우미가 이 문장으로 바뀌면서 벤치마크 결과가 지워집니다. 벤치마크가 돌고 있으면 멈춥니다.";
+
     public const string SqlEditor = "SQL 편집기";
     public const string PlsqlEditor = "PL/SQL 편집기";
     public const string MyBatisEditor = "MyBatis";
@@ -232,7 +235,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, ScreenNotConnected, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetConnected, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, ScreenNotConnected, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetConnected, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ClearsBenchmark, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, NavigationCommandHandler.NoName, NavigationCommandHandler.NoObject, NavigationCommandHandler.LookupFailed,
         ObjectNavigationCommandHandler.NothingToReveal, ObjectNavigationCommandHandler.NotInTree, ConnectionManagerCommands.TabNotConnected, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
