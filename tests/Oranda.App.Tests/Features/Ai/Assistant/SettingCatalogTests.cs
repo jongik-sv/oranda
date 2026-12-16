@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Oranda.App.Features.Ai.Assistant.Settings;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell;
 using Oranda.Core.Serialization;
 using Oranda.Core.Settings;
 
@@ -344,6 +345,66 @@ public sealed class SettingCatalogTests
     {
         Assert.True(SettingValueParser.TryParse(Entry("editor.fontFamily"), said, out var value, out var error, () => ["Arial", listed]), error);
         Assert.Equal(listed, value);
+    }
+
+    [Theory]
+    [InlineData("editor.lintEnabled", "글쎄")]
+    [InlineData("editor.fontSize", "")]
+    [InlineData("editor.fontSize", "abc")]
+    [InlineData("editor.fontSize", "14초")]
+    [InlineData("editor.fontSize", "1.5pt 5")]
+    [InlineData("editor.fontSize", "99")]
+    [InlineData("editor.tabSize", "2.5")]
+    [InlineData("editor.tabSize", "99")]
+    [InlineData("ui.uiScale", "150pt")]
+    [InlineData("ui.theme", "보라색")]
+    [InlineData("ui.panelFontSize", "99")]
+    [InlineData("editor.fontFamily", "없는글꼴")]
+    [InlineData("grid.fontFamily", "없는글꼴")]
+    public void The_parse_errors_are_in_the_asked_language(string key, string text)
+    {
+        Assert.False(SettingValueParser.TryParse(Entry(key), text, out _, out var ko, () => ["Arial"], "ko"));
+        Assert.False(SettingValueParser.TryParse(Entry(key), text, out _, out var en, () => ["Arial"], "en"));
+        Assert.Matches("[가-힣]", ko);
+        Assert.DoesNotMatch("[가-힣]", en);
+    }
+
+    [Fact]
+    public void The_screen_language_is_the_default_for_the_parse_errors()
+    {
+        var before = LiteralTranslator.Language;
+        try
+        {
+            LiteralTranslator.Install(new ShellText(language: "en"));
+            Assert.False(SettingValueParser.TryParse(Entry("editor.tabSize"), "99", out _, out var en));
+            LiteralTranslator.Install(new ShellText(language: "ko"));
+            Assert.False(SettingValueParser.TryParse(Entry("editor.tabSize"), "99", out _, out var ko));
+            Assert.Equal("Out of range. The allowed range is 1~16.", en);
+            Assert.Equal("범위를 벗어났습니다. 허용 범위는 1~16 입니다.", ko);
+        }
+        finally
+        {
+            LiteralTranslator.Install(new ShellText(language: before));
+        }
+    }
+
+    [Fact]
+    public void The_english_choice_error_names_the_english_labels_and_the_unit_error_names_the_english_unit()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("ui.theme"), "x", out _, out var theme, language: "en"));
+        Assert.Equal("Must be one of: system(Follow OS setting), light(Light), dark(Dark)", theme);
+        Assert.False(SettingValueParser.TryParse(Entry("workspace.autosaveSeconds"), "5일", out _, out var unit, language: "en"));
+        Assert.StartsWith("Use seconds as the unit", unit, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_font_error_keeps_the_font_names_last_in_both_languages()
+    {
+        foreach (var language in new[] { "ko", "en" })
+        {
+            Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "Consolaz", out _, out var error, () => ["Consolas", "Consolas Bold"], language));
+            Assert.EndsWith("Consolas, Consolas Bold", error, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

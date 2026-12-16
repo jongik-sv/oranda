@@ -38,10 +38,12 @@ public static partial class SettingValueParser
         ["칸"] = "col",
     };
 
-    private static readonly Dictionary<string, string> UnitNames = new()
+    // 오류 글에 쓸 단위 이름(한국어 글, 리소스 키가 있으면 화면 언어로 바꾼다). 키가 없는 것은 어느 언어에서나 같다.
+    private static readonly Dictionary<string, (string Korean, string? Key)> UnitNames = new()
     {
-        ["percent"] = "%", ["pt"] = "pt", ["sec"] = "초", ["day"] = "일", ["row"] = "행",
-        ["count"] = "개", ["mb"] = "MB", ["byte"] = "바이트", ["col"] = "칸",
+        ["percent"] = ("%", null), ["pt"] = ("pt", null), ["sec"] = ("초", "Ai.setting.unit.sec"), ["day"] = ("일", "Ai.setting.unit.day"),
+        ["row"] = ("행", "Ai.setting.unit.row"), ["count"] = ("개", "Ai.setting.unit.count"), ["mb"] = ("MB", null),
+        ["byte"] = ("바이트", "Ai.setting.unit.byte"), ["col"] = ("칸", "Ai.setting.unit.col"),
     };
 
     private const int MaxSimilarFonts = 5;
@@ -78,24 +80,26 @@ public static partial class SettingValueParser
 
     /// <summary>말한 글을 항목의 값으로 읽는다. 못 읽으면 <paramref name="error"/> 에 허용 값을 적는다.</summary>
     /// <param name="installedFonts">이 PC 에 깔린 글꼴 이름(글꼴 항목만 부른다). 없으면 글꼴 이름은 모두 거부하고 「기본」만 받는다.</param>
-    public static bool TryParse(SettingEntry entry, string? text, out object? value, out string error, Func<IEnumerable<string>>? installedFonts = null)
+    /// <param name="language">오류 글의 언어(<c>ko</c>·<c>en</c>). null 이면 지금 화면 언어.</param>
+    public static bool TryParse(SettingEntry entry, string? text, out object? value, out string error, Func<IEnumerable<string>>? installedFonts = null, string? language = null)
     {
         ArgumentNullException.ThrowIfNull(entry);
         value = null;
         error = string.Empty;
+        language ??= LiteralTranslator.Language;
         var raw = (text ?? string.Empty).Trim();
 
         switch (entry.Kind)
         {
             case SettingKind.Toggle:
-                return ParseToggle(raw, out value, out error);
+                return ParseToggle(raw, language, out value, out error);
             case SettingKind.Integer:
             case SettingKind.Number:
-                return ParseNumber(entry, raw, out value, out error);
+                return ParseNumber(entry, raw, language, out value, out error);
             case SettingKind.Choice:
-                return ParseChoice(entry, raw, out value, out error);
+                return ParseChoice(entry, raw, language, out value, out error);
             default:
-                return ParseFont(entry, raw, installedFonts, out value, out error);
+                return ParseFont(entry, raw, installedFonts, language, out value, out error);
         }
     }
 
@@ -122,7 +126,7 @@ public static partial class SettingValueParser
     public static string RangeText(SettingEntry entry) =>
         entry.Min is { } min && entry.Max is { } max ? $"{FormatDecimal(min)}~{FormatDecimal(max)}" : string.Empty;
 
-    private static bool ParseToggle(string raw, out object? value, out string error)
+    private static bool ParseToggle(string raw, string language, out object? value, out string error)
     {
         value = null;
         error = string.Empty;
@@ -144,11 +148,11 @@ public static partial class SettingValueParser
             key = StripTail(key, Polite);
         }
 
-        error = "켬/끔(true/false, on/off) 중 하나로 말해야 합니다.";
+        error = Word(language, "Ai.setting.err.toggle", "켬/끔(true/false, on/off) 중 하나로 말해야 합니다.");
         return false;
     }
 
-    private static bool ParseNumber(SettingEntry entry, string raw, out object? value, out string error)
+    private static bool ParseNumber(SettingEntry entry, string raw, string language, out object? value, out string error)
     {
         value = null;
         error = string.Empty;
@@ -159,34 +163,34 @@ public static partial class SettingValueParser
                 return true; // 비움 = 자동
             }
 
-            error = "값이 비어 있습니다. " + RangeHint(entry);
+            error = Word(language, "Ai.setting.err.empty", "값이 비어 있습니다.") + " " + RangeHint(entry, language);
             return false;
         }
 
         var match = NumberPattern().Match(ThousandsComma().Replace(raw, string.Empty));
         if (!match.Success || !decimal.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
         {
-            error = "숫자로 읽을 수 없습니다. " + RangeHint(entry);
+            error = Word(language, "Ai.setting.err.notNumber", "숫자로 읽을 수 없습니다.") + " " + RangeHint(entry, language);
             return false;
         }
 
         if (match.Groups[2].Success && !UnitMatches(entry, match.Groups[2].Value.Trim()))
         {
-            error = entry.Unit is { } unit
-                ? $"단위는 {UnitNames[unit]} 로 말해야 합니다(단위 변환은 하지 않습니다). {RangeHint(entry)}"
-                : $"이 항목은 단위 없이 숫자만 씁니다. {RangeHint(entry)}";
+            error = (entry.Unit is { } unit
+                ? Word(language, "Ai.setting.err.unit", "단위는 {0} 로 말해야 합니다(단위 변환은 하지 않습니다).", UnitName(unit, language))
+                : Word(language, "Ai.setting.err.noUnit", "이 항목은 단위 없이 숫자만 씁니다.")) + " " + RangeHint(entry, language);
             return false;
         }
 
         if (entry.Kind == SettingKind.Integer && number != decimal.Truncate(number))
         {
-            error = "정수만 쓸 수 있습니다. " + RangeHint(entry);
+            error = Word(language, "Ai.setting.err.integer", "정수만 쓸 수 있습니다.") + " " + RangeHint(entry, language);
             return false;
         }
 
         if ((entry.Min is { } min && number < min) || (entry.Max is { } max && number > max))
         {
-            error = $"범위를 벗어났습니다. {RangeHint(entry)}";
+            error = Word(language, "Ai.setting.err.range", "범위를 벗어났습니다.") + " " + RangeHint(entry, language);
             return false;
         }
 
@@ -202,7 +206,7 @@ public static partial class SettingValueParser
         return true;
     }
 
-    private static bool ParseChoice(SettingEntry entry, string raw, out object? value, out string error)
+    private static bool ParseChoice(SettingEntry entry, string raw, string language, out object? value, out string error)
     {
         value = null;
         var choices = entry.Choices ?? [];
@@ -222,7 +226,7 @@ public static partial class SettingValueParser
             key = StripTail(key, ChoiceTails);
         }
 
-        error = "다음 중 하나여야 합니다: " + string.Join(", ", choices.Select(c => $"{c.Value}({c.Label})"));
+        error = Word(language, "Ai.setting.err.choice", "다음 중 하나여야 합니다: {0}", string.Join(", ", choices.Select(c => $"{c.Value}({ShowChoice(entry, c.Value, language)})")));
         return false;
     }
 
@@ -239,7 +243,7 @@ public static partial class SettingValueParser
     }
 
     // 글자 값은 글꼴뿐이다. 깔리지 않은 글꼴은 화면이 말없이 다른 글꼴로 대신하므로 「바꿨다」고 답하지 않게 거부한다.
-    private static bool ParseFont(SettingEntry entry, string raw, Func<IEnumerable<string>>? installedFonts, out object? value, out string error)
+    private static bool ParseFont(SettingEntry entry, string raw, Func<IEnumerable<string>>? installedFonts, string language, out object? value, out string error)
     {
         value = null;
         error = string.Empty;
@@ -250,7 +254,7 @@ public static partial class SettingValueParser
                 return true; // 비움·「기본」 = 기본값(null)
             }
 
-            error = "값이 비어 있습니다.";
+            error = Word(language, "Ai.setting.err.empty", "값이 비어 있습니다.");
             return false;
         }
 
@@ -267,8 +271,9 @@ public static partial class SettingValueParser
         // 관문이 긴 오류 글을 뒤에서 자르므로 글꼴 이름을 맨 뒤에 둔다. 말한 글은 되풀이하지 않는다(무엇이든 될 수 있다).
         var similar = fonts.Select(f => (Name: f, Score: FontSimilarity(Squash(f), key))).Where(f => f.Score >= MinFontSimilarity)
             .OrderByDescending(f => f.Score).ThenBy(f => f.Name, StringComparer.Ordinal).Take(MaxSimilarFonts).Select(f => f.Name).ToList();
-        error = "이 PC 의 글꼴 목록에 없는 글꼴입니다." + (entry.Nullable ? " 기본으로 되돌리려면 「기본」(default)이라고 합니다." : string.Empty)
-            + (similar.Count > 0 ? " 비슷한 글꼴: " + string.Join(", ", similar) : string.Empty);
+        error = Word(language, "Ai.setting.err.fontMissing", "이 PC 의 글꼴 목록에 없는 글꼴입니다.")
+            + (entry.Nullable ? " " + Word(language, "Ai.setting.hint.fontDefault", "기본으로 되돌리려면 「기본」(default)이라고 합니다.") : string.Empty)
+            + (similar.Count > 0 ? " " + Word(language, "Ai.setting.err.fontSimilar", "비슷한 글꼴: {0}", string.Join(", ", similar)) : string.Empty);
         return false;
     }
 
@@ -297,12 +302,19 @@ public static partial class SettingValueParser
         return choice.LabelKey is { } key ? StringCatalog.Get(language, key) ?? choice.Label : choice.Label;
     }
 
-    private static string Word(string language, string key, string fallback) => StringCatalog.Get(language, key) ?? fallback;
+    private static string Word(string language, string key, string fallback, params object[] args)
+    {
+        var text = StringCatalog.Get(language, key) ?? fallback;
+        return args.Length == 0 ? text : string.Format(CultureInfo.InvariantCulture, text, args);
+    }
+
+    private static string UnitName(string unit, string language) =>
+        UnitNames[unit] is var (korean, key) && key is not null ? Word(language, key, korean) : UnitNames[unit].Korean;
 
     // 비울 수 있는 항목은 기본으로 되돌리는 말도 알린다(그 말을 모르면 AI 가 숫자로 짐작해 넣는다).
-    private static string RangeHint(SettingEntry entry) =>
-        (entry.Min is not null && entry.Max is not null ? $"허용 범위는 {RangeText(entry)} 입니다." : string.Empty)
-        + (entry.Nullable ? " 기본으로 되돌리려면 「자동」(auto)이라고 합니다." : string.Empty);
+    private static string RangeHint(SettingEntry entry, string language) =>
+        (entry.Min is not null && entry.Max is not null ? Word(language, "Ai.setting.hint.range", "허용 범위는 {0} 입니다.", RangeText(entry)) : string.Empty)
+        + (entry.Nullable ? " " + Word(language, "Ai.setting.hint.auto", "기본으로 되돌리려면 「자동」(auto)이라고 합니다.") : string.Empty);
 
     private static string FormatDecimal(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
