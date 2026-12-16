@@ -488,7 +488,7 @@ public class AiGeneralChatTests
         Assert.False(h.Chat.NewConversationCommand.CanExecute(null));
 
         h.Driver.Gate.SetResult();
-        while (h.Chat.IsRunning)
+        while (h.Chat.IsRunning || h.Chat.IsBusy) // 실행이 끝난 뒤 「준비 중」 도 꺼져야 새 대화를 열 수 있다
         {
             await Task.Delay(5);
         }
