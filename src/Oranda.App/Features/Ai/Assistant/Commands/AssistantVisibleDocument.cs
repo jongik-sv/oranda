@@ -201,12 +201,24 @@ internal static partial class AssistantVisibleDocument
 
     /// <summary>
     /// 명령의 모니터는 열려 있는데 접속이 없으면 그렇다고 하는 까닭. 아니면 null. 메뉴의 이유는 이때도 「탭을 열어야 쓸 수 있습니다」 이고, 세션 모니터와
-    /// SQL 모니터의 명령을 가리지 않는다. <see cref="WhyNot"/> 이 null 일 때 부른다.
+    /// SQL 모니터의 명령을 가리지 않는다. 앱은 떼어 낸 모니터의 세션을 닫는다: 도킹된 다른 모니터가 돌고 있어 키가 켜져 있어도 멈춘 것에 실행하면 아무 일이 없다.
+    /// <see cref="WhyNot"/> 이 null 일 때 부른다.
     /// </summary>
-    public static string? WhyNotConnected(CommandDefinition command, IContextKeys keys) =>
-        RuleOf(command) is { } rule && ConnectedKeys.TryGetValue(rule.Front, out var key) && !keys.Evaluate(key)
-            ? AssistantCommandText.F(AssistantCommandText.ScreenNotConnected, Name(rule.Front))
-            : null;
+    public static string? WhyNotConnected(CommandDefinition command, IContextKeys keys, DockWorkspace docking)
+    {
+        if (RuleOf(command) is not { } rule || !ConnectedKeys.TryGetValue(rule.Front, out var key))
+        {
+            return null;
+        }
+
+        var screen = FrontFirst(docking).FirstOrDefault(d => (rule.Front & KindOf(d.Panel)) != Kinds.None);
+        var detached = screen is not null && !docking.Documents.Contains(screen);
+        return keys.Evaluate(key) && (!detached || IsConnected(screen!.Panel) || command.Id is "oranda.monitor.toggleDelta" or LockMonitorCommands.ShowHistory) // 이 둘은 화면만 바꾼다
+            ? null
+            : AssistantCommandText.F(detached ? AssistantCommandText.ScreenDetached : AssistantCommandText.ScreenNotConnected, Name(rule.Front));
+    }
+
+    private static bool IsConnected(object panel) => panel is SessionMonitorViewModel { IsOpen: true } or LockMonitorViewModel { IsOpen: true } or SqlMonitorViewModel { IsOpen: true };
 
     /// <summary>모니터가 접속해 있을 때만 켜지는 키.</summary>
     private static readonly Dictionary<Kinds, string> ConnectedKeys = new()

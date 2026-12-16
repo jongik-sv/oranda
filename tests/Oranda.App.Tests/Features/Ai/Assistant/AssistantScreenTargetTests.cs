@@ -5,9 +5,13 @@ using Oranda.App.Features.PlsqlWorkspace;
 using Oranda.App.Features.SessionMonitor;
 using Oranda.App.Features.SqlMonitor;
 using Oranda.App.Shell.Docking;
+using Oranda.App.Tests.Features.LockMonitor;
 using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
 using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Connection;
+using Oranda.Core.Monitoring;
+using Oranda.Core.Sessions;
 using Oranda.Core.Shell;
 using Oranda.Testing;
 using static Oranda.App.Tests.Features.Ai.Assistant.AssistantCommandTests;
@@ -183,12 +187,78 @@ public class AssistantScreenTargetTests
         Assert.NotSame(floating, desk.Docking.ActiveDocument);
         desk.Keys.Set("lockMonitorOpen", true);
 
-        var card = await desk.AskAsync(LockMonitorCommands.ExportCsv);
-        Assert.Equal("대상: " + floating.Title, card.TargetText);
-        var before = Assert.IsType<LockMonitorViewModel>(floating.Panel).AutoRefresh;
-        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.ToggleAutoRefresh, before ? "off" : "on"), "status"));
+        var before = Assert.IsType<LockMonitorViewModel>(floating.Panel).ShowHistoryStrip;
+        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.ShowHistory, before ? "off" : "on"), "status"));
         Assert.Same(floating, desk.Docking.ActiveDocument);
-        Assert.Equal(!before, ((LockMonitorViewModel)floating.Panel).AutoRefresh);
+        Assert.Equal(!before, ((LockMonitorViewModel)floating.Panel).ShowHistoryStrip);
+    });
+
+    /// <summary>
+    /// 앱은 떼어 낸 모니터를 멈춘다. 대화는 그렇다고 하고, 하라는 대로 메뉴에서 다시 열면 정말 된다. 멈춘 것이 앞이면 도킹된 다른 모니터가 돌고 있어도
+    /// 아무 일 없이 했다고 하지 않는다. 화면만 바꾸는 토글은 된다.
+    /// </summary>
+    [Fact]
+    public Task A_detached_monitor_is_stopped_and_opening_it_again_helps() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var server = new FakeLockMonitor { Quiet = true };
+        desk.Shell.Services.AddInstance<IMonitorService>(server);
+        async Task<(PanelDocument Document, LockMonitorViewModel Vm)> OpenAsync()
+        {
+            Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.Open), "status"));
+            var document = desk.Docking.Documents.Single(d => d.Panel is LockMonitorViewModel);
+            var vm = (LockMonitorViewModel)document.Panel;
+            if (!vm.IsOpen)
+            {
+                vm.OpenSession = _ => Task.FromResult<ISession?>(new FakeLockSession(LockHarness.Server(LockHarness.Dba), new ConnectionProfile("a", "scott", "example.com:1521/FREEPDB1")));
+                Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.Open), "status"));
+                HeadlessHost.Pump(4);
+            }
+
+            Assert.True(vm.IsOpen, vm.StatusText);
+            return (document, vm);
+        }
+
+        async Task StoppedAsync(string id)
+        {
+            var refused = await desk.Call(id);
+            AssertRefused(refused, AgentErrorCodes.CommandDisabled);
+            Assert.EndsWith(AssistantCommandText.F(AssistantCommandText.ScreenDetached, AssistantCommandText.LockMonitor), refused.ErrorMessage, StringComparison.Ordinal);
+        }
+
+        var (detached, stopped) = await OpenAsync();
+        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.Refresh), "status"));
+        desk.Docking.Factory.FloatDockable(detached);
+        HeadlessHost.Pump(6);
+        Assert.Equal((false, false), (stopped.IsOpen, desk.Keys.Get("lockMonitorOpen"))); // 시험의 전제
+        await StoppedAsync(LockMonitorCommands.Refresh);
+
+        // 하라는 대로: 메뉴에서 다시 열면 새 모니터가 접속한다.
+        var (docked, running) = await OpenAsync();
+        Assert.NotSame(stopped, running);
+        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.Refresh), "status"));
+        Assert.Same(docked, desk.Docking.ActiveDocument);
+
+        desk.Show(detached);
+        Assert.True(desk.Keys.Get("lockMonitorOpen"));
+        var reads = server.LockCalls;
+        await StoppedAsync(LockMonitorCommands.Refresh);
+        await StoppedAsync(LockMonitorCommands.ToggleAutoRefresh);
+        Assert.Equal(reads, server.LockCalls);
+        var strip = stopped.ShowHistoryStrip;
+        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.ShowHistory), "status"));
+        Assert.Equal(!strip, stopped.ShowHistoryStrip);
+    });
+
+    /// <summary>접속이 없다고 거절하는 명령은 메뉴에서도 회색이다: 접속 없이 쓰는 모니터 명령을 막지 않는다.</summary>
+    [Fact]
+    public Task Only_commands_grey_in_the_menu_are_refused_for_no_connection() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var commands = desk.Shell.Get<ICommandRegistry>();
+        var refused = commands.Commands.Where(c => AssistantVisibleDocument.WhyNotConnected(c, desk.Keys, desk.Docking) is not null).ToList();
+        Assert.True(refused.Count >= 15, string.Join(", ", refused.Select(c => c.Id)));
+        Assert.All(refused, c => Assert.False(commands.CanExecute(c.Id, desk.Keys), c.Id));
     });
 
     /// <summary>거절은 그 명령의 화면을 말한다: 열려 있지 않으면 그 화면이, 열려 있는데 접속이 없으면 그 화면의 접속이 없다고.</summary>

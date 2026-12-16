@@ -169,8 +169,11 @@ public static class AssistantCommandText
     /// <summary>{0} = <see cref="SqlEditor"/>·<see cref="AnyEditor"/>.</summary>
     public const string EditorNotOpen = "{0} 탭에서 쓰는 명령인데, 열린 탭이 없습니다.";
 
-    /// <summary>모니터는 열려 있는데 접속이 없다. {0} = 그 화면 이름.</summary>
-    public const string ScreenNotConnected = "{0} 탭에 접속이 없습니다. DB 에 접속한 뒤 다시 하세요.";
+    /// <summary>모니터는 열려 있는데 접속이 없다. 메뉴에서 다시 열면 접속한다. {0} = 그 화면 이름(모두 「모니터」 로 끝난다).</summary>
+    public const string ScreenNotConnected = "{0} 탭에 접속이 없습니다. 메뉴에서 {0}를 다시 열면 접속합니다.";
+
+    /// <summary>모니터를 떼어 내면 앱이 세션을 닫는다. 메뉴에서 열면 도킹된 새 모니터가 열린다. {0} = 그 화면 이름.</summary>
+    public const string ScreenDetached = "떼어 낸 {0}는 접속이 끊겨 멈춰 있습니다. 메뉴에서 {0}를 다시 여세요.";
 
     /// <summary>결과 그리드 명령인데 앞에 있는 SQL 탭에 고른 조회 결과가 없다. {0} = 그 탭 이름.</summary>
     public const string NoVisibleResult = "「{0}」 탭에 보이는 조회 결과가 없습니다. 먼저 조회를 실행하거나 결과 탭을 고르세요.";
@@ -235,7 +238,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, ScreenNotConnected, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetConnected, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ClearsBenchmark, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, ScreenNotConnected, ScreenDetached, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetConnected, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ClearsBenchmark, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, NavigationCommandHandler.NoName, NavigationCommandHandler.NoObject, NavigationCommandHandler.LookupFailed,
         ObjectNavigationCommandHandler.NothingToReveal, ObjectNavigationCommandHandler.NotInTree, ConnectionManagerCommands.TabNotConnected, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
