@@ -315,7 +315,7 @@ public sealed class PlsqlEditorCommandHandler : ICommandHandler
 
     /// <summary>
     /// 고친 PL/SQL 탭을 문서 탭 ×·닫기 명령으로 닫기 전에 저장 확인을 건다(TSK-13-27). PL/SQL 작업 공간 문서는 고친 탭마다 차례로 묻는다.
-    /// 이미 걸려 있던 확인은 PL/SQL 이 아닌 문서에 그대로 넘긴다. 앱 종료는 이 경로를 지나지 않으므로 SQL 탭처럼 묻지 않는다.
+    /// 이미 걸려 있던 확인은 PL/SQL 이 아닌 문서에 그대로 넘긴다. 앱 종료는 이 경로를 지나지 않는다: 작업 공간 저장이 켜져 있으면 SQL 탭처럼 묻지 않고, 꺼져 있으면 <see cref="PlsqlWorkspaceRouter.ConfirmExitAsync"/> 가 묻는다.
     /// </summary>
     internal static void InstallCloseConfirm(DockWorkspace docking, Func<SqlEditorHost>? host = null)
     {

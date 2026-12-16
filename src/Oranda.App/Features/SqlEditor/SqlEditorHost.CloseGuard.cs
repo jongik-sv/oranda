@@ -133,24 +133,32 @@ public sealed partial class SqlEditorHost
         return true;
     }
 
-    /// <summary>작업 공간을 닫는다(가드 이유 <see cref="SqlCloseReason.Workspace"/>). 가드가 취소하면 닫지 않고 false.</summary>
-    public async Task<bool> TryCloseWorkspaceAsync(SqlWorkspaceViewModel workspace, CancellationToken ct)
+    /// <summary>
+    /// 작업 공간을 닫아도 되는지 모두 묻는다: 저장 안 한 매퍼 편집 → 탭 가드(저장 확인이 먼저) → 빈 작업 공간 가드. 하나라도 취소하면 false. 닫기 자체는 하지 않는다.
+    /// 명령으로 닫을 때(<see cref="TryCloseWorkspaceAsync"/>)와 문서 탭 ×·「모든 탭 닫기」(도킹의 닫기 확인)가 같은 것을 묻게 한곳에 둔다.
+    /// </summary>
+    public async Task<bool> CanCloseWorkspaceAsync(SqlWorkspaceViewModel workspace, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workspace);
 
         // design.md 5.6: 저장 안 한 문장이 있는 매퍼는 탭이 몇 개든(0개여도) 저장 훅이 「저장 / 저장 안 함 / 취소」를 먼저 묻는다.
-        if (workspace.MyBatis is { IsDirty: true } && MyBatisHooks.SaveHandler is { } saver
-            && !await saver.ConfirmCloseAsync(workspace, ct).ConfigureAwait(true))
+        if (HasUnsavedMapper(workspace) && !await MyBatisHooks.SaveHandler!.ConfirmCloseAsync(workspace, ct).ConfigureAwait(true))
         {
             return false;
         }
 
-        if (!await CanCloseAsync(workspace.Tabs.ToList(), SqlCloseReason.Workspace, ct).ConfigureAwait(true))
-        {
-            return false;
-        }
+        return await CanCloseAsync(workspace.Tabs.ToList(), SqlCloseReason.Workspace, ct).ConfigureAwait(true)
+            && await CanCloseEmptyAsync(workspace, ct).ConfigureAwait(true);
+    }
 
-        if (!await CanCloseEmptyAsync(workspace, ct).ConfigureAwait(true))
+    /// <summary>저장 안 한 매퍼 편집이 있고 그것을 물을 저장 훅이 있는가.</summary>
+    private bool HasUnsavedMapper(SqlWorkspaceViewModel workspace) => workspace.MyBatis is { IsDirty: true } && MyBatisHooks.SaveHandler is not null;
+
+    /// <summary>작업 공간을 닫는다(가드 이유 <see cref="SqlCloseReason.Workspace"/>). 가드가 취소하면 닫지 않고 false.</summary>
+    public async Task<bool> TryCloseWorkspaceAsync(SqlWorkspaceViewModel workspace, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        if (!await CanCloseWorkspaceAsync(workspace, ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -242,11 +250,11 @@ public sealed partial class SqlEditorHost
         }
     }
 
-    /// <summary>작업 공간에 닫기 전 저장 확인(<see cref="NeedsSaveConfirm"/>)을 물을 탭이 있으면 true. 문서 탭 × 의 확인 여부를 정할 때 쓴다.</summary>
-    internal bool HasUnsavedTabs(SqlWorkspaceViewModel workspace)
+    /// <summary>작업 공간에 닫기 전 저장 확인을 물을 탭(<see cref="NeedsSaveConfirm"/>)이나 매퍼 편집이 있으면 true. 문서 탭 × 의 확인 여부를 정할 때 쓴다.</summary>
+    internal bool HasUnsavedWork(SqlWorkspaceViewModel workspace)
     {
         ArgumentNullException.ThrowIfNull(workspace);
-        return workspace.Tabs.Any(NeedsSaveConfirm);
+        return HasUnsavedMapper(workspace) || workspace.Tabs.Any(NeedsSaveConfirm);
     }
 
     /// <summary>

@@ -26,7 +26,7 @@ namespace Oranda.App.Features.PlsqlWorkspace;
 /// 시작 때는 열린 목록 앞 <see cref="RestoreLimit"/> 개를 되살리고(설정 <c>workspace.restoreOnStartup</c> 을 SQL 작업 공간과 같이 따른다), 저장한 접속의 세션이 열리면 탭에 붙인다.
 /// 사용자가 닫은 작업 공간 파일은 backup 으로 옮긴다.
 /// 기능 나누기(TRD 10.7.3): 이 작업은 plsqlEditor 에 매달려 돌고(라우터 = PL/SQL 편집 탭이 열리는 문서 자리), plsqlWorkspace 가 꺼져 있으면
-/// 라우터만 만들고 복원·자동 저장 타이머·종료 저장·닫은 파일 옮기기를 하지 않는다. 판단은 시작 때 한 번(실행 중 바뀜은 다음 실행, D-010).
+/// 라우터만 만들고 복원·자동 저장 타이머·종료 저장·닫은 파일 옮기기를 하지 않는다(그때는 앱을 끝낼 때 고친 탭을 저장할지 묻는다: <see cref="PlsqlWorkspaceRouter.ConfirmExitAsync"/>). 판단은 시작 때 한 번(실행 중 바뀜은 다음 실행, D-010).
 /// </summary>
 [OrandaService(typeof(IStartupTask))]
 public sealed class PlsqlWorkspacePersistence(
@@ -80,8 +80,9 @@ public sealed class PlsqlWorkspacePersistence(
     {
         Dispatcher.UIThread.Post(() =>
         {
-            _ = Router; // 셸 서비스로 라우터를 먼저 만들어 둔다(탭 줄 「+」가 명령을 부를 수 있게)
+            var router = Router; // 셸 서비스로 라우터를 먼저 만들어 둔다(탭 줄 「+」가 명령을 부를 수 있게)
             Persisting = gate?.IsEnabled(FeatureIds.PlsqlWorkspace) ?? true;
+            router.KeepsTextOnExit = Persisting == true; // 꺼져 있으면 앱을 끝낼 때 고친 탭을 묻는다
             if (Persisting != true)
             {
                 return; // 작업 공간 저장 꺼짐: 탭은 열리되 파일에 쓰지도 되살리지도 않는다

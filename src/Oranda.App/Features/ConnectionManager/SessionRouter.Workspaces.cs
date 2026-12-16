@@ -613,10 +613,8 @@ public sealed partial class SessionRouter
             return null;
         }
 
-        // 탭이 없으면 탭 가드가 불리지 않으므로 작업 공간 단위 확인(호스트의 빈 작업 공간 가드)을 묻는다.
-        return ws.Tabs.Count == 0
-            ? ct => _host.CanCloseEmptyAsync(ws, ct)
-            : ct => _host.CanCloseAsync(ws.Tabs.ToList(), SqlCloseReason.Workspace, ct);
+        // 매퍼 편집 → 탭 가드 → (탭이 없으면) 빈 작업 공간 가드를 차례로 묻는다.
+        return ct => _host.CanCloseWorkspaceAsync(ws, ct);
     }
 
     /// <summary>

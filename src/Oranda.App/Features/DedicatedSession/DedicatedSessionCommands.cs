@@ -69,7 +69,7 @@ public static class DedicatedSessionCommands
             return null;
         }
 
-        return ct => registry.Host.CanCloseAsync(ws.Tabs.ToList(), SqlCloseReason.Workspace, ct);
+        return ct => registry.Host.CanCloseWorkspaceAsync(ws, ct);
     }
 
     /// <summary>
@@ -88,6 +88,12 @@ public static class DedicatedSessionCommands
         {
             // 테이블 편집 중 고친 내용이 있는 객체 상세 탭(테이블 편집기 설계 4장: 말없이 잃지 않음). 부작용이 없는 질문이라 커밋·롤백을 묻기 전에 먼저.
             if (!await Oranda.App.Features.ObjectDetail.ObjectDetailCommandHandler.ConfirmDiscardTableEditsAsync(container, ct).ConfigureAwait(true))
+            {
+                return result;
+            }
+
+            // 작업 공간 저장이 꺼져 있으면 고친 PL/SQL 탭의 글이 남지 않는다: 저장할지 묻는다(말없이 잃지 않음).
+            if (!await Oranda.App.Features.PlsqlWorkspace.PlsqlWorkspaceRouter.ConfirmExitAsync(container, ct).ConfigureAwait(true))
             {
                 return result;
             }

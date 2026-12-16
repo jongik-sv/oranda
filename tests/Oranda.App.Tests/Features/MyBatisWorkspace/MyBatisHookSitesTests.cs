@@ -730,27 +730,6 @@ public sealed class MyBatisHookSitesTests : IDisposable
         }
     }
 
-    private sealed class FakeSaveHandler : IMyBatisSaveHandler
-    {
-        public List<SqlWorkspaceViewModel> Saved { get; } = [];
-
-        public List<SqlWorkspaceViewModel> ConfirmClosed { get; } = [];
-
-        public bool ConfirmClose { get; set; } = true;
-
-        public Task<bool> SaveAsync(SqlWorkspaceViewModel workspace, CancellationToken ct)
-        {
-            Saved.Add(workspace);
-            return Task.FromResult(true);
-        }
-
-        public Task<bool> ConfirmCloseAsync(SqlWorkspaceViewModel workspace, CancellationToken ct)
-        {
-            ConfirmClosed.Add(workspace);
-            return Task.FromResult(ConfirmClose);
-        }
-    }
-
     private sealed class FakeDecorator(int order) : IMyBatisEditorDecorator
     {
         public int Order { get; } = order;

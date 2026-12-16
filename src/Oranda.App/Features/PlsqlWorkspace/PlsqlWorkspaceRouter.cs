@@ -53,6 +53,45 @@ public sealed class PlsqlWorkspaceRouter
     public static PlsqlWorkspaceRouter? Of(IServiceProvider? services) =>
         (services?.GetService(typeof(IShellUi)) as IShellUi)?.Docking is { } docking ? For(docking, services) : null;
 
+    /// <summary>
+    /// 앱을 끝낼 때 작업 공간 파일이 탭의 글을 보존하는가(<see cref="PlsqlWorkspacePersistence"/> 가 시작 때 정한다). 거짓이면 <see cref="ConfirmExitAsync"/> 가 묻는다.
+    /// </summary>
+    internal bool KeepsTextOnExit { get; set; }
+
+    /// <summary>
+    /// 앱을 끝낼 때: 「PL/SQL 작업 공간 저장·복원」 이 꺼져 있으면 고친 PL/SQL 탭의 글이 어디에도 남지 않으므로 탭마다 저장할지 묻는다. 취소하면 false(끝내지 않는다).
+    /// 켜져 있으면 작업 공간 파일이 글을 보존하므로 SQL 탭처럼 묻지 않는다.
+    /// </summary>
+    internal static async Task<bool> ConfirmExitAsync(IServiceProvider? services, CancellationToken ct)
+    {
+        if ((services?.GetService(typeof(IShellUi)) as IShellUi)?.Docking is not { } docking)
+        {
+            return true;
+        }
+
+        var panels = docking.Documents.Select(d => d.Panel).Where(p => p is PlsqlWorkspaceViewModel or PlsqlEditorViewModel).ToList();
+        if (panels.Count == 0 || For(docking, services).KeepsTextOnExit)
+        {
+            return true;
+        }
+
+        foreach (var panel in panels)
+        {
+            var ok = panel switch
+            {
+                PlsqlWorkspaceViewModel workspace => await workspace.ConfirmCloseAllAsync(ct: ct).ConfigureAwait(true),
+                PlsqlEditorViewModel { NeedsSaveConfirm: true } tab => await tab.ConfirmCloseAsync(SqlEditor.SqlEditorHost.Current, ct).ConfigureAwait(true),
+                _ => true,
+            };
+            if (!ok)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>열린 PL/SQL 작업 공간(문서 영역 순서).</summary>
     public IReadOnlyList<PlsqlWorkspaceViewModel> Workspaces =>
         _docking.Documents.Select(d => d.Panel).OfType<PlsqlWorkspaceViewModel>().ToList();

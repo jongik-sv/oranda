@@ -1,7 +1,11 @@
 using Avalonia.Threading;
+using Oranda.App.Features.ConnectionManager;
+using Oranda.App.Features.DedicatedSession;
+using Oranda.App.Features.MyBatisWorkspace.Hooks;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Docking;
 using Oranda.App.Tests.Features.DedicatedSession;
+using Oranda.App.Tests.Features.MyBatisWorkspace.Fakes;
 using Oranda.App.Tests.Shell.Headless;
 
 namespace Oranda.App.Tests.Features.SqlEditor;
@@ -118,5 +122,72 @@ public sealed class WorkspaceDocumentCloseTests
 
         Assert.Equal([edited.Title], dialogs.SaveAsked); // 문서가 따라 닫힐 때 다시 묻지 않는다
         Assert.DoesNotContain(dock.Documents, d => ReferenceEquals(d.Panel, ws));
+    });
+
+    /// <summary>저장하지 않은 매퍼 편집이 있는 작업 공간(문장 탭은 탭 단위로 묻지 않는다). <paramref name="connected"/> 면 세션 라우터·전용 세션이 닫기 확인을 덧걸어 둔 상태다.</summary>
+    private static async Task<(DockWorkspace Dock, SqlEditorHost Host, SqlWorkspaceViewModel Ws, FakeSaveHandler Saver)> DirtyMapperAsync(ShellHarness h, bool connected)
+    {
+        var (dock, host) = await WiredAsync(h);
+        if (connected)
+        {
+            SessionRouter.Resolve(h.Services);
+            DedicatedSessionCommands.Resolve(h.Services);
+        }
+
+        var saver = new FakeSaveHandler { ConfirmClose = false };
+        host.MyBatisHooks = new MyBatisHooks(saveHandler: saver);
+        var ws = host.NewWorkspace();
+        ws.MyBatis = new FakeMyBatisWorkspaceSession { IsDirty = true };
+        host.AddMyBatisTab(ws, new SqlEditorViewModel(Guid.NewGuid(), "select 1 from dual") { Title = "selectUser", IsDirty = false });
+        Dispatcher.UIThread.RunJobs();
+        return (dock, host, ws, saver);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public Task Closing_documents_asks_about_unsaved_mapper_edits_and_cancel_keeps_them(bool all, bool connected) => HeadlessHost.Run(async () =>
+    {
+        using var h = new ShellHarness();
+        var (dock, host, ws, saver) = await DirtyMapperAsync(h, connected);
+        void Close()
+        {
+            if (all)
+            {
+                dock.CloseAllDocuments();
+            }
+            else
+            {
+                dock.CloseDocument(dock.Documents.Single(d => ReferenceEquals(d.Panel, ws)));
+            }
+
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Close();
+        Assert.Equal([ws], saver.ConfirmClosed);
+        Assert.Contains(ws, host.Workspaces); // 취소: 편집이 남는다
+        Assert.NotNull(ws.MyBatis);
+
+        saver.ConfirmClose = true;
+        Close();
+        Assert.DoesNotContain(ws, host.Workspaces);
+    });
+
+    [Fact]
+    public Task A_mapper_workspace_held_by_a_dedicated_session_asks_about_its_edits_first() => HeadlessHost.Run(async () =>
+    {
+        using var h = new ShellHarness();
+        var (dock, _, ws, saver) = await DirtyMapperAsync(h, connected: true);
+        var registry = DedicatedSessionCommands.Resolve(h.Services);
+        registry.Attach(ws.Tabs[0], new DedicatedFakeSession(new Oranda.Core.Connection.ConnectionProfile("dev", "scott", "h/s")));
+        var document = dock.Documents.Single(d => ReferenceEquals(d.Panel, ws));
+
+        var confirm = dock.CloseConfirm!.Invoke(document);
+
+        Assert.NotNull(confirm);
+        Assert.False(await confirm(CancellationToken.None));
+        Assert.Equal([ws], saver.ConfirmClosed);
     });
 }
