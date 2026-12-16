@@ -129,6 +129,11 @@ public class AssistantCommandTests
     [InlineData("oranda.tools.keymapPreset.nope", AssistantCommandGrade.UserOnly)]
     [InlineData("oranda.file.save", AssistantCommandGrade.Confirm)]
     [InlineData("oranda.view.history", AssistantCommandGrade.Now)]
+    [InlineData("oranda.grid.sortAscending", AssistantCommandGrade.Confirm)] // 행을 많이 가져오거나 쿼리를 다시 돌릴 수 있다
+    [InlineData("oranda.grid.sortDescending", AssistantCommandGrade.Confirm)]
+    [InlineData("oranda.grid.clearSort", AssistantCommandGrade.Confirm)]
+    [InlineData("oranda.view.resetLayout", AssistantCommandGrade.Confirm)] // 도구 창 배치를 통째로 바꾼다
+    [InlineData("oranda.exec.cancel", AssistantCommandGrade.Now)] // 급할 때 부르고, 문장은 다시 실행할 수 있다
     [InlineData("oranda.panel.binds", AssistantCommandGrade.Now)]
     [InlineData("oranda.nope", AssistantCommandGrade.UserOnly)]
     public void In_app_grade(string id, AssistantCommandGrade expected) => Assert.Equal(expected, AssistantCommandGrades.Grade(id));

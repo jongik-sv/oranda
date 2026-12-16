@@ -21,7 +21,7 @@ public enum AssistantCommandGrade
 /// <summary>
 /// 앱 안 대화의 명령 등급(설계 2026-12-16 ai-menu-help §3.2). 바깥 에이전트의 표(<see cref="CommandGradeTable"/>)를 바꾸지 않고 그 위에 얹는다.
 /// <list type="bullet">
-/// <item>바깥 「바로」 → 바로. 단, 사용자 데이터를 읽는 SELECT 를 띄우는 명령(<see cref="CommandScope.DataRead"/>)은 확인.</item>
+/// <item>바깥 「바로」 → 바로. 단, 사용자 데이터를 읽는 SELECT 를 띄우는 명령(<see cref="CommandScope.DataRead"/>)과 정렬·기본 배치로 되돌리기는 확인.</item>
 /// <item>바깥 「띠 한 번」 → 확인.</item>
 /// <item>바깥 「거부」 → 사용자만. 단, AI 설정·도우미·위키 창을 여는 네 명령은 바로, 키맵 묶음 바꾸기는 확인.</item>
 /// <item>모르는 id → 사용자만.</item>
@@ -36,6 +36,12 @@ public static class AssistantCommandGrades
     private static readonly FrozenSet<string> OpensAiWindow = new[]
     {
         "oranda.ai.settings.open", "oranda.ai.setup.open", "oranda.ai.wikiMyQueries", "oranda.ai.wikiAreas",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>바깥에서는 바로이지만 앱 안 대화에서는 묻는 명령: 정렬은 행을 많이 가져오거나 쿼리를 다시 돌릴 수 있고, 기본 배치는 사용자가 맞춘 창 자리를 바꾼다.</summary>
+    private static readonly FrozenSet<string> AsksFirst = new[]
+    {
+        "oranda.grid.sortAscending", "oranda.grid.sortDescending", "oranda.grid.clearSort", AssistantMenuCommands.ResetLayout,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
@@ -57,7 +63,7 @@ public static class AssistantCommandGrades
 
         return CommandGradeTable.Grade(id) switch
         {
-            CommandGrade.Now when CommandGradeTable.Scope(id) == CommandScope.DataRead => AssistantCommandGrade.Confirm,
+            CommandGrade.Now when AsksFirst.Contains(id) || CommandGradeTable.Scope(id) == CommandScope.DataRead => AssistantCommandGrade.Confirm,
             CommandGrade.Now => AssistantCommandGrade.Now,
             CommandGrade.Confirm => AssistantCommandGrade.Confirm,
             _ => AssistantCommandGrade.UserOnly,

@@ -57,6 +57,9 @@ internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Rea
 /// </summary>
 internal sealed partial class AssistantMenuCommands(CommandShell shell, IServiceProvider services)
 {
+    /// <summary>도구 창을 모두 기본 배치로 되돌리는 명령.</summary>
+    internal const string ResetLayout = "oranda.view.resetLayout";
+
     /// <summary>늦게 바뀌는 상태(결과 열 필터처럼 처리기가 기다리지 않는 것)를 기다리는 시간.</summary>
     private static readonly TimeSpan StateWait = TimeSpan.FromSeconds(1);
 
