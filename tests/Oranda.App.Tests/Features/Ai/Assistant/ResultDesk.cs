@@ -6,6 +6,8 @@ using Oranda.App.Features.Ai.Chat;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.GridEdit;
+using Oranda.App.Features.MyBatisWorkspace.Hooks;
+using Oranda.App.Features.MyBatisWorkspace.Workspace;
 using Oranda.App.Features.PlsqlEditor;
 using Oranda.App.Features.PlsqlWorkspace;
 using Oranda.App.Features.ResultGrid;
@@ -27,6 +29,7 @@ using Oranda.Core.Shell;
 using Oranda.Core.Storage;
 using Oranda.Core.Text;
 using Oranda.Language.Editing;
+using Oranda.Testing.MyBatis;
 using static Oranda.App.Tests.Features.Ai.Assistant.AssistantCommandTests;
 
 namespace Oranda.App.Tests.Features.Ai.Assistant;
@@ -145,6 +148,20 @@ internal sealed class ResultDesk : IDisposable
     }
 
     public PanelDocument DocumentOf(SqlEditorViewModel tab) => Docking.Documents.Single(d => ReferenceEquals(d.Panel, Host.WorkspaceOf(tab)));
+
+    /// <summary>MyBatis 매퍼 파일을 열어 앞에 둔다.</summary>
+    public async Task<PanelDocument> OpenMapperAsync(string folder)
+    {
+        var path = Path.Combine(folder, "EmpMapper.xml");
+        await File.WriteAllTextAsync(path, MapperSamples.EmpMapper);
+        Host.MyBatisHooks = new MyBatisHooks(Shell.Services);
+        await Host.OpenWorkspaceFileAsync(path, default);
+        await HeadlessHost.WaitUntil(() => Host.ActiveWorkspace?.MyBatis is MyBatisWorkspaceSession);
+        Host.Active = ((MyBatisWorkspaceSession)Host.ActiveWorkspace!.MyBatis!).OpenStatement("selectEmpList");
+        HeadlessHost.Pump(6);
+        Assert.Same(Host.ActiveWorkspace, Docking.ActiveDocument?.Panel);
+        return Docking.ActiveDocument!;
+    }
 
     /// <summary>대화가 탭을 부르는 이름: 저장하지 않은 표시(「* 」)를 뺀 제목.</summary>
     public static string NameOf(PanelDocument document) => document.Title.TrimStart('*', ' ');

@@ -9,6 +9,7 @@ using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Shell;
+using Oranda.Testing;
 using static Oranda.App.Tests.Features.Ai.Assistant.AssistantCommandTests;
 
 namespace Oranda.App.Tests.Features.Ai.Assistant;
@@ -193,5 +194,37 @@ public class AssistantScreenTargetTests
 
         desk.Show(desk.Docking.OpenDocument(LockMonitorCommands.PanelId)!);
         Assert.NotNull(WhyNot("oranda.tuning.report"));
+    });
+
+    /// <summary>
+    /// MyBatis 문서에 쓰는 명령은 매퍼 탭이 다른 탭 뒤에 있으면 안 보이는 매퍼를 저장하거나 펼치지 않는다. 카드는 매퍼 작업 공간을 대상으로 붙잡는다.
+    /// </summary>
+    [Fact]
+    public Task Mybatis_commands_need_the_mapper_in_front() => HeadlessHost.Run(async () =>
+    {
+        using var root = new TempDirectory("oranda-ai-mapper-");
+        Directory.CreateDirectory(root);
+        using var desk = await ResultDesk.OpenAsync();
+        var mapper = await desk.OpenMapperAsync(root);
+        var commands = desk.Shell.Get<ICommandRegistry>().Commands
+            .Where(c => c.Enablement is { } e && e.Contains("mybatisDocActive", StringComparison.Ordinal) && !e.Contains("!mybatisDocActive", StringComparison.Ordinal) && !e.Contains("||", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(commands.Count >= 8, string.Join(", ", commands.Select(c => c.Id)));
+        var expand = await desk.AskAsync("oranda.mybatis.expandMapper");
+        Assert.Equal("대상: " + ResultDesk.NameOf(mapper), expand.TargetText);
+
+        desk.OpenPlsql();
+        var menu = AssistantMenuCommands.From(desk.Shell.Services)!;
+        Assert.All(commands, c => Assert.NotNull(menu.WhyNotUsable(menu.Find(c.Id)!)));
+        var tabs = ResultDesk.Host.Tabs.Count;
+        AssertRefused(await desk.Call("oranda.mybatis.expandMapper"), AgentErrorCodes.CommandDisabled);
+        await expand.RunCommand.ExecuteAsync(null);
+        Assert.False(expand.IsFinished);
+        Assert.Contains($"「{ResultDesk.NameOf(mapper)}」 탭을 앞으로", expand.Status, StringComparison.Ordinal);
+        Assert.Equal(tabs, ResultDesk.Host.Tabs.Count);
+
+        desk.Show(mapper);
+        await expand.RunCommand.ExecuteAsync(null);
+        Assert.True(expand.IsFinished, expand.Status);
     });
 }
