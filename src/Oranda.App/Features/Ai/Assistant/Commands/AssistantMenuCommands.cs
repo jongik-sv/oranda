@@ -44,7 +44,8 @@ internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Rea
 
 /// <summary>
 /// 앱 안 대화가 메뉴 항목을 찾고, 쓸 수 있는지 보고, 실행하는 길. 도구(<see cref="RunMenuCommandHandler"/>)와 확인 카드(<see cref="AssistantCommandCard"/>)가 같이 쓴다.
-/// 쓸 수 있다 = 메뉴가 보이고(<see cref="MenuVisibility.InScope"/>) 회색이 아니다(<see cref="ICommandRegistry.CanExecute"/>). UI 스레드에서 부른다.
+/// 쓸 수 있다 = 메뉴가 보이고(<see cref="MenuVisibility.InScope"/>) 앞에 있는 문서에 쓰는 명령이며(<see cref="AssistantVisibleDocument"/>)
+/// 회색이 아니다(<see cref="ICommandRegistry.CanExecute"/>). UI 스레드에서 부른다.
 /// </summary>
 internal sealed partial class AssistantMenuCommands(CommandShell shell, IServiceProvider services)
 {
@@ -66,6 +67,9 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     };
 
     private DockWorkspace? Docking => (services.GetService(typeof(IShellUi)) as IShellUi)?.Docking;
+
+    /// <summary>앞에 있는 문서에 포커스가 있는 것처럼 답하는 문맥 키(활성 조건과 처리기가 같이 본다).</summary>
+    private IContextKeys Keys => Docking is { } docking ? AssistantVisibleDocument.Keys(shell.Keys, docking) : shell.Keys;
 
     /// <summary>셸이 아직 안 붙었으면 null.</summary>
     public static AssistantMenuCommands? From(IServiceProvider services) =>
@@ -101,7 +105,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             return null;
         }
 
-        var keys = Docking is { } docking ? MenuControls.ScopeKeys(shell.Keys, docking) : shell.Keys;
+        var keys = Keys;
         var phrase = DbmsServiceKeys.WrapPhrase(DbmsFeatureKeys.WrapPhrase(shell.Text.TryLookup));
         if (!MenuVisibility.InScope(command.When, keys))
         {
@@ -111,10 +115,19 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             return where is null ? AssistantCommandText.L(AssistantCommandText.TabNotOpen) : AssistantCommandText.F(AssistantCommandText.TabNotOpenWhere, where);
         }
 
-        return shell.Registry.CanExecute(command.Id, shell.Keys)
+        if (WhyNotOnFrontDocument(item) is { } document)
+        {
+            return document;
+        }
+
+        return shell.Registry.CanExecute(command.Id, keys)
             ? null
             : MenuVisibility.Reason(command.Enablement, keys, phrase) ?? AssistantCommandText.L(AssistantCommandText.NotUsableNow);
     }
+
+    /// <summary>앞에 있는 문서에 쓸 수 없는 명령이면 그 까닭과 앞으로 가져올 탭. 아니면 null.</summary>
+    public string? WhyNotOnFrontDocument(AssistantMenuItem item) =>
+        item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command.Id, docking) : null;
 
     /// <summary>카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·쓸 수 있는지를 다시 본다.</summary>
     public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, CancellationToken ct) =>
@@ -148,11 +161,11 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
                     return NotUsable(null);
                 }
 
-                MenuControls.AlignEditorTarget(docking);
+                AssistantVisibleDocument.Align(docking);
             }
 
             var before = AssistantToggleStates.Read(command.Id, services);
-            var runner = new AgentCommandRunner(shell.Registry, shell.Keys, AssistantCommandGrades.ForRunner);
+            var runner = new AgentCommandRunner(shell.Registry, Keys, AssistantCommandGrades.ForRunner);
             var run = await runner.RunAsync(
                 command.Id,
                 (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),

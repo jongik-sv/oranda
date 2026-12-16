@@ -50,6 +50,10 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
 
         switch (item.Grade)
         {
+            case AssistantCommandGrade.UserOnly when menu.WhyNotOnFrontDocument(item) is { } reason:
+                return AppToolOutputs.Deny(
+                    AgentErrorCodes.CommandDisabled,
+                    "Not run: it cannot be used on the tab in front. Reason: " + reason + " Even then only the user may run it: " + Where(menu, item) + ".");
             case AssistantCommandGrade.UserOnly:
                 return AppToolOutputs.Deny(AgentErrorCodes.CommandDenied, "Not run: only the user may run this. Tell them where it is: " + Where(menu, item) + ".");
             case AssistantCommandGrade.Confirm:

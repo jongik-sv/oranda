@@ -183,7 +183,7 @@ public class AssistantCommandCardTests
         foreach (var text in AssistantCommandText.All)
         {
             Assert.True(LiteralTranslator.Table.TryGetValue(text, out var english), "literals-en 없음: " + text);
-            Assert.Equal(text.Contains("{0}", StringComparison.Ordinal), english!.Contains("{0}", StringComparison.Ordinal));
+            Assert.All(["{0}", "{1}"], hole => Assert.Equal(text.Contains(hole, StringComparison.Ordinal), english!.Contains(hole, StringComparison.Ordinal)));
         }
     }
 }

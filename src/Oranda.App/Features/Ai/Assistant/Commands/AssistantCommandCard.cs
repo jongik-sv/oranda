@@ -115,6 +115,15 @@ public static class AssistantCommandText
 
     public const string NotUsableNow = "지금은 쓸 수 없는 명령입니다.";
 
+    /// <summary>앞에 있는 탭에 쓸 수 없는 명령(<see cref="AssistantVisibleDocument"/>). {0} = <see cref="SqlEditor"/>·<see cref="AnyEditor"/>, {1} = 앞으로 가져올 탭 이름.</summary>
+    public const string EditorBehind = "{0} 탭에서 쓰는 명령입니다. 「{1}」 탭을 앞으로 가져온 뒤 다시 하세요.";
+
+    /// <summary>{0} = <see cref="SqlEditor"/>·<see cref="AnyEditor"/>.</summary>
+    public const string EditorNotOpen = "{0} 탭에서 쓰는 명령인데, 열린 탭이 없습니다.";
+
+    public const string SqlEditor = "SQL 편집기";
+    public const string AnyEditor = "SQL·PL/SQL 편집기";
+
     /// <summary>카드 모양(<c>AiChatView.axaml</c>)에 바로 적은 글.</summary>
     public const string Ask = "AI 가 이 메뉴 명령을 실행하려 합니다. 「실행」 을 눌러야 실행됩니다.";
     public const string Run = "실행";
@@ -124,7 +133,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Unchanged, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Unchanged, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, SqlEditor, AnyEditor, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

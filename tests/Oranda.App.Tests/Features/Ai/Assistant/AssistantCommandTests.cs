@@ -87,7 +87,7 @@ public class AssistantCommandTests
 
     internal static string Text(AgentToolOutput output, string field) => output.Result![field]!.GetValue<string>();
 
-    private static void AssertRefused(AgentToolOutput output, string code)
+    internal static void AssertRefused(AgentToolOutput output, string code)
     {
         Assert.Equal(code, output.ErrorCode);
         Assert.True(output.AppWritten); // 아니면 관문이 까닭 대신 일반 문구를 보낸다
