@@ -29,6 +29,7 @@ using Oranda.Core.Execution;
 using Oranda.Core.Extensibility;
 using Oranda.Core.Security;
 using Oranda.Core.Settings;
+using Oranda.Core.Shell;
 using Oranda.Core.Storage;
 using Oranda.Core.Tuning;
 
@@ -709,6 +710,31 @@ public sealed class AiTuningLauncher(IServiceProvider services)
     }
 
     private Oranda.App.Features.Ai.Assistant.AppRequestRoute? _appRequests; // 처음 물을 때 만든다(명령 제목·설정 이름을 모은다)
+    private bool _watchesNames;
+
+    /// <summary>
+    /// 위키를 켠 대화에서 이 글이 앱에 대한 부탁인가(<see cref="Oranda.App.Features.Ai.Assistant.AppRequestRoute"/>). 레지스트리는 켠 기능의 명령·도구 창만 주므로,
+    /// 기능을 켜거나 꺼서 목록이 바뀌면 이름표를 버리고 다음에 물을 때 다시 만든다.
+    /// </summary>
+    internal bool IsAppRequest(string text)
+    {
+        if (!_watchesNames)
+        {
+            _watchesNames = true;
+            if (services.GetService(typeof(ICommandRegistry)) is ICommandRegistry commands)
+            {
+                commands.CommandsChanged += (_, _) => _appRequests = null;
+            }
+
+            if (services.GetService(typeof(IToolPanelRegistry)) is IToolPanelRegistry panels)
+            {
+                panels.PanelsChanged += (_, _) => _appRequests = null;
+            }
+        }
+
+        var route = _appRequests ??= Oranda.App.Features.Ai.Assistant.AppRequestNames.CreateRoute(services);
+        return route.IsAppRequest(text);
+    }
 
     private AiTuningFlow FlowFor(AiChatViewModel chat, IEditorContext editor, IAiDriver driver)
     {
@@ -748,7 +774,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
             new HostWikiSqlTabs(services), // 위키 답의 SQL 을 새 탭으로 열고(물었으면) 「문장 실행」 과 같은 길로 실행한다
             new Oranda.App.Features.DataTransfer.ChatResultExport(services), // 「엑셀로 저장해줘」 → 형식·대상을 골라 둔 내보내기 창
             assistantCards: services.GetService(typeof(Oranda.App.Features.Ai.Assistant.AssistantCardHost)) as Oranda.App.Features.Ai.Assistant.AssistantCardHost, // 앱 도구의 확인 카드가 이 대화로 온다
-            isAppRequest: text => (_appRequests ??= Oranda.App.Features.Ai.Assistant.AppRequestNames.CreateRoute(services)).IsAppRequest(text), // 위키를 켠 대화의 앱 요청
+            isAppRequest: IsAppRequest, // 위키를 켠 대화의 앱 요청
             shownConnection: () => services.GetService(typeof(IEventBus)) is IEventBus bus ? ExecutionState.For(bus).ShownProfile?.Id : null); // 묶이지 않은 탭이 실행될 접속(GeneralContextAsync 와 같은 값)
         _flow.Attach(followUps: false); // 이어 말하기는 EnsureChat 이 먼저 받아 넘긴다(사용할 수 없는 원인을 확인하려고)
         return _flow;

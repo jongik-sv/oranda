@@ -4,6 +4,8 @@ using Oranda.App.Features.Ai.Assistant;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Execution;
+using Oranda.App.Features.Localization;
+using Oranda.App.Shell;
 using Oranda.App.Shell.Settings;
 using Oranda.App.Tests.Features.Update;
 using Oranda.App.Tests.Shell;
@@ -658,6 +660,41 @@ public class AssistantGeneralChatTests
     }
 
     // ── 틀 ──
+
+    /// <summary>레지스트리는 켠 기능의 명령만 준다: 이름표를 만든 뒤에 기능을 켜거나 끄면 다음 글부터 새 이름으로 가른다.</summary>
+    [Fact]
+    public void The_route_learns_again_when_the_commands_change()
+    {
+        const string Text = "매퍼 폴더 열어줘";
+        var mapper = ShellTestHelpers.AppContributions.Commands.Single(c => c.Definition.Id == "oranda.mybatis.openFolder");
+        var registry = new CommandRegistry([.. ShellTestHelpers.AppContributions.Commands.Where(c => c != mapper)]);
+        var launcher = new AiTuningLauncher(new Services(new() { [typeof(ICommandRegistry)] = registry }));
+        Assert.False(launcher.IsAppRequest(Text));
+
+        var registration = registry.Register(mapper.Definition, new NoCommand());
+        Assert.True(launcher.IsAppRequest(Text));
+
+        registration.Dispose();
+        Assert.False(launcher.IsAppRequest(Text));
+    }
+
+    [Fact]
+    public void The_route_learns_again_when_the_tool_windows_change()
+    {
+        const string Text = "스키마 브라우저 보여줘";
+        var panels = new ToolPanelRegistry([], includeDevBuildOnly: true);
+        var launcher = new AiTuningLauncher(new Services(new() { [typeof(IToolPanelRegistry)] = panels }));
+        Assert.False(launcher.IsAppRequest(Text));
+
+        panels.Register(ShellTestHelpers.AppContributions.Panels.Single(p => StringCatalog.Get("ko", "Panel." + p.Id) == "스키마 브라우저"));
+
+        Assert.True(launcher.IsAppRequest(Text));
+    }
+
+    private sealed class NoCommand : ICommandHandler
+    {
+        public Task ExecuteAsync(CommandContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 
     private sealed class Harness
     {
