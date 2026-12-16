@@ -91,6 +91,59 @@ public sealed class ManualLibraryTests
         Assert.DoesNotContain("뒤", big.Text);
     }
 
+    private const string Repeated = "---\ntitle: t\n---\n## 여는 곳\n가\n## 세션\n### 여는 곳\n나\n#### 여는 곳\n다\n```md\n## 여는 곳\n```\n## 락\n### 여는 곳\n라\n### 닫는 곳\n마\n";
+
+    /// <summary>사이트(github-slugger)는 쪽의 모든 제목을 순서대로 세어 되풀이되는 앵커에 -1, -2 를 붙인다. h4 도 세고 코드 블록 안은 세지 않는다.</summary>
+    [Fact]
+    public void Repeated_headings_get_the_anchors_of_the_site()
+    {
+        var page = ManualLibrary.Parse("a/b", Repeated);
+
+        Assert.Equal(["여는-곳", "세션", "여는-곳-1", "락", "여는-곳-3", "닫는-곳"], page.Sections.Select(s => s.Anchor));
+        Assert.Equal(OrandaManual.BaseUrl + "/a/b/#여는-곳-3", page.Sections[4].Url);
+        Assert.Equal([null, null, "세션", null, "락", "락"], page.Sections.Select(s => s.Parent));
+    }
+
+    /// <summary>번호를 붙인 글이 이미 있는 제목과 같으면 다음 번호로 간다(github-slugger 와 같다).</summary>
+    [Fact]
+    public void A_numbered_anchor_skips_a_heading_that_already_has_it()
+    {
+        var page = ManualLibrary.Parse("a/b", "---\ntitle: t\n---\n## 절\n가\n## 절 1\n나\n## 절\n다\n## 절 1\n라\n");
+
+        Assert.Equal(["절", "절-1", "절-2", "절-1-1"], page.Sections.Select(s => s.Anchor));
+    }
+
+    [Fact]
+    public void Every_section_has_its_own_anchor_and_its_own_name()
+    {
+        foreach (var page in ManualLibrary.Pages)
+        {
+            var sections = page.Sections.Where(s => s.Level > 1).ToList();
+            Assert.Equal(sections.Count, sections.Select(s => s.Anchor).Distinct(StringComparer.Ordinal).Count());
+            foreach (var section in sections)
+            {
+                Assert.Same(section, Assert.Single(ManualLibrary.FindSections(page, ManualLibrary.NameOf(page, section))));
+                Assert.Same(section, Assert.Single(ManualLibrary.FindSections(page, "#" + section.Anchor)));
+            }
+        }
+    }
+
+    [Fact]
+    public void A_title_finds_every_section_that_has_it_and_a_name_or_an_anchor_finds_one()
+    {
+        var page = ManualLibrary.Parse("a/b", Repeated);
+
+        Assert.Equal(["가", "나", "라"], ManualLibrary.FindSections(page, " 여는 곳 ").Select(s => s.Text[..1]));
+        Assert.Equal("#여는-곳", ManualLibrary.NameOf(page, page.Sections[0]));
+        Assert.Equal("세션 > 여는 곳", ManualLibrary.NameOf(page, page.Sections[2]));
+        Assert.Equal("닫는 곳", ManualLibrary.NameOf(page, page.Sections[5])); // 하나뿐인 제목은 제목 그대로
+        Assert.Same(page.Sections[4], Assert.Single(ManualLibrary.FindSections(page, "락 > 여는 곳")));
+        Assert.Same(page.Sections[2], Assert.Single(ManualLibrary.FindSections(page, "여는-곳-1")));
+        Assert.Same(page.Sections[0], Assert.Single(ManualLibrary.FindSections(page, "#여는-곳")));
+        Assert.Empty(ManualLibrary.FindSections(page, "없는 절"));
+        Assert.Empty(ManualLibrary.FindSections(page, "#"));
+    }
+
     [Fact]
     public void Real_manual_sections_can_be_searched()
     {

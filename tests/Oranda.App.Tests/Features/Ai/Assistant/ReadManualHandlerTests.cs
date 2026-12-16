@@ -16,6 +16,7 @@ namespace Oranda.App.Tests.Features.Ai.Assistant;
 public class ReadManualHandlerTests
 {
     private const string LongPage = "transfer/data-copy"; // 매뉴얼에서 가장 긴 쪽(약 6만 자)
+    private const string RepeatedPage = "tools/monitor"; // 같은 제목의 절이 둘씩 있는 쪽
 
     [Fact]
     public async Task A_section_comes_with_its_text_title_url_and_the_sections_of_the_page()
@@ -78,6 +79,58 @@ public class ReadManualHandlerTests
         Assert.Equal(section.Heading, (string?)(await ReadAsync(section.Url, null))["section"]);
         Assert.Equal(section.Heading, (string?)(await ReadAsync(section.Page, "#" + section.Anchor))["section"]);
         Assert.Equal(section.Heading, (string?)(await ReadAsync(section.Page, " " + section.Heading + " "))["section"]);
+    }
+
+    /// <summary>「오른쪽 탭」 은 세션 모니터와 Lock 모니터에 하나씩 있다. 첫 절만 주면 다른 창의 글을 그 창의 글로 답한다.</summary>
+    [Fact]
+    public async Task A_title_that_occurs_more_than_once_gives_every_section_with_its_parent_and_url()
+    {
+        var page = ManualLibrary.FindPage(RepeatedPage)!;
+        var sections = page.Sections.Where(s => s.Heading == "오른쪽 탭").ToList();
+        Assert.Equal(2, sections.Count);
+
+        var result = await ReadAsync(RepeatedPage, "오른쪽 탭");
+
+        var text = (string)result["text"]!;
+        Assert.Equal("오른쪽 탭", (string?)result["section"]);
+        Assert.Equal(page.Url, (string?)result["url"]); // 어느 절인지 모르는 주소 대신 쪽 주소. 절 주소는 글마다 있다
+        Assert.All(sections, s => Assert.Contains($"## {s.Parent} > {s.Heading}\n{s.Url}\n\n{s.Text}", text, StringComparison.Ordinal));
+        Assert.Equal(["세션 모니터 > 오른쪽 탭", "Lock 모니터 > 오른쪽 탭"], Headings(result).Where(h => h.EndsWith("오른쪽 탭", StringComparison.Ordinal)));
+        Assert.Contains("2 sections", (string?)result["note"], StringComparison.Ordinal);
+        Assert.False((bool)result["truncated"]!);
+    }
+
+    [Theory]
+    [InlineData(RepeatedPage, "Lock 모니터 > 오른쪽 탭")]
+    [InlineData(RepeatedPage, "#오른쪽-탭-1")]
+    [InlineData(RepeatedPage, "오른쪽-탭-1")]
+    [InlineData("https://jongik-sv.github.io/oranda/tools/monitor/#오른쪽-탭-1", null)]
+    [InlineData("https://jongik-sv.github.io/oranda/tools/monitor/#%EC%98%A4%EB%A5%B8%EC%AA%BD-%ED%83%AD-1", null)]
+    public async Task One_of_the_repeated_sections_can_be_asked_for(string page, string? section)
+    {
+        var expected = ManualLibrary.FindPage(RepeatedPage)!.Sections.Single(s => s is { Heading: "오른쪽 탭", Parent: "Lock 모니터" });
+
+        var result = await ReadAsync(page, section);
+
+        Assert.Equal(expected.Url, (string?)result["url"]);
+        Assert.Equal(expected.Text, (string?)result["text"]);
+        Assert.Equal("Lock 모니터 > 오른쪽 탭", (string?)result["section"]);
+        Assert.Null(result["note"]);
+    }
+
+    /// <summary>한 절이 길어도 다른 절이 빠지지 않는다.</summary>
+    [Fact]
+    public void Long_repeated_sections_share_the_limit()
+    {
+        var page = ManualLibrary.Parse("a/b", $"---\ntitle: t\n---\n## 가\n### 절\n{new string('x', 20_000)}\n## 나\n### 절\n{new string('y', 100)}\n## 다\n### 절\n{new string('z', 20_000)}\n");
+
+        var (text, truncated) = ReadManualHandler.Join(ManualLibrary.FindSections(page, "절"));
+
+        Assert.True(truncated);
+        Assert.InRange(text.Length, 11_000, ReadManualHandler.MaxTextChars);
+        Assert.Contains("## 가 > 절", text, StringComparison.Ordinal);
+        Assert.Contains(new string('y', 100), text, StringComparison.Ordinal); // 짧은 절은 온전하다
+        Assert.InRange(text.Count(c => c == 'z'), 7_000, 8_000); // 앞 절이 남긴 몫을 쓴다
     }
 
     [Fact]

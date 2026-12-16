@@ -9,10 +9,14 @@ namespace Oranda.Core.Ai.Manual;
 /// <param name="PageTitle">쪽 제목.</param>
 /// <param name="Heading">절 제목. h2 앞의 글은 쪽 제목.</param>
 /// <param name="Level">1 = h2 앞의 글, 2 = h2, 3 = h3.</param>
-/// <param name="Anchor"><see cref="OrandaManual.Anchor"/> 로 만든 앵커. 레벨 1 은 빈 글.</param>
+/// <param name="Anchor">사이트의 앵커: <see cref="OrandaManual.Anchor"/> 로 만들고, 쪽에 같은 제목이 또 나오면 <c>-1</c>, <c>-2</c> 를 붙인다. 레벨 1 은 빈 글.</param>
 /// <param name="Url">절 주소(레벨 1 은 쪽 주소).</param>
 /// <param name="Text">그림 줄·머리말을 뺀 글. 상대 링크는 공개 주소로 바꿨다.</param>
-public sealed record ManualSection(string Page, string PageTitle, string Heading, int Level, string Anchor, string Url, string Text);
+public sealed record ManualSection(string Page, string PageTitle, string Heading, int Level, string Anchor, string Url, string Text)
+{
+    /// <summary>h3 가 든 h2 의 제목. h2 이거나 앞에 h2 가 없으면 null.</summary>
+    public string? Parent { get; init; }
+}
 
 /// <summary>매뉴얼 쪽 하나.</summary>
 public sealed record ManualPage(string Page, string Title, string Description, string Url, IReadOnlyList<ManualSection> Sections);
@@ -35,7 +39,7 @@ public static partial class ManualLibrary
     public static ManualPage? FindPage(string page) =>
         Pages.FirstOrDefault(p => string.Equals(p.Page, page, StringComparison.Ordinal));
 
-    /// <summary>쪽 안에서 제목이 같은 절을 찾는다(정확히 같은 글 먼저, 없으면 대소문자·앞뒤 공백 무시).</summary>
+    /// <summary>쪽 안에서 제목이 같은 첫 절을 찾는다(정확히 같은 글 먼저, 없으면 대소문자·앞뒤 공백 무시). 같은 제목이 또 있는지는 <see cref="FindSections"/> 가 안다.</summary>
     public static ManualSection? FindSection(string page, string heading)
     {
         var sections = FindPage(page)?.Sections;
@@ -47,6 +51,55 @@ public static partial class ManualLibrary
         return sections.FirstOrDefault(s => string.Equals(s.Heading, heading, StringComparison.Ordinal))
             ?? sections.FirstOrDefault(s => string.Equals(s.Heading, heading?.Trim(), StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>
+    /// 쪽 안에서 절을 찾는다: 제목(같은 제목이 여럿이면 모두), <see cref="NameOf"/> 의 이름(「Lock 모니터 &gt; 오른쪽 탭」), 앵커(<c>오른쪽-탭-1</c>, 주소에서 옮긴 것도) 순.
+    /// <c>#</c> 으로 시작하면 앵커로만 본다. 없으면 빈 목록.
+    /// </summary>
+    public static IReadOnlyList<ManualSection> FindSections(ManualPage page, string asked)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(asked);
+
+        var name = asked.Trim();
+        if (!name.StartsWith('#'))
+        {
+            foreach (var comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase })
+            {
+                if (page.Sections.Where(s => string.Equals(s.Heading, name, comparison)).ToList() is { Count: > 0 } titled)
+                {
+                    return titled;
+                }
+            }
+
+            if (page.Sections.Where(s => s.Parent is { } parent && string.Equals(PathOf(parent, s.Heading), name, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } placed)
+            {
+                return placed;
+            }
+        }
+
+        var anchor = OrandaManual.Anchor(Uri.UnescapeDataString(name.TrimStart('#')));
+        return anchor.Length == 0 ? [] : [.. page.Sections.Where(s => string.Equals(s.Anchor, anchor, StringComparison.Ordinal))];
+    }
+
+    /// <summary>이 쪽에서 이 절 하나만 가리키는 이름: 하나뿐인 제목은 그대로, 되풀이되면 위 h2 를 붙이고(「Lock 모니터 &gt; 오른쪽 탭」), 그래도 겹치면 <c>#앵커</c>.</summary>
+    public static string NameOf(ManualPage page, ManualSection section)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(section);
+
+        var same = page.Sections.Where(s => string.Equals(s.Heading, section.Heading, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (same.Count <= 1)
+        {
+            return section.Heading;
+        }
+
+        return section.Parent is { } parent && same.Count(s => string.Equals(s.Parent, parent, StringComparison.OrdinalIgnoreCase)) == 1
+            ? PathOf(parent, section.Heading)
+            : "#" + section.Anchor;
+    }
+
+    private static string PathOf(string parent, string heading) => parent + " > " + heading;
 
     /// <summary>글 하나를 쪽으로 읽는다(시험도 쓴다). <paramref name="page"/> 는 쪽 키.</summary>
     public static ManualPage Parse(string page, string markdown)
@@ -64,6 +117,7 @@ public static partial class ManualLibrary
         var current = new Pending(title, 1);
         sections.Add(current);
         Pending? currentH2 = null;
+        var slugs = new Dictionary<string, int>(StringComparer.Ordinal);
         string? fence = null;
 
         for (var i = bodyStart; i < lines.Length; i++)
@@ -90,7 +144,7 @@ public static partial class ManualLibrary
             {
                 if (line.StartsWith("## ", StringComparison.Ordinal))
                 {
-                    current = currentH2 = new Pending(line[3..].Trim(), 2);
+                    current = currentH2 = new Pending(line[3..].Trim(), 2) { Anchor = Slug(line[3..]) };
                     sections.Add(current);
                     continue;
                 }
@@ -98,9 +152,14 @@ public static partial class ManualLibrary
                 if (line.StartsWith("### ", StringComparison.Ordinal))
                 {
                     currentH2?.Lines.Add(line);
-                    current = new Pending(line[4..].Trim(), 3);
+                    current = new Pending(line[4..].Trim(), 3) { Anchor = Slug(line[4..]), Parent = currentH2?.Heading };
                     sections.Add(current);
                     continue;
+                }
+
+                if (OtherHeadingRegex().Match(line) is { Success: true } other)
+                {
+                    Slug(other.Groups[1].Value); // 절로 나누지는 않지만 사이트는 이 제목도 세어 번호를 붙인다
                 }
 
                 if (ImageLineRegex().IsMatch(line) || ImportLineRegex().IsMatch(line) || ComponentLineRegex().IsMatch(line))
@@ -128,11 +187,25 @@ public static partial class ManualLibrary
                 continue;
             }
 
-            var anchor = OrandaManual.Anchor(s.Heading);
-            result.Add(new ManualSection(page, title, s.Heading, s.Level, anchor, pageUrl + "#" + anchor, text));
+            result.Add(new ManualSection(page, title, s.Heading, s.Level, s.Anchor, pageUrl + "#" + s.Anchor, text) { Parent = s.Parent });
         }
 
         return new ManualPage(page, title, description, pageUrl, result);
+
+        // 사이트가 쓰는 github-slugger 와 같은 번호 붙이기: 이미 쓴 앵커면 안 쓴 것이 나올 때까지 수를 올린다.
+        string Slug(string heading)
+        {
+            var first = OrandaManual.Anchor(heading);
+            var anchor = first;
+            while (slugs.ContainsKey(anchor))
+            {
+                slugs[first]++;
+                anchor = first + "-" + slugs[first].ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            slugs[anchor] = 0;
+            return anchor;
+        }
 
         void Append(string text)
         {
@@ -150,6 +223,10 @@ public static partial class ManualLibrary
         public string Heading { get; } = heading;
 
         public int Level { get; } = level;
+
+        public string Anchor { get; init; } = "";
+
+        public string? Parent { get; init; }
 
         public List<string> Lines { get; } = [];
     }
@@ -242,6 +319,9 @@ public static partial class ManualLibrary
 
     [GeneratedRegex(@"^ {0,3}(`{3,}|~{3,})(.*)$")]
     private static partial Regex FenceRegex();
+
+    [GeneratedRegex(@"^(?:#|#{4,6}) (.*)$")]
+    private static partial Regex OtherHeadingRegex();
 
     [GeneratedRegex(@"^([A-Za-z_]+):\s*(.*)$")]
     private static partial Regex MetaRegex();

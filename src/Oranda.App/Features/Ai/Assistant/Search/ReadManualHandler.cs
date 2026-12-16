@@ -15,6 +15,9 @@ namespace Oranda.App.Features.Ai.Assistant.Search;
 /// 쪽이 없으면 <c>manual_not_found</c> 와 비슷한 쪽 이름 셋. 쪽은 있고 절이 없으면 오류가 아니라 <c>missing_section</c> 과 그 쪽의 절 목록을 결과로 준다:
 /// 게이트가 오류 글을 300자에서 자르므로 절이 많은 쪽의 목록은 오류 글에 담을 수 없다.
 /// </para>
+/// <para>
+/// 한 쪽에 같은 제목의 절이 여럿이면(<c>tools/monitor</c> 의 「오른쪽 탭」) 그 제목으로는 모두를 위 h2·주소와 함께 준다. 하나만 고르면 다른 창의 글을 그 창의 글로 답하게 된다.
+/// </para>
 /// </summary>
 [OrandaService(typeof(IAssistantToolHandler))]
 internal sealed class ReadManualHandler : IAssistantToolHandler
@@ -47,19 +50,29 @@ internal sealed class ReadManualHandler : IAssistantToolHandler
             return PageNotFound(key);
         }
 
-        heading ??= anchor;
+        heading ??= anchor is null ? null : "#" + anchor;
         if (heading is null)
         {
             return AgentToolOutput.Ok(Result(page, null, page.Url, WholePage(page)));
         }
 
-        if (FindSection(page, heading) is { } section)
+        var found = ManualLibrary.FindSections(page, heading);
+        if (found is [var section])
         {
-            return AgentToolOutput.Ok(Result(page, section.Heading, section.Url, section.Text));
+            return AgentToolOutput.Ok(Result(page, ManualLibrary.NameOf(page, section), section.Url, section.Text));
+        }
+
+        if (found.Count > 1)
+        {
+            var (text, truncated) = Join(found);
+            var all = Result(page, found[0].Heading, page.Url, text);
+            all["truncated"] = truncated;
+            all["note"] = $"This page has {found.Count} sections with this title. Each part of text starts with its place in the page and its own url: answer from the part that is about what the user asked, and link to the url of that part.";
+            return AgentToolOutput.Ok(all);
         }
 
         var result = Result(page, null, page.Url, string.Empty);
-        result["missing_section"] = heading;
+        result["missing_section"] = heading.TrimStart('#');
         result["note"] = "This page has no such section. Call read_manual again with one of sections, or without section for the whole page.";
         return AgentToolOutput.Ok(result);
     }
@@ -78,16 +91,23 @@ internal sealed class ReadManualHandler : IAssistantToolHandler
         return ((hash < 0 ? text : text[..hash]).Trim().Trim('/'), string.IsNullOrEmpty(anchor) ? null : anchor);
     }
 
-    /// <summary>절 제목으로 찾고, 없으면 앵커로 찾는다(링크에서 옮겨 적은 것).</summary>
-    private static ManualSection? FindSection(ManualPage page, string heading)
+    /// <summary>같은 제목의 절들을 한 글로: 절마다 위 h2 와 제목, 절 주소, 본문. 모두 합쳐 <see cref="MaxTextChars"/> 안에 들게 고루 나누고, 짧은 절이 남긴 몫은 뒤의 절이 쓴다.</summary>
+    internal static (string Text, bool Truncated) Join(IReadOnlyList<ManualSection> sections)
     {
-        if (ManualLibrary.FindSection(page.Page, heading) is { } found)
+        const string Between = "\n\n";
+        var sb = new StringBuilder();
+        var truncated = false;
+        for (var i = 0; i < sections.Count; i++)
         {
-            return found;
+            var section = sections[i];
+            var place = section.Parent is { } parent ? parent + " > " + section.Heading : section.Heading;
+            var part = (i == 0 ? string.Empty : Between) + "## " + place + "\n" + section.Url + "\n\n" + section.Text;
+            var share = (MaxTextChars - sb.Length) / (sections.Count - i);
+            truncated |= part.Length > share;
+            sb.Append(Cut(part, share));
         }
 
-        var anchor = OrandaManual.Anchor(Uri.UnescapeDataString(heading.Trim().TrimStart('#')));
-        return anchor.Length == 0 ? null : page.Sections.FirstOrDefault(s => string.Equals(s.Anchor, anchor, StringComparison.Ordinal));
+        return (sb.ToString(), truncated);
     }
 
     /// <summary>쪽 전체 글. h2 글에 그 아래 h3 글이 이미 들어 있으므로 h3 는 앞에 h2 가 없을 때만 따로 싣는다.</summary>
@@ -130,7 +150,7 @@ internal sealed class ReadManualHandler : IAssistantToolHandler
             ["url"] = url,
             ["text"] = truncated ? Cut(text, MaxTextChars) : text,
             ["truncated"] = truncated,
-            ["sections"] = new JsonArray([.. page.Sections.Where(s => s.Level > 1).Select(s => (JsonNode)JsonValue.Create(s.Heading))]),
+            ["sections"] = new JsonArray([.. page.Sections.Where(s => s.Level > 1).Select(s => (JsonNode)JsonValue.Create(ManualLibrary.NameOf(page, s)))]),
         };
     }
 
