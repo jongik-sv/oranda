@@ -24,9 +24,12 @@ internal sealed partial class OpenAiApiDriver
     private static bool HasOnlyAppTools(IReadOnlyList<AgentToolInfo> tools, bool structured) =>
         !structured && tools.Count > 0 && tools.All(t => AssistantTools.Find(t.Name) is not null);
 
-    /// <summary>서버가 요청 내용을 거부했는가. 인증·결제·요청 수·시간 초과는 도구를 빼도 달라지지 않으므로 아니다.</summary>
+    /// <summary>
+    /// 서버가 요청 내용을 거부했는가. 인증·결제·요청 수·시간 초과는 도구를 빼도 달라지지 않으므로 아니다.
+    /// 도구를 모르는 서버는 400 대신 500·501 로 답하기도 한다. 502~504 는 서버 앞단의 오류라 아니다.
+    /// </summary>
     private static bool RefusesRequest(ServerRefusal? refusal) =>
-        refusal?.Status is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
+        refusal?.Status is >= HttpStatusCode.BadRequest and <= HttpStatusCode.NotImplemented
             and not (HttpStatusCode.Unauthorized or HttpStatusCode.PaymentRequired or HttpStatusCode.Forbidden
                 or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
 

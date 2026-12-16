@@ -1268,6 +1268,8 @@ public sealed class OpenAiApiDriverTests : IDisposable
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.UnprocessableEntity)]
+    [InlineData(HttpStatusCode.InternalServerError)] // 도구를 모르는 서버가 처리하다 죽은 것도 거부와 같다
+    [InlineData(HttpStatusCode.NotImplemented)]
     public async Task A_server_that_refuses_the_app_tools_gets_the_same_question_once_more_without_them(HttpStatusCode status)
     {
         _gate.Tools = AppToolInfos();
@@ -1291,7 +1293,9 @@ public sealed class OpenAiApiDriverTests : IDisposable
     [InlineData(HttpStatusCode.Forbidden, "api_auth_failed")]
     [InlineData(HttpStatusCode.RequestTimeout, "api_http_error")]
     [InlineData(HttpStatusCode.TooManyRequests, "api_rate_limited")]
-    [InlineData(HttpStatusCode.InternalServerError, "api_http_error")]
+    [InlineData(HttpStatusCode.BadGateway, "api_http_error")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "api_http_error")]
+    [InlineData(HttpStatusCode.GatewayTimeout, "api_http_error")]
     public async Task Refusals_about_the_key_the_quota_or_the_server_are_not_sent_again(HttpStatusCode status, string code)
     {
         _gate.Tools = AppToolInfos();
@@ -1431,6 +1435,31 @@ public sealed class OpenAiApiDriverTests : IDisposable
         AssertSentWithoutTools(_server.Requests[1]);
 
         Assert.Equal("둘째 답", Assert.IsType<AiFinal>((await RunAsync(driver, Request(NewSession()))).Last()).Text);
+        Assert.Equal(3, _server.Requests.Count);
+        if (remembered)
+        {
+            AssertSentWithoutTools(_server.Requests[2]);
+        }
+        else
+        {
+            AssertSentWithTools(_server.Requests[2]);
+        }
+    }
+
+    [Theory]
+    [InlineData(NoToolSupport, true)]
+    [InlineData("""{"error":"internal server error"}""", false)] // 서버가 잠깐 아팠을 뿐일 수 있다
+    public async Task A_server_error_is_remembered_as_a_refusal_only_when_it_speaks_about_tools(string body, bool remembered)
+    {
+        _gate.Tools = AppToolInfos();
+        var driver = Create();
+        _server.Enqueue(FakeOpenAiServer.Error(HttpStatusCode.InternalServerError, body));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("첫 답"));
+        _server.EnqueueSse(FakeOpenAiServer.TextTurn("둘째 답"));
+
+        Assert.Equal("첫 답", Assert.IsType<AiFinal>((await RunAsync(driver, Request(NewSession()))).Last()).Text);
+        Assert.Equal("둘째 답", Assert.IsType<AiFinal>((await RunAsync(driver, Request(NewSession()))).Last()).Text);
+
         Assert.Equal(3, _server.Requests.Count);
         if (remembered)
         {
