@@ -15,6 +15,9 @@ namespace Oranda.App.Features.Ai.Wiki;
 public sealed record WikiAttachResult(AiWikiEntry? Entry, string? Message, bool Updated = false)
 {
     public static readonly WikiAttachResult Cancelled = new(null, null);
+
+    /// <summary>위키가 아니지만 SQL 파일(<see cref="SqlSourceScan"/>)이 있는 폴더를 골랐다: 부른 쪽이 이 폴더로 새 위키를 만들지 물을 수 있다. 아니면 null.</summary>
+    public string? SqlFolder { get; init; }
 }
 
 /// <summary>「참고 위키 추가…」 한 번의 결과.</summary>
@@ -73,7 +76,7 @@ public sealed class WikiAttachFlow
     /// <summary>
     /// 「위키 붙이기…」·폴더 끌어 놓기. <paramref name="folder"/> 가 null 이면 폴더 고르기 창을 연다.
     /// 살핀 뒤 방식 고르기 창(<see cref="IWikiDialogs.ChooseMethodAsync"/>)을 늘 띄우고(사용자 결정 2026-12-11), 고른 것으로 확인 창을 띄운다.
-    /// Claude Code 스킬도 index.md 도 없으면 창 없이 까닭을 돌려준다.
+    /// Claude Code 스킬도 index.md 도 없으면 창 없이 까닭을 돌려준다(SQL 파일이 있는 폴더면 <see cref="WikiAttachResult.SqlFolder"/> 도).
     /// 한 폴더를 여러 방식으로 붙일 수 있다(설계 결정 16): 같은 폴더 + 방식 + 스킬(+ 에이전트) + index 파일의 위키가 이미 있으면 새로 만들지 않고
     /// 그 항목(id)의 이름·확인을 고치고(<see cref="WikiAttachResult.Updated"/>), 아니면 새 항목을 만든다. 고르기 창은 그 폴더의 마지막 항목의 방식으로 미리 고른다.
     /// 이름은 고르기 창의 「이름」(없으면 같은 위키의 지금 이름, 새 위키면 기본 이름)이며 다른 위키와 겹치면 뒤에 번호를 붙인다.
@@ -90,9 +93,13 @@ public sealed class WikiAttachFlow
         var scan = await ScanAsync(folder, ct).ConfigureAwait(true);
         if (!scan.HasClaudeSkill && !scan.HasIndex)
         {
-            return new WikiAttachResult(null, scan.Skills.Count > 0
-                ? WikiText.L(WikiText.CodexOnly)
-                : WikiText.L(WikiText.NothingToAttach) + "\n\n" + WikiText.L(WikiText.SkillHint));
+            if (scan.Skills.Count > 0)
+            {
+                return new WikiAttachResult(null, WikiText.L(WikiText.CodexOnly));
+            }
+
+            var hasSql = await Task.Run(() => SqlSourceScan.HasAny(scan.Folder, ct), ct).ConfigureAwait(true);
+            return new WikiAttachResult(null, WikiText.L(WikiText.NothingToAttach) + "\n\n" + WikiText.L(WikiText.SkillHint)) { SqlFolder = hasSql ? scan.Folder : null };
         }
 
         var entries = Current.Entries;

@@ -1,4 +1,5 @@
 using Oranda.App.Features.SqlEditor;
+using Oranda.Core.Ai.Wiki.Register;
 using Oranda.Core.Shell;
 
 namespace Oranda.App.Features.Ai.Wiki.Register;
@@ -68,12 +69,51 @@ public static class WikiAutoRegisterCommands
             _window = null;
         }
 
-        if (services.GetService(typeof(WikiRegisterFlow)) is not WikiRegisterFlow flow
-            || await flow.CreateAutoRegisterAsync(SqlEditorHost.Current.Active?.ConnectionProfileId, ct).ConfigureAwait(true) is not { } vm)
+        return services.GetService(typeof(WikiRegisterFlow)) is WikiRegisterFlow flow
+            && await flow.CreateAutoRegisterAsync(SqlEditorHost.Current.Active?.ConnectionProfileId, ct).ConfigureAwait(true) is { } vm
+            ? Open(services, vm)
+            : null;
+    }
+
+    /// <summary>
+    /// 폴더로 새 위키를 만든 뒤: 그 업무의 창을 열고 폴더를 읽는다. 다른 일이 없는 창이 열려 있으면 닫고 새로 연다.
+    /// 등록이 돌고 있으면(읽는 중 포함) 그 창을 앞으로 가져오고, 끝난 뒤 「폴더 더하기…」 를 쓰라고 알린다.
+    /// </summary>
+    internal static async Task ShowFolderAsync(IServiceProvider services, SqlWikiArea area, Guid? connectionId, string folder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (ShowBusy())
         {
-            return null;
+            return;
         }
 
+        if (services.GetService(typeof(WikiRegisterFlow)) is WikiRegisterFlow flow
+            && await flow.CreateAutoRegisterAsync(connectionId, area, folder, ct).ConfigureAwait(true) is { } vm)
+        {
+            if (ShowBusy())
+            {
+                return; // 새 창을 준비하는 사이 열려 있던 창에서 「시작」 을 눌렀다
+            }
+
+            _window?.Close();
+            Open(services, vm);
+        }
+
+        bool ShowBusy()
+        {
+            if (_window is not { DataContext: WikiAutoRegisterViewModel { IsBusy: true } } busy)
+            {
+                return false;
+            }
+
+            (services.GetService(typeof(IWikiRegisterDialogs)) as IWikiRegisterDialogs)?.Message(WikiText.F(AutoRegisterText.BusyWindow, area.Name), failure: true);
+            busy.Activate();
+            return true;
+        }
+    }
+
+    private static WikiAutoRegisterWindow Open(IServiceProvider services, WikiAutoRegisterViewModel vm)
+    {
         if (_window is { } again)
         {
             again.Activate(); // 업무를 정하는 동안 다른 호출이 창을 열었다
@@ -84,15 +124,21 @@ public static class WikiAutoRegisterCommands
         if (services.GetService(typeof(IWikiRegisterDialogs)) is IWikiRegisterDialogs dialogs)
         {
             vm.PickFiles = pickCt => dialogs.PickSqlFilesAsync(window, pickCt); // 고르기 창을 이 창 위에(macOS 시트가 비모달 창 뒤로 숨지 않게)
+            vm.PickFolder = pickCt => dialogs.PickSqlFolderAsync(window, pickCt);
         }
 
         window.Closed += (_, _) =>
         {
             vm.Stop();
-            _window = null;
+            if (_window == window)
+            {
+                _window = null;
+            }
         };
+        window.Activated += (_, _) => vm.RefreshTables(); // 그사이 접속을 열었거나 닫았다
         _window = window;
         window.Show();
+        _ = vm.OpenAsync(); // 남은 정리를 살피고 폴더를 읽는다(예외는 안에서 처리한다)
         return window;
     }
 

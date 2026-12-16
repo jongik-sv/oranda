@@ -152,7 +152,12 @@ public partial class AiChatView : UserControl
             Oranda.App.Features.Ai.Tuning.AiTuningLauncher.For(services).EnsureChat(vm);
             vm.Wiki ??= ResolveWiki(services);
             vm.WikiLint ??= ResolveWikiLint(services);
-            vm.AddWikiArea ??= ResolveAddArea(services);
+            if (ResolveRegisterFlow(services) is { } register)
+            {
+                vm.AddWikiArea ??= register.AddAreaAsync;
+                vm.CreateWikiFromFolder ??= (connection, folder, ct) => register.AddAreaAsync(connection, folder, ct);
+            }
+
             vm.OpenMyQueries ??= ct => Oranda.App.Features.Ai.Wiki.Library.MyWikiQueriesCommands.ShowAsync(services, ct);
             vm.OpenWikiAreas ??= async ct => await Oranda.App.Features.Ai.Wiki.Areas.WikiAreasCommands.ShowAsync(services, ct).ConfigureAwait(true);
             ConnectWikiConnection(vm, services);
@@ -242,13 +247,11 @@ public partial class AiChatView : UserControl
     /// <summary>
     /// 칩 메뉴의 「업무 추가…」 가 쓸 레벨 1 업무 준비(<see cref="Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow.AddAreaAsync"/>). 없는 빌드면 null(그 줄을 누를 수 없다).
     /// </summary>
-    private static Func<Guid?, CancellationToken, Task<Oranda.Core.Ai.Wiki.Register.SqlWikiArea?>>? ResolveAddArea(IServiceProvider services)
+    private static Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow? ResolveRegisterFlow(IServiceProvider services)
     {
         try
         {
-            return services.GetService(typeof(Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow)) is Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow register
-                ? register.AddAreaAsync
-                : null;
+            return services.GetService(typeof(Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow)) as Oranda.App.Features.Ai.Wiki.Register.WikiRegisterFlow;
         }
         catch (InvalidOperationException ex)
         {

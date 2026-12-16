@@ -60,6 +60,11 @@ public sealed partial class AiChatViewModel
     /// </summary>
     internal Func<Guid?, CancellationToken, Task<SqlWikiArea?>>? AddWikiArea { get; set; }
 
+    /// <summary>
+    /// 위키가 아닌 SQL 파일 폴더를 붙이려 했을 때: 그 폴더를 원본으로 채운 준비 창을 열어 새 위키를 만든다(앱은 <c>WikiRegisterFlow.AddAreaAsync</c>). 취소하면 null. 화면이 잇는다.
+    /// </summary>
+    internal Func<Guid?, string, CancellationToken, Task<SqlWikiArea?>>? CreateWikiFromFolder { get; set; }
+
     /// <summary>칩 메뉴의 「내 위키 쿼리…」: 개인 SQL 위키 쿼리 창을 연다(앱은 <c>MyWikiQueriesCommands.ShowAsync</c>). 화면이 잇고, 없거나 업무가 없으면 그 줄을 누를 수 없다.</summary>
     internal Func<CancellationToken, Task>? OpenMyQueries { get; set; }
 
@@ -323,7 +328,7 @@ public sealed partial class AiChatViewModel
                     await flow.SetActiveAsync(connection, null, ct).ConfigureAwait(true);
                     break;
                 case WikiMenuAction.Attach:
-                    ShowAttachResult(await flow.AttachAsync(null, connection, ct).ConfigureAwait(true));
+                    await AttachAsync(flow, null, connection, ct).ConfigureAwait(true);
                     break;
                 case WikiMenuAction.SwitchMode when choice.Id is { } id:
                     await flow.SwitchModeAsync(id, ct).ConfigureAwait(true);
@@ -351,7 +356,21 @@ public sealed partial class AiChatViewModel
         }
 
         var connection = ConnectionIdProvider();
-        await RunWikiAsync(async ct => ShowAttachResult(await flow.AttachAsync(folder, connection, ct).ConfigureAwait(true))).ConfigureAwait(true);
+        await RunWikiAsync(ct => AttachAsync(flow, folder, connection, ct)).ConfigureAwait(true);
+    }
+
+    /// <summary>붙인다. 위키가 아니라 SQL 파일 폴더면 그 폴더로 새 위키를 만드는 준비 창을 열고, 취소하면 붙이지 못한 까닭을 보인다.</summary>
+    private async Task AttachAsync(WikiAttachFlow flow, string? folder, Guid? connection, CancellationToken ct)
+    {
+        var result = await flow.AttachAsync(folder, connection, ct).ConfigureAwait(true);
+        if (result.SqlFolder is { } sqlFolder && CreateWikiFromFolder is { } create
+            && await create(connection, sqlFolder, ct).ConfigureAwait(true) is { } area)
+        {
+            AddAssistantText(WikiText.F(WikiText.AreaFromFolder, area.Name, area.SqlFolder));
+            return;
+        }
+
+        ShowAttachResult(result);
     }
 
     /// <summary>

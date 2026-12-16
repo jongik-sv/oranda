@@ -37,6 +37,15 @@
         <StackPanel Spacing="6">
           <RadioButton x:Name="CreateRadio" GroupName="SqlWikiSetupMode" Content="새로 만들기" IsChecked="{Binding IsCreateMode, Mode=TwoWay}" />
           <StackPanel Spacing="6" Margin="24,0,0,0" IsEnabled="{Binding IsCreateMode}">
+            <TextBlock Text="SQL 파일이 있는 폴더 (선택)" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBox x:Name="SourceBox" Text="{Binding SourceFolder}" IsReadOnly="True" PlaceholderText="고르면 그 안의 쿼리를 모두 위키로 만듭니다"
+                       FontFamily="{DynamicResource OrandaCodeFontFamily}" AutomationProperties.Name="SQL 파일이 있는 폴더 (선택)" />
+              <Button x:Name="ClearSourceButton" Grid.Column="1" Margin="8,0,0,0" Content="지우기" Command="{Binding ClearSourceCommand}" IsVisible="{Binding HasSource}" />
+              <Button x:Name="BrowseSourceButton" Grid.Column="2" Margin="8,0,0,0" Content="찾아보기…" Command="{Binding BrowseSourceCommand}" />
+            </Grid>
+            <TextBlock x:Name="SourceStatusText" Text="{Binding SourceStatus}" IsVisible="{Binding HasSourceStatus}" TextWrapping="Wrap" Opacity="0.8"
+                       FontSize="{DynamicResource OrandaFontSizeSmall}" />
             <TextBlock Text="업무 이름" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
             <TextBox x:Name="AreaNameBox" Text="{Binding AreaName, Mode=TwoWay}" MaxLength="40" PlaceholderText="예: 원자재" AutomationProperties.Name="업무 이름" />
             <TextBlock Text="업무 홈" Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
@@ -91,15 +100,25 @@
                      FontSize="{DynamicResource OrandaFontSizeSmall}" />
         </StackPanel>
 
-        <TextBlock Grid.Row="4" Text="주 위키 (팀)" VerticalAlignment="Center" />
-        <ComboBox x:Name="MainWikiCombo" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Stretch"
-                  ItemsSource="{Binding MainWikiOptions}" SelectedItem="{Binding SelectedMainWiki, Mode=TwoWay}" AutomationProperties.Name="주 위키 (팀)">
-          <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:SqlWikiMainWikiOption">
-              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
+        <TextBlock Grid.Row="4" Text="주 위키 (팀)" VerticalAlignment="Top" Margin="0,6,0,0" />
+        <StackPanel Grid.Row="4" Grid.Column="1" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto">
+            <ComboBox x:Name="MainWikiCombo" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding MainWikiOptions}" SelectedItem="{Binding SelectedMainWiki, Mode=TwoWay}" AutomationProperties.Name="주 위키 (팀)">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SqlWikiMainWikiOption">
+                  <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button x:Name="FillFromMainButton" Grid.Column="1" Margin="8,0,0,0" Content="주 위키에서 채우기" Command="{Binding FillFromMainCommand}"
+                    IsVisible="{Binding !IsFilling}" ToolTip.Tip="AI 가 주 위키를 읽어 모듈 목록과 업무 규칙을 채웁니다. 적어 둔 글은 지우지 않습니다." />
+            <Button x:Name="CancelFillButton" Grid.Column="1" Margin="8,0,0,0" Content="멈추기" Command="{Binding CancelFillCommand}" IsVisible="{Binding IsFilling}" />
+          </Grid>
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsFilling}" Height="3" />
+          <TextBlock x:Name="FillHintText" Text="{Binding FillHint}" IsVisible="{Binding HasFillHint}" TextWrapping="Wrap" Opacity="0.7"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
 
         <TextBlock Grid.Row="5" Text="시간 제한" VerticalAlignment="Center" />
         <ComboBox x:Name="TimeoutCombo" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Left" MinWidth="160"

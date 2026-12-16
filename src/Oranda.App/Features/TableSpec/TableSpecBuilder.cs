@@ -77,22 +77,5 @@ internal static class TableSpecBuilder
     }
 
     /// <summary>타입 이름에 정밀도·길이를 붙인다: <c>NUMBER(7,2)</c>, <c>VARCHAR2(10)</c>, <c>DATE</c>.</summary>
-    internal static string FormatType(ColumnInfo c)
-    {
-        if (c.DataType.Contains('(', StringComparison.Ordinal))
-        {
-            return c.DataType; // INTERVAL DAY(2) TO SECOND(6) 처럼 이름에 이미 정밀도가 있다.
-        }
-
-        if (c.Precision is { } p)
-        {
-            return c.Scale is { } s and not 0
-                ? string.Create(CultureInfo.InvariantCulture, $"{c.DataType}({p},{s})")
-                : string.Create(CultureInfo.InvariantCulture, $"{c.DataType}({p})");
-        }
-
-        return c.Length is { } l and > 0 && (c.DataType.Contains("CHAR", StringComparison.Ordinal) || c.DataType == "RAW")
-            ? string.Create(CultureInfo.InvariantCulture, $"{c.DataType}({l})")
-            : c.DataType;
-    }
+    internal static string FormatType(ColumnInfo c) => Oranda.Core.Ai.Wiki.Register.TableLayoutPages.FormatType(c);
 }

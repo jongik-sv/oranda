@@ -397,6 +397,38 @@ public class WikiAttachTests
     }
 
     [Fact]
+    public async Task A_folder_of_sql_files_offers_to_make_a_wiki_and_cancelling_says_why_it_was_not_attached()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "oranda-attach-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "a.sql"), "SELECT 1 FROM DUAL");
+            var rig = Make();
+            rig.Connection = Guid.NewGuid();
+            Oranda.Core.Ai.Wiki.Register.SqlWikiArea? made = null;
+            var asked = new List<(Guid?, string)>();
+            rig.Vm.CreateWikiFromFolder = (connection, source, _) =>
+            {
+                asked.Add((connection, source));
+                return Task.FromResult(made);
+            };
+
+            await rig.Vm.AttachWikiFolderAsync(folder);
+            Assert.Equal((rig.Connection, folder), Assert.Single(asked));
+            Assert.StartsWith(WikiText.NothingToAttach, Assert.IsType<ChatAssistantEntry>(Assert.Single(rig.Vm.Entries)).Text, StringComparison.Ordinal);
+
+            made = new Oranda.Core.Ai.Wiki.Register.SqlWikiArea(Guid.NewGuid(), "제품", "/wiki/제품");
+            await rig.Vm.AttachWikiFolderAsync(folder);
+            Assert.StartsWith("폴더의 SQL 로 업무 「제품」 의 개인 위키를 만들었습니다", Assert.IsType<ChatAssistantEntry>(rig.Vm.Entries[^1]).Text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task The_chooser_opens_even_for_one_skill_and_consent_is_saved_with_its_fingerprint()
     {
         var rig = Make();
