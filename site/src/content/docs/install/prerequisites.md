@@ -16,7 +16,7 @@ sidebar:
 
 ## Oracle Client
 
-Oracle Client는 설치하지 않아도 됩니다. Oranda는 Oracle 접속에 필요한 드라이버를 설치 파일에 포함합니다.
+Oracle Client(오라클 클라이언트)는 설치하지 않아도 됩니다. Oranda는 Oracle 접속에 필요한 드라이버를 설치 파일에 포함합니다.
 
 ## 인터넷 연결
 
