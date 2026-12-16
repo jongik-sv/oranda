@@ -454,7 +454,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
     {
         var source = services.GetService(typeof(IAgentSessionSource)) as AppAgentSessionSource;
         // 일반 대화는 시작 창을 거치지 않으므로 설정의 기본값을 쓴다(앞 튜닝에서 이번 실행에만 바꾼 값이 섞이지 않게). 설정이 0 이어도 30초로 닫는다.
-        return NewSession(source, context, vault, general ? new Dictionary<string, BindValue>() : _binds.Current,
+        return NewSession(source, general, context, vault, general ? new Dictionary<string, BindValue>() : _binds.Current,
             general ? GeneralChatBenchmarkTimeout(CurrentAiSettings()?.BenchmarkTimeoutSeconds) : _benchmarkTimeoutSeconds);
     }
 
@@ -708,6 +708,8 @@ public sealed class AiTuningLauncher(IServiceProvider services)
         return options;
     }
 
+    private Oranda.App.Features.Ai.Assistant.AppRequestRoute? _appRequests; // 처음 물을 때 만든다(명령 제목·설정 이름을 모은다)
+
     private AiTuningFlow FlowFor(AiChatViewModel chat, IEditorContext editor, IAiDriver driver)
     {
         if (_flow is not null && ReferenceEquals(_flowChat, chat))
@@ -744,12 +746,14 @@ public sealed class AiTuningLauncher(IServiceProvider services)
             services.GetService(typeof(Oranda.Core.Ai.Wiki.IWikiAgentRunner)) as Oranda.Core.Ai.Wiki.IWikiAgentRunner, // 위키 칩이 켜졌을 때의 실행기(등록이 없으면 위키로 보내지 않는다)
             services.GetService(typeof(IWikiConsentGate)) as IWikiConsentGate, // 위키로 보내기 전의 확인
             new HostWikiSqlTabs(services), // 위키 답의 SQL 을 새 탭으로 열고(물었으면) 「문장 실행」 과 같은 길로 실행한다
-            new Oranda.App.Features.DataTransfer.ChatResultExport(services)); // 「엑셀로 저장해줘」 → 형식·대상을 골라 둔 내보내기 창
+            new Oranda.App.Features.DataTransfer.ChatResultExport(services), // 「엑셀로 저장해줘」 → 형식·대상을 골라 둔 내보내기 창
+            assistantCards: services.GetService(typeof(Oranda.App.Features.Ai.Assistant.AssistantCardHost)) as Oranda.App.Features.Ai.Assistant.AssistantCardHost, // 앱 도구의 확인 카드가 이 대화로 온다
+            isAppRequest: text => (_appRequests ??= Oranda.App.Features.Ai.Assistant.AppRequestNames.CreateRoute(services)).IsAppRequest(text)); // 위키를 켠 대화의 앱 요청
         _flow.Attach(followUps: false); // 이어 말하기는 EnsureChat 이 먼저 받아 넘긴다(사용할 수 없는 원인을 확인하려고)
         return _flow;
     }
 
-    private AgentSession? NewSession(AppAgentSessionSource? source, AiContext context, LiteralVault? vault, IReadOnlyDictionary<string, BindValue> binds, int benchmarkTimeoutSeconds) =>
+    private AgentSession? NewSession(AppAgentSessionSource? source, bool general, AiContext context, LiteralVault? vault, IReadOnlyDictionary<string, BindValue> binds, int benchmarkTimeoutSeconds) =>
         _profile is { } profile && (SessionTracker is not null || source is not null)
             ? (SessionTracker ?? source!.Track)(new AgentSession(new AgentRunScope(Guid.NewGuid().ToString("N"), profile, context)
             {
@@ -757,6 +761,7 @@ public sealed class AiTuningLauncher(IServiceProvider services)
                 MaskLiteralsRequired = AiAccessPolicy.MaskLiterals(profile, MaskLiteralsSetting(), context.LocalAi), // 사전이 없어도 게이트가 SQL 도구를 닫게 한다
                 Binds = binds,
                 BenchmarkTimeoutSeconds = benchmarkTimeoutSeconds,
+                Assistant = general, // 앱 도구(찾기·도움말·메뉴 실행·설정)는 일반 대화에만 연다. 튜닝·AI 명령은 끈 채다
             }))
             : null;
 

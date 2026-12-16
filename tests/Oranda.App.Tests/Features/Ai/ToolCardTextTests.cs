@@ -1,4 +1,6 @@
 using Oranda.App.Features.Ai.Chat;
+using Oranda.App.Features.Localization;
+using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Schemas;
 
 namespace Oranda.App.Tests.Features.Ai;
@@ -23,6 +25,50 @@ public class ToolCardTextTests
         var line = ToolCardText.Describe(tool, args);
 
         Assert.Equal((title, detail), (line.Title, line.Detail));
+    }
+
+    /// <summary>앱 안 일반 대화의 앱 도구(설계 2026-12-16 ai-menu-help).</summary>
+    [Theory]
+    [InlineData(AssistantToolNames.SearchOranda, "{\"query\":\"락 모니터\",\"limit\":5}", "Oranda 기능 찾기", "락 모니터")]
+    [InlineData(AssistantToolNames.ReadManual, "{\"page\":\"plan/execution-plan\",\"section\":\"실제 실행 계획\"}", "도움말 읽기", "plan/execution-plan · 실제 실행 계획")]
+    [InlineData(AssistantToolNames.ReadManual, "{\"page\":\"plan/execution-plan\"}", "도움말 읽기", "plan/execution-plan")]
+    [InlineData(AssistantToolNames.RunMenuCommand, "{\"id\":\"oranda.monitor.locks\"}", "메뉴 실행", "oranda.monitor.locks")]
+    [InlineData(AssistantToolNames.ChangeSetting, "{\"key\":\"editor.fontSize\",\"value\":\"16\"}", "설정 바꾸기", "editor.fontSize → 16")]
+    public void Each_app_tool_gets_a_human_title_and_its_key_argument(string tool, string args, string title, string detail)
+    {
+        var line = ToolCardText.Describe(tool, args);
+
+        Assert.Equal((title, detail), (line.Title, line.Detail));
+    }
+
+    [Fact]
+    public void Every_app_tool_has_a_title_and_its_english_entry()
+    {
+        Assert.All(AssistantTools.All, tool =>
+        {
+            var title = ToolCardText.Describe(tool.Name, "{}").Title;
+            Assert.NotEqual(tool.Name, title);
+            Assert.True(LiteralTranslator.Table.ContainsKey(title), "literals-en 없음: " + title);
+        });
+    }
+
+    /// <summary>앱 도구가 돌려주는 사유 코드. 이 코드들은 처리자가 내므로 아래의 게이트 소스 검색에 걸리지 않는다.</summary>
+    [Theory]
+    [InlineData(AgentErrorCodes.SettingsWindowOpen)]
+    [InlineData(AgentErrorCodes.SettingsReadOnly)]
+    [InlineData(AgentErrorCodes.InvalidValue)]
+    [InlineData(AgentErrorCodes.SettingNotFound)]
+    [InlineData(AgentErrorCodes.ManualNotFound)]
+    [InlineData(AgentErrorCodes.CommandDenied)]
+    [InlineData(AgentErrorCodes.CommandDisabled)]
+    [InlineData(AgentErrorCodes.CommandNotFound)]
+    public void Every_reason_code_of_an_app_tool_has_a_sentence_and_its_english_entry(string code)
+    {
+        var text = ToolCardText.ReasonText(code)!;
+
+        Assert.DoesNotContain("사유 코드", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(code, text, StringComparison.Ordinal);
+        Assert.True(LiteralTranslator.Table.ContainsKey(text), "literals-en 없음: " + text);
     }
 
     [Fact]

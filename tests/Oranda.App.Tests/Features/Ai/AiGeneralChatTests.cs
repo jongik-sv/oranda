@@ -943,7 +943,7 @@ public class AiGeneralChatTests
         var results = new List<(string Object, AiToolJudgement Verdict, string? Note, int ToolCount)>();
         h.Driver.OnRun = async request =>
         {
-            var tools = gate.ListTools(request.Session!);
+            var tools = gate.ListTools(request.Session!).Where(t => AssistantTools.Find(t.Name) is null).ToList(); // 앱 도구 4개는 DB 도구 없이도 열린다(AssistantGeneralChatTests)
             foreach (var name in new[] { "TB_ORDER", "TB_OTHER" })
             {
                 var response = await gate.CallToolAsync(request.Session!, AgentToolNames.DescribeObject, new System.Text.Json.Nodes.JsonObject { ["object"] = name }, CancellationToken.None);
@@ -961,7 +961,7 @@ public class AiGeneralChatTests
         Assert.Equal(1, describe.Calls);
         Assert.True(results[0].ToolCount > 0);
 
-        // 문장이 없는 일반 대화: 도구 목록이 비고 모든 호출이 DB 세션을 얻기 전에 거부된다(비밀번호 창·모니터 세션을 열지 않는다).
+        // 문장이 없는 일반 대화: DB 도구가 하나도 없고 모든 DB 호출이 DB 세션을 얻기 전에 거부된다(비밀번호 창·모니터 세션을 열지 않는다).
         source = new CountingSource();
         gate = new AgentGate(source, new OneTableExtractor(), [describe], new NullAudit());
         results.Clear();

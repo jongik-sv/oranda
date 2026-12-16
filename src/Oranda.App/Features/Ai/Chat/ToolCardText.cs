@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Oranda.App.Features.Localization;
+using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Schemas;
 
 namespace Oranda.App.Features.Ai.Chat;
@@ -42,6 +44,10 @@ public static partial class ToolCardText
             AgentToolNames.GetAwrPlanHistory => new("AWR 계획 이력", args.Text(AgentFields.SqlId)),
             AgentToolNames.GetAwrPlan => new("AWR 저장 계획", Join(args.Text(AgentFields.SqlId), args.Long(AgentFields.PlanHashValue)?.ToString(CultureInfo.InvariantCulture), " · plan ")),
             AgentToolNames.GetDependents => new("의존 객체 조회", args.Text(AgentFields.ObjectName)),
+            AssistantToolNames.SearchOranda => new(L("Oranda 기능 찾기"), args.Text(AssistantFields.Query)),
+            AssistantToolNames.ReadManual => new(L("도움말 읽기"), Join(args.Text(AssistantFields.Page), args.Text(AssistantFields.Section), " · ")),
+            AssistantToolNames.RunMenuCommand => new(L("메뉴 실행"), args.Text(AssistantFields.Id)),
+            AssistantToolNames.ChangeSetting => new(L("설정 바꾸기"), Join(args.Text(AssistantFields.Key), args.Text(AssistantFields.Value), " → ")),
             _ => new(toolName, null),
         };
     }
@@ -119,10 +125,22 @@ public static partial class ToolCardText
             "internal_error" => "내부 오류로 실패",
             "not_implemented" => "아직 구현되지 않은 도구",
             "tool_failed" or "tool_exception" => "도구 실행 중 오류",
+            AgentErrorCodes.SettingsWindowOpen => L("설정 창이 열려 있어 바꾸지 않음"),
+            AgentErrorCodes.SettingsReadOnly => L("설정 파일이 읽기 전용이라 바꾸지 않음"),
+            AgentErrorCodes.InvalidValue => L("쓸 수 없는 값이라 바꾸지 않음"),
+            AgentErrorCodes.SettingNotFound => L("AI 가 바꿀 수 있는 설정 중에 없는 항목"),
+            AgentErrorCodes.ManualNotFound => L("도움말에 없는 쪽"),
+            AgentErrorCodes.CommandDenied => L("AI 가 실행할 수 없는 메뉴라 실행하지 않음"),
+            AgentErrorCodes.CommandDisabled => L("지금은 쓸 수 없는 메뉴라 실행하지 않음"),
+            AgentErrorCodes.CommandNotFound => L("없는 메뉴라 실행하지 않음"),
             _ => "사유 코드 " + code,
         };
         return string.IsNullOrEmpty(kind) ? text : $"{text} ({kind})";
     }
+
+    /// <summary>앱 도구의 글: 카드는 바인딩으로 보여 화면 번역기가 바꾸지 않으므로 영어 화면이면 문구 표(literals-en.json)의 영어를 쓴다.</summary>
+    private static string L(string korean) =>
+        LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
 
     private static string? Join(string? left, string? right, string separator = " ")
         => left is null ? right : right is null ? left : left + separator + right;

@@ -70,6 +70,21 @@ public class AssistantCardHostTests
     }
 
     [Fact]
+    public void Card_is_refused_while_the_chat_does_not_accept_it()
+    {
+        var host = new AssistantCardHost();
+        List<object> cards = [];
+        var sameConversation = true;
+        using var attachment = host.Attach("run-1", cards.Add, () => sameConversation);
+        Assert.True(host.TryAdd("run-1", new object()));
+
+        sameConversation = false; // 대화 창이 다른 대화로 넘어갔다
+
+        Assert.False(host.TryAdd("run-1", new object())); // 넣지 못했다는 것을 처리자가 안다
+        Assert.Single(cards);
+    }
+
+    [Fact]
     public void Callback_may_detach_itself()
     {
         var host = new AssistantCardHost();
