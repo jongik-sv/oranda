@@ -515,6 +515,21 @@ public class AssistantGeneralChatTests
         Assert.Equal(["(연결 없음)", "(연결 없음)"], h.Notices);
     }
 
+    /// <summary>접속 없이 쓰는 대화에는 나중에 보일 이름도 없다: 위키 질문, 앱 요청, 위키를 끈 보통 질문이 확인 하나를 함께 쓴다.</summary>
+    [Fact]
+    public async Task Without_any_connection_switching_the_wiki_off_does_not_ask_again()
+    {
+        var h = new Harness(wiki: true) { Masking = true, Connected = null, ConnectionId = null };
+        h.UseWiki(null);
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        await h.SendAsync(AppRequest);
+        h.TurnWikiOff();
+        await h.SendAsync("NVL 과 COALESCE 차이");
+
+        Assert.Equal((1, 2), (h.Runner.Requests.Count, h.Driver.Requests.Count));
+        Assert.Equal(["(연결 없음)"], h.Notices);
+    }
+
     /// <summary>접속은 열려 있는데 프로필을 읽지 못한 차례의 확인도 이름을 보이지 못한다: 읽히면 이름을 보이고 다시 묻는다.</summary>
     [Theory]
     [InlineData(false)]
@@ -938,7 +953,7 @@ public class AssistantGeneralChatTests
 
         public IEnumerable<string> Texts => Chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.Text);
 
-        public void UseWiki(Guid connection) => Settings = new() { Wiki = new AiWikiSettings { Entries = [Wiki], TimeoutSeconds = 90 }.WithActive(connection, Wiki.Id) };
+        public void UseWiki(Guid? connection) => Settings = new() { Wiki = new AiWikiSettings { Entries = [Wiki], TimeoutSeconds = 90 }.WithActive(connection, Wiki.Id) };
 
         public void UseNoWiki() => Settings = new();
 

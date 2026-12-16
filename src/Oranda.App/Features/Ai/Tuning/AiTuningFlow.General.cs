@@ -535,7 +535,7 @@ public sealed partial class AiTuningFlow
         var signature = SignatureOf(shared);
         return shared.Context is not null || IsTextConfirmed(route, signature, generation)
             ? (shared.Context ?? context, signature)
-            : (context, "unnamed|" + signature);
+            : (context, shared.ConnectionId is null ? signature : "unnamed|" + signature); // 접속이 아예 없으면 나중에 보일 이름도 없다
     }
 
     private bool IsTextConfirmed(AiConversationTarget? route, string signature, int generation) =>
