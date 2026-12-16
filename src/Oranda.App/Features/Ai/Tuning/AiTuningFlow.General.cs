@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -117,7 +118,7 @@ public sealed partial class AiTuningFlow
 
         // 위키를 켠 대화라도 앱에 대한 부탁(「락 모니터 열어줘」)은 일반 대화로 보낸다(설계 2026-12-16 ai-menu-help §3.5). 첨부가 있으면 앱 요청으로 보지 않는다.
         var wikiOn = settings?.Invoke()?.Wiki.Entries.Count > 0;
-        var appRequest = wikiOn && followUp.Images.Count == 0 && followUp.Files.Count == 0 && isAppRequest?.Invoke(followUp.Text) == true;
+        var appRequest = wikiOn && followUp.Images.Count == 0 && followUp.Files.Count == 0 && IsAppRequest(followUp.Text);
         if (!appRequest)
         {
             // 이 접속에 위키가 켜져 있고 보낼 곳이 Claude Code 면 이 글은 위키로 간다(설계 결정 3). 그 밖에는 아래 일반 대화 그대로.
@@ -184,6 +185,20 @@ public sealed partial class AiTuningFlow
             }
 
             chat.IsBusy = false;
+        }
+    }
+
+    /// <summary>위키를 켠 대화의 글이 앱에 대한 부탁인가. 판정이 실패하면 보통 글로 본다: 친 글이 사라지거나 위키 대화가 막히면 안 된다.</summary>
+    private bool IsAppRequest(string text)
+    {
+        try
+        {
+            return isAppRequest?.Invoke(text) == true;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError("AI 대화의 글이 앱에 대한 부탁인지 가리지 못했다: {0}", ex);
+            return false;
         }
     }
 

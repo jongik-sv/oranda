@@ -20,9 +20,12 @@ namespace Oranda.App.Features.Ai.Assistant.Commands;
 /// 오래 걸리는 명령은 시작했다고만 하고, 나중에 실패하면 글을 실패로, 앱이 하지 않았으면 그 까닭으로 바꾼다(이때는 단추가 다시 켜진다).
 /// 대화가 답하는 중에도 누를 수 있다. 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
 /// </summary>
-public sealed partial class AssistantCommandCard : ObservableObject
+public sealed partial class AssistantCommandCard : ObservableObject, IAssistantRequestCard
 {
     private readonly Func<CancellationToken, Task<AssistantRunResult>> _run;
+
+    /// <summary>지금 알림이 실행하지 않은 까닭이다. 까닭에는 탭 이름이 들 수 있다.</summary>
+    private bool _showsReason;
 
     /// <param name="title">명령 이름(지금 화면 언어).</param>
     /// <param name="menuPath">메뉴 막대의 자리. 메뉴에 없으면 null.</param>
@@ -37,6 +40,11 @@ public sealed partial class AssistantCommandCard : ObservableObject
         TargetText = target is null ? null : AssistantCommandText.F(AssistantCommandText.Target, target);
         _run = run ?? throw new ArgumentNullException(nameof(run));
     }
+
+    /// <summary>무엇을 부탁받은 카드인지(명령·원하는 상태·대상). 같은 부탁이 되풀이되면 카드를 또 남기지 않는다.</summary>
+    public object? Request { get; init; }
+
+    public bool IsWaiting => !IsFinished;
 
     public string Title { get; }
 
@@ -70,8 +78,9 @@ public sealed partial class AssistantCommandCard : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(RunCommand), nameof(DismissCommand))]
     private bool _isRunning;
 
-    /// <summary>문제 보고서의 한 줄: 메뉴 자리(없으면 이름)와 마지막 알림. 대상은 넣지 않는다(접속·객체 이름).</summary>
-    internal string ReportLine => (HasMenuPath ? MenuPath : Title) + (HasStatus ? " · " + Status : string.Empty);
+    /// <summary>문제 보고서의 한 줄: 메뉴 자리(없으면 이름)와 마지막 알림. 대상(접속·객체 이름)과 실행하지 않은 까닭(탭 이름이 들 수 있다)은 넣지 않는다.</summary>
+    internal string ReportLine => (HasMenuPath ? MenuPath : Title)
+        + (HasStatus ? " · " + (_showsReason ? AssistantCommandText.F(AssistantCommandText.NotRun, string.Empty).TrimEnd() : Status) : string.Empty);
 
     private bool CanAct() => !IsFinished && !IsRunning;
 
@@ -87,6 +96,7 @@ public sealed partial class AssistantCommandCard : ObservableObject
         try
         {
             var result = await _run(ct).ConfigureAwait(true);
+            _showsReason = result.Status == AssistantRunStatus.NotUsable;
             Status = result.Status switch
             {
                 AssistantRunStatus.Done => AssistantCommandText.L(result.Running ? AssistantCommandText.Started : AssistantCommandText.Ran),
@@ -114,11 +124,13 @@ public sealed partial class AssistantCommandCard : ObservableObject
         await pending.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
         if (pending.Exception?.InnerException is AssistantNotDoneException refused)
         {
+            _showsReason = true;
             Status = AssistantCommandText.F(AssistantCommandText.NotRun, refused.Message);
             IsFinished = false; // 까닭을 고친 뒤 다시 누를 수 있다
         }
         else if (pending.IsFaulted)
         {
+            _showsReason = false;
             Status = AssistantCommandText.L(AssistantCommandText.Failed);
         }
     }
@@ -131,6 +143,7 @@ public sealed partial class AssistantCommandCard : ObservableObject
             return;
         }
 
+        _showsReason = false;
         Status = AssistantCommandText.L(AssistantCommandText.Dismissed);
         IsFinished = true;
     }
@@ -200,6 +213,10 @@ public static class AssistantCommandText
 
     /// <summary>「기본 배치로」 카드: 누르면 무엇이 바뀌는지.</summary>
     public const string ResetsLayout = "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 나눈 문서 영역과 떼어 낸 문서는 한 영역으로 모입니다. 이 대화 창은 다시 열립니다.";
+
+    /// <summary>실행 방식을 바꾸는 명령의 카드(<see cref="AssistantCommandGrades.ChangesHowSqlRuns"/>).</summary>
+    public const string ChangesRuns = "모든 SQL 탭의 실행에 적용되고, 앱을 끝낼 때까지 남습니다.";
+    public const string SplitsOnBlankLine = "켜면 빈 줄도 문장의 끝이 됩니다. UPDATE 와 WHERE 사이에 빈 줄이 있으면 조건 없는 UPDATE 가 실행될 수 있습니다. 모든 SQL 탭의 실행에 적용되고, 앱을 끝낼 때까지 남습니다.";
 
     /// <summary>「튜닝 도우미」 카드: 열려 있는 도우미가 다른 문장의 벤치마크를 갖고 있다.</summary>
     public const string ClearsBenchmark = "열려 있는 튜닝 도우미가 이 문장으로 바뀌면서 벤치마크 결과가 지워집니다. 벤치마크가 돌고 있으면 멈춥니다.";

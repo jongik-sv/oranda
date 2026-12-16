@@ -261,6 +261,9 @@ public partial class SqlResultPaneView : UserControl
         });
     }
 
+    /// <summary>스크롤로 이어 읽기가 실패한 알림의 앞부분. 뒤에 DB 오류 글이 온다.</summary>
+    internal const string NextRowsFailed = "다음 행을 가져오지 못했습니다: ";
+
     private async Task ContinueAfterFetchAsync(ResultGridModel m, GridCell last)
     {
         try
@@ -273,7 +276,7 @@ public partial class SqlResultPaneView : UserControl
         }
         catch (Exception e)
         {
-            m.ReportNotice("다음 행을 가져오지 못했습니다: " + e.Message.ReplaceLineEndings(" "));
+            m.ReportNotice(NextRowsFailed + e.Message.ReplaceLineEndings(" "));
             return;
         }
 

@@ -38,11 +38,21 @@ public static class AssistantCommandGrades
         "oranda.ai.settings.open", "oranda.ai.setup.open", "oranda.ai.wikiMyQueries", "oranda.ai.wikiAreas",
     }.ToFrozenSet(StringComparer.Ordinal);
 
-    /// <summary>바깥에서는 바로이지만 앱 안 대화에서는 묻는 명령: 정렬은 행을 많이 가져오거나 쿼리를 다시 돌릴 수 있고, 기본 배치는 사용자가 맞춘 창 자리를 바꾼다.</summary>
+    /// <summary>
+    /// 바깥에서는 바로이지만 앱 안 대화에서는 묻는 명령: 정렬은 행을 많이 가져오거나 쿼리를 다시 돌릴 수 있고, 기본 배치는 사용자가 맞춘 창 자리를 바꾼다.
+    /// 실행 방식(<see cref="ChangesHowSqlRuns"/>)은 나중에 사람이 실행할 문장을 바꾸는데 켜진 표시가 없어, 사람이 모르는 사이 바뀌면 안 된다.
+    /// </summary>
     private static readonly FrozenSet<string> AsksFirst = new[]
     {
         "oranda.grid.sortAscending", "oranda.grid.sortDescending", "oranda.grid.clearSort", AssistantMenuCommands.ResetLayout,
+        SplitOnBlankLine, "oranda.exec.errorModeAsk", "oranda.exec.errorModeContinue", "oranda.exec.errorModeStop",
     }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>빈 줄도 문장의 끝으로 친다. 켜져 있으면 빈 줄이 든 UPDATE 와 WHERE 가 두 문장이 된다.</summary>
+    internal const string SplitOnBlankLine = "oranda.exec.toggleBlankLineDelimiter";
+
+    /// <summary>모든 탭의 실행에 적용되고 앱을 끝낼 때까지 남는 실행 방식을 바꾸는 명령.</summary>
+    internal static bool ChangesHowSqlRuns(string id) => id == SplitOnBlankLine || id.StartsWith("oranda.exec.errorMode", StringComparison.Ordinal);
 
     /// <summary>
     /// <see cref="CommandScope.DataRead"/> 가운데 서버의 사전·동적 뷰만 읽는 조회 화면. 사용자 테이블은 읽지 않으므로 메뉴를 누른 것처럼 바로 연다(「락 모니터 열어줘」).

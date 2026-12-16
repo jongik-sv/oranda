@@ -33,6 +33,7 @@ public static class AssistantToggleStates
     {
         ["oranda.exec.toggleDbmsOutput"] = s => Execution(s)?.DbmsOutputEnabled,
         ["oranda.exec.toggleBlankLineDelimiter"] = s => Execution(s)?.BlankLineDelimiter,
+        // 사람만 켜고 끈다(AssistantCommandGrade.UserOnly). 지금 켜져 있는지는 찾기 결과로 답할 수 있게 읽는다.
         ["oranda.txn.toggleAutoCommit"] = s => Execution(s)?.AutoCommit,
         ["oranda.window.toggleResultPane"] = s => Docking(s)?.IsToolVisible(ExecutionController.ResultsPanelId), // 메뉴의 체크 표시와 같은 값
         ["oranda.grid.toggleTextMode"] = s => Result(s)?.Pane?.Model?.IsTextMode,

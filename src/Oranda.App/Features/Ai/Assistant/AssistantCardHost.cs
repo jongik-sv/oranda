@@ -29,7 +29,10 @@ public sealed class AssistantCardHost
         return attachment;
     }
 
-    /// <summary>카드를 그 실행의 대화에 넣는다. 붙은 대화가 없거나(대화가 닫혔거나 실행이 끝났다) 그 대화가 더는 받지 않으면 거짓이다. <c>add</c> 의 예외는 그대로 낸다.</summary>
+    /// <summary>
+    /// 카드를 그 실행의 대화에 넣는다. 같은 부탁의 카드(<see cref="IAssistantRequestCard.Request"/>)가 이 실행에서 아직 사람을 기다리면 또 넣지 않고 참이다.
+    /// 붙은 대화가 없거나(대화가 닫혔거나 실행이 끝났다) 그 대화가 더는 받지 않으면 거짓이다. <c>add</c> 의 예외는 그대로 낸다.
+    /// </summary>
     public bool TryAdd(string runId, object card)
     {
         ArgumentNullException.ThrowIfNull(runId);
@@ -39,7 +42,18 @@ public sealed class AssistantCardHost
             return false;
         }
 
+        var asked = card as IAssistantRequestCard;
+        if (asked is { Request: not null } && attachment.IsAsking(asked))
+        {
+            return true;
+        }
+
         attachment.Add(card);
+        if (asked is { Request: not null })
+        {
+            attachment.Asked(asked);
+        }
+
         return true;
     }
 
@@ -48,8 +62,37 @@ public sealed class AssistantCardHost
     {
         public bool Accepts => accepts?.Invoke() ?? true;
 
+        // 약하게만 쥔다: 닫힌 대화의 카드를 붙잡지 않는다.
+        private readonly List<WeakReference<IAssistantRequestCard>> _asked = [];
+
         public void Add(object card) => add(card);
+
+        public void Asked(IAssistantRequestCard card)
+        {
+            lock (_asked)
+            {
+                _asked.Add(new WeakReference<IAssistantRequestCard>(card));
+            }
+        }
+
+        public bool IsAsking(IAssistantRequestCard card)
+        {
+            lock (_asked)
+            {
+                return _asked.Exists(r => r.TryGetTarget(out var c) && c.IsWaiting && Equals(c.Request, card.Request));
+            }
+        }
 
         public void Dispose() => host._byRun.TryRemove(KeyValuePair.Create(runId, this));
     }
+}
+
+/// <summary>사람에게 묻는 카드. 모델이 같은 호출을 되풀이해도 한 장만 남기려고 무엇을 묻는지 견준다.</summary>
+internal interface IAssistantRequestCard
+{
+    /// <summary>부탁의 내용(값으로 견준다). 견주지 않을 카드면 null.</summary>
+    object? Request { get; }
+
+    /// <summary>아직 사람의 답을 기다린다.</summary>
+    bool IsWaiting { get; }
 }

@@ -591,6 +591,24 @@ public sealed class ChangeSettingTests
         Assert.False(rig.Card.ApplyCommand.CanExecute(null));
     }
 
+    /// <summary>모델이 같은 설정을 되풀이해 부르면 기다리는 카드는 한 장이다. 값이 다르거나 사람이 답한 뒤면 새 카드다.</summary>
+    [Fact]
+    public async Task A_repeated_call_does_not_pile_up_cards()
+    {
+        var rig = new Rig(WithHistoryDays(90));
+        await rig.CallAsync("history.maxAgeDays", "60");
+        var first = rig.Card;
+        Assert.Equal("needs_user", Field(await rig.CallAsync("history.maxAgeDays", "60"), "status"));
+        Assert.Same(first, Assert.Single(rig.Cards));
+
+        await rig.CallAsync("history.maxAgeDays", "30");
+        Assert.Equal(2, rig.Cards.Count);
+
+        first.CancelCommand.Execute(null);
+        await rig.CallAsync("history.maxAgeDays", "60");
+        Assert.Equal(3, rig.Cards.Count);
+    }
+
     [Fact]
     public async Task A_value_that_moved_before_the_button_is_shown_again_instead_of_changed()
     {

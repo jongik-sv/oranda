@@ -133,6 +133,10 @@ public class AssistantCommandTests
     [InlineData("oranda.grid.sortDescending", AssistantCommandGrade.Confirm)]
     [InlineData("oranda.grid.clearSort", AssistantCommandGrade.Confirm)]
     [InlineData("oranda.view.resetLayout", AssistantCommandGrade.Confirm)] // 도구 창 배치를 통째로 바꾼다
+    [InlineData("oranda.exec.toggleBlankLineDelimiter", AssistantCommandGrade.Confirm)] // 나중에 실행할 문장을 바꾸는데 켜진 표시가 없다
+    [InlineData("oranda.exec.errorModeAsk", AssistantCommandGrade.Confirm)]
+    [InlineData("oranda.exec.errorModeContinue", AssistantCommandGrade.Confirm)]
+    [InlineData("oranda.exec.errorModeStop", AssistantCommandGrade.Confirm)]
     [InlineData("oranda.exec.cancel", AssistantCommandGrade.Now)] // 급할 때 부르고, 문장은 다시 실행할 수 있다
     [InlineData("oranda.panel.binds", AssistantCommandGrade.Now)]
     [InlineData("oranda.nope", AssistantCommandGrade.UserOnly)]

@@ -96,7 +96,14 @@ internal sealed class AssistantStartedWork : IDisposable
         public bool IsReached(ResultGridModel grid) => grid.SortColumn == Column && (Column < 0 || grid.SortDescending == Descending);
     }
 
-    private void OnNotice(object? sender, string message) => _notice = message;
+    /// <summary>지켜보는 사이 스크롤로 이어 읽기가 실패한 알림은 이 명령의 까닭이 아니다. DB 오류 글이 들어 있어 AI 에 가면 안 되기도 하다.</summary>
+    private void OnNotice(object? sender, string message)
+    {
+        if (!message.StartsWith(SqlResultPaneView.NextRowsFailed, StringComparison.Ordinal))
+        {
+            _notice = message;
+        }
+    }
 
     private static async Task FinishAsync(SqlResultPaneViewModel pane, Func<SqlResultPaneViewModel, bool> working, Func<SqlResultPaneViewModel, bool> failed)
     {

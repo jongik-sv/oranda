@@ -243,6 +243,18 @@ public class AssistantGeneralChatTests
         Assert.Single(h.Driver.Requests);
     }
 
+    /// <summary>앱 요청인지 가리다 실패해도 친 글은 보통 글처럼 위키로 간다.</summary>
+    [Fact]
+    public async Task A_failure_while_judging_an_app_request_sends_the_text_to_the_wiki()
+    {
+        var h = new Harness(wiki: true) { Judge = _ => throw new InvalidOperationException("boom") };
+
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+
+        Assert.Single(h.Runner.Requests);
+        Assert.Empty(h.Driver.Requests);
+    }
+
     [Fact]
     public async Task The_first_message_may_also_be_an_app_request()
     {
@@ -935,11 +947,14 @@ public class AssistantGeneralChatTests
                 wikiTabs: null,
                 wikiDirectoryExists: _ => true,
                 assistantCards: Cards,
-                isAppRequest: Route.IsAppRequest,
+                isAppRequest: text => Judge?.Invoke(text) ?? Route.IsAppRequest(text),
                 shownConnection: () => ConnectionId);
             Chat.SettingsProvider = () => Settings;
             Flow.Attach();
         }
+
+        /// <summary>앱 요청 판정을 바꿔 넣는다(기본 = 실제 판정).</summary>
+        public Func<string, bool?>? Judge { get; set; }
 
         public RecordingDriver Driver { get; } = new();
 

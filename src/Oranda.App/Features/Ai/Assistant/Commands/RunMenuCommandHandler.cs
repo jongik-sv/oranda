@@ -78,6 +78,9 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
         }
 
         var run = await menu.RunAsync(item, wanted, confirmed: false, ct).ConfigureAwait(true);
+
+        // 2초 뒤에 실패하면 들을 카드가 없다. 예외는 실행기가 이미 기록했으니 「관찰되지 않은 예외」 로 또 남기지 않는다.
+        _ = run.Pending?.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return run.Status switch
         {
             AssistantRunStatus.Done => Ok(item, AssistantStatus.Done, run.State, wanted, run.Running),
@@ -103,8 +106,13 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             wanted is not null && state == AssistantToggleStates.Unknown ? AssistantCommandText.L(AssistantCommandText.StateUnknown)
                 : item.Id == AssistantMenuCommands.ResetLayout ? AssistantCommandText.L(AssistantCommandText.ResetsLayout)
                 : menu.ClearsBenchmark(item) ? AssistantCommandText.L(AssistantCommandText.ClearsBenchmark)
+                : item.Id == AssistantCommandGrades.SplitOnBlankLine && state != AssistantToggleStates.On ? AssistantCommandText.L(AssistantCommandText.SplitsOnBlankLine)
+                : AssistantCommandGrades.ChangesHowSqlRuns(item.Id) ? AssistantCommandText.L(AssistantCommandText.ChangesRuns)
                 : target?.Note,
-            target?.Name);
+            target?.Name)
+        {
+            Request = (item.Id, wanted, target?.Key),
+        };
         return services.GetService(typeof(AssistantCardHost)) is AssistantCardHost host && host.TryAdd(runId, card)
             ? Ok(item, AssistantStatus.NeedsUser, state, wanted)
             : AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "Not run: this command needs the user's confirmation, and there is no open chat to ask in.");

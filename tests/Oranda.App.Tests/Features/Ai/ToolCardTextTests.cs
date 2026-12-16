@@ -32,7 +32,8 @@ public class ToolCardTextTests
     [InlineData(AssistantToolNames.SearchOranda, "{\"query\":\"락 모니터\",\"limit\":5}", "Oranda 기능 찾기", "락 모니터")]
     [InlineData(AssistantToolNames.ReadManual, "{\"page\":\"plan/execution-plan\",\"section\":\"실제 실행 계획\"}", "도움말 읽기", "plan/execution-plan · 실제 실행 계획")]
     [InlineData(AssistantToolNames.ReadManual, "{\"page\":\"plan/execution-plan\"}", "도움말 읽기", "plan/execution-plan")]
-    [InlineData(AssistantToolNames.RunMenuCommand, "{\"id\":\"oranda.monitor.locks\"}", "메뉴 실행", "oranda.monitor.locks")]
+    [InlineData(AssistantToolNames.RunMenuCommand, "{\"id\":\"oranda.monitor.locks\"}", "메뉴 실행", "Lock 모니터")]
+    [InlineData(AssistantToolNames.RunMenuCommand, "{\"id\":\"oranda.nope\"}", "메뉴 실행", "oranda.nope")]
     [InlineData(AssistantToolNames.ChangeSetting, "{\"key\":\"editor.fontSize\",\"value\":\"16\"}", "설정 바꾸기", "editor.fontSize → 16")]
     public void Each_app_tool_gets_a_human_title_and_its_key_argument(string tool, string args, string title, string detail)
     {

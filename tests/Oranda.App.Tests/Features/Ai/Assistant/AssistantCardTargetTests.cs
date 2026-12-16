@@ -31,6 +31,7 @@ public class AssistantCardTargetTests
         "oranda.file.closeAll", "oranda.file.saveAll",
         "oranda.tools.keymapPreset.default", "oranda.tools.keymapPreset.orange5", "oranda.tools.keymapPreset.plsqldev", "oranda.tools.keymapPreset.sqldev",
         "oranda.view.resetLayout",
+        "oranda.exec.toggleBlankLineDelimiter", "oranda.exec.errorModeAsk", "oranda.exec.errorModeContinue", "oranda.exec.errorModeStop", // 모든 탭에 적용된다(카드의 알림이 말한다)
     ];
 
     /// <summary>실제 명령 전부: 확인 등급이면 어느 화면이 앞이든 실행할 수 있는 자리에서 대상을 안다.</summary>

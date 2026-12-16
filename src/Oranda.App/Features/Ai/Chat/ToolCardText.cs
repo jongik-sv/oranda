@@ -46,7 +46,7 @@ public static partial class ToolCardText
             AgentToolNames.GetDependents => new("의존 객체 조회", args.Text(AgentFields.ObjectName)),
             AssistantToolNames.SearchOranda => new(L("Oranda 기능 찾기"), args.Text(AssistantFields.Query)),
             AssistantToolNames.ReadManual => new(L("도움말 읽기"), Join(args.Text(AssistantFields.Page), args.Text(AssistantFields.Section), " · ")),
-            AssistantToolNames.RunMenuCommand => new(L("메뉴 실행"), args.Text(AssistantFields.Id)),
+            AssistantToolNames.RunMenuCommand => new(L("메뉴 실행"), CommandTitle(args.Text(AssistantFields.Id))),
             AssistantToolNames.ChangeSetting => new(L("설정 바꾸기"), Join(args.Text(AssistantFields.Key), args.Text(AssistantFields.Value), " → ")),
             _ => new(toolName, null),
         };
@@ -195,6 +195,9 @@ public static partial class ToolCardText
     /// <summary>앱 도구의 글: 카드는 바인딩으로 보여 화면 번역기가 바꾸지 않으므로 영어 화면이면 문구 표(literals-en.json)의 영어를 쓴다.</summary>
     private static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
+
+    /// <summary>명령의 이름. 제목 표에 없으면(도구 창의 id 등) id 그대로.</summary>
+    private static string? CommandTitle(string? id) => id is null ? null : StringCatalog.Get(LiteralTranslator.Language, "Cmd." + id) ?? id;
 
     private static string? Join(string? left, string? right, string separator = " ")
         => left is null ? right : right is null ? left : left + separator + right;

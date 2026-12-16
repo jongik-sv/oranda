@@ -51,6 +51,67 @@ public class AssistantCommandCardTests
         AssertButtons(card, on: false);
     }
 
+    /// <summary>실행 방식을 바꾸는 명령의 카드는 어디까지 얼마나 남는지 말한다. 빈 줄로 나누기는 켤 때만 조건 없는 UPDATE 를 조심하라고 한다.</summary>
+    [Theory]
+    [InlineData("oranda.exec.errorModeContinue", false, AssistantCommandText.ChangesRuns)]
+    [InlineData("oranda.exec.toggleBlankLineDelimiter", false, AssistantCommandText.SplitsOnBlankLine)]
+    [InlineData("oranda.exec.toggleBlankLineDelimiter", true, AssistantCommandText.ChangesRuns)]
+    public async Task Cards_that_change_how_sql_runs_say_so(string id, bool isOn, string note)
+    {
+        var rig = new Rig();
+        rig.AddDbmsOutput(on: false).BlankLineDelimiter = isOn;
+        rig.Commands.Add(id);
+
+        var card = await CardAsync(rig, id);
+
+        Assert.Equal(AssistantCommandText.L(note), card.Note);
+        Assert.Equal(0, rig.Runs(id));
+    }
+
+    /// <summary>모델이 같은 호출을 되풀이해도 기다리는 카드는 한 장이다. 사람이 답한 뒤 다시 부탁하면 새 카드가 나온다.</summary>
+    [Fact]
+    public async Task A_repeated_call_does_not_pile_up_cards()
+    {
+        var rig = new Rig();
+        var first = await CardAsync(rig);
+        Assert.Same(first, await CardAsync(rig));
+        Assert.Single(rig.Cards);
+
+        rig.Commands.Add(CountRows);
+        Assert.NotSame(first, await CardAsync(rig, CountRows));
+        Assert.Equal(2, rig.Cards.Count);
+
+        first.DismissCommand.Execute(null);
+        Assert.NotSame(first, await CardAsync(rig));
+        Assert.Equal(3, rig.Cards.Count);
+    }
+
+    /// <summary>실행하지 않은 까닭에는 탭 이름이 든다: 카드에는 보이고 문제 보고서의 줄에는 넣지 않는다.</summary>
+    [Fact]
+    public async Task The_report_line_leaves_out_why_it_did_not_run()
+    {
+        var late = new TaskCompletionSource();
+        var results = new Queue<AssistantRunResult>([
+            new(AssistantRunStatus.NotUsable, Reason: "「급여 조회」 탭을 앞으로 가져오세요."),
+            new(AssistantRunStatus.Done, Running: true) { Pending = late.Task },
+        ]);
+        var card = new AssistantCommandCard("저장", null, _ => Task.FromResult(results.Dequeue()));
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Contains("급여 조회", card.Status, StringComparison.Ordinal);
+        Assert.Equal("저장 · 실행하지 않았습니다.", card.ReportLine);
+
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal("저장 · " + AssistantCommandText.Started, card.ReportLine);
+        late.SetException(new AssistantNotDoneException("「급여 조회」 탭에 결과가 없습니다."));
+        for (var i = 0; i < 100 && card.IsFinished; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Contains("급여 조회", card.Status, StringComparison.Ordinal);
+        Assert.Equal("저장 · 실행하지 않았습니다.", card.ReportLine);
+    }
+
     [Fact]
     public async Task While_the_command_is_running_neither_button_works()
     {

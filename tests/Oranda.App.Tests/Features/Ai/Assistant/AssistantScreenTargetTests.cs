@@ -248,6 +248,16 @@ public class AssistantScreenTargetTests
         var strip = stopped.ShowHistoryStrip;
         Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.ShowHistory), "status"));
         Assert.Equal(!strip, stopped.ShowHistoryStrip);
+
+        // 다시 붙여도 멈춘 채다: 다른 모니터가 돌고 있어도 여기에 실행했다고 하지 않는다.
+        Assert.True(DockFloatRedock.Redock(detached));
+        HeadlessHost.Pump(6);
+        desk.Show(detached);
+        Assert.Equal((false, true), (stopped.IsOpen, desk.Keys.Get("lockMonitorOpen"))); // 시험의 전제
+        var docked2 = await desk.Call(LockMonitorCommands.Refresh);
+        AssertRefused(docked2, AgentErrorCodes.CommandDisabled);
+        Assert.EndsWith(AssistantCommandText.F(AssistantCommandText.ScreenNotConnected, AssistantCommandText.LockMonitor), docked2.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(reads, server.LockCalls);
     });
 
     /// <summary>접속이 없다고 거절하는 명령은 메뉴에서도 회색이다: 접속 없이 쓰는 모니터 명령을 막지 않는다.</summary>

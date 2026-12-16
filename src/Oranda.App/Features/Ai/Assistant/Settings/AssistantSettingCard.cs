@@ -28,7 +28,7 @@ public enum SettingCardState
 /// 글은 읽을 때의 화면 언어로 만든다. UI 스레드에서만 쓴다. 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "단추 글은 바인딩이 읽는 인스턴스 속성이다.")]
-public sealed partial class AssistantSettingCard : ObservableObject
+public sealed partial class AssistantSettingCard : ObservableObject, IAssistantRequestCard
 {
     private readonly AssistantSettingWriter _writer;
     private readonly SettingEntry _entry;
@@ -50,6 +50,11 @@ public sealed partial class AssistantSettingCard : ObservableObject
     }
 
     public SettingCardState State { get; private set; }
+
+    /// <summary>묻는 항목과 새 값. 바로 바꾸는 항목은 묻지 않으므로 null.</summary>
+    public object? Request => _entry.Grade == SettingGrade.Confirm ? (_entry.Key, _new) : null;
+
+    public bool IsWaiting => State == SettingCardState.Confirm;
 
     public string Title => SettingText.Get(State switch
     {
