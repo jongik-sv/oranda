@@ -66,6 +66,7 @@ B 는 A 가 느리다고 확인되면 더한다.
 | `oranda.ai.settings.open`, `oranda.ai.setup.open`, `oranda.ai.wikiMyQueries`, `oranda.ai.wikiAreas` | 바로(창만 연다) |
 | `oranda.tools.keymapPreset.*` | 카드로 확인 |
 | `oranda.grid.sortAscending`, `sortDescending`, `clearSort` | 카드로 확인(행을 많이 가져오거나 쿼리를 다시 돌릴 수 있다) |
+| `oranda.exec.toggleBlankLineDelimiter`, `oranda.exec.errorMode*` | 카드로 확인. 나중에 사람이 실행할 문장을 바꾸는데 켜진 표시가 없고, 모든 탭에 적용되어 앱을 끝낼 때까지 남는다 |
 | `oranda.view.resetLayout` | 카드로 확인. 실행한 뒤 AI 대화 창은 같은 대화로 다시 연다 |
 | 그 밖의 외부 표 「거부」 | 사람이 직접. AI 는 메뉴 위치와 단축키를 알려준다 |
 | **보기 > 도구 창**의 창(`oranda.panel.*`, 종류 `Tool`) | 바로. 메뉴는 켬/끔이지만 AI 는 열기만 한다 |

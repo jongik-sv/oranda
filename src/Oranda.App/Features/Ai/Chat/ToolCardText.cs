@@ -196,8 +196,9 @@ public static partial class ToolCardText
     private static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
 
-    /// <summary>명령의 이름. 제목 표에 없으면(도구 창의 id 등) id 그대로.</summary>
-    private static string? CommandTitle(string? id) => id is null ? null : StringCatalog.Get(LiteralTranslator.Language, "Cmd." + id) ?? id;
+    /// <summary>명령이나 도구 창의 이름. 제목 표에 없으면 id 그대로.</summary>
+    private static string? CommandTitle(string? id) => id is null ? null
+        : StringCatalog.Get(LiteralTranslator.Language, "Cmd." + id) ?? StringCatalog.Get(LiteralTranslator.Language, "Panel." + id) ?? id;
 
     private static string? Join(string? left, string? right, string separator = " ")
         => left is null ? right : right is null ? left : left + separator + right;

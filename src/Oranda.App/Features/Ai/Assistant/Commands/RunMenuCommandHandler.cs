@@ -98,11 +98,18 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             return Disabled(reason);
         }
 
+        // 말하지 않았어도 카드는 한쪽으로만 바꾼다: 누르기 전에 사람이 메뉴에서 바꿨으면 도로 뒤집지 않는다(카드의 알림도 이 방향을 말한다).
+        var aim = wanted ?? state switch
+        {
+            AssistantToggleStates.On => AssistantToggleStates.Off,
+            AssistantToggleStates.Off => AssistantToggleStates.On,
+            _ => null,
+        };
         var target = menu.Target(item);
         var card = new AssistantCommandCard(
             item.Title,
             item.MenuPath,
-            AssistantMenuCommands.OnConfirm(services, item.Id, wanted, stateKnown: state != AssistantToggleStates.Unknown, target),
+            AssistantMenuCommands.OnConfirm(services, item.Id, aim, stateKnown: state != AssistantToggleStates.Unknown, target),
             wanted is not null && state == AssistantToggleStates.Unknown ? AssistantCommandText.L(AssistantCommandText.StateUnknown)
                 : item.Id == AssistantMenuCommands.ResetLayout ? AssistantCommandText.L(AssistantCommandText.ResetsLayout)
                 : menu.ClearsBenchmark(item) ? AssistantCommandText.L(AssistantCommandText.ClearsBenchmark)
@@ -111,7 +118,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
                 : target?.Note,
             target?.Name)
         {
-            Request = (item.Id, wanted, target?.Key),
+            Request = (item.Id, aim, target?.Key),
         };
         return services.GetService(typeof(AssistantCardHost)) is AssistantCardHost host && host.TryAdd(runId, card)
             ? Ok(item, AssistantStatus.NeedsUser, state, wanted)

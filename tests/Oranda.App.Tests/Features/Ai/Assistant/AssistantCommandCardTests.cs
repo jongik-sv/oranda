@@ -68,6 +68,29 @@ public class AssistantCommandCardTests
         Assert.Equal(0, rig.Runs(id));
     }
 
+    /// <summary>켜라는지 끄라는지 말하지 않은 카드도 한쪽으로만 바꾼다: 그사이 사람이 메뉴에서 바꿨으면 누를 때 도로 뒤집지 않는다.</summary>
+    [Fact]
+    public async Task A_toggle_card_without_a_wanted_state_does_not_flip_back()
+    {
+        const string Split = "oranda.exec.toggleBlankLineDelimiter";
+        var rig = new Rig();
+        var state = rig.AddDbmsOutput(on: false);
+        state.BlankLineDelimiter = true;
+        rig.Commands.Add(Split, body: () =>
+        {
+            state.BlankLineDelimiter = !state.BlankLineDelimiter;
+            return Task.CompletedTask;
+        });
+        var card = await CardAsync(rig, Split);
+
+        state.BlankLineDelimiter = false;
+        await card.RunCommand.ExecuteAsync(null);
+
+        Assert.False(state.BlankLineDelimiter);
+        Assert.Equal(0, rig.Runs(Split));
+        Assert.Equal(AssistantCommandText.L(AssistantCommandText.AlreadyThere), card.Status);
+    }
+
     /// <summary>모델이 같은 호출을 되풀이해도 기다리는 카드는 한 장이다. 사람이 답한 뒤 다시 부탁하면 새 카드가 나온다.</summary>
     [Fact]
     public async Task A_repeated_call_does_not_pile_up_cards()

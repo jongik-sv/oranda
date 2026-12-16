@@ -242,7 +242,6 @@ public class AssistantHonestResultTests
         Assert.True(card.RunCommand.CanExecute(null));
     });
 
-    /// <summary>다음 페이지를 읽다 실패하는 결과: 정렬은 남은 행을 모두 가져온 뒤에 하므로 되지 않는다.</summary>
     /// <summary>지켜보는 사이 스크롤로 이어 읽기가 실패해도 그 알림(DB 오류 글이 들어 있다)을 이 명령의 까닭으로 삼아 AI 에 보내지 않는다.</summary>
     [Fact]
     public Task A_paging_failure_meanwhile_is_not_the_reason_of_the_command() => HeadlessHost.Run(async () =>
@@ -261,6 +260,7 @@ public class AssistantHonestResultTests
         Assert.DoesNotContain("ORA-", ex.Message, StringComparison.Ordinal);
     });
 
+    /// <summary>다음 페이지를 읽다 실패하는 결과: 정렬은 남은 행을 모두 가져온 뒤에 하므로 되지 않는다.</summary>
     private sealed class SortFails : IResultSet
     {
         public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number)];

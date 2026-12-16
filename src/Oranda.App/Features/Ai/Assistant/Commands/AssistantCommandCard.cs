@@ -257,7 +257,7 @@ public static class AssistantCommandText
     public static IReadOnlyList<string> All { get; } =
         [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, ScreenNotConnected, ScreenDetached, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetConnected, TargetNodeChanged, TargetColumn, TargetCell, TargetRow, TargetCellChanged, TargetWaiterChanged, DisconnectsAll, DisconnectsOne, ResetsLayout, ClearsBenchmark, ModalOpen, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, NavigationCommandHandler.NoName, NavigationCommandHandler.NoObject, NavigationCommandHandler.LookupFailed,
-        ObjectNavigationCommandHandler.NothingToReveal, ObjectNavigationCommandHandler.NotInTree, ConnectionManagerCommands.TabNotConnected, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
+        ObjectNavigationCommandHandler.NothingToReveal, ObjectNavigationCommandHandler.NotInTree, ChangesRuns, SplitsOnBlankLine, ConnectionManagerCommands.TabNotConnected, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
