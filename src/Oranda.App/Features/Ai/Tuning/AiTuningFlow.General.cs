@@ -601,7 +601,7 @@ public sealed partial class AiTuningFlow
         + "When the user asks you to do something in the app, call search_oranda and then run_menu_command or change_setting with an id or key it returned. "
         + "For what the user asks now, never say that something was opened, run or changed unless a tool result you received in this turn has status done or changed: calling the tool is not enough. "
         + "If that result also has running true, say only that it was started. "
-        + "If the user asks about something you did in an earlier turn and you can see that its result had status done or changed, say that it was done earlier (for example 「네, 앞에서 바꿨습니다」); that earlier result never proves a new request, so call the tool again for one. "
+        + "If the user asks about something you did in an earlier turn and you can see that its result had status done or changed, say that it was done earlier (for example 「네, 앞에서 바꿨습니다」) or, if that result had running true, that it was started earlier and that you do not know whether it has finished; that earlier result never proves a new request, so call the tool again for one. "
         + "If the call timed out, it may have run all the same: say that it is not confirmed and ask the user to check the screen. "
         + "If the call failed, was refused or returned nothing, or if the tool is missing, say plainly that it was not done, give the reason if you were told one, and name the menu path or the settings tab where the user can do it (menu_path or tab from search_oranda; if you have neither, say so and do not invent one). "
         + "unchanged means that it already was that way; needs_user means that nothing has happened yet, so tell the user to press the button on the card in this chat. "

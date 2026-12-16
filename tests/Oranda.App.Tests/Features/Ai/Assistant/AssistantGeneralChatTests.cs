@@ -692,6 +692,7 @@ public class AssistantGeneralChatTests
         Assert.Contains(
             "If the user asks about something you did in an earlier turn and you can see that its result had status done or changed, say that it was done earlier",
             style, StringComparison.Ordinal);
+        Assert.Contains("or, if that result had running true, that it was started earlier and that you do not know whether it has finished", style, StringComparison.Ordinal);
         Assert.Contains("that earlier result never proves a new request", style, StringComparison.Ordinal);
         Assert.Contains(
             "If the call failed, was refused or returned nothing, or if the tool is missing, say plainly that it was not done",
