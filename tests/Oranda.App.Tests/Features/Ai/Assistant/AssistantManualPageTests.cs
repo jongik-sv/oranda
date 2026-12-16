@@ -1,4 +1,5 @@
 using Oranda.App.Features.Ai.Assistant.Commands;
+using Oranda.App.Features.Ai.External.Commands;
 using Oranda.App.Features.Help;
 using Oranda.App.Features.LockMonitor;
 using Oranda.App.Features.SessionMonitor;
@@ -25,12 +26,20 @@ public class AssistantManualPageTests
         var plsql = desk.OpenPlsql();
         desk.Docking.HideTool(Browser);
 
+        // 실제 명령은 브라우저를 연다. 같은 처리기를 다른 id 로 넣어 대화와 같은 길(대화용 문맥 키 → 실행기 → 레지스트리)로 부른다.
+        const string docs = "test.help.docs";
+        var opened = new List<string>();
+        var registry = desk.Shell.Get<ICommandRegistry>();
+        using var added = registry.Register(
+            new CommandDefinition { Id = docs, Title = docs, Category = CommandCategory.Help },
+            new UserDocsCommandHandler { OpenUrl = url => { opened.Add(url); return true; } });
         async Task<string> Page(string? focus)
         {
             desk.Keys.SetFocusSlot(focus);
-            var opened = new List<string>();
-            var handler = new UserDocsCommandHandler { OpenUrl = url => { opened.Add(url); return true; } };
-            await handler.ExecuteAsync(new CommandContext("oranda.help.docs", AssistantVisibleDocument.Keys(desk.Keys, desk.Docking)), default);
+            opened.Clear();
+            var runner = new AgentCommandRunner(registry, AssistantVisibleDocument.Keys(desk.Keys, desk.Docking), _ => CommandGrade.Now);
+            var run = await runner.RunAsync(docs, (_, _) => Task.FromResult(CommandConfirmAnswer.Rejected), default);
+            Assert.Equal(CommandRunStatus.Done, run.Status);
             return Assert.Single(opened);
         }
 
