@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Shell;
 using Oranda.App.ViewModels;
 using Oranda.Core.Metadata;
 using Oranda.Core.Sessions;
@@ -315,7 +316,9 @@ public sealed partial class ImportDialogViewModel : ViewModelBase, IDisposable
                 CommitAtEnd = CommitAtEnd,
             };
             await using var fs = new FileStream(FilePath.Trim(), FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            var summary = await _service.ImportAsync(_session, options, fs, new Progress<long>(n => InsertedRows = n), _cts.Token).ConfigureAwait(true);
+            using var progress = new ClosableProgress<long>(n => InsertedRows = n);
+            var summary = await _service.ImportAsync(_session, options, fs, progress, _cts.Token).ConfigureAwait(true);
+            progress.Dispose(); // 늦게 온 진행 알림이 마지막 행 수를 덮지 않게 먼저 닫는다
             InsertedRows = summary.Rows;
             foreach (var w in summary.Warnings)
             {

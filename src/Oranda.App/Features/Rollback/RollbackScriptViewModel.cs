@@ -225,7 +225,7 @@ public sealed partial class RollbackScriptViewModel : ToolPanelViewModelBase
         {
             var total = StepCount;
             var done = 0;
-            var progress = new Progress<RollbackStepResult>(r =>
+            using var progress = new ClosableProgress<RollbackStepResult>(r =>
             {
                 done++;
                 ProgressText = $"{done.ToString("N0", CultureInfo.CurrentCulture)} / {total.ToString("N0", CultureInfo.CurrentCulture)}";
@@ -236,6 +236,7 @@ public sealed partial class RollbackScriptViewModel : ToolPanelViewModelBase
             });
             var runner = new RollbackRunner(execution, Ledger()) { ReverseAll = ReverseAll, ReadPoint = PointReader };
             var summary = await Task.Run(() => runner.RunAsync(session, Group, Document, progress, cts.Token), CancellationToken.None).ConfigureAwait(true);
+            progress.Dispose(); // 늦게 온 진행 알림이 아래 목록에 같은 줄을 더하지 않게 먼저 닫는다
             Results.Clear();
             foreach (var r in summary.Steps.Where(r => r.Outcome != RollbackStepOutcome.Reverted))
             {

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Oranda.App.Features.ResultGrid;
+using Oranda.App.Shell;
 using Oranda.App.ViewModels;
 using Oranda.Core.Transfer;
 using Oranda.Language.Editing;
@@ -549,13 +550,10 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
                 MaxRowsPerSheet = Math.Max(1, MaxRowsPerSheet),
                 SheetName = IsXlsx && !string.IsNullOrWhiteSpace(SheetName) ? SheetName.Trim() : null,
             };
-            var progress = new Progress<long>(n =>
+            using var progress = new ClosableProgress<long>(n =>
             {
                 RowCount = n;
-                if (IsRunning)
-                {
-                    Status = ExportText.Running(n);
-                }
+                Status = ExportText.Running(n);
             });
             ExportOutcome outcome;
             if (ExportAll)
@@ -575,6 +573,7 @@ public sealed partial class ExportDialogViewModel : ViewModelBase, IDisposable
                 outcome = await ExportRunner.ExportToFileAsync(_service, job, FilePath.Trim(), OpenAfter, progress, _cts.Token).ConfigureAwait(true);
             }
 
+            progress.Dispose(); // 늦게 온 진행 알림이 아래 결과를 덮지 않게 먼저 닫는다
             StatusIsError = outcome.IsError;
             Status = outcome.Message;
             if (outcome.Summary is { } summary)

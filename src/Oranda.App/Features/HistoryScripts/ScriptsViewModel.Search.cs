@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell;
 
 namespace Oranda.App.Features.HistoryScripts;
 
@@ -132,14 +133,18 @@ public sealed partial class ScriptsViewModel
                 await Task.Delay(delay, ct).ConfigureAwait(true);
             }
 
-            var progress = new Progress<ScriptSearchProgress>(p =>
+            ScriptSearchResult result;
+            using (var progress = new ClosableProgress<ScriptSearchProgress>(p =>
             {
                 if (!ct.IsCancellationRequested)
                 {
                     StatusMessage = UiText.Format("Scripts.search.runningFiles", "검색 중… {0}개 파일", p.FilesScanned);
                 }
-            });
-            var result = await ScriptSearch.RunAsync(new ScriptSearchQuery(text, content), folders, progress, ct: ct).ConfigureAwait(true);
+            }))
+            {
+                result = await ScriptSearch.RunAsync(new ScriptSearchQuery(text, content), folders, progress, ct: ct).ConfigureAwait(true);
+            }
+
             ct.ThrowIfCancellationRequested();
             ShowResult(result, text, content, folders.Length);
         }

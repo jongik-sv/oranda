@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Oranda.App.Features.DataCopy;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell;
 using Oranda.Core.Connection;
 using Oranda.Core.Metadata;
 using Oranda.Core.Rollback;
@@ -282,8 +283,7 @@ public sealed partial class DataCompareViewModel : ObservableObject
             var sourceSql = DataCompareQueries.Select(plan, DataCompareSide.Source, sourceDialect, SourceWhere, sourceProfile.Dbms == Dbms.Oracle);
             var targetSql = DataCompareQueries.Select(plan, DataCompareSide.Target, targetDialect, TargetWhere, targetProfile.Dbms == Dbms.Oracle);
             Say(L("비교하는 중…"));
-            var done = false; // 끝난 뒤 늦게 도착한 진행 알림이 결과 안내를 덮지 않게
-            var progress = new Progress<DataCompareProgress>(p => SayProgress(done, Fill(L("비교하는 중… 원본 {0}행 · 대상 {1}행 읽음"),
+            using var progress = new ClosableProgress<DataCompareProgress>(p => SayProgress(Fill(L("비교하는 중… 원본 {0}행 · 대상 {1}행 읽음"),
                 p.SourceRows.ToString("N0", CultureInfo.CurrentCulture), p.TargetRows.ToString("N0", CultureInfo.CurrentCulture))));
             var options = new DataCompareOptions
             {
@@ -294,7 +294,7 @@ public sealed partial class DataCompareViewModel : ObservableObject
             };
             var result = await Task.Run(() => DataCompareEngine.CompareAsync(plan, _services.RowStreamer(src, sourceSql, cts.Token),
                 _services.RowStreamer(dst, targetSql, cts.Token), options, cts.Token), cts.Token).ConfigureAwait(true);
-            done = true;
+            progress.Dispose(); // 끝난 뒤 늦게 도착한 진행 알림이 결과 안내를 덮지 않게
             ShowResult(plan, result, sourceProfile, targetProfile);
         }
         catch (OperationCanceledException)
@@ -509,9 +509,9 @@ public sealed partial class DataCompareViewModel : ObservableObject
 
     private static string Name(DbObjectRef table) => table.Owner + "." + table.Name;
 
-    private void SayProgress(bool done, string text)
+    private void SayProgress(string text)
     {
-        if (!done && IsBusy)
+        if (IsBusy)
         {
             Say(text);
         }
