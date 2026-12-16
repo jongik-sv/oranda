@@ -31,6 +31,8 @@ public sealed class SearchOrandaTests
     private const string Commit = "oranda.txn.commit";
     private const string Binds = "oranda.panel.binds";
 
+    private static readonly string[] AllLists = ["commands", "settings", "manual"];
+
     /// <summary>레지스트리와 설정만 있는 서비스. 셸이 없는 시험에 쓴다.</summary>
     private sealed class Rig : IServiceProvider
     {
@@ -334,7 +336,7 @@ public sealed class SearchOrandaTests
     public async Task Nothing_found_is_said_and_is_not_an_error()
     {
         var result = await new Rig().FindAsync("zzqqxx");
-        Assert.All(new[] { "commands", "settings", "manual" }, list => Assert.Empty(Lines(result, list)));
+        Assert.All(AllLists, list => Assert.Empty(Lines(result, list)));
         Assert.Contains("say that you did not find it", (string?)result["note"], StringComparison.Ordinal);
     }
 
