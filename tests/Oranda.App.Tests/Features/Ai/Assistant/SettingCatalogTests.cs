@@ -334,6 +334,18 @@ public sealed class SettingCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData("궁서", "GungSeo")]
+    [InlineData("궁서체", "GungSeoChe")]
+    [InlineData("Gungsuh", "GungSeo")]
+    [InlineData("gungseo", "궁서")]
+    [InlineData("GungSeo", "Gungsuh")]
+    public void A_font_with_two_english_names_is_found_by_any_of_them(string said, string listed)
+    {
+        Assert.True(SettingValueParser.TryParse(Entry("editor.fontFamily"), said, out var value, out var error, () => ["Arial", listed]), error);
+        Assert.Equal(listed, value);
+    }
+
     [Fact]
     public void When_the_list_has_both_names_the_one_that_was_said_wins()
     {

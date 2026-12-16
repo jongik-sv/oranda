@@ -47,23 +47,25 @@ public static partial class SettingValueParser
     private const int MaxSimilarFonts = 5;
     private const double MinFontSimilarity = 0.25;
 
-    // 이름이 둘인 한글 글꼴. OS 가 목록에 어느 이름을 줄지, 사용자가 어느 이름을 말할지 모르므로 양쪽으로 찾는다.
-    private static readonly Dictionary<string, string> OtherFontNames = new (string Korean, string English)[]
+    // 이름이 여럿인 한글 글꼴. OS 가 목록에 어느 이름을 줄지, 사용자가 어느 이름을 말할지 모르므로 한 묶음의 이름 어느 것으로든 찾는다
+    // (한글 이름 하나에 영어 이름이 둘 이상일 수 있다: 궁서는 Windows 에서 Gungsuh, macOS 에서 GungSeo).
+    private static readonly Dictionary<string, string[]> OtherFontNames = new (string Korean, string[] English)[]
     {
-        ("맑은 고딕", "Malgun Gothic"),
-        ("굴림", "Gulim"),
-        ("굴림체", "GulimChe"),
-        ("돋움", "Dotum"),
-        ("돋움체", "DotumChe"),
-        ("바탕", "Batang"),
-        ("바탕체", "BatangChe"),
-        ("궁서", "Gungsuh"),
-        ("궁서체", "GungsuhChe"),
-        ("나눔고딕", "NanumGothic"),
-        ("나눔고딕코딩", "NanumGothicCoding"),
-        ("나눔명조", "NanumMyeongjo"),
-    }.SelectMany(f => new[] { (Name: Squash(f.Korean), Other: Squash(f.English)), (Name: Squash(f.English), Other: Squash(f.Korean)) })
-        .ToDictionary(f => f.Name, f => f.Other, StringComparer.Ordinal);
+        ("맑은 고딕", ["Malgun Gothic"]),
+        ("굴림", ["Gulim"]),
+        ("굴림체", ["GulimChe"]),
+        ("돋움", ["Dotum"]),
+        ("돋움체", ["DotumChe"]),
+        ("바탕", ["Batang"]),
+        ("바탕체", ["BatangChe"]),
+        ("궁서", ["Gungsuh", "GungSeo"]),
+        ("궁서체", ["GungsuhChe", "GungSeoChe"]),
+        ("나눔고딕", ["NanumGothic"]),
+        ("나눔고딕코딩", ["NanumGothicCoding"]),
+        ("나눔명조", ["NanumMyeongjo"]),
+    }.Select(f => new[] { f.Korean }.Concat(f.English).Select(Squash).ToArray())
+        .SelectMany(names => names.Select(n => (Name: n, Others: names.Where(o => o != n).ToArray())))
+        .ToDictionary(f => f.Name, f => f.Others, StringComparer.Ordinal);
 
     private static readonly string[] BlankWords = ["", "기본", "기본값", "default", "auto", "자동", "none", "null", "없음", "비움"];
 
@@ -256,7 +258,7 @@ public static partial class SettingValueParser
         var key = Squash(raw);
         value = fonts.Find(f => string.Equals(f, raw, StringComparison.OrdinalIgnoreCase))
             ?? fonts.Find(f => key.Length > 0 && Squash(f) == key)
-            ?? (OtherFontNames.TryGetValue(key, out var other) ? fonts.Find(f => Squash(f) == other) : null);
+            ?? (OtherFontNames.TryGetValue(key, out var others) ? fonts.Find(f => others.Contains(Squash(f))) : null);
         if (value is not null)
         {
             return true;
@@ -271,7 +273,7 @@ public static partial class SettingValueParser
     }
 
     private static double FontSimilarity(string font, string key) =>
-        Math.Max(Similarity(font, key), OtherFontNames.TryGetValue(font, out var other) ? Similarity(other, key) : 0);
+        Math.Max(Similarity(font, key), OtherFontNames.TryGetValue(font, out var others) ? others.Max(o => Similarity(o, key)) : 0);
 
     /// <summary>이어진 두 글자 묶음이 겹치는 정도(0~1, Dice 계수).</summary>
     private static double Similarity(string a, string b)
