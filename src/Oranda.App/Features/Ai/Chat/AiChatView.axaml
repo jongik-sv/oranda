@@ -214,6 +214,7 @@
         <StackPanel Spacing="4">
           <TextBlock x:Name="CommandCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
           <TextBlock x:Name="CommandCardPath" Text="{Binding MenuPath}" IsVisible="{Binding HasMenuPath}" TextWrapping="Wrap" />
+          <TextBlock x:Name="CommandCardState" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
           <TextBlock x:Name="CommandCardNote" Text="AI 가 이 메뉴 명령을 실행하려 합니다. 「실행」 을 눌러야 실행됩니다." Opacity="0.75" TextWrapping="Wrap"
                      FontSize="{DynamicResource OrandaFontSizeSmall}" />
           <TextBlock x:Name="CommandCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" />

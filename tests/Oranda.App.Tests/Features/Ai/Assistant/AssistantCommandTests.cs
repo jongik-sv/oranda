@@ -68,10 +68,23 @@ public class AssistantCommandTests
 
         public int Runs(string id) => Commands.Handlers[id].Runs;
 
-        public Task<AgentToolOutput> Call(string? id, CancellationToken ct = default) => CallOn(this, id, ct);
+        public Task<AgentToolOutput> Call(string? id, string? state = null, CancellationToken ct = default) => CallOn(this, id, state, ct);
+
+        /// <summary>DBMS_OUTPUT 켜고 끄기를 실제 실행 상태에 잇는다.</summary>
+        public ExecutionState AddDbmsOutput(bool on)
+        {
+            var state = ExecutionState.For(Bus);
+            state.DbmsOutputEnabled = on;
+            Commands.Add(DbmsOutput, body: () =>
+            {
+                state.DbmsOutputEnabled = !state.DbmsOutputEnabled;
+                return Task.CompletedTask;
+            });
+            return state;
+        }
     }
 
-    internal static async Task<AgentToolOutput> CallOn(IServiceProvider services, string? id, CancellationToken ct = default)
+    internal static async Task<AgentToolOutput> CallOn(IServiceProvider services, string? id, string? state = null, CancellationToken ct = default)
     {
         var handler = new RunMenuCommandHandler(services) { OnUiThread = body => body() };
         var context = new AiContext("dev", ConnectionEnvironment.Development, AiAccessLevel.Off);
@@ -80,6 +93,11 @@ public class AssistantCommandTests
         if (id is not null)
         {
             args["id"] = id;
+        }
+
+        if (state is not null)
+        {
+            args["state"] = state;
         }
 
         return await handler.ExecuteAsync(new AssistantToolInvocation(session, args), ct);
@@ -204,7 +222,7 @@ public class AssistantCommandTests
     {
         var rig = new Rig();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Call(CommandIds.Save, new CancellationToken(canceled: true)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Call(CommandIds.Save, ct: new CancellationToken(canceled: true)));
 
         Assert.Empty(rig.Cards);
     }
@@ -327,6 +345,103 @@ public class AssistantCommandTests
         Assert.Null(AssistantToggleStates.Read(CommandIds.History, rig));
     }
 
+    // ---- 원하는 상태 ----
+
+    /// <summary>메뉴처럼 뒤집기만 하면 이미 켜진 것을 「켜줘」 라고 했을 때 꺼진다. 이미 그 상태면 실행하지 않는다.</summary>
+    [Theory]
+    [InlineData("on")]
+    [InlineData("off")]
+    public async Task A_toggle_already_in_the_wanted_state_does_not_run(string wanted)
+    {
+        var rig = new Rig();
+        rig.AddDbmsOutput(on: wanted == "on");
+
+        var output = await rig.Call(DbmsOutput, state: wanted);
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Equal(AssistantStatus.Unchanged, Text(output, "status"));
+        Assert.Equal(wanted, Text(output, "state"));
+        Assert.Equal(rig.Commands.Text.Title(rig.Commands.Registry.Find(DbmsOutput)!), Text(output, "title"));
+        Assert.Equal(0, rig.Runs(DbmsOutput));
+        Assert.Equal("grade=now,status=unchanged,wanted=" + wanted, output.AuditNote);
+    }
+
+    [Theory]
+    [InlineData("on")]
+    [InlineData("off")]
+    public async Task A_toggle_in_the_other_state_runs_once_and_reports_the_wanted_state(string wanted)
+    {
+        var rig = new Rig();
+        rig.AddDbmsOutput(on: wanted == "off");
+
+        var output = await rig.Call(DbmsOutput, state: wanted);
+
+        Assert.Equal("done", Text(output, "status"));
+        Assert.Equal(wanted, Text(output, "state"));
+        Assert.Equal(1, rig.Runs(DbmsOutput));
+        Assert.Empty(rig.Cards);
+    }
+
+    /// <summary>지금 상태를 모르면 바로 등급이라도 사람에게 묻는다. 카드는 누르면 뒤집힌다고 알린다.</summary>
+    [Fact]
+    public async Task A_toggle_whose_state_cannot_be_read_asks_when_a_state_is_wanted()
+    {
+        const string statistics = "oranda.exec.toggleStatistics";
+        var rig = new Rig();
+        rig.Commands.Add(statistics);
+        Assert.Equal(AssistantCommandGrade.Now, AssistantCommandGrades.Grade(statistics));
+
+        var output = await rig.Call(statistics, state: "on");
+
+        Assert.Equal("needs_user", Text(output, "status"));
+        Assert.Equal("unknown", Text(output, "state"));
+        Assert.Equal(0, rig.Runs(statistics));
+        var card = Assert.IsType<AssistantCommandCard>(Assert.Single(rig.Cards));
+        Assert.Equal(AssistantCommandText.L(AssistantCommandText.StateUnknown), card.Note);
+
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.Equal(1, rig.Runs(statistics));
+        Assert.True(card.IsFinished);
+    }
+
+    [Fact]
+    public async Task A_wanted_state_is_ignored_for_a_command_that_is_not_a_toggle()
+    {
+        var rig = new Rig();
+
+        var output = await rig.Call(CommandIds.History, state: "on");
+
+        Assert.Equal("done", Text(output, "status"));
+        Assert.Equal(1, rig.Runs(CommandIds.History));
+        Assert.False(output.Result!.AsObject().ContainsKey("state"));
+        Assert.Equal("grade=now,status=done", output.AuditNote);
+    }
+
+    /// <summary>실행했는데 원하는 상태가 되지 않았으면 「했다」 가 아니다.</summary>
+    [Fact]
+    public async Task A_toggle_that_did_not_reach_the_wanted_state_is_an_error()
+    {
+        var rig = new Rig();
+        ExecutionState.For(rig.Bus).DbmsOutputEnabled = false;
+        rig.Commands.Add(DbmsOutput);
+
+        var output = await rig.Call(DbmsOutput, state: "on");
+
+        AssertRefused(output, AgentErrorCodes.ToolFailed);
+        Assert.Contains("still off", output.ErrorMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_user_only_toggle_stays_denied_whatever_state_is_wanted()
+    {
+        var rig = new Rig();
+        rig.Commands.Add("oranda.txn.toggleAutoCommit", placements: ["menu:sql/toggleAutoCommit@120"]);
+
+        AssertRefused(await rig.Call("oranda.txn.toggleAutoCommit", state: "on"), AgentErrorCodes.CommandDenied);
+        AssertRefused(await rig.Call("oranda.txn.toggleAutoCommit", state: "off"), AgentErrorCodes.CommandDenied);
+        Assert.Equal(0, rig.Runs("oranda.txn.toggleAutoCommit"));
+    }
+
     [Fact]
     public async Task Result_grid_toggles_read_the_grid_on_screen()
     {
@@ -361,10 +476,26 @@ public class AssistantCommandTests
 
             // 열 고정: 다른 열까지로 바꾸면 켜진 채이므로 「바뀌지 않았다」 는 실패가 아니다.
             var model = item.Pane.Model!;
-            rig.Commands.Add("oranda.grid.freezeColumns");
+            Action freeze = () => { };
+            rig.Commands.Add("oranda.grid.freezeColumns", body: () =>
+            {
+                freeze();
+                return Task.CompletedTask;
+            });
             Assert.Equal("off", Text(await rig.Call("oranda.grid.freezeColumns"), "state"));
             model.FreezeColumns(1);
             Assert.Equal("on", Text(await rig.Call("oranda.grid.freezeColumns"), "state"));
+
+            // 열 고정은 고른 열까지로 자리만 바꾸기도 한다. 다른 열을 고른 채 「풀어줘」 라고 하면 자리를 옮기지 않고 푼다.
+            freeze = model.FreezeUpToActive;
+            Assert.Equal(1, model.FrozenCount);
+            model.SelectCell(new GridCell(0, 1));
+            Assert.Equal("unchanged", Text(await rig.Call("oranda.grid.freezeColumns", state: "on"), "status"));
+            Assert.Equal(1, model.FrozenCount);
+            Assert.Equal("off", Text(await rig.Call("oranda.grid.freezeColumns", state: "off"), "state"));
+            Assert.Equal(0, model.FrozenCount);
+            Assert.Equal("on", Text(await rig.Call("oranda.grid.freezeColumns", state: "on"), "state"));
+            Assert.Equal(2, model.FrozenCount);
 
             // 열 필터: 큰 결과에서는 걸린 필터를 지우느라 늦게 바뀐다. 기다린 시간 안에 그대로면 실패라 하지 않고 모른다고 한다.
             rig.Commands.Add("oranda.grid.toggleColumnFilter");
@@ -381,14 +512,14 @@ public class AssistantCommandTests
 
     private sealed class OneRow : IResultSet
     {
-        public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number), new(1, "DEPTNO", "NUMBER", ColumnDataKind.Number)];
+        public IReadOnlyList<ResultColumn> Columns { get; } = [new(0, "EMPNO", "NUMBER", ColumnDataKind.Number), new(1, "DEPTNO", "NUMBER", ColumnDataKind.Number), new(2, "SAL", "NUMBER", ColumnDataKind.Number)];
 
         public bool IsComplete => true;
 
         public long? KnownRowCount => 1;
 
         public Task<ResultPage> GetPageAsync(int pageIndex, CancellationToken ct) =>
-            Task.FromResult(new ResultPage(pageIndex, 0, 1, [[1m], [10m]]) { IsLast = true });
+            Task.FromResult(new ResultPage(pageIndex, 0, 1, [[1m], [10m], [100m]]) { IsLast = true });
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -541,5 +672,37 @@ public class AssistantCommandTests
         Assert.NotEqual(before, vm.DeltaMode);
         Assert.Same(monitor, docking.ActiveDocument);
         Assert.True(card.IsFinished);
+    });
+
+    /// <summary>확인 등급 토글: 이미 원하는 상태면 카드도 남기지 않는다. 카드는 누를 때 다시 보고, 그 사이 사람이 바꿨으면 실행하지 않는다.</summary>
+    [Fact]
+    public Task The_card_of_a_toggle_keeps_the_wanted_state() => HeadlessHost.Run(async () =>
+    {
+        using var h = new ShellHarness();
+        var cards = new List<object>();
+        using var chat = Attach(h, cards);
+        var vm = Assert.IsType<SessionMonitorViewModel>(h.Get<IShellUi>().Docking.OpenDocument(SessionMonitorCommands.PanelId)!.Panel);
+        h.Get<ContextKeyService>().Set("monitorSessionOpen", true);
+        vm.DeltaMode = false;
+
+        Assert.Equal("unchanged", Text(await CallOn(h.Services, "oranda.monitor.toggleDelta", state: "off"), "status"));
+        Assert.Empty(cards);
+
+        var output = await CallOn(h.Services, "oranda.monitor.toggleDelta", state: "on");
+        Assert.Equal("needs_user", Text(output, "status"));
+        Assert.Equal("off", Text(output, "state"));
+        var card = Assert.IsType<AssistantCommandCard>(Assert.Single(cards));
+        Assert.False(card.HasNote); // 지금 상태를 안다
+
+        vm.DeltaMode = true; // 사람이 화면에서 먼저 켰다
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.True(vm.DeltaMode);
+        Assert.Equal(AssistantCommandText.L(AssistantCommandText.AlreadyThere), card.Status);
+        Assert.True(card.IsFinished);
+
+        vm.DeltaMode = false;
+        await CallOn(h.Services, "oranda.monitor.toggleDelta", state: "on");
+        await Assert.IsType<AssistantCommandCard>(cards[^1]).RunCommand.ExecuteAsync(null);
+        Assert.True(vm.DeltaMode);
     });
 }

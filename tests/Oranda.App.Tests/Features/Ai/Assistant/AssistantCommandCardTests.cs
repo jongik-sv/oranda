@@ -157,6 +157,7 @@ public class AssistantCommandCardTests
             Assert.Equal(card.MenuPath, Part<TextBlock>("CommandCardPath").Text);
             Assert.True(Part<TextBlock>("CommandCardTitle").Bounds.Height > 0);
             Assert.False(Part<TextBlock>("CommandCardStatus").IsVisible);
+            Assert.False(Part<TextBlock>("CommandCardState").IsVisible);
             var run = Part<Button>("CommandCardRun");
             Assert.True(run.IsEffectivelyEnabled);
             Assert.True(Part<Button>("CommandCardDismiss").IsEffectivelyEnabled);
@@ -170,6 +171,32 @@ public class AssistantCommandCardTests
             Assert.Equal(1, rig.Runs(CommandIds.Save));
             Assert.False(run.IsEffectivelyEnabled);
             Assert.True(Part<TextBlock>("CommandCardStatus").IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task The_card_says_in_the_screen_language_that_pressing_reverses_an_unknown_state() => HeadlessHost.Run(async () =>
+    {
+        var rig = new Rig();
+        rig.Commands.Add("oranda.exec.toggleStatistics");
+        Assert.Equal("needs_user", AssistantCommandTests.Text(await rig.Call("oranda.exec.toggleStatistics", state: "on"), "status"));
+        var chat = new AiChatViewModel();
+        chat.BeginTurn("실행 통계 켜줘");
+        chat.AddCard(rig.Cards[^1]);
+        var window = new Window { Width = 460, Height = 760, Content = new AiChatView { DataContext = chat } };
+        window.Show();
+        try
+        {
+            HeadlessHost.Pump(4);
+            window.UpdateLayout();
+            var note = window.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "CommandCardState");
+            Assert.True(note.IsVisible);
+            Assert.True(note.Bounds.Height > 0);
+            Assert.Equal(AssistantCommandText.L(AssistantCommandText.StateUnknown), note.Text);
         }
         finally
         {

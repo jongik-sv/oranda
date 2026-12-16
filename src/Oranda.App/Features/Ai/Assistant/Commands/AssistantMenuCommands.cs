@@ -31,7 +31,10 @@ internal enum AssistantRunStatus
     /// <summary>지금 쓸 수 없어 실행하지 않았다. <see cref="AssistantRunResult.Reason"/> 에 까닭.</summary>
     NotUsable,
 
-    /// <summary>실행했지만 켜고 끄는 상태가 그대로다.</summary>
+    /// <summary>이미 원하는 상태라 실행하지 않았다.</summary>
+    AlreadyThere,
+
+    /// <summary>실행했지만 켜고 끄는 상태가 그대로이거나 원하는 상태가 되지 않았다.</summary>
     Unchanged,
 
     /// <summary>실행하다 예외가 났다.</summary>
@@ -129,20 +132,29 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     public string? WhyNotOnFrontDocument(AssistantMenuItem item) =>
         item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command.Id, docking) : null;
 
-    /// <summary>카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·쓸 수 있는지를 다시 본다.</summary>
-    public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, CancellationToken ct) =>
+    /// <summary>켜고 끄는 명령의 지금 상태(<see cref="AssistantToggleStates"/>). 아니면 null.</summary>
+    public string? State(AssistantMenuItem item) => AssistantToggleStates.Read(item.Id, services);
+
+    /// <summary>카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·지금 상태·쓸 수 있는지를 다시 본다.</summary>
+    public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, string? wanted, CancellationToken ct) =>
         From(services) is { } menu && menu.Find(id) is { Grade: not AssistantCommandGrade.UserOnly } item
-            ? menu.RunAsync(item, confirmed: true, ct)
+            ? menu.RunAsync(item, wanted, confirmed: true, ct)
             : Task.FromResult(NotUsable(null));
 
     /// <summary>쓸 수 있는지 보고 메뉴와 같은 길로 실행한다. 도구 창은 열기만 하고 닫지 않는다.</summary>
     /// <param name="item"><see cref="Find"/> 가 준 항목.</param>
+    /// <param name="wanted">켜고 끄는 명령의 원하는 상태(켬·끔). 이미 그 상태면 실행하지 않는다. 말하지 않았으면 null(메뉴처럼 뒤집기만 한다).</param>
     /// <param name="confirmed">사람이 카드에서 「실행」 을 눌렀다. 아니면 확인 등급은 실행하지 않는다.</param>
     /// <param name="ct">기다림을 끊는다. 이미 시작한 명령은 끊지 않는다.</param>
-    public async Task<AssistantRunResult> RunAsync(AssistantMenuItem item, bool confirmed, CancellationToken ct)
+    public async Task<AssistantRunResult> RunAsync(AssistantMenuItem item, string? wanted, bool confirmed, CancellationToken ct)
     {
         try
         {
+            if (wanted is not null && State(item) == wanted)
+            {
+                return new AssistantRunResult(AssistantRunStatus.AlreadyThere, State: wanted);
+            }
+
             if (WhyNotUsable(item) is { } reason)
             {
                 return NotUsable(reason);
@@ -164,19 +176,26 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
                 AssistantVisibleDocument.Align(docking);
             }
 
-            var before = AssistantToggleStates.Read(command.Id, services);
-            var runner = new AgentCommandRunner(shell.Registry, Keys, AssistantCommandGrades.ForRunner);
-            var run = await runner.RunAsync(
-                command.Id,
-                (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),
-                ct).ConfigureAwait(true);
-            if (run.Refusal != CommandRefusal.None || run.Status is not (CommandRunStatus.Done or CommandRunStatus.Confirmed))
+            var before = State(item);
+            if (!await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true))
             {
                 return NotUsable(WhyNotUsable(item));
             }
 
             var state = await StateAfterAsync(command.Id, before).ConfigureAwait(true);
-            if (!SameState(state, before) || command.Id == AssistantToggleStates.FreezeColumns)
+            if (command.Id == AssistantToggleStates.FreezeColumns)
+            {
+                // 다른 열을 고른 채 풀면 고정한 자리만 그 열로 옮겨진다. 같은 열에서 한 번 더 부르면 풀린다.
+                if (wanted == AssistantToggleStates.Off && state == AssistantToggleStates.On && await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true))
+                {
+                    state = State(item);
+                }
+
+                var missed = wanted is not null && state is AssistantToggleStates.On or AssistantToggleStates.Off && state != wanted;
+                return new AssistantRunResult(missed ? AssistantRunStatus.Unchanged : AssistantRunStatus.Done, State: state);
+            }
+
+            if (!SameState(state, before))
             {
                 return new AssistantRunResult(AssistantRunStatus.Done, State: state);
             }
@@ -190,6 +209,16 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             Trace.TraceError("AI 대화가 부른 명령 '{0}' 실행 중 예외: {1}", item.Id, ex);
             return new AssistantRunResult(AssistantRunStatus.Failed);
         }
+    }
+
+    /// <summary>메뉴와 같은 길로 한 번 실행한다. 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓.</summary>
+    private async Task<bool> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
+    {
+        var run = await new AgentCommandRunner(shell.Registry, Keys, AssistantCommandGrades.ForRunner).RunAsync(
+            id,
+            (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),
+            ct).ConfigureAwait(true);
+        return run.Refusal == CommandRefusal.None && run.Status is CommandRunStatus.Done or CommandRunStatus.Confirmed;
     }
 
     private static AssistantRunResult NotUsable(string? reason) =>

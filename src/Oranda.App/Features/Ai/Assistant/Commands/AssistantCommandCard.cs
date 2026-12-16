@@ -21,10 +21,12 @@ public sealed partial class AssistantCommandCard : ObservableObject
     /// <param name="title">명령 이름(지금 화면 언어).</param>
     /// <param name="menuPath">메뉴 막대의 자리. 메뉴에 없으면 null.</param>
     /// <param name="run">다시 검사하고 실행한다(<see cref="AssistantMenuCommands.RunConfirmedAsync"/>).</param>
-    internal AssistantCommandCard(string title, string? menuPath, Func<CancellationToken, Task<AssistantRunResult>> run)
+    /// <param name="note">누르기 전에 알아야 할 것 한 문장(화면 언어). 없으면 null.</param>
+    internal AssistantCommandCard(string title, string? menuPath, Func<CancellationToken, Task<AssistantRunResult>> run, string? note = null)
     {
         Title = title ?? throw new ArgumentNullException(nameof(title));
         MenuPath = menuPath;
+        Note = note;
         _run = run ?? throw new ArgumentNullException(nameof(run));
     }
 
@@ -33,6 +35,11 @@ public sealed partial class AssistantCommandCard : ObservableObject
     public string? MenuPath { get; }
 
     public bool HasMenuPath => !string.IsNullOrEmpty(MenuPath);
+
+    /// <summary>누르기 전에 알아야 할 것(예: 지금 상태를 몰라 뒤집힌다).</summary>
+    public string? Note { get; }
+
+    public bool HasNote => !string.IsNullOrEmpty(Note);
 
     /// <summary>단추를 누른 뒤의 알림. 없으면 빈 글.</summary>
     [ObservableProperty]
@@ -70,6 +77,7 @@ public sealed partial class AssistantCommandCard : ObservableObject
             Status = result.Status switch
             {
                 AssistantRunStatus.Done => AssistantCommandText.L(AssistantCommandText.Ran),
+                AssistantRunStatus.AlreadyThere => AssistantCommandText.L(AssistantCommandText.AlreadyThere),
                 AssistantRunStatus.Unchanged => AssistantCommandText.L(AssistantCommandText.Unchanged),
                 AssistantRunStatus.NotUsable => AssistantCommandText.F(AssistantCommandText.NotRun, result.Reason),
                 _ => AssistantCommandText.L(AssistantCommandText.Failed),
@@ -103,6 +111,7 @@ public static class AssistantCommandText
 {
     public const string Ran = "실행했습니다.";
     public const string Unchanged = "실행했지만 켜짐·꺼짐이 바뀌지 않았습니다.";
+    public const string AlreadyThere = "이미 그 상태라 실행하지 않았습니다.";
     public const string NotRun = "실행하지 않았습니다. {0}";
     public const string Failed = "실행하다 오류가 났습니다. 화면을 확인하세요.";
     public const string Dismissed = "그만두었습니다. 실행하지 않았습니다.";
@@ -124,6 +133,9 @@ public static class AssistantCommandText
     public const string SqlEditor = "SQL 편집기";
     public const string AnyEditor = "SQL·PL/SQL 편집기";
 
+    /// <summary>원하는 상태를 말했는데 지금 상태를 읽을 수 없는 명령의 카드에 붙는다.</summary>
+    public const string StateUnknown = "지금 켜져 있는지 읽을 수 없습니다. 「실행」 을 누르면 지금 상태가 반대로 바뀝니다.";
+
     /// <summary>카드 모양(<c>AiChatView.axaml</c>)에 바로 적은 글.</summary>
     public const string Ask = "AI 가 이 메뉴 명령을 실행하려 합니다. 「실행」 을 눌러야 실행됩니다.";
     public const string Run = "실행";
@@ -133,7 +145,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Unchanged, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, SqlEditor, AnyEditor, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

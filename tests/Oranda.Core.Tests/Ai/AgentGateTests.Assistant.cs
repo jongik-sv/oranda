@@ -451,6 +451,28 @@ public partial class AgentGateTests
         Assert.Equal("14", (string?)Assert.Single(fx.Handler(AssistantToolNames.ChangeSetting).Calls).Arguments[AssistantFields.Value]);
     }
 
+    /// <summary>켜고 끄는 명령의 원하는 상태는 선택 인자이고 on·off 만 받는다. 감사에는 길이만 남는다(값은 처리자가 적는다).</summary>
+    [Fact]
+    public async Task Wanted_state_of_a_command_is_on_or_off_or_absent()
+    {
+        var fx = new AssistantFixture();
+        AssertDenied(await fx.Call(AssistantSession(), AssistantToolNames.RunMenuCommand, """{"id":"oranda.view.lockMonitor","state":"toggle"}"""), AgentErrorCodes.InvalidArguments);
+        AssertDenied(await fx.Call(AssistantSession(), AssistantToolNames.RunMenuCommand, """{"id":"oranda.view.lockMonitor","state":true}"""), AgentErrorCodes.InvalidArguments);
+        Assert.Empty(fx.Handler(AssistantToolNames.RunMenuCommand).Calls);
+
+        foreach (var state in new[] { "\"on\"", "\"off\"", "null" })
+        {
+            var ok = await fx.Call(AssistantSession(), AssistantToolNames.RunMenuCommand, $$"""{"id":"oranda.view.lockMonitor","state":{{state}}}""");
+            Assert.False(ok.Result.IsError, ok.Result.Text);
+        }
+
+        Assert.Equal(["on", "off", null], fx.Handler(AssistantToolNames.RunMenuCommand).Calls.Select(c => (string?)c.Arguments[AssistantFields.State]));
+        Assert.Equal("id=oranda.view.lockMonitor, state=<2 chars>", fx.Inner.Audit.Entries[2].Arguments);
+        var tool = AssistantTools.Find(AssistantToolNames.RunMenuCommand)!;
+        Assert.Contains(AssistantStatus.Unchanged, tool.Description, StringComparison.Ordinal);
+        Assert.Contains(AssistantStatus.NeedsUser, tool.Description, StringComparison.Ordinal);
+    }
+
     // ---------------------------------------------------------------- 정의와 처리자 찾기
 
     [Fact]

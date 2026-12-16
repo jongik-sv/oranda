@@ -33,6 +33,9 @@ public static class AssistantFields
 
     /// <summary><c>change_setting</c> 의 새 값. 게이트의 인자 검사가 형 하나만 읽으므로 숫자·켬/끔도 글이다(처리자가 읽는다).</summary>
     public const string Value = "value";
+
+    /// <summary><c>run_menu_command</c> 에서 사람이 원하는 켜짐·꺼짐(<c>on</c>·<c>off</c>). 켜고 끄는 명령은 뒤집기만 하므로 처리자가 지금 상태와 견준다.</summary>
+    public const string State = "state";
 }
 
 /// <summary><c>run_menu_command</c>·<c>change_setting</c> 결과의 <c>status</c>.</summary>
@@ -47,7 +50,7 @@ public static class AssistantStatus
     /// <summary>설정을 바꿨다.</summary>
     public const string Changed = "changed";
 
-    /// <summary>이미 그 값이라 바꾸지 않았다.</summary>
+    /// <summary>이미 그 값(켜고 끄는 명령은 이미 그 상태)이라 바꾸지 않았다.</summary>
     public const string Unchanged = "unchanged";
 }
 
@@ -80,11 +83,12 @@ public static class AssistantTools
             """,
             Host: AgentToolHost.App),
         new(AssistantToolNames.RunMenuCommand,
-            "Runs one Oranda menu command, like choosing it from the menu. Only ids that search_oranda returned. status done means it ran. status needs_user means it has NOT run yet: a card with a button was added to the chat and the user must press it. An error means it did not run.",
+            "Runs one Oranda menu command, like choosing it from the menu. Only ids that search_oranda returned. A command that has a state only flips it, so pass state when the user said on or off. status done means it ran; state is then the state after it. status unchanged means it already had the wanted state and did not run. status needs_user means it has NOT run yet: a card with a button was added to the chat and the user must press it. An error means it did not run.",
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["id"], "properties": {
-              "id": { "type": "string", "description": "id of a command result of search_oranda." }
+              "id": { "type": "string", "description": "id of a command result of search_oranda." },
+              "state": { "type": "string", "enum": ["on", "off"], "description": "Only for a command that search_oranda returns with a state: the state the user wants. Omit it when the user did not say which." }
             } }
             """,
             Host: AgentToolHost.App,
