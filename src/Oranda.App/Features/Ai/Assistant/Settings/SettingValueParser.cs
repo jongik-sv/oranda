@@ -17,10 +17,10 @@ public static partial class SettingValueParser
 
     private static readonly HashSet<string> Off = new(StringComparer.Ordinal)
     {
-        "false", "off", "no", "n", "0", "끔", "꺼", "끄", "끄기", "꺼라", "끄자", "사용안함", "사용안해", "비활성", "비활성화", "해제", "disable", "disabled",
+        "false", "off", "no", "n", "0", "끔", "꺼", "끄", "끄기", "꺼라", "끄자", "멈춰", "멈춤", "중지", "사용안함", "사용안해", "비활성", "비활성화", "해제", "disable", "disabled",
     };
 
-    private static readonly string[] Polite = ["해주세요", "해줘", "주세요", "줘", "세요", "해", "요"];
+    private static readonly string[] Polite = ["해주세요", "해줘", "주세요", "줘", "십시오", "세요", "해", "요"];
 
     private static readonly string[] ChoiceTails = ["으로해주세요", "로해주세요", "으로해줘", "로해줘", "으로바꿔줘", "로바꿔줘", "으로바꿔", "로바꿔", "으로", "로", "모드", "바꿔주세요", "바꿔줘", "바꿔", "해주세요", "해줘", "주세요", "줘", "세요", "해", "요"];
 
