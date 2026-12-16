@@ -85,7 +85,7 @@
     "section": "SQL 모니터(Top SQL)",
     "what": "서버 캐시에 있는 SQL 을 소요 시간·CPU·읽은 블록 같은 기준으로 위에서부터 보여 주는 Top SQL 창을 엽니다. 모니터 전용 세션으로 읽기만 합니다.",
     "when": "언제나. 작업 접속이 없으면 접속 고르기 창이 나옵니다. 접속 계정이 V$ 뷰를 읽을 수 없으면 권한 안내 띠가 나옵니다. SQL 모니터 기능이 꺼져 있으면 메뉴에 없습니다.",
-    "words": ["Top SQL", "느린 쿼리 찾기", "부하 큰 SQL", "오래 걸리는 SQL 목록", "무거운 SQL"]
+    "words": ["탑쿼리", "느린 쿼리 찾기", "부하 큰 SQL", "오래 걸리는 SQL 목록", "무거운 SQL"]
   },
   {
     "id": "oranda.monitor.sqlSearch",
@@ -93,7 +93,7 @@
     "section": "SQL 모니터(Top SQL)",
     "what": "SQL 모니터의 프리셋·정렬·상위 개수·거르기 칸 조건에 맞는 SQL 을 서버 캐시에서 읽어 목록에 채웁니다.",
     "when": "SQL 모니터 탭이 열려 있을 때.",
-    "words": ["Top SQL 조회", "SQL 검색 실행", "조건으로 SQL 찾기", "느린 SQL 검색"]
+    "words": ["Top SQL 조회", "SQL 검색 실행", "조건으로 SQL 찾기", "느린 SQL 검색", "탑쿼리 조회"]
   },
   {
     "id": "oranda.monitor.sqlShowPlan",

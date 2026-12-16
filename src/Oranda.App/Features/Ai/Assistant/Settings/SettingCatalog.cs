@@ -166,7 +166,7 @@ public static class SettingCatalog
                 // 보이는 값(퍼센트)을 그대로 되돌려 넣으면 손으로 고친 배수(1.255)를 반올림해 바꾸지 않는다.
                 (s, v) => (int)Math.Round(s.Ui.UiScale * 100) == v ? s : s with { Ui = s.Ui with { UiScale = v / 100.0 } }),
             Num("ui.panelFontSize", "패널·테이블 글자(pt)", "Shell.settings.panelFontSize", General,
-                W("패널 글자", "패널 글자 크기", "테이블 글자 크기", "도구 창 글자"), 8, 32,
+                W("패널 글자", "패널 글자 크기", "테이블 글자 크기", "도구 창 글자", "트리 글씨 크기"), 8, 32,
                 s => s.Ui.PanelFontSize,
                 (s, v) => s with { Ui = s.Ui with { PanelFontSize = v } }, nullable: true),
             Toggle("ui.highContrast", "고대비 색", "Shell.settings.highContrast", General, Now,
@@ -225,7 +225,7 @@ public static class SettingCatalog
                 s => s.Rollback.WarnRowCountMismatch, (s, v) => s with { Rollback = s.Rollback with { WarnRowCountMismatch = v } }),
             // ---- 결과 그리드 ----
             Int("grid.pageSize", "한 번에 가져올 행", "Shell.settings.page", Grid,
-                W("가져올 행", "한 번에 가져올 행", "페이지 크기", "행 가져오기 개수"), 50, 100000,
+                W("가져올 행", "한 번에 가져올 행", "페이지 크기", "조회 건수", "몇 건씩 조회"), 50, 100000,
                 s => s.Grid.PageSize, (s, v) => s with { Grid = s.Grid with { PageSize = v } }),
             Int("grid.memoryLimitMb", "메모리 한도(MB)", "Shell.settings.memory", Grid,
                 W("메모리 한도", "결과 메모리", "그리드 메모리"), 16, 4096,

@@ -85,7 +85,7 @@
     "section": "DBMS 출력 창",
     "what": "PL/SQL 의 DBMS_OUTPUT.PUT_LINE 이 쓴 글을 보는 DBMS 출력 도구 창을 엽니다.",
     "when": "언제나",
-    "words": ["DBMS_OUTPUT 보기", "PUT_LINE 출력", "출력 창", "서버 출력 창"]
+    "words": ["DBMS_OUTPUT 보기", "PUT_LINE 출력", "출력 창", "서버 출력 창", "DBMS 아웃풋 창"]
   },
   {
     "id": "oranda.view.messages",

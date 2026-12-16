@@ -93,7 +93,7 @@
     "section": "DBMS 출력 창",
     "what": "DBMS 출력 창에 새 글을 쌓을지 켜고 끕니다. 끄면 새 DBMS_OUTPUT 글을 쌓지 않고 버리며, 서버의 출력 버퍼 설정은 바꾸지 않습니다. 이 설정은 모든 접속에 함께 적용됩니다.",
     "when": "SQL 편집기 탭이 활성일 때. 처음 값은 켜짐이고 켜짐 표시는 따로 없습니다(DBMS 출력 창 머리글이 끄면 「(수집 꺼짐)」으로 바뀝니다).",
-    "words": ["PUT_LINE 출력 끄기", "dbms_output 안 보이게", "출력 창 수집 켜기", "DBMS 출력 수집"]
+    "words": ["PUT_LINE 출력 끄기", "dbms_output 안 보이게", "출력 창 수집 켜기", "DBMS 출력 수집", "DBMS 아웃풋 수집"]
   },
   {
     "id": "oranda.exec.errorModeAsk",
