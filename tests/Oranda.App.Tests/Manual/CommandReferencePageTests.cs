@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia.Input;
 using Oranda.App.Features.Ai.Assistant.Commands;
+using Oranda.App.Features.Rollback;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Keymaps;
 using Oranda.App.Tests.Shell;
@@ -94,6 +95,19 @@ public sealed partial class CommandReferencePageTests
         Assert.All(rows, r => Assert.Contains(r.Grade, Grades));
     }
 
+    /// <summary>
+    /// 변경 일지가 고른 묶음을 넘겨야 열리는 명령. 등급은 「바로」지만 대화에서는 늘 거절하고 어디서 하는지만 말한다(<see cref="AssistantIdleCommands"/>).
+    /// 쪽에는 대화에서 실제로 일어나는 대로 「직접」으로 적는다.
+    /// </summary>
+    internal static readonly string[] RefusedInChat = [RollbackCommandIds.ComparePoint, RollbackCommandIds.OpenScript];
+
+    [Fact]
+    public void Commands_the_chat_always_refuses_are_listed_as_done_by_hand()
+    {
+        var rows = Rows();
+        Assert.All(RefusedInChat, id => Assert.Equal("직접", rows.Single(r => r.Id == id).Grade));
+    }
+
     /// <summary>표의 한 줄.</summary>
     private sealed record Entry(string Id, string Category, string Title, CommandHelp Help, string? MenuPath, string? Shortcut, string Grade);
 
@@ -106,10 +120,10 @@ public sealed partial class CommandReferencePageTests
         sb.Append("description: 메뉴와 명령 팔레트의 모든 명령을 범주별로 모아, 메뉴 위치, 기본 단축키, 하는 일, 쓸 수 있을 때, AI 대화에서 되는 정도를 한 표로 안내합니다.\n");
         sb.Append("sidebar:\n  order: 1\n---\n\n");
         sb.Append("메뉴 막대와 명령 팔레트(`Ctrl+Shift+P`)에서 고르는 명령 전체의 목록입니다. 범주마다 표가 하나씩 있고, 이름을 누르면 그 명령을 설명한 쪽으로 갑니다. 이 쪽은 앱의 명령 목록에서 만들어서 앱 버전과 늘 같습니다.\n\n");
-        sb.Append("- **메뉴 위치**: 메뉴 막대의 자리입니다. 메뉴 막대에 없는 명령은 「메뉴에 없음」으로 적습니다. 그런 명령은 명령 팔레트나 오른쪽 클릭 메뉴, 단추에서 씁니다.\n");
+        sb.Append("- **메뉴 위치**: 메뉴 막대의 자리입니다. 메뉴 막대에 없는 명령은 「메뉴에 없음」으로 적습니다. 그런 명령은 명령 팔레트나 오른쪽 클릭 메뉴, 단추에서 씁니다. [단축키를 정해서](../../settings/shortcuts/#단축키-바꾸기) 쓰는 것도 있습니다.\n");
         sb.Append("- **기본 단축키**: 처음 키맵의 키입니다. Windows 키를 먼저 쓰고, macOS 가 다르면 뒤에 따로 씁니다. 키맵을 바꿨으면 달라질 수 있습니다. [단축키와 명령 팔레트](../../settings/shortcuts/)를 보세요.\n");
-        sb.Append("- **쓸 수 있을 때**: 메뉴에서 이 명령이 켜져 있으려면 필요한 조건입니다. 조건이 안 맞으면 메뉴에서 회색이고 AI 도 실행하지 못합니다.\n");
-        sb.Append("- **AI 대화**: [AI 대화](../../ai/chat/#말로-메뉴-실행하고-설정-바꾸기)에서 말로 시킬 때의 정도입니다. 「바로」는 AI 가 곧바로 실행합니다. 「확인 뒤」는 대화에 카드가 나오고 사람이 「실행」을 눌러야 실행합니다. 「직접」은 AI 가 실행하지 않고 메뉴 위치와 단축키만 알려 줍니다.\n\n");
+        sb.Append("- **쓸 수 있을 때**: 이 명령을 쓰는 데 필요한 조건입니다. 조건이 안 맞으면 메뉴에서 회색이거나 메뉴에 보이지 않고, AI 도 실행하지 못합니다.\n");
+        sb.Append("- **AI 대화**: [AI 대화](../../ai/chat/#말로-메뉴-실행하고-설정-바꾸기)에서 말로 시킬 때의 정도입니다. 「바로」는 AI 가 곧바로 실행합니다. 「확인 뒤」는 대화에 카드가 나오고 사람이 「실행」을 눌러야 실행합니다. 「직접」은 AI 가 실행하지 않습니다. 사람이 어디에서 하는지만 알려 줍니다.\n\n");
 
         foreach (var group in Rows().GroupBy(r => r.Category))
         {
@@ -159,7 +173,7 @@ public sealed partial class CommandReferencePageTests
                     continue;
                 }
 
-                result.Add(new Entry(command.Id, text.CategoryName(category), text.Title(command), help, AssistantMenuCommands.MenuPath(command, text), shortcuts.GetValueOrDefault(command.Id), GradeText(AssistantCommandGrades.Grade(command.Id))));
+                result.Add(new Entry(command.Id, text.CategoryName(category), text.Title(command), help, AssistantMenuCommands.MenuPath(command, text), shortcuts.GetValueOrDefault(command.Id), GradeText(command.Id)));
             }
         }
 
@@ -173,15 +187,16 @@ public sealed partial class CommandReferencePageTests
                 continue;
             }
 
-            result.Add(new Entry(panel.Id, PanelsHeading, text.Title(panel), help, AssistantToolWindows.MenuPath(panel, text), shortcuts.GetValueOrDefault(panel.Id), GradeText(AssistantCommandGrades.Grade(panel.Id))));
+            result.Add(new Entry(panel.Id, PanelsHeading, text.Title(panel), help, AssistantToolWindows.MenuPath(panel, text), shortcuts.GetValueOrDefault(panel.Id), GradeText(panel.Id)));
         }
 
         Assert.True(missing.Count == 0, "명령 설명표에 줄이 없어 목록에 싣지 못한 항목: " + string.Join(", ", missing));
         return result;
     }
 
-    private static string GradeText(AssistantCommandGrade grade) => grade switch
+    private static string GradeText(string id) => AssistantCommandGrades.Grade(id) switch
     {
+        _ when RefusedInChat.Contains(id) => "직접",
         AssistantCommandGrade.Now => "바로",
         AssistantCommandGrade.Confirm => "확인 뒤",
         _ => "직접",

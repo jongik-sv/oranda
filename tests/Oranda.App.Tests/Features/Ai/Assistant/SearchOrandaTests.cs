@@ -2,8 +2,10 @@ using System.Text.Json.Nodes;
 using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.Assistant.Search;
 using Oranda.App.Features.Ai.Assistant.Settings;
+using Oranda.App.Features.Rollback;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Settings;
+using Oranda.App.Tests.Manual;
 using Oranda.App.Tests.Shell;
 using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
@@ -145,6 +147,19 @@ public sealed class SearchOrandaTests
         Assert.Equal("F10", await ShortcutAsync());
 
         async Task<string> ShortcutAsync() => (string?)Command(await CallAsync(Handler(desk.Shell), "예상 실행 계획", 10), explain)["shortcut"] ?? string.Empty;
+    });
+
+    /// <summary>명령 전체 목록 쪽이 「직접」으로 적은 「바로」 명령은 대화가 늘 거절한다. 대화에서 되게 바뀌면 그 쪽의 목록에서도 뺀다.</summary>
+    [Fact]
+    public Task Commands_the_page_lists_as_done_by_hand_are_refused() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        string[] reasons = [AssistantCommandText.L(AssistantCommandText.CompareFromJournal), AssistantCommandText.L(RollbackCommandHandler.NeedsGroup)];
+        foreach (var id in CommandReferencePageTests.RefusedInChat)
+        {
+            var title = AssistantMenuCommands.From(desk.Shell.Services)!.Find(id)!.Title;
+            Assert.Contains((string?)Command(await CallAsync(Handler(desk.Shell), title, 10), id)["disabled_reason"], reasons);
+        }
     });
 
     /// <summary>쓸 수 없는 명령도 나온다: 빼면 AI 가 그런 기능이 없다고 답한다. 까닭은 실행을 부탁했을 때와 같다.</summary>
