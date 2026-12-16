@@ -359,7 +359,6 @@ public sealed partial class PlanViewModel : ToolPanelViewModelBase, IDisposable
     public PlanViewModel()
         : this(new PlanShared())
     {
-        Current = this;
     }
 
     /// <summary>시험용: 서비스를 직접 준다.</summary>
@@ -367,7 +366,6 @@ public sealed partial class PlanViewModel : ToolPanelViewModelBase, IDisposable
         : this(new PlanShared())
     {
         _plans = plans;
-        Current = this;
     }
 
     /// <summary>
@@ -410,7 +408,7 @@ public sealed partial class PlanViewModel : ToolPanelViewModelBase, IDisposable
     public PlanColumnWidths Columns => Shared.Columns;
 
     /// <summary>
-    /// 명령 처리기가 결과를 넣는 계획 모델: 도구 창에서는 활성 SQL 탭의 것, 도구 창이 없는 시험에서는 가장 최근에 만든 것.
+    /// 명령 처리기가 결과를 넣는 계획 모델: 도구 창이 따라가는 활성 SQL 탭의 것. 도구 창이 없으면 null 이다(모델을 만드는 것만으로는 바뀌지 않는다).
     /// </summary>
     public static PlanViewModel? Current { get; private set; }
 

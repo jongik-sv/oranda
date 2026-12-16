@@ -41,6 +41,8 @@ public class PlanRunActualWiringTests
 
         // 접속이 없다: 처리기 → RunActualAsync(활성 탭) → 문장 결정 → 다시 실행 길(세션 없음)까지 간다. 어느 단계에서 끊겨도 상태 줄이 달라진다.
         // 처리기는 계획 창 모델을 정적 연결(PlanPanelViewModel.Instance → 없으면 PlanViewModel.Current)로 찾는다. 앞 시험이 남긴 낡은 Current 를 돌려받지 않게 먼저 지운다.
+        // 나란히 도는 다른 시험이 창 없이 만든 모델도 그 자리를 차지하지 않는다(차지하면 안내가 그 모델로 가서 이 시험이 간헐로 떨어졌다).
+        _ = new PlanViewModel(new PlanBoostTests.FakePlans());
         var handler = new ExecutionPlanCommandHandler(h.Services);
         var context = new CommandContext(ExecutionPlanCommands.RunActualId, h.Get<IContextKeys>());
         await handler.ExecuteAsync(context, default);

@@ -132,6 +132,7 @@ public sealed partial class PlanPanelViewModel : ToolPanelViewModelBase, IDispos
         if (ReferenceEquals(Instance, this))
         {
             Instance = null;
+            PlanViewModel.SetCurrent(null); // 해제한 모델에 명령이 결과를 넣지 않게 한다
         }
     }
 
