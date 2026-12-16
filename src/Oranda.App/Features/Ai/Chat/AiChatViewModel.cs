@@ -66,6 +66,9 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     [NotifyCanExecuteChangedFor(nameof(SendCommand))]
     private string _draft = string.Empty;
 
+    /// <summary>떼어진 화면이 보던 세로 자리(맨 아래를 보고 있었으면 무한대). 배치를 다시 지어 새로 만들어진 화면이 이어받고 지운다.</summary>
+    internal double? ScrollPlace { get; set; }
+
     /// <summary>진행 줄 글(실행 중에만 있다): 지금 무엇을 하는지.</summary>
     [ObservableProperty]
     private string _progressText = string.Empty;

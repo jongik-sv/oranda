@@ -77,9 +77,26 @@ public class AssistantResetLayoutTests
         Assert.InRange(scroll.Extent.Height - scroll.Viewport.Height - scroll.Offset.Y, 0, 24);
     });
 
+    /// <summary>위로 올려 둔 채 눌렀으면 그 자리가 보인다.</summary>
+    [Fact]
+    public Task A_conversation_read_further_up_stays_there() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        OpenLongChat(desk);
+        var card = await desk.AskAsync(AssistantMenuCommands.ResetLayout);
+        HeadlessHost.Settle(desk.Shell.Window);
+        Scroll(desk).Offset = new Vector(0, 200);
+        HeadlessHost.Settle(desk.Shell.Window);
+
+        await card.RunCommand.ExecuteAsync(null);
+        HeadlessHost.Settle(desk.Shell.Window);
+
+        Assert.Equal(200, Scroll(desk).Offset.Y);
+    });
+
     /// <summary>창을 떼었다 붙여도(탭 옮기기) 위로 올려 읽던 자리는 건드리지 않는다.</summary>
     [Fact]
-    public Task A_conversation_read_further_up_is_left_there() => HeadlessHost.Run(() =>
+    public Task The_same_view_attached_again_keeps_its_place() => HeadlessHost.Run(() =>
     {
         var chat = new AiChatViewModel();
         Fill(chat);

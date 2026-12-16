@@ -54,13 +54,16 @@ public partial class AiChatView : UserControl
         {
             ConnectAi();
             SyncProgressTimer();
-            if (_followEnd && Vm is { Entries.Count: > 0 })
+            ResumeScrollPlace();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _progressTimer.Stop();
+            if (_observed is { } left)
             {
-                // 배치를 다시 지으면 화면이 새로 만들어져 맨 위에서 시작한다: 보던 맨 아래를 보인다. 위로 올려 둔 화면은 그대로 둔다.
-                Dispatcher.UIThread.Post(() => ConversationScroll.ScrollToEnd(), DispatcherPriority.Background);
+                left.ScrollPlace = _followEnd ? double.PositiveInfinity : ConversationScroll.Offset.Y;
             }
         };
-        DetachedFromVisualTree += (_, _) => _progressTimer.Stop();
         DataContextChanged += (_, _) =>
         {
             ConnectAi();
@@ -143,6 +146,16 @@ public partial class AiChatView : UserControl
         {
             var scroll = ConversationScroll;
             _followEnd = scroll.Offset.Y + scroll.Viewport.Height >= scroll.Extent.Height - 24;
+        }
+    }
+
+    // 배치를 다시 지으면(「기본 배치로」) 화면이 새로 만들어져 맨 위에서 시작한다: 옛 화면이 보던 자리를 한 번 그린 뒤 이어받는다.
+    private void ResumeScrollPlace()
+    {
+        if (Vm is { ScrollPlace: { } place } vm)
+        {
+            vm.ScrollPlace = null;
+            Dispatcher.UIThread.Post(() => ConversationScroll.Offset = ConversationScroll.Offset.WithY(place), DispatcherPriority.Background);
         }
     }
 
