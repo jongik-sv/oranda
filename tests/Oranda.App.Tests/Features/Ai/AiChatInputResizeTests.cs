@@ -118,6 +118,21 @@ public class AiChatInputResizeTests
         Assert.True(rig.Handle.IsEffectivelyVisible);
     });
 
+    /// <summary>가장 작은 자동 높이에서 아래로 끌면 아무것도 고정되지 않는다: 글을 쓰면 전처럼 늘어난다.</summary>
+    [Fact]
+    public Task Dragging_the_smallest_automatic_input_down_keeps_it_automatic() => HeadlessHost.Run(async () =>
+    {
+        var settings = new SettingsService(new MemorySettingsStore());
+        using var rig = new Rig(settings);
+        rig.Drag(40);
+        await rig.View.InputResizer.LastSave;
+        Assert.Null(settings.Current.Ai.ChatInputHeight);
+
+        rig.Box.Text = LongText;
+        rig.Settle();
+        Assert.Equal(120, rig.Box.Bounds.Height, 1.0);
+    });
+
     /// <summary>창이 작아지면 함께 줄고, 다시 커지면 정한 높이로 돌아온다. 보내기 단추는 늘 보인다.</summary>
     [Fact]
     public Task A_small_window_shrinks_the_input_for_the_time_being() => HeadlessHost.Run(() =>

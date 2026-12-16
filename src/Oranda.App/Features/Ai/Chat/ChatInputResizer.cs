@@ -41,7 +41,8 @@ internal sealed class ChatInputResizer
     /// <summary>고른 높이. null = 자동.</summary>
     private double? _height;
 
-    private (double Y, double Height)? _drag;
+    /// <summary>끌기의 시작: 포인터 자리, 입력칸 높이, 자동이었고 이미 가장 작았나.</summary>
+    private (double Y, double Height, bool SmallestAuto)? _drag;
     private bool _moved;
 
     /// <param name="view">대화 창. 전체 높이와 포인터 자리의 기준이다(손잡이는 끄는 동안 따라 움직인다).</param>
@@ -91,7 +92,7 @@ internal sealed class ChatInputResizer
             return;
         }
 
-        _drag = (e.GetPosition(_view).Y, _box.Bounds.Height);
+        _drag = (e.GetPosition(_view).Y, _box.Bounds.Height, _height is null && _box.Bounds.Height < MinHeight + 1);
         _moved = false;
         _handle.Classes.Set("dragging", true);
         e.Pointer.Capture(_handle);
@@ -111,7 +112,10 @@ internal sealed class ChatInputResizer
         }
 
         _moved = true;
-        Choose(Math.Clamp(start.Height - dy, MinHeight, Room()));
+        var height = Math.Clamp(start.Height - dy, MinHeight, Room());
+
+        // 더 줄일 수 없는 자동 높이를 아래로 끌면 그대로 둔다: 크기는 같은데 글에 맞춰 늘어나던 것만 멈추지 않게
+        Choose(start.SmallestAuto && height <= MinHeight ? null : height);
     }
 
     private void Finish()
