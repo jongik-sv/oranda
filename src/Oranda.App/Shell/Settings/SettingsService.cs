@@ -95,6 +95,7 @@ public sealed class SettingsService
         {
             var doc = await _store.LoadAsync(ct).ConfigureAwait(false);
             Volatile.Write(ref _current, Current with { Ai = doc.Value.Ai });
+            IsReadOnly = doc.IsReadOnly; // 그사이 더 새 버전의 앱이 파일을 올려 썼으면 저장소는 말없이 저장하지 않는다
         }
         finally
         {
@@ -102,7 +103,11 @@ public sealed class SettingsService
         }
     }
 
-    /// <summary>값을 바꾸고 저장한다. 바뀐 값이 먼저 <see cref="Current"/> 가 된 뒤 이벤트가 나간다.</summary>
+    /// <summary>
+    /// 값을 바꾸고 저장한다. 바뀐 값이 먼저 <see cref="Current"/> 가 된 뒤 이벤트가 나간다.
+    /// 저장하지 못하면 <see cref="Current"/> 를 앞의 값으로 되돌리고 예외를 그대로 낸다(저장하지 못한 값을 앱이 쓰거나 다음 저장이 파일에 쓰지 않게).
+    /// <paramref name="change"/> 가 예외를 내면 아무것도 바꾸지 않고 저장하지도 않는다.
+    /// </summary>
     public async Task UpdateAsync(Func<AppSettings, AppSettings> change, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(change);
@@ -110,9 +115,19 @@ public sealed class SettingsService
         await _updateGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var next = change(Current);
+            var before = Current;
+            var next = change(before);
             Volatile.Write(ref _current, next);
-            await _store.SaveAsync(next, ct).ConfigureAwait(false);
+            try
+            {
+                await _store.SaveAsync(next, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 저장하는 사이 LoadAsync 가 새로 읽은 값이 있으면 그 값을 둔다.
+                Interlocked.CompareExchange(ref _current, before, next);
+                throw;
+            }
         }
         finally
         {
