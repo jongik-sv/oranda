@@ -47,6 +47,24 @@ public static partial class SettingValueParser
     private const int MaxSimilarFonts = 5;
     private const double MinFontSimilarity = 0.25;
 
+    // 이름이 둘인 한글 글꼴. OS 가 목록에 어느 이름을 줄지, 사용자가 어느 이름을 말할지 모르므로 양쪽으로 찾는다.
+    private static readonly Dictionary<string, string> OtherFontNames = new (string Korean, string English)[]
+    {
+        ("맑은 고딕", "Malgun Gothic"),
+        ("굴림", "Gulim"),
+        ("굴림체", "GulimChe"),
+        ("돋움", "Dotum"),
+        ("돋움체", "DotumChe"),
+        ("바탕", "Batang"),
+        ("바탕체", "BatangChe"),
+        ("궁서", "Gungsuh"),
+        ("궁서체", "GungsuhChe"),
+        ("나눔고딕", "NanumGothic"),
+        ("나눔고딕코딩", "NanumGothicCoding"),
+        ("나눔명조", "NanumMyeongjo"),
+    }.SelectMany(f => new[] { (Name: Squash(f.Korean), Other: Squash(f.English)), (Name: Squash(f.English), Other: Squash(f.Korean)) })
+        .ToDictionary(f => f.Name, f => f.Other, StringComparer.Ordinal);
+
     private static readonly string[] BlankWords = ["", "기본", "기본값", "default", "auto", "자동", "none", "null", "없음", "비움"];
 
     // 숫자 하나와 뒤따르는 단위 글자(단위는 UnitOf 가 풀고 항목의 단위와 맞는지 본다). 천 단위 쉼표는 먼저 걷어 낸다.
@@ -236,19 +254,24 @@ public static partial class SettingValueParser
 
         var fonts = (installedFonts?.Invoke() ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.Ordinal).ToList();
         var key = Squash(raw);
-        value = fonts.Find(f => string.Equals(f, raw, StringComparison.OrdinalIgnoreCase)) ?? fonts.Find(f => key.Length > 0 && Squash(f) == key);
+        value = fonts.Find(f => string.Equals(f, raw, StringComparison.OrdinalIgnoreCase))
+            ?? fonts.Find(f => key.Length > 0 && Squash(f) == key)
+            ?? (OtherFontNames.TryGetValue(key, out var other) ? fonts.Find(f => Squash(f) == other) : null);
         if (value is not null)
         {
             return true;
         }
 
         // 관문이 긴 오류 글을 뒤에서 자르므로 글꼴 이름을 맨 뒤에 둔다. 말한 글은 되풀이하지 않는다(무엇이든 될 수 있다).
-        var similar = fonts.Select(f => (Name: f, Score: Similarity(Squash(f), key))).Where(f => f.Score >= MinFontSimilarity)
+        var similar = fonts.Select(f => (Name: f, Score: FontSimilarity(Squash(f), key))).Where(f => f.Score >= MinFontSimilarity)
             .OrderByDescending(f => f.Score).ThenBy(f => f.Name, StringComparer.Ordinal).Take(MaxSimilarFonts).Select(f => f.Name).ToList();
-        error = "이 PC 에 설치된 글꼴이 아닙니다." + (entry.Nullable ? " 기본으로 되돌리려면 「기본」(default)이라고 합니다." : string.Empty)
+        error = "이 PC 의 글꼴 목록에 없는 글꼴입니다." + (entry.Nullable ? " 기본으로 되돌리려면 「기본」(default)이라고 합니다." : string.Empty)
             + (similar.Count > 0 ? " 비슷한 글꼴: " + string.Join(", ", similar) : string.Empty);
         return false;
     }
+
+    private static double FontSimilarity(string font, string key) =>
+        Math.Max(Similarity(font, key), OtherFontNames.TryGetValue(font, out var other) ? Similarity(other, key) : 0);
 
     /// <summary>이어진 두 글자 묶음이 겹치는 정도(0~1, Dice 계수).</summary>
     private static double Similarity(string a, string b)

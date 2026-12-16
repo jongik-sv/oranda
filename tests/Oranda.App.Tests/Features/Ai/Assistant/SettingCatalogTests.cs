@@ -308,13 +308,53 @@ public sealed class SettingCatalogTests
         Assert.Equal(installed, value);
     }
 
+    [Theory]
+    [InlineData("맑은 고딕", "Malgun Gothic")]
+    [InlineData("굴림", "Gulim")]
+    [InlineData("굴림체", "GulimChe")]
+    [InlineData("돋움", "Dotum")]
+    [InlineData("돋움체", "DotumChe")]
+    [InlineData("바탕", "Batang")]
+    [InlineData("바탕체", "BatangChe")]
+    [InlineData("궁서", "Gungsuh")]
+    [InlineData("궁서체", "GungsuhChe")]
+    [InlineData("나눔고딕", "NanumGothic")]
+    [InlineData("나눔고딕코딩", "NanumGothicCoding")]
+    [InlineData("나눔명조", "NanumMyeongjo")]
+    public void A_korean_font_is_found_by_either_name_and_stored_by_the_name_in_the_list(string korean, string english)
+    {
+        string[] others = ["Arial", "Consolas", "돋움 다른 글꼴", "Gulim Other"];
+        foreach (var said in new[] { korean, english, " " + korean.Replace(" ", string.Empty, StringComparison.Ordinal), english.ToLowerInvariant() })
+        {
+            foreach (var listed in new[] { korean, english })
+            {
+                Assert.True(SettingValueParser.TryParse(Entry("editor.fontFamily"), said, out var value, out var error, () => [.. others, listed]), said + " / " + listed + ": " + error);
+                Assert.Equal(listed, value);
+            }
+        }
+    }
+
+    [Fact]
+    public void When_the_list_has_both_names_the_one_that_was_said_wins()
+    {
+        Assert.True(SettingValueParser.TryParse(Entry("grid.fontFamily"), "맑은고딕", out var value, out _, () => ["Malgun Gothic", "맑은 고딕"]));
+        Assert.Equal("맑은 고딕", value);
+    }
+
+    [Fact]
+    public void Similar_fonts_are_found_by_either_name_too()
+    {
+        Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "나눔코딩고딕", out _, out var error, () => ["Arial", "NanumGothicCoding"]));
+        Assert.EndsWith("비슷한 글꼴: NanumGothicCoding", error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_font_that_is_not_installed_is_refused_with_up_to_five_similar_ones_and_without_the_text_that_was_said()
     {
         Assert.False(SettingValueParser.TryParse(Entry("grid.fontFamily"), "Hack Mono Zq", out var value, out var error, () => Fonts));
 
         Assert.Null(value);
-        Assert.Contains("이 PC 에 설치된 글꼴이 아닙니다", error, StringComparison.Ordinal);
+        Assert.Contains("이 PC 의 글꼴 목록에 없는 글꼴입니다", error, StringComparison.Ordinal);
         Assert.Contains("「기본」(default)", error, StringComparison.Ordinal);
         Assert.Equal(5, Fonts.Count(f => error.Contains(f, StringComparison.Ordinal)));
         Assert.Contains("SF Mono", error, StringComparison.Ordinal);
@@ -335,7 +375,7 @@ public sealed class SettingCatalogTests
     {
         Assert.False(SettingValueParser.TryParse(Entry("editor.fontFamily"), "맑은 고딕", out _, out var error, () => Fonts));
 
-        Assert.Contains("설치된 글꼴이 아닙니다", error, StringComparison.Ordinal);
+        Assert.Contains("글꼴 목록에 없는 글꼴입니다", error, StringComparison.Ordinal);
         Assert.DoesNotContain("비슷한 글꼴", error, StringComparison.Ordinal);
     }
 
