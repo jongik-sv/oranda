@@ -6,6 +6,10 @@ namespace Oranda.App.Features.Ai.Assistant;
 /// 위키를 켠 대화에서 이 글이 앱에 대한 부탁인지 가른다(설계 2026-12-16 ai-menu-help §3.5). 앱 요청 = 앱의 물건(메뉴 명령·도구 창·설정의 이름)과
 /// 그 물건에 할 수 있는 일(「락 모니터 열어줘」「글자 좀 키워줘」), 또는 그 물건을 쓰는 법을 묻는 말(「실행 계획은 어떻게 봐?」).
 /// <para>
+/// 묻는 말도 하는 일이 그 물건에 맞아야 한다: 「실행 계획 어떻게 <u>고쳐</u>?」「락 어떻게 <u>풀어</u>?」 는 SQL 질문이다. 하는 일이 없으면(「이력 창 어디 있어?」)
+/// 창·설정의 이름이거나 화면·앱을 함께 말했을 때만 참이다. 제목에서 일을 떼고 남은 조각(「정렬 해제」 의 정렬)은 그 일과 함께일 때만 앱 물건이다.
+/// </para>
+/// <para>
 /// SQL 질문을 빼앗는 쪽이 더 나쁘므로 애매하면 거짓이다. 그래서 글 전체를 낱말로 나눠 <b>모든 낱말</b>이 앱 물건·하는 일·묻는 말·군말 중 하나일 때만 참이 될 수 있다.
 /// 모르는 낱말이 하나라도 있으면(「<u>주문</u> 목록 보여줘」「업데이트 <u>일시가</u> 오늘인 행」) 거짓이다.
 /// 데이터 이야기에도 쓰는 낱말뿐인 이름(「바인드 값」「조회 결과」)은 창·메뉴를 함께 말했거나 「열어·켜」 처럼 앱에만 하는 일일 때만 앱 물건으로 본다.
@@ -18,7 +22,7 @@ public sealed partial class AppRequestRoute
     private const int MaxLength = 80;
 
     private const string Open = "열", Close = "닫", TurnOn = "켜", TurnOff = "끄", Show = "보", Hide = "숨기", Change = "바꾸", Set = "설정",
-        Grow = "키우", Shrink = "줄이", Raise = "늘리", Reset = "초기화", Make = "만들", Do = "하";
+        Grow = "키우", Shrink = "줄이", Raise = "늘리", Reset = "초기화", Make = "만들", Do = "하", Use = "쓰";
 
     /// <summary>하는 일: 줄기 | 부탁하는 꼴(뒤에 「줘·주세요」 가 붙는다) | 그대로 쓰는 꼴.</summary>
     private static readonly string[] VerbForms =
@@ -66,7 +70,7 @@ public sealed partial class AppRequestRoute
         ["저장"] = "저장", ["확인"] = "확인", ["실행"] = "실행", ["취소"] = "취소", ["중지"] = "중지", ["복사"] = "복사", ["추가"] = "추가", ["수집"] = "수집",
         ["검색"] = "검색", ["전환"] = "전환", ["적용"] = "적용", ["고정"] = "고정", ["이동"] = "이동", ["분할"] = "분할", ["정렬"] = "정렬", ["포맷"] = "포맷",
         ["편집"] = "편집", ["등록"] = "등록", ["해제"] = "해제", ["설치"] = "설치", ["비교"] = "비교", ["해설"] = "해설", ["설명"] = "설명", ["튜닝"] = "튜닝",
-        ["컴파일"] = "컴파일", ["추출"] = "추출", ["토글"] = "토글", ["삽입"] = "삽입", ["지정"] = "지정", ["복제"] = "복제", ["새로고침"] = "새로고침",
+        ["사용"] = Use, ["컴파일"] = "컴파일", ["추출"] = "추출", ["토글"] = "토글", ["삽입"] = "삽입", ["지정"] = "지정", ["복제"] = "복제", ["새로고침"] = "새로고침",
     };
 
     /// <summary>데이터·SQL 이야기에도 흔히 쓰는 낱말. 이것뿐인 이름은 그 자체로 앱 물건이 아니다.</summary>
@@ -81,23 +85,27 @@ public sealed partial class AppRequestRoute
     /// <summary>앱 안이라고 밝히는 낱말(「메뉴에서 …」「Oranda 에서 …」). 「메뉴」 만으로는 메뉴 테이블 이야기일 수 있다.</summary>
     private static readonly HashSet<string> PlaceWords = Split("메뉴에서 메뉴에 앱에서 앱에 oranda 오란다 오란다에서");
 
+    /// <summary>그 자체가 하는 일인 제목. 창이 아니므로 이름만으로는 앱 물건을 묻는 말이 아니다(「커밋 방법 알려줘」).</summary>
+    private static readonly HashSet<string> WorkTitles = Split("커밋 롤백 반영 잘라내기 들여쓰기 내어쓰기");
+
     private static readonly HashSet<string> AskWords = Split("어떻게 어디 어디서 어디에 어디에서 방법 법");
 
     /// <summary>묻는 말과 함께일 때만 군말인 낱말.</summary>
-    private static readonly HashSet<string> AskFillers = Split("있어 있어요 있지 있지요 있나 있나요 있니 있는지 있습니까 알려 알려줘 알려줘요 알려주세요 알려줄래 가르쳐줘 가르쳐주세요 궁금해 궁금해요 뭐야 뭐지 하나요 하지 하나 해요 해야 하는지 돼요");
+    private static readonly HashSet<string> AskFillers = Split("있어 있어요 있지 있지요 있나 있나요 있니 있습니까 있을까 있을까요 알려 알려줘 알려줘요 알려줄래 가르쳐줘 궁금해 궁금해요 뭐야 뭐지 하나요 하지 하나 합니까 해요 해야 하는지 하면 돼 돼요 되나 되나요 됩니까");
 
     /// <summary>「~해줘」 만 떨어져 나온 꼴(「초기화 해줘」「크게 해줘」).</summary>
-    private static readonly HashSet<string> DoWords = Split("해 해줘 해줘요 해주세요 해줄래 해줄래요 하고 할래");
+    private static readonly HashSet<string> DoWords = Split("해 해줘 해줘요 해줄래 해줄래요 하고 할래");
 
     private static readonly HashSet<string> Fillers = Split(
-        "좀 지금 바로 이제 한번 제발 혹시 근데 그럼 그냥 줘 주세요 싶어 싶어요 싶은데 싶습니다 더 조금 많이 살짝 다시 마이바티스 그리드 편집기 내 은 는 이 가 을 를 도 의 에 에서 에서는");
+        "좀 지금 바로 이제 한번 제발 혹시 근데 그럼 그냥 줘 줘요 있는지 싶어 싶어요 싶은데 싶습니다 더 조금 많이 살짝 다시 마이바티스 그리드 편집기 내 은 는 이 가 을 를 도 의 에 에서 에서는");
 
-    /// <summary>제목·설정 이름에 없지만 흔히 쓰는 말. <c>w</c> 여닫는 것, <c>s</c> 값을 바꾸는 것, <c>z</c> 크기만 바꾸는 것, <c>l</c> 화면 배치, <c>m</c> 만드는 것.</summary>
+    /// <summary>제목·설정 이름에 없지만 흔히 쓰는 말. <c>w</c> 여닫는 것, <c>s</c> 값을 바꾸는 것, <c>z</c> 크기만 바꾸는 것, <c>l</c> 화면 배치, <c>m</c> 만드는 것, <c>v</c> 그 말이 곧 새 값인 것(「어둡게 해줘」), <c>c</c> 새것이 있는지 확인하는 것.</summary>
     private static readonly (string Name, string Kind)[] CommonNames =
     [
         ("도움말", "w"), ("매뉴얼", "w"), ("환경설정", "w"), ("환경 설정", "w"), ("설정", "w"), ("이력", "w"), ("출력", "w"), ("메시지", "w"), ("바인드 변수", "w"), ("단축키", "ws"), ("단축키 목록", "w"),
         ("테마", "s"), ("글꼴", "s"), ("다크 모드", "s"), ("라이트 모드", "s"), ("어두운 모드", "s"), ("밝은 모드", "s"), ("다크 테마", "s"), ("라이트 테마", "s"),
         ("글자", "z"), ("화면", "z"), ("화면 전체", "z"), ("레이아웃", "l"), ("창 배치", "l"), ("테이블 정의서", "m"), ("AI 챗", "w"), ("AI 채팅", "w"),
+        ("옵션 창", "w"), ("접속 창", "w"), ("새 접속", "m"), ("새 버전", "c"), ("어둡게", "v"), ("밝게", "v"), ("영어 화면", "v"), ("한국어 화면", "v"), ("한글 화면", "v"),
     ];
 
     private readonly Dictionary<string, AppName> _names = new(StringComparer.Ordinal);
@@ -127,8 +135,9 @@ public sealed partial class AppRequestRoute
         {
             var entry = Entry(Tokens(name)!);
             entry.Window |= kind.Contains('w', StringComparison.Ordinal);
-            entry.Setting |= kind.Contains('s', StringComparison.Ordinal);
+            entry.Setting |= kind.Contains('s', StringComparison.Ordinal) || kind == "v";
             entry.Size |= kind == "z";
+            entry.IsValue |= kind == "v";
             if (kind == "l")
             {
                 entry.Own.UnionWith([Reset, "저장", "적용", "지우"]);
@@ -136,6 +145,10 @@ public sealed partial class AppRequestRoute
             else if (kind == "m")
             {
                 entry.Own.Add(Make);
+            }
+            else if (kind == "c")
+            {
+                entry.Own.Add("확인");
             }
         }
 
@@ -172,9 +185,14 @@ public sealed partial class AppRequestRoute
 
         if (sentence.Asks)
         {
+            if (sentence.Verbs.Count == 0)
+            {
+                return !hasData && (sentence.InApp || things.Any(t => t.OnScreen || t.Name.Window || t.Name.Setting)); // 「이력 창 어디 있어?」
+            }
+
             // 「결과를 엑셀로 내보내는 방법」: 데이터 낱말이 섞여도 그 일이 앱 물건의 일이면 쓰는 법을 묻는 말이다.
             return (!hasData || sentence.Verbs.Any(v => things.Any(t => t.Name.Own.Contains(v))))
-                && things.Any(t => !t.Name.SizeOnly || sentence.Verbs.Any(v => Fits(v, t, sentence)));
+                && sentence.Verbs.All(v => things.Any(t => Fits(v, t, sentence) || (v == Use && (t.Name.Window || t.Name.Setting)))); // 「AI 챗은 어떻게 써?」
         }
 
         return !hasData && sentence.Verbs.Count > 0 && sentence.Verbs.All(v => things.Any(t => Fits(v, t, sentence)));
@@ -194,13 +212,13 @@ public sealed partial class AppRequestRoute
             // 「설정 보여줘」 는 설정 값·설정 테이블 이야기일 수 있다: 창을 함께 말해야 한다.
             Show when name.Key == "설정" => thing.OnScreen,
             Open or Close or Show or Hide => name.Window || sentence.Verbs.Any(name.Own.Contains), // 「객체 검색 열어줘」: 일 이름이 곧 창 이름이다
-            TurnOn or TurnOff => name.Window || name.Setting,
+            TurnOn or TurnOff => name.Window || name.Setting || name.Automatic.Count > 0, // 「업데이트 확인 꺼줘」
             Change => name.Setting || (name.Window && thing.Toward) || (sentence.HasValue && name.TakesValue), // 「어두운 테마로 바꿔줘」
             Set or Reset => name.Setting,
             Grow or Shrink => name.Setting || name.Size,
             Raise => name.Setting, // 「글자 10으로 늘려줘」 는 열 길이 이야기일 수 있다
             Do => name.TakesValue && (sentence.HasValue || thing.Toward), // 「글자 크기 14로 해줘」「고대비로 해줘」
-            _ => false,
+            _ => name.Automatic.Contains(verb) && sentence.Verbs.Any(v => v is TurnOn or TurnOff), // 「자동 저장 꺼줘」
         };
     }
 
@@ -212,6 +230,7 @@ public sealed partial class AppRequestRoute
         var sentence = new Sentence();
         var askOnly = false;
         var nameEnd = -1;
+        var valueEnd = -1;
         for (var i = 0; i < words.Count;)
         {
             if (FindName(words, i) is { } name && !(i == nameEnd && name.Entry.Key == "화면")) // 「세션 모니터 화면」 의 화면은 창을 부르는 말이다
@@ -219,6 +238,7 @@ public sealed partial class AppRequestRoute
                 var last = words[i + name.MatchedWords - 1];
                 var thing = new Thing(name) { Toward = last.EndsWith('로'), Inside = last.EndsWith("에서", StringComparison.Ordinal) };
                 sentence.Things.Add(thing);
+                sentence.HasValue |= name.Entry.IsValue;
                 i += name.MatchedWords;
                 nameEnd = i;
                 if (name.Entry.EndsWithRow && i < words.Count && Bare(words[i]) is "수" or "개수")
@@ -231,6 +251,14 @@ public sealed partial class AppRequestRoute
 
             var word = words[i];
             var bare = Bare(word);
+            if (AskedVerb(words, i, out var used) is { } asked)
+            {
+                sentence.Verbs.Add(asked);
+                askOnly = true; // 「실행 계획 보나요?」 는 부탁이 아니다. 「어떻게·어디」 와 함께일 때만 쓰는 법을 묻는 말이다
+                i += used;
+                continue;
+            }
+
             if ((VerbOf(word) ?? DoVerbs.GetValueOrDefault(bare)) is { } verb) // 「확인은 어떻게 해?」
             {
                 sentence.Verbs.Add(verb);
@@ -258,6 +286,7 @@ public sealed partial class AppRequestRoute
             {
                 sentence.HasValue = true;
                 i += count;
+                valueEnd = words[i - 1].EndsWith('로') ? i : -1;
                 continue;
             }
             else if (DoWords.Contains(word))
@@ -288,6 +317,10 @@ public sealed partial class AppRequestRoute
         if (sentence.Asks)
         {
             sentence.Verbs.Remove(Do); // 「어떻게 해?」
+        }
+        else if (sentence.Verbs.Count == 0 && valueEnd == words.Count && sentence.Things.Any(t => t.Name.Setting))
+        {
+            sentence.Verbs.Add(Change); // 「글자 크기 16으로」: 새 값까지 말하고 「바꿔줘」 를 줄였다
         }
 
         return askOnly && !sentence.Asks ? null : sentence;
@@ -344,10 +377,12 @@ public sealed partial class AppRequestRoute
             return exact;
         }
 
-        var asked = AskTailPattern().Replace(word, string.Empty);
-        if (asked.Length < word.Length && asked.Length > 0 && RequestForms.TryGetValue(asked, out var requested))
+        foreach (var end in AskTails)
         {
-            return requested;
+            if (word.EndsWith(end, StringComparison.Ordinal) && RequestForms.TryGetValue(word[..^end.Length], out var requested))
+            {
+                return requested;
+            }
         }
 
         if (DoTailPattern().Match(word) is { Success: true } tail)
@@ -357,6 +392,40 @@ public sealed partial class AppRequestRoute
         }
 
         return DoVerbs.GetValueOrDefault(word);
+    }
+
+    /// <summary>
+    /// 묻는 꼴의 하는 일이면 그 줄기와 쓴 낱말 수: 「보나요·보니」, 「봅니까·닫습니까」, 「볼 수 있어요」. 끝을 떼어 「~는」 꼴(보는·닫는·변경하는)로 돌려 찾는다.
+    /// </summary>
+    private static string? AskedVerb(List<string> words, int start, out int used)
+    {
+        var word = words[start];
+        used = 1;
+        if (start + 2 < words.Count && words[start + 1] == "수" && words[start + 2].StartsWith('있'))
+        {
+            used = 3;
+            return WithoutFinal(word, 'ㄹ') is { } able ? VerbOf(able + "는") : null;
+        }
+
+        if (word.EndsWith("니까", StringComparison.Ordinal))
+        {
+            return WithoutFinal(word[..^2], 'ㅂ') is { } formal ? VerbOf(formal + "는") : null;
+        }
+
+        return AskEndingPattern().Match(word) is { Success: true, Index: > 0 } ending ? VerbOf(word[..ending.Index] + "는") : null;
+    }
+
+    /// <summary>마지막 글자의 받침 ㄹ·ㅂ 을 뗀 줄기(「볼」 → 「보」, 「엽」 → 「여」). 받침 있는 줄기에 붙는 「을·습」 은 글자째 뗀다(「닫을·닫습」 → 「닫」). 그 받침이 아니면 null.</summary>
+    private static string? WithoutFinal(string word, char final)
+    {
+        const int FirstSyllable = 0xAC00, LastSyllable = 0xD7A3, Finals = 28, Rieul = 8, Bieup = 17;
+        var index = final == 'ㄹ' ? Rieul : Bieup;
+        if (word.Length == 0 || word[^1] is < (char)FirstSyllable or > (char)LastSyllable || (word[^1] - FirstSyllable) % Finals != index)
+        {
+            return null;
+        }
+
+        return word[^1] is '을' or '습' ? word[..^1] : word[..^1] + (char)(word[^1] - index);
     }
 
     /// <summary>이름 속 낱말을 견줄 꼴: 일이면 줄기(「가져올」·「가져오는」 → 「가져오」), 아니면 그대로.</summary>
@@ -412,7 +481,7 @@ public sealed partial class AppRequestRoute
 
         var entry = Entry(words);
         entry.Own.UnionWith(own);
-        entry.Window |= own.Count == 0;
+        entry.Window |= own.Count == 0 && !(words.Count == 1 && WorkTitles.Contains(words[0]));
         if (own.Count == 0 && words[0] == "새")
         {
             entry.Own.Add(Make); // 「새 작업 공간 만들어줘」
@@ -426,13 +495,20 @@ public sealed partial class AppRequestRoute
             return;
         }
 
-        TakeVerbs(words, setting);
+        var own = TakeVerbs(words, setting);
         if (words.Count == 0 || words[^1].EndsWith('로') || DataWords.IsSupersetOf(words))
         {
             return; // 「영어로 바꿔」「보관 기간」: 데이터 이야기와 가를 수 없다
         }
 
-        Entry(words).Setting = true;
+        if (own.All(v => v is TurnOn or TurnOff))
+        {
+            Entry(words).Setting = true;
+        }
+        else
+        {
+            Entry(words).Automatic.UnionWith(own); // 「자동 저장」「업데이트 확인」: 일을 떼고 남은 「자동」「업데이트」 는 설정 이름이 아니다
+        }
     }
 
     /// <summary>
@@ -480,7 +556,11 @@ public sealed partial class AppRequestRoute
         /// <summary>제목에 붙어 있던 일(「매퍼 폴더 열기」 의 열).</summary>
         public HashSet<string> Own { get; } = new(StringComparer.Ordinal);
 
-        public bool SizeOnly => Size && !Setting && !Window && Own.Count == 0;
+        /// <summary>앱이 알아서 하는 일(「시작할 때 업데이트 확인」 의 확인). 그 일을 켜고 끌 수 있다.</summary>
+        public HashSet<string> Automatic { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>이름이 곧 새 값이다(「어둡게」).</summary>
+        public bool IsValue { get; set; }
 
         /// <summary>새 값을 받는다. 「화면」 은 「화면 어둡게」 로 테마를, 「글자」 는 「글자 16 으로」 로 글자 크기를 부른다.</summary>
         public bool TakesValue => Setting || Size;
@@ -543,7 +623,8 @@ public sealed partial class AppRequestRoute
         (new Regex("히스토리", RegexOptions.CultureInvariant), "이력"),
         (new Regex("다크모드", RegexOptions.CultureInvariant), "다크 모드"),
         (new Regex("새로 고침", RegexOptions.CultureInvariant), "새로고침"),
-        (new Regex(@"줄 수 (있어|있어요|있나|있나요|있니|있을까|있을까요)", RegexOptions.CultureInvariant), "줘"),
+        (new Regex(@"(줄|주실) 수 있(어요?|나요?|니|을까요?|습니까)(?![가-힣])", RegexOptions.CultureInvariant), "줘"),
+        (new Regex(@"주(세요|십시오|시죠|실래요?|시겠어요?|시겠습니까)(?![가-힣])", RegexOptions.CultureInvariant), "줘"),
         (new Regex(@"는법", RegexOptions.CultureInvariant), "는 법"),
     ];
 
@@ -560,10 +641,14 @@ public sealed partial class AppRequestRoute
     [GeneratedRegex("(에서는|에서|으로|에는|은|는|이|가|을|를|도|만|의|에|로)$", RegexOptions.CultureInvariant)]
     private static partial Regex ParticlePattern();
 
-    [GeneratedRegex("(줘요?|주세요|주십시오|줄래요?|주라|봐요?|봐줘|요|라|놔|버려)$", RegexOptions.CultureInvariant)]
-    private static partial Regex AskTailPattern();
+    /// <summary>부탁하는 꼴 뒤에 붙는 끝(「열어<u>줘</u>」「봐<u>요</u>」). 높임말은 <see cref="Synonyms"/> 가 「줘」 로 바꿔 둔다.</summary>
+    private static readonly string[] AskTails = ["줘", "줘요", "줄래", "줄래요", "주라", "봐", "봐요", "봐줘", "요", "라", "놔", "버려"];
 
-    [GeneratedRegex("(해줘요?|해주세요|해주십시오|해줄래요?|해봐|해요?|해라|하기|하는|하려면|하고|하면|하게|하자|할래|한|할|시켜줘?)$", RegexOptions.CultureInvariant)]
+    /// <summary>묻는 끝(「보<u>나요</u>」).</summary>
+    [GeneratedRegex("(나요?|니|냐)$", RegexOptions.CultureInvariant)]
+    private static partial Regex AskEndingPattern();
+
+    [GeneratedRegex("(해줘요?|해줄래요?|해봐|해요?|해라|하기|하는|하려면|하고|하면|하게|하자|할래|한|할|시켜줘?)$", RegexOptions.CultureInvariant)]
     private static partial Regex DoTailPattern();
 
     /// <summary>글꼴 이름·숫자·비율 같은 값.</summary>
