@@ -382,6 +382,25 @@ public sealed class SearchOrandaTests
         Assert.Equal(Locks, (string?)Lines(await CallAsync(Handler(desk.Shell), "lock monitor"), "commands")[0]["id"]);
     });
 
+    /// <summary>관문은 배경 스레드에서 부른다. 문맥 키와 앞에 있는 문서는 UI 스레드에서 읽는다.</summary>
+    [Fact]
+    public Task A_call_from_a_background_thread_gives_the_same_result() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        await ResultDesk.AddResultAsync(desk.OpenTab("A"));
+        var handler = Handler(desk.Shell);
+        var onUi = await CallAsync(handler, "결과에서 찾기", 10);
+
+        var background = await Task.Run(() =>
+        {
+            Assert.False(Avalonia.Threading.Dispatcher.UIThread.CheckAccess()); // 시험의 전제
+            return CallAsync(Handler(desk.Shell), "결과에서 찾기", 10);
+        });
+
+        Assert.True((bool)Command(background, GridFind)["enabled"]!);
+        Assert.Equal(onUi.ToJsonString(), background.ToJsonString());
+    });
+
     [Fact]
     public async Task The_gate_passes_the_result_on_without_a_database_session()
     {
