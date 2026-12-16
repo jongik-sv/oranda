@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Threading;
@@ -22,6 +23,8 @@ namespace Oranda.App.Features.Ai.Assistant.Settings;
 [OrandaService(typeof(IAssistantToolHandler))]
 internal sealed class ChangeSettingHandler : IAssistantToolHandler
 {
+    private const int AuditTextMaxChars = 100;
+
     private readonly SettingsService _settings;
     private readonly AssistantCardHost _cards;
     private readonly IServiceProvider _services;
@@ -90,7 +93,7 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
         var old = _writer.Current(entry);
         if (Equals(old, value))
         {
-            return AgentToolOutput.Ok(Result(AssistantStatus.Unchanged, entry, old, value));
+            return Accepted(AssistantStatus.Unchanged, Result(AssistantStatus.Unchanged, entry, old, value), entry, old, value);
         }
 
         ct.ThrowIfCancellationRequested();
@@ -106,7 +109,7 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
             pending["message"] = SettingText.Get("Ai.setting.card.needsUser");
             Put(pending, "applies", SettingText.Applies(entry));
             Put(pending, "warning", card.Warning);
-            return AgentToolOutput.Ok(pending);
+            return Accepted(AssistantStatus.NeedsUser, pending, entry, old, value);
         }
 
         // 카드가 보인 뒤에는 「멈춤」을 눌러도 저장을 끝낸다: 카드가 말하는 것과 설정이 어긋나지 않게.
@@ -117,7 +120,7 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
 
         var changed = Result(AssistantStatus.Changed, entry, old, value);
         Put(changed, "applies", SettingText.Applies(entry));
-        return AgentToolOutput.Ok(changed);
+        return Accepted(AssistantStatus.Changed, changed, entry, old, value);
     }
 
     /// <summary>저장소의 사건만으로 바로 맞지 않는 화면을 맞춘다(UI 스레드).</summary>
@@ -148,6 +151,28 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
         ["old"] = SettingText.Value(entry, old),
         ["new"] = SettingText.Value(entry, value),
     };
+
+    /// <summary>
+    /// 받아들인 값의 결과. 관문은 <c>value</c> 인자를 길이로만 감사에 적으므로(대화에 친 비밀이 섞일 수 있다) 무엇이 무엇으로 바뀌는지는 여기서 남긴다.
+    /// 거부한 값의 원문은 메모에도 로그 상세에도 오류 글에도 넣지 않는다.
+    /// </summary>
+    private static AgentToolOutput Accepted(string status, JsonObject json, SettingEntry entry, object? old, object? value) =>
+        AgentToolOutput.Ok(json) with { AuditNote = $"status={status},key={entry.Key},old={AuditValue(old)},new={AuditValue(value)}" };
+
+    // 화면 언어와 관계없이 저장되는 값으로 적는다. 글꼴 이름은 아무 글이나 받으므로 메모의 칸이나 줄을 흉내 내지 못하게 따옴표로 싸고 자른다.
+    private static string AuditValue(object? value) => value switch
+    {
+        null => "default",
+        bool flag => flag ? "true" : "false",
+        string text => Quote(text),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty,
+    };
+
+    private static string Quote(string text)
+    {
+        var line = string.Concat(text.Select(c => char.IsControl(c) ? ' ' : c == '"' ? '\'' : c));
+        return "\"" + (line.Length > AuditTextMaxChars ? line[..AuditTextMaxChars] + "…" : line) + "\"";
+    }
 
     private static void Put(JsonObject json, string name, string text)
     {

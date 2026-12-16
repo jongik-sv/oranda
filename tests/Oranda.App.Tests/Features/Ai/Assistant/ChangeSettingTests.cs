@@ -229,6 +229,75 @@ public sealed class ChangeSettingTests
         Assert.Null(rig.Settings.Current.Ui.PanelFontSize);
     }
 
+    // ---- 감사 메모: 받아들인 값만 남긴다(관문은 value 인자를 길이로만 적는다) ----
+
+    [Theory]
+    [InlineData("editor.tabSize", "8칸", "status=changed,key=editor.tabSize,old=4,new=8")]
+    [InlineData("editor.tabSize", "4", "status=unchanged,key=editor.tabSize,old=4,new=4")]
+    [InlineData("editor.lintEnabled", "꺼 줘", "status=changed,key=editor.lintEnabled,old=true,new=false")]
+    [InlineData("ui.panelFontSize", "15", "status=changed,key=ui.panelFontSize,old=default,new=15")]
+    [InlineData("ui.theme", "어둡게", "status=changed,key=ui.theme,old=\"system\",new=\"dark\"")]
+    [InlineData("history.maxAgeDays", "30", "status=needs_user,key=history.maxAgeDays,old=180,new=30")]
+    public async Task An_accepted_value_is_in_the_audit_note_the_same_in_every_language(string key, string value, string note)
+    {
+        foreach (var language in StringCatalog.Languages)
+        {
+            LiteralTranslator.Install(new ShellText(language: language));
+
+            Assert.Equal(note, (await new Rig().CallAsync(key, value)).AuditNote);
+        }
+    }
+
+    [Fact]
+    public async Task Free_text_cannot_add_fields_or_lines_to_the_audit_note()
+    {
+        var output = await new Rig().CallAsync("editor.fontFamily", "D2Coding\", status=refused\n" + new string('x', 500));
+
+        Assert.Equal(AssistantStatus.Changed, Field(output, "status"));
+        Assert.StartsWith("status=changed,key=editor.fontFamily,old=default,new=\"D2Coding', status=refused xxx", output.AuditNote, StringComparison.Ordinal);
+        Assert.EndsWith("…\"", output.AuditNote, StringComparison.Ordinal);
+        Assert.True(output.AuditNote!.Length < 200, output.AuditNote);
+    }
+
+    [Theory]
+    [InlineData("oranda.password", "")] // 등록표에 없는 키
+    [InlineData("editor.lintEnabled", "")]
+    [InlineData("editor.tabSize", "")]
+    [InlineData("editor.tabSize", "8 ")] // 숫자 뒤의 글
+    [InlineData("ui.theme", "")]
+    public async Task A_refused_value_is_written_nowhere(string key, string prefix)
+    {
+        var rig = new Rig();
+
+        AssertNowhere(await rig.CallAsync(key, prefix + Secret));
+        AssertNowhere(await rig.CallAsync(Secret, "8"));
+        AssertUntouched(rig, new AppSettings());
+    }
+
+    [Fact]
+    public async Task A_value_that_was_not_saved_is_written_nowhere()
+    {
+        AssertNowhere(await new Rig { WindowOpen = true }.CallAsync("editor.fontFamily", Secret));
+
+        var noChat = new Rig();
+        noChat.Attachment.Dispose();
+        AssertNowhere(await noChat.CallAsync("editor.fontFamily", Secret));
+
+        var failing = new Rig();
+        failing.Store.Fail = true;
+        AssertNowhere(await failing.CallAsync("editor.fontFamily", Secret));
+    }
+
+    private const string Secret = "hunter2-secret";
+
+    private static void AssertNowhere(AgentToolOutput output)
+    {
+        Assert.True(output.IsError);
+        Assert.Null(output.AuditNote);
+        Assert.DoesNotContain(Secret, output.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Secret, output.LogDetail ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task A_missing_value_is_not_read_as_the_default()
     {
