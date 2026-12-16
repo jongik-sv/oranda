@@ -460,6 +460,39 @@ public class AssistantGeneralChatTests
         Assert.Equal(["(연결 없음)", Connection.ConnectionName!], h.Notices);
     }
 
+    /// <summary>위키 차례도 같다: 이름을 보이지 못한 확인은 그 접속의 확인이 아니다. 접속을 연 뒤 첫 차례(위키든 앱이든)는 접속 이름을 보이며 한 번 묻는다.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_wiki_confirmation_that_could_not_name_the_connection_is_asked_again_once_it_is_open(bool thenApp)
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        h.CloseConnection(ConnectionA, known: false);
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        await h.SendAsync("공장 이름도 같이");
+        Assert.Equal(["(연결 없음)"], h.Notices);
+
+        h.Connected = Connection; // 그 접속을 열었다
+        h.ConnectionId = ConnectionA;
+        h.Bound = null;
+        await h.SendAsync(thenApp ? AppRequest : "지난달 반품 건수를 공장별로");
+        await h.SendAsync("공장 이름도 같이");
+
+        Assert.Equal(["(연결 없음)", Connection.ConnectionName!], h.Notices);
+    }
+
+    [Fact]
+    public async Task On_an_open_connection_wiki_and_app_turns_still_ask_once()
+    {
+        var h = new Harness(wiki: true) { Masking = true };
+        foreach (var text in new[] { "지난달 반품 건수를 공장별로", AppRequest, "공장 이름도 같이", AppRequest })
+        {
+            await h.SendAsync(text);
+        }
+
+        Assert.Equal(1, h.Confirms);
+    }
+
     [Fact]
     public async Task On_a_closed_connection_that_cannot_be_named_the_app_turn_uses_the_wiki_confirmation()
     {

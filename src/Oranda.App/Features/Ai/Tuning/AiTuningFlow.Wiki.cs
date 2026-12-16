@@ -242,7 +242,7 @@ public sealed partial class AiTuningFlow
                 else
                 {
                     _command = null; // 튜닝 없이 보내는 대화다: 앞 명령 대화의 종류가 남지 않게
-                    turn = await PrepareWikiAsync(followUp, plan.Run, scope, generation, ct).ConfigureAwait(true);
+                    turn = await PrepareWikiAsync(followUp, plan.Run, scope, read, generation, ct).ConfigureAwait(true);
                     turn = turn is null ? null : turn with { Connected = connected };
                 }
             }
@@ -289,7 +289,7 @@ public sealed partial class AiTuningFlow
     /// 가리는 대화(운영·가림 설정)에서는 편집기 문장을 값을 가려 넣고(설계 결정 1, 사용자 문제 제보 2026-12-11), 닫힌 대화(닫힌 운영 접속에 묶인 탭·접속을 알 수 없음)에서는 넣지 않는다.
     /// 같은 대화·접속·위키의 다음 보내기는 앞 세션을 이어 이어 묻기 틀로 보낸다(설계 결정 13).
     /// </summary>
-    private async Task<WikiTurn?> PrepareWikiAsync(ChatFollowUp followUp, AiWikiEntry wiki, AiGeneralScope scope, int generation, CancellationToken ct)
+    private async Task<WikiTurn?> PrepareWikiAsync(ChatFollowUp followUp, AiWikiEntry wiki, AiGeneralScope scope, AiGeneralScope asked, int generation, CancellationToken ct)
     {
         // 이미지도 일반 대화와 같은 한도·확인으로 보낸다(사용자 요청 2026-12-11: 위키에도 이미지). 형식·크기는 붙일 때 정규화가 맞춘다.
         if (followUp.Images.Count > AiImageNormalizer.MaxCount)
@@ -329,7 +329,9 @@ public sealed partial class AiTuningFlow
         // 입력한 글·붙인 파일은 가려지지 않고 나간다: 가리는 대화면 일반 대화와 같은 확인을 대화당 한 번 받는다(글·파일 없이 이미지만 보내면 묻지 않는다).
         var context = scope.Context ?? new AiContext(null, null, AiAccessLevel.Off);
         var route = CurrentTarget(AiCommandTiers.General);
-        if (scope.Masking && (!string.IsNullOrWhiteSpace(followUp.Text) || followUp.Files.Count > 0) && !await ConfirmTextAsync(context, route, signature, generation, ct).ConfigureAwait(true))
+        // 확인 창이 접속 이름을 보이지 못하면(닫아야 하는 묶임) 그 확인은 그 접속의 확인이 아니다: 앱 차례와 같은 규칙(AsideConfirmation, 읽은 그대로의 범위 asked 로).
+        var (confirmContext, confirmSignature) = AsideConfirmation(asked, context, route, generation);
+        if (scope.Masking && (!string.IsNullOrWhiteSpace(followUp.Text) || followUp.Files.Count > 0) && !await ConfirmTextAsync(confirmContext, route, confirmSignature, generation, ct).ConfigureAwait(true))
         {
             return null;
         }
