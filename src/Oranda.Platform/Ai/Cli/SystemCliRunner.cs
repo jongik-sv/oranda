@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Storage;
 using Oranda.Platform.Ai.Bridge;
 
@@ -484,14 +485,19 @@ internal static class SystemCliVersion
 /// </list>
 /// 거부는 게이트가 거부로 판단한 호출(<see cref="AiToolJudgement.Denied"/>)만이다. 게이트 판단이 없는 오류 단계와 결과가 오지 않은 호출은 실행 뒤 실패로 센다.
 /// 안내 줄은 새 대화 첫 차례에만 낸다: 이어 말하기 차례의 AI 글은 튜닝 레포트의 답변으로 모이므로 섞이면 안 되고, 거기서는 안내 없이 통과시킨다(한계).
+/// 이 집계가 묻는 것은 「답이 DB 실측에 근거하는가」 이므로 일반 대화의 앱 도구(<see cref="AssistantTools"/>) 호출은 성공·실패·거부 어느 쪽으로도 세지 않는다:
+/// 메뉴 명령 하나가 거부된 대화를 닫지 않고, 도움말을 찾은 것이 DB 조회가 모두 실패한 것을 가리지도 않는다.
 /// </summary>
 internal sealed class SystemCliToolUsage
 {
+    /// <summary>CLI 가 도구 이름 앞에 붙일 수 있는 MCP 서버 표시(<c>mcp__orandactl__</c>·<c>orandactl_</c>).</summary>
+    private static readonly string[] ServerPrefixes = [ClaudeCliArguments.McpToolPrefix, ClaudeCliArguments.McpServerName + "_"];
+
     private int _calls;
     private int _succeeded;
     private int _denied;
 
-    /// <summary>도구 호출 수.</summary>
+    /// <summary>도구 호출 수(앱 도구 제외, 아래 수도 같다).</summary>
     public int Calls => _calls;
 
     /// <summary>성공(허용·가려서 돌려줌)한 호출 수.</summary>
@@ -503,11 +509,15 @@ internal sealed class SystemCliToolUsage
     /// <summary>실행 뒤 실패(게이트 판단이 실패이거나 없는 호출·결과가 오지 않은 호출) 수.</summary>
     public int Failed => Math.Max(0, _calls - _succeeded - _denied);
 
-    /// <summary>도구 사건 하나를 센다. 다른 사건은 무시한다.</summary>
+    /// <summary>도구 사건 하나를 센다. 다른 사건과 앱 도구의 사건은 무시한다.</summary>
     public void Observe(AiEvent aiEvent)
     {
         switch (aiEvent)
         {
+            case AiToolCall { ToolName: var called } when IsAppTool(called):
+            case AiToolResult { ToolName: var answered } when IsAppTool(answered):
+                break;
+
             case AiToolCall:
                 _calls++;
                 break;
@@ -520,6 +530,12 @@ internal sealed class SystemCliToolUsage
                 _denied++;
                 break;
         }
+    }
+
+    private static bool IsAppTool(string name)
+    {
+        var prefix = ServerPrefixes.FirstOrDefault(p => name.StartsWith(p, StringComparison.Ordinal));
+        return AssistantTools.Find(prefix is null ? name : name[prefix.Length..]) is not null;
     }
 
     /// <summary>성공 없이 실행 뒤 실패가 1건 이상이면 실행을 닫는 오류(<c>all_tools_failed</c>), 아니면 null. 거부가 섞여도 닫는다.</summary>

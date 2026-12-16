@@ -404,6 +404,31 @@ public sealed class CodexDriverTests : IDisposable
         Assert.DoesNotContain(events, e => e is AiFinal);
     }
 
+    [Theory]
+    [InlineData(AiToolJudgement.Denied)]
+    [InlineData(AiToolJudgement.Failed)]
+    public async Task A_chat_where_only_an_app_tool_was_refused_shows_the_answer_without_a_notice(AiToolJudgement judgement)
+    {
+        var events = await RunToolsAsync(
+            [ToolStart("c1", "run_menu_command"), ToolDone("c1", "run_menu_command", "failed")],
+            [("run_menu_command", judgement)]);
+
+        Assert.Equal("끝", Assert.IsType<AiFinal>(events[^1]).Text);
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.DoesNotContain(events.OfType<AiTextDelta>(), d => d.Text.Contains("[안내]", StringComparison.Ordinal));
+        Assert.Equal(judgement, Assert.Single(events.OfType<AiToolResult>()).Judgement); // 카드는 그대로 보인다
+    }
+
+    [Fact]
+    public async Task An_app_tool_success_does_not_hide_a_failed_database_call()
+    {
+        var events = await RunToolsAsync(
+            [ToolStart("c1", "search_oranda"), ToolDone("c1", "search_oranda"), ToolStart("c2", "t2"), ToolDone("c2", "t2", "failed")],
+            [("search_oranda", AiToolJudgement.Allowed), ("t2", AiToolJudgement.Failed)]);
+
+        Assert.Equal("all_tools_failed", CodeOf(events));
+    }
+
     [Fact]
     public async Task Only_denials_do_not_close_the_run_and_a_notice_precedes_the_answer_on_a_new_conversation_only()
     {

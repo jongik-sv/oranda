@@ -4,6 +4,7 @@ using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Connection;
 using Oranda.Platform.Ai;
 using Oranda.Platform.Ai.Cli;
@@ -272,6 +273,47 @@ public sealed class OpencodeDriverTests : IDisposable
 
         Assert.Contains(events, e => e is AiToolResult { Judgement: AiToolJudgement.Failed });
         Assert.Equal("all_tools_failed", CodeOf(events));
+    }
+
+    [Theory]
+    [InlineData(AiToolJudgement.Denied)]
+    [InlineData(AiToolJudgement.Failed)]
+    public async Task A_chat_where_only_an_app_tool_was_refused_shows_the_answer_without_a_notice(AiToolJudgement judgement)
+    {
+        UseAppTools();
+        _launcher.Lines = [GoodRun()[0], ToolLine("run_menu_command", status: "error"), .. GoodRun()[1..]];
+        _launcher.OnStart = launch =>
+        {
+            _plugin!(launch.Environment!["OPENCODE_CONFIG_DIR"]!);
+            _gate.Raise(new AgentToolActivityEventArgs("run-1", 1, "run_menu_command", judgement, 0, "거부"));
+        };
+
+        var events = await RunAsync(NewDriver(), Request());
+
+        Assert.Equal("답변입니다.", Assert.IsType<AiFinal>(events[^1]).Text);
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.DoesNotContain(events.OfType<AiTextDelta>(), d => d.Text.Contains("[안내]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_app_tool_success_does_not_hide_a_failed_database_call()
+    {
+        UseAppTools();
+        _launcher.Lines = [GoodRun()[0], ToolLine("search_oranda"), ToolLine("describe_object", status: "error"), .. GoodRun()[1..]];
+        _launcher.OnStart = launch =>
+        {
+            _plugin!(launch.Environment!["OPENCODE_CONFIG_DIR"]!);
+            _gate.Raise(new AgentToolActivityEventArgs("run-1", 1, "search_oranda", AiToolJudgement.Allowed, 5, null));
+        };
+
+        Assert.Equal("all_tools_failed", CodeOf(await RunAsync(NewDriver(), Request())));
+    }
+
+    /// <summary>게이트가 DB 도구 하나와 앱 도구 4개를 내고 플러그인도 그대로 등록한 실행.</summary>
+    private void UseAppTools()
+    {
+        _gate.Tools = [AgentToolInfo.From(AgentTools.Find(AgentToolNames.DescribeObject)!), .. AssistantTools.All.Select(AgentToolInfo.From)];
+        _plugin = ReadyFor([.. _gate.Tools.Select(t => t.Name)]);
     }
 
     [Fact]

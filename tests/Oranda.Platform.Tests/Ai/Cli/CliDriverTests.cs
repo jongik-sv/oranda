@@ -237,6 +237,24 @@ public sealed class CliDriverTests : IDisposable
     }
 
     [Fact]
+    public async Task Access_off_chat_with_app_tools_fails_when_the_tool_list_is_empty()
+    {
+        _launcher.Lines =
+        [
+            """{"type":"system","subtype":"init","session_id":"s1","mcp_servers":[{"name":"orandactl","status":"connected"}],"tools":["StructuredOutput"]}""",
+            """{"type":"result","subtype":"success","is_error":false,"session_id":"s1","result":"열었습니다"}""",
+        ];
+        var context = new AiContext(null, null, AiAccessLevel.Off);
+        var profile = new ConnectionProfile(string.Empty, string.Empty, string.Empty, AiAccess: AiAccessLevel.Off);
+        var session = new AgentSession(new AgentRunScope("run-off", profile, context) { Assistant = true });
+
+        var events = await RunAsync(NewDriver(), new AiRequest("락 모니터 열어줘", context, Session: session));
+
+        // 앱 도구는 「끔」 에서도 있어야 한다: 빠졌으면 하지 않은 일을 했다고 답할 수 있으므로 닫는다.
+        Assert.Equal("bridge_unavailable", Assert.IsType<AiError>(Assert.Single(events)).Code);
+    }
+
+    [Fact]
     public async Task A_session_above_off_with_an_empty_tool_list_still_fails_with_bridge_unavailable()
     {
         _launcher.Lines =

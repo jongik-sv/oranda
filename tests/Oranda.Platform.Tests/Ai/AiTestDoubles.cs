@@ -68,8 +68,11 @@ internal sealed class FakeGate : IAgentGate
 
     public bool HasSubscribers => ToolCompleted is not null;
 
-    public IReadOnlyList<AgentToolInfo> ListTools(AgentSession session) =>
+    /// <summary>이 실행에 내주는 도구 목록.</summary>
+    public IReadOnlyList<AgentToolInfo> Tools { get; set; } =
         [new AgentToolInfo("describe_object", "describe", new JsonObject { ["type"] = "object" })];
+
+    public IReadOnlyList<AgentToolInfo> ListTools(AgentSession session) => Tools;
 
     public async Task<AgentGateResponse> CallToolAsync(AgentSession session, string toolName, JsonNode? arguments, CancellationToken ct)
     {

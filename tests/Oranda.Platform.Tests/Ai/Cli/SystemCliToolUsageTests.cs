@@ -1,4 +1,5 @@
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Platform.Ai.Cli;
 
 namespace Oranda.Platform.Tests.Ai.Cli;
@@ -78,6 +79,54 @@ public sealed class SystemCliToolUsageTests
         Assert.Equal(0, usage.Calls);
     }
 
+    // ---- 앱 도구(AssistantTools): DB 실측이 아니므로 세지 않는다 ----
+
+    [Theory]
+    [InlineData(AssistantToolNames.SearchOranda)]
+    [InlineData(AssistantToolNames.ReadManual)]
+    [InlineData(AssistantToolNames.RunMenuCommand)]
+    [InlineData(AssistantToolNames.ChangeSetting)]
+    [InlineData("orandactl_run_menu_command")]
+    [InlineData("mcp__orandactl__run_menu_command")]
+    public void App_tool_calls_do_not_count_whatever_their_result(string tool)
+    {
+        var usage = Usage(
+            Call(AiToolJudgement.Allowed, tool),
+            Call(AiToolJudgement.Masked, tool),
+            Call(AiToolJudgement.Denied, tool),
+            Call(AiToolJudgement.Failed, tool),
+            [new AiToolCall("pending", tool, "{}")]); // 결과가 오지 않은 호출
+
+        Assert.Equal((0, 0, 0, 0), (usage.Calls, usage.Succeeded, usage.Denied, usage.Failed));
+        Assert.Null(usage.AllFailedError("CLI"));
+        Assert.Null(usage.Notice(structuredResult: false, firstTurn: true)); // 일반 대화는 구조 결과를 쓰지 않는다
+    }
+
+    [Fact]
+    public void An_app_tool_success_does_not_hide_that_every_database_call_failed()
+    {
+        var error = Usage(Call(AiToolJudgement.Allowed, AssistantToolNames.SearchOranda), Fail()).AllFailedError("CLI")!;
+
+        Assert.Equal("all_tools_failed", error.Code);
+        Assert.Contains("도구 호출 1건", error.Message, StringComparison.Ordinal); // DB 도구만 센 수
+    }
+
+    [Fact]
+    public void An_app_tool_call_does_not_change_the_denied_notice_of_database_calls()
+    {
+        var usage = Usage(Call(AiToolJudgement.Allowed, AssistantToolNames.SearchOranda), Deny());
+
+        Assert.Null(usage.AllFailedError("CLI"));
+        Assert.Equal("[안내] 모든 도구 호출이 거부되어 실측 근거가 없습니다.\n\n", usage.Notice(structuredResult: false, firstTurn: true));
+    }
+
+    [Theory]
+    [InlineData("other__search_oranda")]
+    [InlineData("search_oranda_all")]
+    [InlineData("run_command")]
+    public void Names_that_only_look_like_app_tools_still_count(string tool) =>
+        Assert.Equal("all_tools_failed", Usage(Call(AiToolJudgement.Failed, tool)).AllFailedError("CLI")!.Code);
+
     private static int _id;
 
     private static SystemCliToolUsage Usage(params AiEvent[][] groups)
@@ -91,10 +140,10 @@ public sealed class SystemCliToolUsageTests
         return usage;
     }
 
-    private static AiEvent[] Call(AiToolJudgement judgement)
+    private static AiEvent[] Call(AiToolJudgement judgement, string tool = "t")
     {
         var id = Interlocked.Increment(ref _id).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return [new AiToolCall(id, "t", "{}"), new AiToolResult(id, "t", 1, judgement)];
+        return [new AiToolCall(id, tool, "{}"), new AiToolResult(id, tool, 1, judgement)];
     }
 
     private static AiEvent[] Ok() => Call(AiToolJudgement.Allowed);

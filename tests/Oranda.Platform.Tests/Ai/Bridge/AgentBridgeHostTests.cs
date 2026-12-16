@@ -5,6 +5,7 @@ using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Connection;
 using Oranda.Platform.Ai.Bridge;
 using Oranda.Testing;
@@ -227,6 +228,35 @@ public sealed class AgentBridgeHostTests : IAsyncDisposable
         Assert.False((await slowCall).Result!["isError"]?.GetValue<bool>() ?? false);
     }
 
+    [Theory]
+    [InlineData(AssistantToolNames.SearchOranda)]
+    [InlineData(AssistantToolNames.ReadManual)]
+    [InlineData(AssistantToolNames.RunMenuCommand)]
+    [InlineData(AssistantToolNames.ChangeSetting)]
+    public async Task App_tool_call_does_not_wait_for_another_runs_slow_query(string tool)
+    {
+        var slowQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _gate.Block = slowQuery;
+        await using var slow = await ConnectAsync();
+        await using var chat = await ConnectAsync();
+        await slow.HelloAsync(_tokens.Issue(NewSession("run-slow")));
+        await chat.HelloAsync(_tokens.Issue(NewSession("run-chat", assistant: true)));
+
+        var slowCall = slow.CallAsync(Methods.CallTool, new JsonObject { ["name"] = "describe_object" });
+        await _gate.Entered.Task.WaitAsync(Timeout); // 느린 조회가 실행 자리를 잡았다
+        _gate.Block = null; // 다음 호출은 게이트에서 막히지 않는다: 막힌다면 다리의 대기열이다
+
+        // 시계를 돌리지 않으므로 대기열에 서면 busy 도 나지 않고 끝나지 않는다.
+        var reply = await chat.CallAsync(Methods.CallTool, new JsonObject { ["name"] = tool, ["arguments"] = new JsonObject() }).WaitAsync(Timeout);
+
+        Assert.Equal("{\"ok\":true}", reply.Result!["text"]!.GetValue<string>());
+        Assert.Equal(tool, _gate.LastTool);
+        Assert.False(slowCall.IsCompleted);
+
+        slowQuery.SetResult();
+        Assert.False((await slowCall).Result!["isError"]?.GetValue<bool>() ?? false);
+    }
+
     [Fact]
     public async Task Connection_without_hello_is_closed_after_the_timeout_and_does_not_block_others()
     {
@@ -270,8 +300,8 @@ public sealed class AgentBridgeHostTests : IAsyncDisposable
         Assert.Null((await first.CallAsync(Methods.ListTools, null)).Error);
     }
 
-    private static AgentSession NewSession(string runId) =>
-        new(new AgentRunScope(runId, new ConnectionProfile("p", "u", "h/s"), new AiContext("p", null, AiAccessLevel.Plan)));
+    private static AgentSession NewSession(string runId, bool assistant = false) =>
+        new(new AgentRunScope(runId, new ConnectionProfile("p", "u", "h/s"), new AiContext("p", null, AiAccessLevel.Plan)) { Assistant = assistant });
 
     private async Task<Connection> ConnectAsync()
     {

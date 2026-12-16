@@ -868,6 +868,36 @@ public sealed class AgyDriverTests : IDisposable
         Assert.DoesNotContain(events, e => e is AiFinal or AiUsage);
     }
 
+    [Theory]
+    [InlineData("run_menu_command", AiToolJudgement.Denied)]
+    [InlineData("run_menu_command", AiToolJudgement.Failed)]
+    [InlineData("mcp__orandactl__run_menu_command", null)] // agy 는 모델이 적은 이름을 그대로 낸다: 접두사가 붙은 이름은 게이트에 닿지 못한다
+    public async Task A_chat_where_only_an_app_tool_was_refused_shows_the_answer_without_a_notice(string tool, AiToolJudgement? judgement)
+    {
+        _launcher.Lines = UsageLines((tool, "ERROR"));
+        if (judgement is { } judged)
+        {
+            _launcher.OnStart = _ => _gate.Raise(new AgentToolActivityEventArgs("run-1", 1, tool, judged, 0, "거부"));
+        }
+
+        var events = await RunAsync(NewDriver(), Request());
+
+        Assert.Equal("답", Assert.IsType<AiFinal>(events[^1]).Text);
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.DoesNotContain(events.OfType<AiTextDelta>(), d => d.Text.Contains("[안내]", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_app_tool_success_does_not_hide_a_failed_database_call()
+    {
+        _launcher.Lines = UsageLines(("search_oranda", "DONE"), ("b", "ERROR"));
+        _launcher.OnStart = _ => _gate.Raise(new AgentToolActivityEventArgs("run-1", 1, "search_oranda", AiToolJudgement.Allowed, 5, null));
+
+        var events = await RunAsync(NewDriver(), Request());
+
+        Assert.Equal("all_tools_failed", Assert.IsType<AiError>(events[^1]).Code);
+    }
+
     [Fact]
     public async Task Failures_without_any_gate_judgement_count_as_failed_and_close()
     {

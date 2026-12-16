@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Oranda.Core.Ai.Bridge;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Composition;
 using Oranda.Core.Storage;
 using static Oranda.Core.Ai.Protocol.AgentRpc;
@@ -22,7 +23,7 @@ internal interface IAgentBridgeEndpoint
 /// 외부 연결(밖의 LLM CLI, agent-cli §3.2)의 토큰이면 허가(<see cref="AgentGrantView"/>)다.
 /// 그 전의 다른 메서드는 <see cref="ErrorCodes.HelloRequired"/>, 토큰이 없으면 <see cref="ErrorCodes.RunRequired"/>,
 /// 모르거나 폐기된 토큰은 <see cref="ErrorCodes.TokenInvalid"/>, 기한이 지난 외부 토큰은 <see cref="ErrorCodes.GrantExpired"/> 로 거절한다.
-/// DB 도구는 앱 전체에서 한 번에 하나(<c>_callGate</c>), 외부 연결의 편집기·언어 도구는 그 대기열 밖에서 처리한다.
+/// DB 도구는 앱 전체에서 한 번에 하나(<c>_callGate</c>), 외부 연결의 편집기·언어 도구와 일반 대화의 앱 도구는 그 대기열 밖에서 처리한다.
 /// </summary>
 [OrandaService(typeof(IAgentBridgeHost))]
 internal sealed class AgentBridgeHost : IAgentBridgeEndpoint, IAgentBridgeHost, IAsyncDisposable
@@ -331,7 +332,13 @@ internal sealed class AgentBridgeHost : IAgentBridgeEndpoint, IAgentBridgeHost, 
 
             if (session is not null)
             {
-                return await CallToolSerializedAsync(request.Id, () => _gate.CallToolAsync(session, call.Name, call.Arguments, ct), ct).ConfigureAwait(false);
+                Task<AgentGateResponse> CallRun() => _gate.CallToolAsync(session, call.Name, call.Arguments, ct);
+
+                // 일반 대화의 앱 도구(메뉴·설정·도움말)도 DB 를 쓰지 않는다: 다른 실행의 긴 조회를 기다리지 않는다. 같은 실행의 호출은 게이트가 한 번에 하나로 줄인다.
+                // 앱 도구를 켜지 않은 실행이 이 이름을 불러도 게이트가 DB 에 닿기 전에 거부한다.
+                return AssistantTools.Find(call.Name) is not null
+                    ? Limit(request.Id, await CallRun().ConfigureAwait(false))
+                    : await CallToolSerializedAsync(request.Id, CallRun, ct).ConfigureAwait(false);
             }
 
             var external = _external!;

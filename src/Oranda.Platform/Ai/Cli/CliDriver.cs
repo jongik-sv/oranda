@@ -196,7 +196,8 @@ internal sealed class CliDriver : IAiDriver
                 {
                     if (streamEvent is ClaudeSessionStarted init)
                     {
-                        if (ValidateInit(init, allowNoTools: session.Level == Oranda.Core.Ai.Access.AiAccessLevel.Off) is { } problem)
+                        // 앱 도구를 켠 일반 대화는 「끔」 에서도 도구가 있어야 한다. 비었는데 넘어가면 하지 않은 일을 했다고 답할 수 있다.
+                        if (ValidateInit(init, allowNoTools: session.Level == Oranda.Core.Ai.Access.AiAccessLevel.Off && !session.Run.Assistant) is { } problem)
                         {
                             yield return problem;
                             yield break;
@@ -255,7 +256,7 @@ internal sealed class CliDriver : IAiDriver
     /// </summary>
     /// <param name="init">claude 가 보낸 시작 정보.</param>
     /// <param name="allowNoTools">
-    /// 이 실행의 허용 수준이 「끔」 이라 게이트가 도구를 하나도 내지 않는다(연결 없는 일반 대화 등): 도구 목록이 비어 있어도 오류로 보지 않는다.
+    /// 이 실행의 허용 수준이 「끔」 이고 앱 도구도 켜지 않아(<see cref="AgentRunScope.Assistant"/>) 게이트가 도구를 하나도 내지 않는다: 도구 목록이 비어 있어도 오류로 보지 않는다.
     /// MCP 서버 연결과 낯선 도구 검사는 그대로 한다.
     /// </param>
     internal static AiError? ValidateInit(ClaudeSessionStarted init, bool allowNoTools = false)
