@@ -14,6 +14,7 @@ namespace Oranda.App.Features.Ai.Assistant;
 /// SQL 질문을 빼앗는 쪽이 더 나쁘므로 애매하면 거짓이다. 그래서 글 전체를 낱말로 나눠 <b>모든 낱말</b>이 앱 물건·하는 일·묻는 말·군말 중 하나일 때만 참이 될 수 있다.
 /// 모르는 낱말이 하나라도 있으면(「<u>주문</u> 목록 보여줘」「업데이트 <u>일시가</u> 오늘인 행」) 거짓이다.
 /// 데이터 이야기에도 쓰는 이름(「바인드 값」「조회 결과」「언어」)은 창·메뉴를 함께 말했거나 「열어·켜」 처럼 앱에만 하는 일일 때만 앱 물건으로 본다.
+/// 「언어」 는 그 설정에만 있는 값과 바꾸는 일을 함께 말해도 된다(「언어를 영어로 바꿔줘」).
 /// </para>
 /// 만든 뒤에는 읽기만 하므로 스레드에 안전하다. 이름은 한국어만 안다(영어로만 쓴 글은 거짓).
 /// </summary>
@@ -113,6 +114,9 @@ public sealed partial class AppRequestRoute
         ("언어", "d"), ("이력 기록", "d"), ("사용자 문서", "d"), ("변경 일지", "d"), ("화면 언어", "s"), ("앱 언어", "s"),
     ];
 
+    /// <summary>「언어」 설정에만 있는 값. 데이터에 쓰는 코드(EN·KO)와 글자 이야기일 수 있는 말(한글·영문)은 넣지 않는다.</summary>
+    private static readonly HashSet<string> LanguageValues = Split("영어 한국어 english korean");
+
     private readonly Dictionary<string, AppName> _names = new(StringComparer.Ordinal);
     private readonly HashSet<string> _values = new(StringComparer.Ordinal);
     private readonly int _longestName;
@@ -157,6 +161,8 @@ public sealed partial class AppRequestRoute
                 entry.Own.Add("확인");
             }
         }
+
+        Entry(["언어"]).OwnValues.UnionWith(LanguageValues);
 
         foreach (var value in values)
         {
@@ -294,6 +300,7 @@ public sealed partial class AppRequestRoute
             else if (ValueWords(words, i, sentence) is var count and > 0)
             {
                 sentence.HasValue = true;
+                sentence.Values.Add(Bare(word));
                 i += count;
                 valueEnd = words[i - 1].EndsWith('로') ? i : -1;
                 continue;
@@ -328,7 +335,9 @@ public sealed partial class AppRequestRoute
         {
             sentence.AsksToDo |= sentence.Verbs.Remove(Do); // 「어떻게 해?」
         }
-        else if (sentence.Verbs.Count == 0 && valueEnd == words.Count && sentence.Things.Any(t => t.Name.Setting))
+
+        sentence.SaysChange = sentence.AsksToDo || sentence.Verbs.Any(v => v is Change or Set or Do); // 아래에서 채워 넣는 일은 말한 것이 아니다
+        if (!sentence.Asks && sentence.Verbs.Count == 0 && valueEnd == words.Count && sentence.Things.Any(t => t.Name.Setting))
         {
             sentence.Verbs.Add(Change); // 「글자 크기 16으로」: 새 값까지 말하고 「바꿔줘」 를 줄였다
         }
@@ -567,6 +576,9 @@ public sealed partial class AppRequestRoute
 
         public bool Size { get; set; }
 
+        /// <summary>이 설정에만 있는 값. 데이터 이야기에도 쓰는 이름을 이 값으로 바꾸라고 하면 앱 물건이다.</summary>
+        public HashSet<string> OwnValues { get; } = new(StringComparer.Ordinal);
+
         /// <summary>제목에 붙어 있던 일(「매퍼 폴더 열기」 의 열).</summary>
         public HashSet<string> Own { get; } = new(StringComparer.Ordinal);
 
@@ -614,10 +626,17 @@ public sealed partial class AppRequestRoute
 
         public bool HasValue { get; set; }
 
+        /// <summary>말한 새 값(조사를 뗀 낱말).</summary>
+        public HashSet<string> Values { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>바꾸는 일(바꾸다·설정하다·하다)을 말했다.</summary>
+        public bool SaysChange { get; set; }
+
         public bool HasDataWord { get; set; }
 
-        /// <summary>앱 물건이 분명한가. 데이터 이야기에도 쓰는 이름은 화면·앱을 함께 말했거나 앱에만 하는 일일 때만. 설정 이름이면 「설정에서」 도 앱을 말한 것이다.</summary>
+        /// <summary>앱 물건이 분명한가. 데이터 이야기에도 쓰는 이름은 화면·앱을 함께 말했거나 앱에만 하는 일일 때만. 설정 이름이면 「설정에서」 나 그 설정에만 있는 값으로 바꾸라는 말도 된다.</summary>
         public bool IsAppThing(Thing thing) => !thing.Name.DataOnly || thing.OnScreen || InApp || Verbs.Contains(Open) || Verbs.Contains(TurnOn)
+            || (SaysChange && Values.Overlaps(thing.Name.OwnValues))
             || (thing.Name.Setting && Things.Any(t => t is { Inside: true, Name.Key: "설정" or "환경설정" }));
     }
 

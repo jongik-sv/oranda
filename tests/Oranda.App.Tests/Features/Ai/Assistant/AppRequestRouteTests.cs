@@ -505,7 +505,6 @@ public class AppRequestRouteTests
     [InlineData("언어는 JA로")]
     [InlineData("언어 2로 바꿔줘")]
     [InlineData("언어 영어로")]
-    [InlineData("언어를 영어로 바꿔줘")]
     [InlineData("언어 바꿔줘")]
     [InlineData("언어 바꾸는 법")]
     [InlineData("언어는 어디서 바꿔?")]
@@ -550,6 +549,38 @@ public class AppRequestRouteTests
     [InlineData("이력 기록 켜줘")]
     [InlineData("설정에서 이력 기록 꺼줘")]
     public void A_name_that_is_also_a_data_word_counts_with_the_screen_or_the_app(string text) => Assert.True(Route.IsAppRequest(text), text);
+
+    /// <summary>「언어」 는 그 설정에만 있는 값(영어·한국어·English·Korean)과 바꾸는 일을 함께 말해도 앱 물건이다.</summary>
+    [Theory]
+    [InlineData("언어를 영어로 바꿔줘")]
+    [InlineData("언어 한국어로 해줘")]
+    [InlineData("언어를 English로 바꿔줘")]
+    [InlineData("언어를 Korean 으로 설정해줘")]
+    [InlineData("언어는 한국어로 바꿔 주세요")]
+    [InlineData("언어를 영어로 바꾸고 싶어")]
+    [InlineData("언어를 영어로 바꾸는 방법 알려줘")]
+    [InlineData("언어 영어로 어떻게 바꿔?")]
+    [InlineData("언어 영어로 어떻게 해?")]
+    public void The_language_counts_with_one_of_its_own_values_and_a_verb_of_change(string text) => Assert.True(Route.IsAppRequest(text), text);
+
+    /// <summary>값이나 바꾸는 일이 빠졌거나, 데이터에 쓰는 코드이거나, 다른 데이터 낱말이 있으면 그대로 SQL 질문이다.</summary>
+    [Theory]
+    [InlineData("언어가 영어인 사원 보여줘")]
+    [InlineData("언어를 영어로 보여줘")]
+    [InlineData("언어 영어로 걸러줘")]
+    [InlineData("언어를 영어로 바꾸고 보여줘")]
+    [InlineData("언어를 EN으로 바꿔줘")]
+    [InlineData("언어를 자동으로 바꿔줘")]
+    [InlineData("언어를 한글로 바꿔줘")]
+    [InlineData("언어 컬럼을 영어로 바꿔줘")]
+    [InlineData("언어 코드를 영어로 바꿔줘")]
+    [InlineData("조회 결과 언어를 영어로 바꿔줘")]
+    [InlineData("사원 언어를 영어로 바꿔줘")]
+    [InlineData("언어 이름을 영어로 바꿔줘")]
+    [InlineData("이력 기록을 영어로 바꿔줘")]
+    [InlineData("변경 일지 한국어로 해줘")]
+    [InlineData("언어 영어로 어떻게 돼?")]
+    public void A_language_in_the_data_stays_with_the_sql_chat(string text) => Assert.False(Route.IsAppRequest(text), text);
 
     [Fact]
     public void Text_of_several_lines_or_a_long_text_is_a_question_with_details()
