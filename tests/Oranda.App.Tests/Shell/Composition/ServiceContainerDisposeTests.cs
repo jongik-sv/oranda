@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using Avalonia.Threading;
+using Oranda.App.Shell.Composition;
+using Oranda.App.Tests.Shell.Headless;
+using Oranda.Core.Ai.Access;
+using Oranda.Core.Ai.Bridge;
+using Oranda.Core.Ai.Gate;
+using Oranda.Core.Connection;
+using Oranda.Core.Storage;
+
+namespace Oranda.App.Tests.Shell.Composition;
+
+/// <summary>컨테이너를 닫을 때 <see cref="IAsyncDisposable"/> 만 구현한 서비스(AI 다리)도 닫는다. 닫기는 풀 스레드에서, 기다림은 제한 시간까지만.</summary>
+public sealed class ServiceContainerDisposeTests
+{
+    [Fact]
+    public Task The_bridge_does_not_accept_connections_after_the_container_is_disposed() => HeadlessHost.Run(() =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "oranda-dispose-" + Guid.NewGuid().ToString("N"));
+        string name;
+        var endpointFile = AppDataLocation.EndpointFile(dir, Environment.ProcessId);
+        using (var harness = new ShellHarness(dir))
+        {
+            name = harness.Get<IAgentBridgeHost>().Start();
+            Assert.True(File.Exists(name), name);
+            harness.Get<AgentGrantStore>().Create(new AgentGrantRequest(
+                [new AgentGrantTarget(new ConnectionProfile("dev-erp", "scott", "h/s", Id: Guid.NewGuid(), AiAccess: AiAccessLevel.QueryRows), AiAccessLevel.QueryRows)],
+                AgentGrantPolicy.DefaultLifetime,
+                Label: "dispose"));
+            Assert.True(File.Exists(endpointFile), endpointFile); // 허가가 있으면 연결 파일이 생긴다
+            harness.Services.AsyncDisposeTimeout = TimeSpan.FromSeconds(60); // 부하로 풀 스레드가 늦어도 닫기가 끝나길 기다린다(제한 시간은 다른 시험이 본다)
+            Assert.True(File.Exists(endpointFile), endpointFile);
+        }
+
+        var accepted = false;
+        try
+        {
+            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            socket.Connect(new UnixDomainSocketEndPoint(name));
+            accepted = true;
+        }
+        catch (SocketException)
+        {
+        }
+
+        Assert.False(accepted);
+        Assert.False(File.Exists(name), name);
+        Assert.False(File.Exists(endpointFile), endpointFile);
+        try
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    });
+
+    [Fact]
+    public Task A_service_that_waits_for_the_ui_thread_does_not_hang_the_dispose() => HeadlessHost.Run(() =>
+    {
+        var container = new ServiceContainer { AsyncDisposeTimeout = TimeSpan.FromMilliseconds(300) };
+        container.Create(typeof(WaitsForUi));
+
+        var clock = Stopwatch.StartNew();
+        container.Dispose(); // UI 스레드에서 닫는다: 서비스가 UI 스레드를 기다려도 제한 시간 뒤 계속한다
+
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+        Dispatcher.UIThread.RunJobs();
+    });
+
+    [Fact]
+    public void An_exception_in_one_async_service_does_not_keep_another_open()
+    {
+        var container = new ServiceContainer();
+        container.Create(typeof(ClosesFirst));
+        container.Create(typeof(Throws));
+        container.Create(typeof(ClosesLast));
+
+        container.Dispose(); // 만든 순서의 거꾸로 시작한다: ClosesLast → Throws → ClosesFirst
+
+        Assert.True(ClosesFirst.Closed);
+        Assert.True(ClosesLast.Closed);
+    }
+
+    [Fact]
+    public void Sync_services_close_in_reverse_order_and_a_service_with_both_interfaces_closes_once_through_idisposable()
+    {
+        Both.Log.Clear();
+        var container = new ServiceContainer();
+        container.Create(typeof(SyncA));
+        container.Create(typeof(Both));
+        container.Create(typeof(SyncB));
+
+        container.Dispose();
+        container.Dispose(); // 두 번째는 아무 일도 하지 않는다
+
+        Assert.Equal(["B", "Both.Dispose", "A"], Both.Log);
+    }
+
+    [Fact]
+    public void A_service_created_earlier_is_closed_after_an_async_service_created_later_has_finished()
+    {
+        Both.Log.Clear();
+        var container = new ServiceContainer();
+        container.Create(typeof(SyncA));
+        container.Create(typeof(SlowAsync));
+
+        container.Dispose();
+
+        Assert.Equal(["slow done", "A"], Both.Log);
+    }
+
+    private sealed class SlowAsync : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Delay(200).ConfigureAwait(false);
+            lock (Both.Log)
+            {
+                Both.Log.Add("slow done");
+            }
+        }
+    }
+
+    private sealed class WaitsForUi : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await Dispatcher.UIThread.InvokeAsync(() => { });
+    }
+
+    private sealed class ClosesFirst : IAsyncDisposable
+    {
+        public static volatile bool Closed;
+
+        public ValueTask DisposeAsync()
+        {
+            Closed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class Throws : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => throw new InvalidOperationException("close failed (test)");
+    }
+
+    private sealed class ClosesLast : IAsyncDisposable
+    {
+        public static volatile bool Closed;
+
+        public ValueTask DisposeAsync()
+        {
+            Closed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class SyncA : IDisposable
+    {
+        public void Dispose() => Both.Log.Add("A");
+    }
+
+    private sealed class SyncB : IDisposable
+    {
+        public void Dispose() => Both.Log.Add("B");
+    }
+
+    private sealed class Both : IDisposable, IAsyncDisposable
+    {
+        public static readonly List<string> Log = [];
+
+        public void Dispose() => Log.Add("Both.Dispose");
+
+        public ValueTask DisposeAsync()
+        {
+            Log.Add("Both.DisposeAsync");
+            return ValueTask.CompletedTask;
+        }
+    }
+}

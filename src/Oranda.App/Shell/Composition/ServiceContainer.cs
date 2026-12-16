@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Oranda.Core.Composition;
 
 namespace Oranda.App.Shell.Composition;
@@ -25,6 +27,9 @@ public sealed partial class ServiceContainer : IServiceProvider, IDisposable
     private readonly List<object> _disposables = [];
     private readonly List<Action> _afterScan = [];
     private bool _disposed;
+
+    /// <summary>닫을 때 <see cref="IAsyncDisposable"/> 만 구현한 서비스를 기다리는 가장 긴 시간(시험이 줄인다).</summary>
+    internal TimeSpan AsyncDisposeTimeout { get; set; } = TimeSpan.FromSeconds(2);
     private volatile bool _scanDone;
 
     public ServiceContainer()
@@ -289,10 +294,60 @@ public sealed partial class ServiceContainer : IServiceProvider, IDisposable
             toDispose = [.. _disposables];
         }
 
+        // 만든 순서의 거꾸로 닫기를 시작한다. IDisposable 은 그 자리에서 닫고(둘 다 구현하면 이쪽 하나만),
+        // IAsyncDisposable 만 구현한 서비스(AI 다리 등)는 풀 스레드에서 닫는다: 앱 종료 때 UI 스레드에서 불리는데
+        // 닫는 쪽이 UI 스레드를 기다릴 수 있어 여기서 동기로 기다리면 끝나지 않는다.
+        // 나중에 만든 서비스(앞서 만든 것에 기대는 쪽)가 다 닫힌 뒤에 앞의 IDisposable 을 닫는다(제한 시간 안에서): 다리가 허가 저장소를 쓰는 중에 저장소가 먼저 닫히지 않게.
+        var pending = new List<(string Name, Task Task)>();
+        var deadline = Stopwatch.StartNew();
         foreach (var d in toDispose.Reverse())
         {
-            (d as IDisposable)?.Dispose();
+            if (d is IDisposable sync)
+            {
+                WaitForPending(pending, deadline);
+                try
+                {
+                    sync.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    Trace.TraceWarning("서비스 {0} 를 닫지 못했다: {1}", d.GetType().Name, ex.Message);
+                }
+            }
+            else if (d is IAsyncDisposable async)
+            {
+                pending.Add((d.GetType().Name, Task.Run(async () =>
+                {
+                    try
+                    {
+                        await async.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.TraceWarning("서비스 {0} 를 닫지 못했다: {1}", d.GetType().Name, ex.Message);
+                    }
+                })));
+            }
         }
+
+        if (!WaitForPending(pending, deadline))
+        {
+            // 제한 시간 뒤에는 기다리지 않고 프로세스가 끝날 때 정리되게 둔다.
+            Trace.TraceWarning("서비스 닫기를 {0} 초 기다렸으나 끝나지 않아 계속한다: {1}", AsyncDisposeTimeout.TotalSeconds,
+                string.Join(", ", pending.Where(p => !p.Task.IsCompleted).Select(p => p.Name)));
+        }
+    }
+
+    /// <summary>시작한 비동기 닫기가 끝나길 <see cref="AsyncDisposeTimeout"/> 안에서(<paramref name="elapsed"/> 가 잰 시간을 뺀 만큼) 기다린다. 다 끝났으면 true.</summary>
+    private bool WaitForPending(List<(string Name, Task Task)> pending, Stopwatch elapsed)
+    {
+        if (pending.All(p => p.Task.IsCompleted))
+        {
+            return true;
+        }
+
+        var left = AsyncDisposeTimeout - elapsed.Elapsed;
+        return Task.WaitAll([.. pending.Select(p => p.Task)], left > TimeSpan.Zero ? left : TimeSpan.Zero);
     }
 
     private static IEnumerable<(Type Type, OrandaServiceAttribute Attribute)> ScanAttributes(Assembly assembly)
