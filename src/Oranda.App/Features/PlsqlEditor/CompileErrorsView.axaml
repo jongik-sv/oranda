@@ -34,7 +34,7 @@
               <TextBlock Text="{Binding Kind}" Classes.danger-text="{Binding !Error.IsWarning}" Classes.warning-text="{Binding Error.IsWarning}" />
               <Border IsVisible="{Binding HasSide}" Padding="4,0" CornerRadius="3" BorderThickness="1"
                       BorderBrush="{DynamicResource OrandaSeparatorBrush}">
-                <TextBlock Text="{Binding Side}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                <TextBlock Text="{Binding Side}" FontSize="{DynamicResource OrandaGridFontSizeSmall}" />
               </Border>
             </StackPanel>
             <TextBlock Grid.Column="2" Padding="6,0" VerticalAlignment="Top" Classes="num" Text="{Binding Position}" />

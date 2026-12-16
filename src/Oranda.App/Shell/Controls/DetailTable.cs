@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Styles;
 using Oranda.Core.Grid;
 
@@ -431,7 +432,7 @@ public sealed class DetailTable : UserControl
         var head = new DockPanel
         {
             MinWidth = 28,
-            Children = { marker, new TextBlock { Text = RowNumbers ? (r + 1).ToString(CultureInfo.InvariantCulture) : string.Empty, Classes = { "num", "dim" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center } },
+            Children = { marker, new TextBlock { Text = RowNumbers ? (r + 1).ToString(CultureInfo.InvariantCulture) : string.Empty, Classes = { "num", "dim" }, [!UiFont.Size] = UiFont.GridSmall(), VerticalAlignment = VerticalAlignment.Center } },
         };
         var cells = new List<Control> { head };
         for (var c = 0; c < columnCount; c++)

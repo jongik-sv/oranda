@@ -15,7 +15,7 @@
       <Setter Property="Background" Value="#66F5C518" />
     </Style>
     <Style Selector="TextBlock.added-chip">
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Opacity" Value="0.8" />
     </Style>
   </Window.Styles>

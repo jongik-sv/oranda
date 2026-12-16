@@ -130,7 +130,7 @@
                     ToolTip.Tip="선택한 작업 삭제" IsEnabled="{Binding Jobs.Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
         </Border>
-        <Border DockPanel.Dock="Top" Classes="grid-header" Padding="8,3">
+        <Border DockPanel.Dock="Top" Classes="grid-header title" Padding="8,3">
           <TextBlock Text="내 작업" />
         </Border>
         <ListBox x:Name="JobList" Classes="table" ItemsSource="{Binding Jobs.Items}" SelectedItem="{Binding Jobs.Selected}" AutomationProperties.Name="내 작업">
@@ -140,9 +140,9 @@
                 <ContentControl Content="{Binding IconKey, Converter={x:Static icons:IconKeyConverter.Instance}, ConverterParameter=14}" VerticalAlignment="Top" Margin="0,2,0,0" />
                 <StackPanel Grid.Column="1" Spacing="0">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding LastRunText}" FontSize="{DynamicResource OrandaFontSizeSmall}" Opacity="0.65" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LastRunText}"
+                  <TextBlock Text="{Binding LastRunText}" FontSize="{DynamicResource OrandaGridFontSizeSmall}" Opacity="0.65" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LastRunText}"
                              IsVisible="{Binding LastRunText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                  <TextBlock Text="실행한 적 없음" FontSize="{DynamicResource OrandaFontSizeSmall}" Opacity="0.5"
+                  <TextBlock Text="실행한 적 없음" FontSize="{DynamicResource OrandaGridFontSizeSmall}" Opacity="0.5"
                              IsVisible="{Binding LastRunText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
                 </StackPanel>
               </Grid>
@@ -500,7 +500,7 @@
                 <TextBlock DockPanel.Dock="Top" Classes="section-label" Text="선택한 규칙" Margin="0,0,0,3" />
                 <Border Classes="grid-frame">
                   <DockPanel>
-                    <Border DockPanel.Dock="Top" Classes="grid-header" Padding="8,4" DataContext="{Binding SelectedRule}" x:DataType="dc:TableRuleViewModel"
+                    <Border DockPanel.Dock="Top" Classes="grid-header title" Padding="8,4" DataContext="{Binding SelectedRule}" x:DataType="dc:TableRuleViewModel"
                             IsVisible="{Binding ., Converter={x:Static ObjectConverters.IsNotNull}}">
                       <DockPanel>
                         <Button x:Name="LoadColumnsButton" DockPanel.Dock="Right" Classes="tool" Content="열 정보 읽기" icons:ButtonIcon.Key="refresh" Padding="4,0"

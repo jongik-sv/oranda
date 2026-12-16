@@ -139,7 +139,7 @@
                   <Border Classes="grid-c-cell row-head" Padding="0">
                     <Panel>
                       <Border Classes="open-bar" Classes.open="{Binding IsOpen}" Classes.current="{Binding IsCurrent}" Width="3" HorizontalAlignment="Left" />
-                      <TextBlock Text="{Binding KindText}" Opacity="0.75" FontSize="{DynamicResource OrandaFontSizeSmall}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding KindText}" Opacity="0.75" FontSize="{DynamicResource OrandaGridFontSizeSmall}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Panel>
                   </Border>
                   <Border Grid.Column="1" Classes="grid-c-cell" ToolTip.Tip="{Binding Title}">

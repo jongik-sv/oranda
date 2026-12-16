@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Icons;
 
 namespace Oranda.App.Features.Ai.Chat;
@@ -181,7 +182,7 @@ public sealed partial class MarkdownView : StackPanel
         var block = Prepared(new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, LineSpacing = 3 });
         if (fontSize is { } size)
         {
-            block.FontSize = size;
+            block[!UiFont.Size] = UiFont.Scaled(size);
         }
 
         if (weight is { } w)

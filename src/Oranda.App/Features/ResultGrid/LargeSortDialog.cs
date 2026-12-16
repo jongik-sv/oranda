@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.ResultGrid;
 
@@ -50,7 +51,7 @@ public sealed class LargeSortDialog : Window
             Text = request.ServerBlockedReason ?? UiText.Get("LargeSort.serverHint", "서버가 정렬해 주므로 가장 빠르고 메모리를 적게 씁니다."),
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.7,
-            FontSize = 12,
+            [!UiFont.Size] = UiFont.Scaled(12),
         });
         panel.Children.Add(local);
         panel.Children.Add(new TextBlock
@@ -58,7 +59,7 @@ public sealed class LargeSortDialog : Window
             Text = UiText.Get("LargeSort.localWarning", "시간이 오래 걸리고 메모리를 많이 씁니다. 진행 중에는 Esc 로 멈출 수 있습니다."),
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.7,
-            FontSize = 12,
+            [!UiFont.Size] = UiFont.Scaled(12),
         });
         panel.Children.Add(cancel);
         Content = panel;

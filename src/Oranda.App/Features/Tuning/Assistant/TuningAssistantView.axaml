@@ -25,7 +25,7 @@
     <Style Selector="TextBlock.no-check">
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Opacity" Value="0.65" />
     </Style>
     <Style Selector="TextBlock.no-rewrite-reason">
@@ -33,7 +33,7 @@
       <Setter Property="Padding" Value="4,0,6,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Opacity" Value="0.65" />
     </Style>
     <Style Selector="TextBlock.check-note">

@@ -57,8 +57,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(PanelFontSizeWatermark))]
     private decimal _uiScalePercent;
 
-    /// <summary>패널·표·보조 글자 크기(pt, 8~32). null(비움) = 기본 크기에 화면 글자 배율을 곱한 값.</summary>
+    /// <summary>메뉴·제목·패널 글자 크기(pt, 8~32). null(비움) = 화면 글자 배율을 쓴다.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UiScaleApplies))]
     private decimal? _panelFontSize;
 
     [ObservableProperty]
@@ -582,7 +583,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public string PanelFontSizeLabel => _text.Lookup("Shell.settings.panelFontSize");
 
-    /// <summary>패널·표 글자 크기를 비웠을 때 쓰이는 값(화면 글자 배율에 맞춘 pt)을 칸 안에 흐리게 보인다.</summary>
+    /// <summary>화면 글자 배율이 쓰이는가. 글자 크기를 pt 로 정해 두면 그 크기가 배율을 대신하므로 배율 칸을 흐리게 한다.</summary>
+    public bool UiScaleApplies => PanelFontSize is null;
+
+    /// <summary>메뉴·제목·패널 글자 크기를 비웠을 때 쓰이는 값(화면 글자 배율에 맞춘 pt)을 칸 안에 흐리게 보인다.</summary>
     public string PanelFontSizeWatermark =>
         string.Format(System.Globalization.CultureInfo.CurrentCulture, _text.Lookup("Shell.settings.panelFontSizeAuto"),
             (ThemeService.SmallUiFontSize * ThemeService.ClampScale((double)UiScalePercent / 100)).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture));

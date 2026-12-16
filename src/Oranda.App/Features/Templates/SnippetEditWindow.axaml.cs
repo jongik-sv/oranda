@@ -30,6 +30,7 @@ public partial class SnippetEditWindow : Window
         });
         _body.Bind(TextEditor.FontFamilyProperty, _body.GetResourceObservable(ThemeService.EditorFontFamilyKey));
         _body.Bind(TextEditor.FontSizeProperty, _body.GetResourceObservable(ThemeService.EditorFontSizeKey));
+        UiFont.TrackEditorSize(_body);
         Avalonia.Automation.AutomationProperties.SetName(_body, "본문");
         BodyHost.Content = _body;
 

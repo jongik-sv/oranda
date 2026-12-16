@@ -504,12 +504,15 @@ public sealed record UiSettings
     /// <summary><c>system</c> | <c>ko</c> | <c>en</c>.</summary>
     public string Language { get; init; } = "system";
 
-    /// <summary>화면 글자 배율(0.8~2.5, 기본 1.0). 메뉴·대화상자·패널 글자가 함께 커진다(TSK-10-02).</summary>
+    /// <summary>
+    /// 화면 글자 배율(0.8~2.5, 기본 1.0). 메뉴·탭·제목·대화상자·패널 글자가 함께 커진다(TSK-10-02).
+    /// <see cref="PanelFontSize"/> 에 값이 있으면 쓰이지 않는다.
+    /// </summary>
     public double UiScale { get; init; } = 1.0;
 
     /// <summary>
-    /// 패널·표·보조 글자 크기(pt, 8~32). 계획 트리·AI 대화·모니터·도우미 같은 편집기 밖 영역과 작은 글자 전체가 따른다.
-    /// null 이면 기본 크기에 <see cref="UiScale"/> 을 곱한 값. 값이 있으면 화면 글자 배율을 곱하지 않는다(그리드 글자 크기와 같은 방식).
+    /// 메뉴·제목·패널 글자 크기(pt, 8~32). 편집기 본문과 표를 뺀 모든 화면 글자가 이 크기에 맞춰 같은 비율로 커진다:
+    /// 작은 글자가 이 크기이고, 메뉴·탭·제목은 처음의 크기 차이(12 : 14)를 지킨다. 값이 있으면 <see cref="UiScale"/> 대신 쓰이고, null 이면 배율을 쓴다.
     /// </summary>
     public double? PanelFontSize { get; init; }
 

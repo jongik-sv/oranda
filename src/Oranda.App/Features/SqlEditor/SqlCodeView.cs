@@ -40,6 +40,7 @@ public sealed class SqlCodeView : UserControl
         // 글꼴·크기는 설정(도구 → 설정, 보기 → 확대·축소)을 따른다(ThemeService 가 앱 리소스로 내보낸다).
         _editor.Bind(TextEditor.FontFamilyProperty, _editor.GetResourceObservable(ThemeService.EditorFontFamilyKey));
         _editor.Bind(TextEditor.FontSizeProperty, _editor.GetResourceObservable(ThemeService.EditorFontSizeKey));
+        UiFont.TrackEditorSize(_editor);
         Content = _editor;
         // 도구 창은 포커스 자리가 없어, 표시가 없으면 주 창이 Ctrl+C 를 직전 편집기로 보낸다.
         EditKeyScope.SetOwns(this, true);

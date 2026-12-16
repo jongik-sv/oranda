@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Oranda.App.Shell.Appearance;
 using Oranda.Core.Ai.Setup;
 
 namespace Oranda.App.Features.AiSetup.Server;
@@ -29,7 +30,7 @@ internal sealed class ServerView : UserControl
         _vm = vm;
         DataContext = vm;
 
-        var title = Bound(new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
+        var title = Bound(new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
         var intro = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.Intro));
 
         // 파일 길

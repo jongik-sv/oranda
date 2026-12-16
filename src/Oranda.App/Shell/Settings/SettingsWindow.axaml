@@ -104,6 +104,7 @@
             <TextBlock Grid.Row="2" Text="{Binding UiScaleLabel}" />
             <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="UiScaleBox"
                            Minimum="80" Maximum="250" Increment="10" FormatString="0'%'"
+                           IsEnabled="{Binding UiScaleApplies}"
                            Value="{Binding UiScalePercent}" AutomationProperties.Name="{Binding UiScaleLabel}" />
             <TextBlock Grid.Row="3" Text="{Binding PanelFontSizeLabel}" />
             <NumericUpDown Grid.Row="3" Grid.Column="1" x:Name="PanelFontSizeBox"

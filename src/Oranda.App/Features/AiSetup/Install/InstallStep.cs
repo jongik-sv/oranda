@@ -9,6 +9,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Oranda.App.Features.AiSetup.Contract;
 using Oranda.App.Features.AiSetup.Wizard;
+using Oranda.App.Shell.Appearance;
 using Oranda.Core.Ai.Setup;
 using Oranda.Core.Composition;
 
@@ -291,7 +292,7 @@ public sealed class InstallStep : AiSetupStepBase, IAiSetupLeaveGuard
         var bar = new ProgressBar { IsIndeterminate = true, Height = 6, MinHeight = 6 };
         bar.Bind(Visual.IsVisibleProperty, new Binding(nameof(IsInstalling)));
 
-        var log = new SelectableTextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontFamily = new Avalonia.Media.FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
+        var log = new SelectableTextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontFamily = new Avalonia.Media.FontFamily("Consolas, Menlo, monospace"), [!UiFont.Size] = UiFont.Scaled(12) };
         log.Bind(TextBlock.TextProperty, new Binding(nameof(LogText)));
         var logBox = new Expander { Header = InstallText.Log(English), Content = log, HorizontalAlignment = HorizontalAlignment.Stretch };
         logBox.Bind(Visual.IsVisibleProperty, new Binding(nameof(HasLog)));

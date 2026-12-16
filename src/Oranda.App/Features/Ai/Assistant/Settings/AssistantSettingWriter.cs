@@ -92,6 +92,7 @@ internal sealed class AssistantSettingWriter(SettingsService settings, Func<bool
     {
         var reason = entry.Key switch
         {
+            "ui.uiScale" when s.Ui.PanelFontSize is not null => "Ai.setting.refuse.scaleReplaced",
             "rollback.scriptOnProduction" when !canStoreScripts() => "Shell.settings.rollback.noSecureStore",
             "grid.flashbackTrackRange" or "grid.flashbackTrackDays" when !s.Grid.FlashbackTrackEnabled => "Ai.setting.refuse.trackingOff",
             "grid.flashbackTrackDays" when s.Grid.FlashbackTrackRange == FlashbackTrackRange.All => "Ai.setting.refuse.trackingAll",

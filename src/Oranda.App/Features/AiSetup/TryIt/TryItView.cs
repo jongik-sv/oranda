@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Shell.Appearance;
 using Oranda.Core.Connection;
 
 namespace Oranda.App.Features.AiSetup.TryIt;
@@ -22,7 +23,7 @@ internal sealed class TryItView : UserControl
         ArgumentNullException.ThrowIfNull(vm);
         DataContext = vm;
 
-        var title = Bound(new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
+        var title = Bound(new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
         var intro = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.Intro));
 
         var pickLabel = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.PickLabel));
@@ -60,7 +61,7 @@ internal sealed class TryItView : UserControl
 
         // 답 뒤
         var answer = Bound(new SelectableTextBlock { Name = "TryItAnswer", TextWrapping = TextWrapping.Wrap, MaxLines = 6, TextTrimming = TextTrimming.CharacterEllipsis }, nameof(vm.AnswerText));
-        var note = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 }, nameof(vm.AnswerNote));
+        var note = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) }, nameof(vm.AnswerNote));
         var tips = new ItemsControl { Name = "TryItTips", ItemTemplate = new FuncDataTemplate<TryItTip>((tip, _) => TipView(tip)) };
         tips.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.Tips)));
         var advanced = new CheckBox { Name = "TryItAlsoAgent" };
@@ -76,7 +77,7 @@ internal sealed class TryItView : UserControl
     private static Border TipView(TryItTip tip)
     {
         var name = new TextBlock { Text = tip.Title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-        var where = new TextBlock { Text = tip.Where, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var where = new TextBlock { Text = tip.Where, TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) };
         var frame = new Border
         {
             Padding = new Thickness(10, 6),

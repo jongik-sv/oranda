@@ -358,6 +358,8 @@ public sealed class SchemaBrowserMarksTests
         Assert.True(warning.IsSet(Border.BackgroundProperty)); // 쓸 수 없음은 바탕을 채운다(주황, 글자는 바탕색)
         var look = Table("IOT PART:HASH");
         var row = Assert.IsType<StackPanel>(SchemaBadgesConverter.Create(look));
+        host.Children.Add(row); // 크기는 화면 글자 비율을 따르는 리소스라 화면에 붙어야 정해진다
+        Dispatcher.UIThread.RunJobs();
         var pills = row.Children.OfType<Border>().ToList();
         Assert.Equal(look.Badges, pills.Select(p => p.Tag));
         Assert.Equal(["IOT", "PART"], pills.Select(p => ((TextBlock)p.Child!).Text));

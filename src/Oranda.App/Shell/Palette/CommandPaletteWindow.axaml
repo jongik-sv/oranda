@@ -26,7 +26,7 @@
           <Grid ColumnDefinitions="*,Auto" Opacity="{Binding IsEnabled, Converter={x:Static palette:PaletteConverters.EnabledOpacity}}">
             <StackPanel>
               <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding Id}" FontSize="11" Opacity="0.6" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Id}" FontSize="{DynamicResource OrandaFontSize11}" Opacity="0.6" TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
                        Text="{Binding ShortcutDisplay}" Opacity="0.8" />

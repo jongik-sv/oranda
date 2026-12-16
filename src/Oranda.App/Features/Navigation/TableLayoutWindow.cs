@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Icons;
 
 namespace Oranda.App.Features.Navigation;
@@ -329,7 +330,7 @@ public sealed class TableLayoutWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = 180,
-            FontSize = 12,
+            [!UiFont.Size] = UiFont.Scaled(12),
         };
         var close = new Button
         {

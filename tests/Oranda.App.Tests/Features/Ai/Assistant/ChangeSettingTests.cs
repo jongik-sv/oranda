@@ -469,7 +469,7 @@ public sealed class ChangeSettingTests
         var output = await rig.CallAsync("editor.fontSize", "15pt");
 
         Assert.Equal(AssistantStatus.Changed, Field(output, "status"));
-        Assert.Equal("에디터 글자 크기", Field(output, "label"));
+        Assert.Equal("에디터 본문 글자 크기", Field(output, "label"));
         Assert.Equal("13", Field(output, "old"));
         Assert.Equal("15", Field(output, "new"));
         Assert.Equal(before with { Editor = before.Editor with { FontSize = 15 } }, rig.Settings.Current);
@@ -479,7 +479,7 @@ public sealed class ChangeSettingTests
         var card = rig.Card;
         Assert.Equal(SettingCardState.Applied, card.State);
         Assert.Equal("설정을 바꿨습니다", card.Title);
-        Assert.Equal("편집기 · 에디터 글자 크기", card.Item);
+        Assert.Equal("편집기 · 에디터 본문 글자 크기", card.Item);
         Assert.Equal("13 → 15", card.Change);
         Assert.True(card.CanUndo);
         Assert.False(card.CanDecide);
@@ -914,6 +914,23 @@ public sealed class ChangeSettingTests
         Assert.Equal(Text("ko", reason), output.ErrorMessage);
         Assert.Equal(0, rig.Store.SaveCalls);
         Assert.Empty(rig.Cards);
+    }
+
+    // 크기를 pt 로 정해 두면 배율은 쓰이지 않는다: 바꿨다고 답하고 화면은 그대로인 일이 없게 한다.
+    [Fact]
+    public async Task The_ui_scale_is_refused_while_a_text_size_replaces_it()
+    {
+        var rig = new Rig(new AppSettings { Ui = new AppSettings().Ui with { PanelFontSize = 23 } });
+
+        var output = await rig.CallAsync("ui.uiScale", "150");
+
+        AssertRefused(output, AgentErrorCodes.NotAllowed);
+        Assert.Equal(Text("ko", "Ai.setting.refuse.scaleReplaced"), output.ErrorMessage);
+        Assert.Equal(0, rig.Store.SaveCalls);
+        Assert.Empty(rig.Cards);
+
+        Assert.False((await rig.CallAsync("ui.panelFontSize", "자동")).IsError);
+        Assert.False((await rig.CallAsync("ui.uiScale", "150")).IsError);
     }
 
     [Fact]

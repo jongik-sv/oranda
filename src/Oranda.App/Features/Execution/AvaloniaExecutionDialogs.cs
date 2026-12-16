@@ -101,8 +101,8 @@ public sealed class AvaloniaExecutionDialogs : IExecutionDialogs
         var header = new Border { Padding = new Thickness(16, 10) };
         // 운영: 머리 띠 빨강 + 접속 이름·사용자·서비스 크게(ui-shell.md 4.2). 그 밖은 접속 관리자 목록과 같은 색 규칙(EnvironmentColors).
         var env = model.Request.Profile?.Environment ?? ConnectionEnvironment.Test;
-        var title = new TextBlock { Text = (model.EnvironmentText.Length > 0 ? $"[{model.EnvironmentText}] " : string.Empty) + model.HeaderTitle, FontSize = 20, FontWeight = FontWeight.Bold };
-        var detail = new TextBlock { Text = model.HeaderDetail, FontSize = 14 };
+        var title = new TextBlock { Text = (model.EnvironmentText.Length > 0 ? $"[{model.EnvironmentText}] " : string.Empty) + model.HeaderTitle, [!UiFont.Size] = UiFont.Scaled(20), FontWeight = FontWeight.Bold };
+        var detail = new TextBlock { Text = model.HeaderDetail, [!UiFont.Size] = UiFont.Scaled(14) };
         EnvironmentColors.ApplyHeader(header, [title, detail], env, model.Request.Profile?.Color,
             model.IsProduction ? "OrandaEnvProductionBrush" : "OrandaEnvTestBrush", model.IsProduction ? "OrandaEnvProductionForegroundBrush" : null);
 

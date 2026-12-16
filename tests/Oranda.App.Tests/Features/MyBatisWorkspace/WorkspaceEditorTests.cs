@@ -120,7 +120,10 @@ public sealed class WorkspaceEditorTests : IDisposable
             var tab = session.OpenStatement(id)!;
             var badge = Assert.IsType<TextBlock>(factory.CreateTabBadge(tab, session));
             Assert.Equal(letters, badge.Text);
+            var window = new Window { Content = badge }; // 크기는 화면 글자 비율을 따르는 리소스라 화면에 붙어야 정해진다
+            window.Show();
             Assert.Equal(10, badge.FontSize);
+            window.Close();
             Assert.Equal(FontWeight.Bold, badge.FontWeight);
             Assert.NotNull(ToolTip.GetTip(badge));
         }

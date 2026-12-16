@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.AiSetup.Contract;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.AiSetup.Wizard;
 
@@ -60,7 +61,7 @@ public sealed class AiSetupWindow : Window
         railPanel.Bind(Border.BackgroundProperty, railPanel.GetResourceObservable("OrandaPanelHeaderBrush"));
         railPanel.Bind(Border.BorderBrushProperty, railPanel.GetResourceObservable("OrandaSeparatorBrush"));
 
-        var heading = new TextBlock { FontSize = 18, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var heading = new TextBlock { [!UiFont.Size] = UiFont.Scaled(18), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         heading.Bind(TextBlock.TextProperty, new Binding(nameof(AiSetupWizardViewModel.CurrentTitle)));
         StepHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         StepHost.Bind(ContentControl.ContentProperty, new Binding(nameof(AiSetupWizardViewModel.CurrentView)));
@@ -247,7 +248,7 @@ public sealed class AiSetupWindow : Window
             Child = new TextBlock
             {
                 Text = item.Badge,
-                FontSize = 11,
+                [!UiFont.Size] = UiFont.Scaled(11),
                 FontWeight = FontWeight.SemiBold,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,

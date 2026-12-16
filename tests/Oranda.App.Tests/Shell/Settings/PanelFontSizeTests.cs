@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Appearance;
@@ -7,12 +8,14 @@ using Oranda.App.Tests.Shell.Headless;
 
 namespace Oranda.App.Tests.Shell.Settings;
 
-/// <summary>패널·표 글자 크기(ui.panelFontSize): 저장 왕복, 허용 범위, 앱을 다시 띄우지 않는 즉시 반영, 일반 탭 안내 링크.</summary>
+/// <summary>메뉴·제목·패널 글자 크기(ui.panelFontSize): 저장 왕복, 허용 범위, 앱을 다시 띄우지 않는 즉시 반영, 일반 탭 안내 링크.</summary>
 // 화면 글자 리소스는 프로세스에 하나라서 다른 모양 시험과 겹치지 않게 따로 돈다.
 [Collection("EditorAppearance")]
 public class PanelFontSizeTests
 {
-    private static double Small => (double)Application.Current!.Resources[ThemeService.UiFontSizeSmallKey]!;
+    private static double Small => Size(ThemeService.UiFontSizeSmallKey);
+
+    private static double Size(string key) => (double)Application.Current!.Resources[key]!;
 
     [Fact]
     public Task Saved_size_round_trips_and_applies_immediately_without_the_ui_scale() => HeadlessHost.Run(async () =>
@@ -31,8 +34,10 @@ public class PanelFontSizeTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(16, settings.Current.Ui.PanelFontSize);
-            Assert.Equal(16.0, Small); // 값이 있으면 배율(1.5)을 곱하지 않는다
-            Assert.Equal(21.0, (double)Application.Current!.Resources[ThemeService.UiFontSizeBaseKey]!); // 기본 글자는 배율을 그대로 따른다
+            Assert.Equal(16.0, Small, 6); // 값이 있으면 배율(1.5)을 곱하지 않는다
+            Assert.Equal(14 * 16 / 12.0, Size(ThemeService.UiFontSizeBaseKey), 6); // 메뉴·제목도 같은 비율: 작은 글자가 더 커지지 않는다
+            Assert.Equal(13.5 * 16 / 12.0, Size(ThemeService.TabHeaderFontSizeKey), 6);
+            Assert.Equal(16.0, Size(ThemeService.DockFontSizeKey), 6);
 
             Assert.Equal(16m, new SettingsViewModel(settings, h.Get<IShellText>()).PanelFontSize);
 
@@ -73,6 +78,28 @@ public class PanelFontSizeTests
             await settings.UpdateAsync(_ => original);
             Dispatcher.UIThread.RunJobs();
         }
+    });
+
+    [Fact]
+    public Task The_scale_box_is_off_while_a_size_replaces_the_scale() => HeadlessHost.Run(() =>
+    {
+        using var h = new ShellHarness();
+        var vm = new SettingsViewModel(h.Get<SettingsService>(), h.Get<IShellText>());
+        var window = new SettingsWindow { DataContext = vm };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var box = window.FindControl<NumericUpDown>("UiScaleBox")!;
+        Assert.True(box.IsEnabled);
+
+        vm.PanelFontSize = 16;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(box.IsEnabled);
+
+        vm.PanelFontSize = null;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(box.IsEnabled);
+        window.Close();
+        return Task.CompletedTask;
     });
 
     [Fact]

@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Icons;
 using Oranda.App.Shell.Menus;
 
@@ -46,7 +47,7 @@ public partial class SchemaBrowserView : UserControl
         {
             Name = "ScopeButton",
             Classes = { "scope-drop" },
-            Content = new TextBlock { Text = "▾", FontSize = 10, Opacity = 0.75, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+            Content = new TextBlock { Text = "▾", [!UiFont.Size] = UiFont.Scaled(10), Opacity = 0.75, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
         };
         ToolTip.SetTip(ScopeButton, "찾을 곳 고르기 (이름·테이블 명·컬럼명·컬럼 comment)");
         Avalonia.Automation.AutomationProperties.SetName(ScopeButton, "찾을 곳");
@@ -59,7 +60,7 @@ public partial class SchemaBrowserView : UserControl
             Children =
             {
                 ShellIcons.Create("filter")!,
-                new TextBlock { Text = "▾", FontSize = 9, Opacity = 0.7, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+                new TextBlock { Text = "▾", [!UiFont.Size] = UiFont.Scaled(9), Opacity = 0.7, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
             },
         };
         SavedFilterButton.Click += (_, _) => ShowSavedFilterMenu();

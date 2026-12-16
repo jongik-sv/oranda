@@ -39,7 +39,7 @@
   <DockPanel Margin="12">
     <!-- 머리: 제목과 회색 한 줄 -->
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10" Spacing="2">
-      <TextBlock Text="MyBatis 작업 공간으로 바꾸기" FontWeight="SemiBold" FontSize="15" />
+      <TextBlock Text="MyBatis 작업 공간으로 바꾸기" FontWeight="SemiBold" FontSize="{DynamicResource OrandaFontSize15}" />
       <TextBlock x:Name="HeaderText" Text="{Binding HeaderText}" Classes="panel-caption" TextTrimming="CharacterEllipsis" />
     </StackPanel>
 

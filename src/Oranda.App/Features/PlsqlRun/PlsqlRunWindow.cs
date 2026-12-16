@@ -75,7 +75,7 @@ public sealed class PlsqlRunWindow : Window
             header.Children.Add(h);
         }
 
-        var headerBand = new Border { Classes = { "grid-header" }, Child = header, Padding = new Thickness(4, 4) };
+        var headerBand = new Border { Classes = { "grid-header", "title" }, Child = header, Padding = new Thickness(4, 4) };
         Grid.SetRow(headerBand, 1);
         root.Children.Add(headerBand);
 

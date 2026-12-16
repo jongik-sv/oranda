@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.Core.Grid;
 
 namespace Oranda.App.Features.ResultGrid;
@@ -100,11 +101,11 @@ public sealed class ColumnFilterPanel : Border
                 Text = UiText.Get("ColumnFilter.truncated", "값이 많아 일부만 보입니다(처음 {0}개).").Replace("{0}", values.Values.Count.ToString("N0", CultureInfo.CurrentCulture), StringComparison.Ordinal),
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                 Opacity = 0.7,
-                FontSize = 12,
+                [!UiFont.Size] = UiFont.Scaled(12),
             });
         }
 
-        panel.Children.Add(new TextBlock { Text = UiText.Get("ColumnFilter.condition", "조건"), Opacity = 0.7, FontSize = 12 });
+        panel.Children.Add(new TextBlock { Text = UiText.Get("ColumnFilter.condition", "조건"), Opacity = 0.7, [!UiFont.Size] = UiFont.Scaled(12) });
         panel.Children.Add(_kind);
         // 범위는 두 칸을 반씩, 나머지는 한 칸을 패널 폭만큼(UpdateConditionBoxes)
         var texts = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*") };

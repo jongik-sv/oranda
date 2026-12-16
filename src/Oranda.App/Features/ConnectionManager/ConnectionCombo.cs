@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Composition;
 using Oranda.App.ViewModels;
 using Oranda.Core.Connection;
@@ -402,7 +403,7 @@ public sealed class ConnectionComboView : UserControl
             return text;
         }
 
-        var chipText = new TextBlock { Text = item.EnvironmentText, FontSize = 11, FontWeight = FontWeight.SemiBold };
+        var chipText = new TextBlock { Text = item.EnvironmentText, [!UiFont.Size] = UiFont.Scaled(11), FontWeight = FontWeight.SemiBold };
         var chip = new Border { CornerRadius = new CornerRadius(3), Padding = new Thickness(5, 0), VerticalAlignment = VerticalAlignment.Center, Child = chipText };
         EnvironmentColors.ApplyChip(chip, chipText, item.Session.Profile.Environment, item.EnvironmentColor, key);
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { chip, text } };

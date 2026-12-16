@@ -311,7 +311,7 @@ public sealed class ShellController : IShellUi
                 Spacing = 8,
                 Children =
                 {
-                    new TextBlock { Text = "Oranda", FontSize = 22, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = "Oranda", [!UiFont.Size] = UiFont.Scaled(22), FontWeight = FontWeight.SemiBold },
                     new TextBlock { Text = $"{version}" },
                     ok,
                 },

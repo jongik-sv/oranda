@@ -6,6 +6,7 @@ using Oranda.App.Features.Localization;
 using Oranda.App.Features.MyBatisWorkspace.Hooks;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Keymaps;
 using Oranda.Core.Composition;
 using Oranda.Core.Shell;
@@ -85,7 +86,7 @@ public sealed class MyBatisEditorViewFactory : IMyBatisEditorViewFactory
         var badge = new TextBlock
         {
             Text = letters,
-            FontSize = 10,
+            [!UiFont.Size] = UiFont.Scaled(10),
             FontWeight = FontWeight.Bold,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Avalonia.Thickness(0, 0, 4, 0),

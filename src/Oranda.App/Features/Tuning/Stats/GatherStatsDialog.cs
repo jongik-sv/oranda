@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Controls;
 using static Oranda.App.Features.Tuning.Stats.TuningText;
 
@@ -89,14 +90,14 @@ internal static class GatherStatsDialog
     internal static Control Build(GatherStatsDialogViewModel vm, out Button cancel, out Button run, out Button script, out Button background)
     {
         var header = new Border { Padding = new Thickness(16, 10) };
-        var title = new TextBlock { Text = $"[{vm.EnvironmentText}] {vm.HeaderTitle}", FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = $"[{vm.EnvironmentText}] {vm.HeaderTitle}", [!UiFont.Size] = UiFont.Scaled(16), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var detail = new TextBlock { Text = vm.HeaderDetail, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         EnvironmentColors.ApplyHeader(header, [title, detail], vm.Profile.Environment, vm.Profile.Color,
             EnvironmentColors.BrushKeyOf(vm.Profile.Environment), "OrandaEnvProductionForegroundBrush");
         header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { title, detail } };
 
         var body = new StackPanel { Margin = new Thickness(16, 14), Spacing = 10 };
-        body.Children.Add(new TextBlock { Text = vm.Question, FontSize = 15, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(new TextBlock { Text = vm.Question, [!UiFont.Size] = UiFont.Scaled(15), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
 
         if (vm.HasProductionWarning)
         {
@@ -112,7 +113,7 @@ internal static class GatherStatsDialog
                 Children =
                 {
                     icon,
-                    new TextBlock { Text = vm.ProductionWarning, FontSize = 16, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, MaxWidth = 640 },
+                    new TextBlock { Text = vm.ProductionWarning, [!UiFont.Size] = UiFont.Scaled(16), FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, MaxWidth = 640 },
                 },
             };
             DialogShell.AutomationName(callout, vm.ProductionWarning);
@@ -154,7 +155,7 @@ internal static class GatherStatsDialog
         error.Bind(Visual.IsVisibleProperty, new Binding(nameof(GatherStatsDialogViewModel.HasOptionsError)));
         body.Children.Add(error);
 
-        body.Children.Add(new TextBlock { Text = GatherStatsDialogViewModel.Note, TextWrapping = TextWrapping.Wrap, FontSize = 12, Classes = { "dim" }, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left });
+        body.Children.Add(new TextBlock { Text = GatherStatsDialogViewModel.Note, TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12), Classes = { "dim" }, MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left });
         var sql = new SqlCodeView { ShowLineNumbers = false, MinWidth = 480, MaxHeight = 220 };
         sql.Bind(SqlCodeView.TextProperty, new Binding(nameof(GatherStatsDialogViewModel.Preview)));
         DialogShell.AutomationName(sql, T("보낼 문장", "Statement to send"));
@@ -180,7 +181,7 @@ internal static class GatherStatsDialog
         ToolTip.SetTip(script, T("실행하지 않고 같은 문안을 새 편집기 탭에 넣습니다.", "Put the same text in a new editor tab without running it."));
         var buttons = DialogShell.Buttons(script, cancel, background, run);
         DockPanel.SetDock(buttons, Avalonia.Controls.Dock.Right);
-        var summary = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0) };
+        var summary = new TextBlock { [!UiFont.Size] = UiFont.Scaled(12), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0) };
         summary.Bind(TextBlock.TextProperty, new Binding(nameof(GatherStatsDialogViewModel.SummaryText)));
         var progress = new ProgressBar { IsIndeterminate = true, Height = 2, MinHeight = 2 };
         progress.Bind(Visual.IsVisibleProperty, new Binding(nameof(GatherStatsDialogViewModel.IsRunning)));

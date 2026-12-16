@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Controls;
 using Oranda.App.Shell.Icons;
 using Oranda.App.Styles;
@@ -38,7 +39,7 @@ public sealed class TableLayoutView : UserControl
     private readonly ToggleButton _comment = Toggle(Glyph("--"), "주석 넣기");
     private readonly CheckBox _audit = new()
     {
-        Content = new TextBlock { Text = "감사 컬럼 빼기", FontSize = 12 },
+        Content = new TextBlock { Text = "감사 컬럼 빼기", [!UiFont.Size] = UiFont.Scaled(12) },
         MinHeight = 0,
         Padding = new Thickness(4, 0, 0, 0),
         Margin = new Thickness(6, 0, 0, 0),
@@ -195,7 +196,7 @@ public sealed class TableLayoutView : UserControl
     {
         Text = text,
         Classes = { "mono" },
-        FontSize = 12,
+        [!UiFont.Size] = UiFont.Scaled(12),
         FontWeight = FontWeight.SemiBold,
         MinWidth = 14,
         TextAlignment = TextAlignment.Center,
@@ -256,7 +257,7 @@ public sealed class TableLayoutView : UserControl
         tools.Children.Add(_comment);
         tools.Children.Add(_audit);
         tools.Children.Add(new Separator { Classes = { "toolbar" } });
-        tools.Children.Add(new TextBlock { Text = "별칭", FontSize = 12, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center });
+        tools.Children.Add(new TextBlock { Text = "별칭", [!UiFont.Size] = UiFont.Scaled(12), Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center });
         tools.Children.Add(_alias);
         var bar = new DockPanel();
         DockPanel.SetDock(_filter, Avalonia.Controls.Dock.Right);
@@ -334,7 +335,7 @@ public sealed class TableLayoutView : UserControl
             _markers[r] = marker;
         }
 
-        var head = new DockPanel { MinWidth = 28, Children = { marker, new TextBlock { Text = r.Index.ToString(CultureInfo.InvariantCulture), Classes = { "num", "dim" }, FontSize = 12, VerticalAlignment = VerticalAlignment.Center } } };
+        var head = new DockPanel { MinWidth = 28, Children = { marker, new TextBlock { Text = r.Index.ToString(CultureInfo.InvariantCulture), Classes = { "num", "dim" }, [!UiFont.Size] = UiFont.GridSmall(), VerticalAlignment = VerticalAlignment.Center } } };
         var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         if (showPk)
         {

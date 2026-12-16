@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.ViewModels;
 using AvDock = Avalonia.Controls.Dock;
 
@@ -228,7 +229,7 @@ internal sealed class MergeChoiceWindow : Window
         {
             var id = new TextBlock { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
             id.Bind(TextBlock.TextProperty, new Binding(nameof(MergeChoiceItemViewModel.Id)));
-            var summary = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+            var summary = new TextBlock { [!UiFont.Size] = UiFont.Scaled(11), TextTrimming = TextTrimming.CharacterEllipsis };
             summary.Bind(TextBlock.TextProperty, new Binding(nameof(MergeChoiceItemViewModel.Summary)));
             MapperSaveUi.BindResource(summary, TextBlock.ForegroundProperty, "SystemControlForegroundBaseMediumBrush");
             var disk = new RadioButton { Content = UiText.Get("MyBatis.save.merge.useDisk", "파일 것으로") };

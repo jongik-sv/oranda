@@ -120,7 +120,7 @@
       <Setter Property="Background" Value="{DynamicResource OrandaToolbarBackgroundBrush}" />
     </Style>
     <Style Selector="Border.badge > TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Foreground" Value="{DynamicResource OrandaIconNeutralBrush}" />
     </Style>
     <Style Selector="Border.badge.commit">

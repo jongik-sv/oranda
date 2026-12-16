@@ -8,7 +8,7 @@
   <!-- 열 형식 변경 자동 변환(설계 18.9, 시안 ⑧): 방법 둘 · 변환식 · 검사(✖ 막음, 그 행 보기) · 단계 목록 · 묶음에 넣기 · 스크립트 저장 · 실행. -->
   <DockPanel Margin="12">
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8">
-      <TextBlock x:Name="HeadingText" Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <TextBlock x:Name="HeadingText" Text="{Binding Heading}" FontSize="{DynamicResource OrandaFontSize15}" FontWeight="SemiBold" VerticalAlignment="Center" />
       <Border BorderThickness="1" CornerRadius="3" Padding="5,0" VerticalAlignment="Center" BorderBrush="{DynamicResource OrandaIconNeutralBrush}">
         <TextBlock x:Name="EnvironmentText" Text="{Binding EnvironmentText}" />
       </Border>

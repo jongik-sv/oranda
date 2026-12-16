@@ -114,17 +114,17 @@
                 <Border Grid.ColumnSpan="5" Height="2" VerticalAlignment="Top" IsVisible="{Binding IsDropBefore}" Background="{DynamicResource OrandaFocusBrush}" />
                 <Border Grid.ColumnSpan="5" Height="2" VerticalAlignment="Bottom" IsVisible="{Binding IsDropAfter}" Background="{DynamicResource OrandaFocusBrush}" />
                 <Border Grid.Column="0" IsVisible="{Binding HasChip}" Background="{Binding EnvironmentColor}" CornerRadius="3" Padding="6,1" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding EnvironmentLabel}" Foreground="White" FontSize="12" />
+                  <TextBlock Text="{Binding EnvironmentLabel}" Foreground="White" FontSize="{DynamicResource OrandaFontSizeSmall}" />
                 </Border>
                 <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" IsVisible="{Binding !IsEditing}" />
                 <!-- 폴더 이름 편집: Enter 확정, Esc 취소(창 코드). -->
                 <TextBox x:Name="FolderNameBox" Grid.Column="1" Text="{Binding EditText}" IsVisible="{Binding IsEditing}"
                          MinWidth="140" MaxWidth="280" HorizontalAlignment="Left" Padding="4,0" MinHeight="22" AutomationProperties.Name="폴더 이름" />
-                <TextBlock Grid.Column="2" Text="●" IsVisible="{Binding IsModified}" VerticalAlignment="Center" FontSize="10"
+                <TextBlock Grid.Column="2" Text="●" IsVisible="{Binding IsModified}" VerticalAlignment="Center" FontSize="{DynamicResource OrandaFontSize10}"
                            Foreground="{DynamicResource OrandaUncommittedBrush}" ToolTip.Tip="저장하지 않은 변경" />
-                <TextBlock Grid.Column="3" Text="{Binding Subtitle}" VerticalAlignment="Center" Opacity="0.6" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="3" Text="{Binding Subtitle}" VerticalAlignment="Center" Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" TextTrimming="CharacterEllipsis" />
                 <TextBlock Grid.Column="4" Text="{Binding LastConnectedText}" ToolTip.Tip="{Binding LastConnectedTip}" VerticalAlignment="Center"
-                           Opacity="0.6" FontSize="12" Margin="0,0,4,0" />
+                           Opacity="0.6" FontSize="{DynamicResource OrandaFontSizeSmall}" Margin="0,0,4,0" />
               </Grid>
             </TreeDataTemplate>
           </TreeView.ItemTemplate>

@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Oranda.App.Features.AiSetup.Contract;
 using Oranda.App.Features.AiSetup.Wizard;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Features;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Setup;
@@ -247,7 +248,7 @@ public sealed class ChooseStep : AiSetupStepBase
 
     private Button Card(AiSetupPath path)
     {
-        var name = new TextBlock { Text = AiSetupText.PathTitle(path, English), FontWeight = FontWeight.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap };
+        var name = new TextBlock { Text = AiSetupText.PathTitle(path, English), FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(15), TextWrapping = TextWrapping.Wrap };
         var when = AiSetupUi.Caption(ChooseText.When(path, English));
         var texts = new StackPanel { Spacing = 2, Children = { name, when } };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
@@ -281,7 +282,7 @@ public sealed class ChooseStep : AiSetupStepBase
 
     private static Border Badge(string text, string brushKey, string? visiblePath)
     {
-        var label = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeight.SemiBold };
+        var label = new TextBlock { Text = text, [!UiFont.Size] = UiFont.Scaled(12), FontWeight = FontWeight.SemiBold };
         var badge = new Border { Padding = new Thickness(8, 1), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Child = label, HorizontalAlignment = HorizontalAlignment.Right };
         label.Bind(TextBlock.ForegroundProperty, label.GetResourceObservable(brushKey));
         badge.Bind(Border.BorderBrushProperty, badge.GetResourceObservable(brushKey));

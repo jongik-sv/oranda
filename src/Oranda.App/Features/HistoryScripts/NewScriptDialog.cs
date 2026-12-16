@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Controls;
 
 namespace Oranda.App.Features.HistoryScripts;
@@ -61,7 +62,7 @@ public sealed class NewScriptDialog : Window
         }
 
         // 오류(경고색)와 안내(흐린 글)가 같은 줄을 쓴다. 줄 높이를 잡아 두어 창이 오르내리지 않게 한다.
-        _message = new TextBlock { MinHeight = 18, TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 12 };
+        _message = new TextBlock { MinHeight = 18, TextWrapping = Avalonia.Media.TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) };
 
         CreateButton = new Button { Content = UiText.Get("Scripts.new.create", "만들기"), IsDefault = true, MinWidth = 80, Classes = { "accent" } };
         CancelButton = new Button { Content = UiText.Get("Shell.dialog.cancel", "취소"), IsCancel = true, MinWidth = 80 };

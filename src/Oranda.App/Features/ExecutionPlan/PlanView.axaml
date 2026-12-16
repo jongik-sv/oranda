@@ -51,7 +51,7 @@
       <Setter Property="Background" Value="{DynamicResource OrandaBarTrackBrush}" />
     </Style>
     <Style Selector="Border.hidden-count TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector="Border.hidden-count.hot">
@@ -112,7 +112,7 @@
       <Setter Property="Background" Value="{DynamicResource OrandaIconOrangeBrush}" />
     </Style>
     <Style Selector="TextBlock.pct">
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Opacity" Value="0.75" />
       <Setter Property="Padding" Value="0" />
     </Style>

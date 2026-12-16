@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Icons;
 using AvDock = Avalonia.Controls.Dock;
 
@@ -116,7 +117,7 @@ internal sealed class SaveDiffWindow : Window
 
     private Grid BuildLayout(Button cancel)
     {
-        var title = new TextBlock { Text = _vm.Title, FontSize = 16, FontWeight = FontWeight.SemiBold };
+        var title = new TextBlock { Text = _vm.Title, [!UiFont.Size] = UiFont.Scaled(16), FontWeight = FontWeight.SemiBold };
         var description = new TextBlock { Text = SaveDiffViewModel.Description, TextWrapping = TextWrapping.Wrap };
         MapperSaveUi.BindResource(description, TextBlock.ForegroundProperty, "SystemControlForegroundBaseMediumBrush");
         var head = new StackPanel { Spacing = 4, Margin = new Thickness(20, 14, 20, 12), Children = { title, description } };
@@ -178,7 +179,7 @@ internal sealed class SaveDiffWindow : Window
             check.Bind(ToggleButton.IsCheckedProperty, new Binding(nameof(SaveDiffItemViewModel.IsChecked)) { Mode = BindingMode.TwoWay });
             var id = new TextBlock { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
             id.Bind(TextBlock.TextProperty, new Binding(nameof(SaveDiffItemViewModel.Id)));
-            var summary = new TextBlock { FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+            var summary = new TextBlock { [!UiFont.Size] = UiFont.Scaled(11), TextTrimming = TextTrimming.CharacterEllipsis };
             summary.Bind(TextBlock.TextProperty, new Binding(nameof(SaveDiffItemViewModel.Summary)));
             MapperSaveUi.BindResource(summary, TextBlock.ForegroundProperty, "SystemControlForegroundBaseMediumBrush");
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };

@@ -10,7 +10,7 @@
         FontSize="{DynamicResource OrandaFontSizeBase}">
   <!-- 붙일 때마다 방식을 묻는다(사용자 결정 2026-12-11). 두 줄: 1 스킬(Claude Code 스킬 고르기, Codex 는 보이되 꺼짐) · 2 index.md(찾은 index.md 고르기). 쓸 수 없는 줄은 꺼지고 까닭을 보인다. -->
   <StackPanel Margin="20" Spacing="12">
-    <TextBlock Text="위키를 어떤 방식으로 쓸지 고르세요" FontSize="15" FontWeight="SemiBold" />
+    <TextBlock Text="위키를 어떤 방식으로 쓸지 고르세요" FontSize="{DynamicResource OrandaFontSize15}" FontWeight="SemiBold" />
     <TextBlock x:Name="FolderText" Text="{Binding Folder}" TextWrapping="Wrap" Opacity="0.7"
                FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
     <TextBlock x:Name="ReasonText" Text="{Binding Reason}" IsVisible="{Binding HasReason}" TextWrapping="Wrap"

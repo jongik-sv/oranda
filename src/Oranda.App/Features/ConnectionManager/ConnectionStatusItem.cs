@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Oranda.App.Features.Localization;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Composition;
 using Oranda.App.ViewModels;
 using Oranda.Core.Connection;
@@ -240,7 +241,7 @@ public sealed class ConnectionStatusViewModel : ViewModelBase, IStatusBarItem
 public sealed class ConnectionStatusView : UserControl
 {
     private readonly Border _chip = new() { CornerRadius = new CornerRadius(3), Padding = new Thickness(5, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _chipText = new() { FontSize = 11, FontWeight = FontWeight.SemiBold };
+    private readonly TextBlock _chipText = new() { [!UiFont.Size] = UiFont.Scaled(11), FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
 
     // 끊긴 접속에 다시 접속하는 단추(단추를 눌러도 접속 관리자는 열리지 않는다: 단추가 누름을 처리한다).
@@ -249,7 +250,7 @@ public sealed class ConnectionStatusView : UserControl
         Content = UiText.Get("Execution.status.reconnect", "새로 고침"),
         Padding = new Thickness(6, 0),
         MinHeight = 0,
-        FontSize = 11,
+        [!UiFont.Size] = UiFont.Scaled(11),
         VerticalAlignment = VerticalAlignment.Center,
         IsVisible = false,
     };

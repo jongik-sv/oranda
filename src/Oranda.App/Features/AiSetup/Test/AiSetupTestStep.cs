@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.AiSetup.Contract;
 using Oranda.App.Features.AiSetup.Wizard;
+using Oranda.App.Shell.Appearance;
 using Oranda.Core.Ai.Setup;
 using Oranda.Core.Composition;
 
@@ -43,7 +44,7 @@ public sealed class AiSetupTestStep : IAiSetupStep
         var bar = new ProgressBar { IsIndeterminate = true, Height = 6, MinHeight = 6 };
         bar.Bind(Visual.IsVisibleProperty, new Binding(nameof(AiSetupTestStepViewModel.IsRunning)));
 
-        var diagnostics = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12 };
+        var diagnostics = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontFamily = new FontFamily("Consolas, Menlo, monospace"), [!UiFont.Size] = UiFont.Scaled(12) };
         diagnostics.Bind(TextBlock.TextProperty, new Binding(nameof(AiSetupTestStepViewModel.Diagnostics)));
         var diagnosticsBox = new Border { Padding = new Thickness(8, 6), CornerRadius = new CornerRadius(6), Child = diagnostics };
         diagnosticsBox.Bind(Border.BackgroundProperty, diagnosticsBox.GetResourceObservable("OrandaCodeBackgroundBrush"));

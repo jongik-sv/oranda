@@ -11,6 +11,7 @@ using Oranda.App.Features.MyBatisWorkspace.Parameters;
 using Oranda.App.Features.MyBatisWorkspace.Workspace;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Docking;
 using Oranda.App.Shell.Settings;
 using Oranda.App.Tests.Features.MyBatisWorkspace.Fakes;
@@ -96,7 +97,7 @@ public sealed partial class ParamsRunTests
         var header = view.HeaderBar;
         var scenarioBar = expanded.PaneHeader;
         Assert.Equal(Origin(header, window).Y, Origin(scenarioBar, window).Y, 1);
-        Assert.Equal(MyBatisExpandedView.PaneHeaderHeight, header.Bounds.Height, 1);
+        Assert.Equal(ThemeService.PaneHeaderHeight, header.Bounds.Height, 1);
         Assert.Equal(header.Bounds.Height, scenarioBar.Bounds.Height, 1);
         Assert.True(Origin(view.Editor, window).Y >= Origin(header, window).Y + header.Bounds.Height - 1);
 

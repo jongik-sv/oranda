@@ -43,6 +43,7 @@ public partial class SqlEditorView : UserControl, IEditorSurface
     public SqlEditorView()
     {
         InitializeComponent();
+        UiFont.TrackEditorSize(Editor);
         ShellContextMenus.Attach(Editor, "editor");
         _flash = new RangeFlashRenderer(Editor.TextArea.TextView);
         _structureTimer = new DispatcherTimer { Interval = StructureDelay / 4 };

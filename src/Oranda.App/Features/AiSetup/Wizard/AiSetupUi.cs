@@ -5,6 +5,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.AiSetup.Wizard;
 
@@ -43,7 +44,7 @@ public static class AiSetupUi
     /// </summary>
     public static Border Status(string kindPath, string titlePath, string detailPath)
     {
-        var icon = new TextBlock { FontWeight = FontWeight.Bold, FontSize = 15, Width = 22, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
+        var icon = new TextBlock { FontWeight = FontWeight.Bold, [!UiFont.Size] = UiFont.Scaled(15), Width = 22, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
         icon.Bind(TextBlock.TextProperty, new Binding(kindPath) { Converter = IconOf });
         var title = new TextBlock { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         title.Bind(TextBlock.TextProperty, new Binding(titlePath));

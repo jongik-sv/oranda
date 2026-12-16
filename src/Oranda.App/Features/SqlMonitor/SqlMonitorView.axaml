@@ -61,7 +61,7 @@
     <Style Selector="Border.dot.p4"><Setter Property="Background" Value="{DynamicResource OrandaIconGreenBrush}" /></Style>
     <Style Selector="Border.dot.p5"><Setter Property="Background" Value="{DynamicResource OrandaIconRedBrush}" /></Style>
     <Style Selector="TextBlock.pct">
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Opacity" Value="0.75" />
     </Style>
     <!-- 탭 아래 머리 줄(거르기 줄과 같은 여백, 아래 구분선). -->

@@ -36,7 +36,7 @@
       <Setter Property="Background" Value="{DynamicResource OrandaIconNeutralBrush}" />
     </Style>
     <Style Selector="TextBlock.pct">
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
       <Setter Property="Opacity" Value="0.75" />
     </Style>
     <Style Selector="Grid.idle > TextBlock">

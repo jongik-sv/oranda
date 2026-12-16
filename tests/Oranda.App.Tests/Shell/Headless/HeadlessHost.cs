@@ -255,6 +255,10 @@ internal sealed record AppearanceResources(IReadOnlyDictionary<string, object?> 
         Oranda.App.Shell.Appearance.ThemeService.EditorTabSizeKey,
         Oranda.App.Shell.Appearance.ThemeService.GridFontFamilyKey,
         Oranda.App.Shell.Appearance.ThemeService.GridFontSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.GridSmallFontSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.PaneHeaderHeightKey,
+        Oranda.App.Shell.Appearance.ThemeService.DockFontSizeKey,
+        .. Oranda.App.Shell.Appearance.UiFont.Steps.Select(Oranda.App.Shell.Appearance.UiFont.Key),
     ];
 
     public static AppearanceResources Capture() =>

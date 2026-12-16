@@ -395,6 +395,10 @@
         </Style>
         <Style Selector="Border.grid-header TextBlock">
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
+        </Style>
+        <!-- 표가 아니라 칸의 제목으로 쓰는 머리글 띠: 다른 제목과 함께 커진다. -->
+        <Style Selector="Border.grid-header.title TextBlock">
             <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
         </Style>
         <Style Selector="Border.detail-row">
@@ -490,6 +494,13 @@
         <Style Selector="Border.chip TextBlock">
             <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
             <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- 표 줄 안의 칩·단추는 표 글자를 따른다. -->
+        <Style Selector="ListBox.table Border.chip TextBlock">
+            <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
+        </Style>
+        <Style Selector="ListBox.table Button.tool">
+            <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
         </Style>
         <!-- 차이 줄(계획 비교·변경 일지 차이 보기): 추가 초록·빠짐 빨강·바뀜 노랑. -->
         <Style Selector="Border.diff.added">
@@ -683,6 +694,21 @@
             <x:Double x:Key="OrandaFontSizeSmall">12</x:Double>
             <x:Double x:Key="OrandaEditorFontSize">13</x:Double>
             <x:Double x:Key="OrandaGridFontSize">13</x:Double>
+            <x:Double x:Key="OrandaGridFontSizeSmall">12</x:Double>
+            <!-- 메뉴·탭·제목·칩은 모두 같은 비율로 커진다(ThemeService.TitleRatio). 글자 크기를 숫자로 적지 말고 이 키를 쓴다(UiFont.Steps 와 같은 목록). -->
+            <x:Double x:Key="OrandaFontSize9">9</x:Double>
+            <x:Double x:Key="OrandaFontSize10">10</x:Double>
+            <x:Double x:Key="OrandaFontSize11">11</x:Double>
+            <x:Double x:Key="OrandaFontSize14.5">14.5</x:Double>
+            <x:Double x:Key="OrandaFontSize15">15</x:Double>
+            <x:Double x:Key="OrandaFontSize16">16</x:Double>
+            <x:Double x:Key="OrandaFontSize17">17</x:Double>
+            <x:Double x:Key="OrandaFontSize18">18</x:Double>
+            <x:Double x:Key="OrandaFontSize20">20</x:Double>
+            <x:Double x:Key="OrandaFontSize22">22</x:Double>
+            <x:Double x:Key="OrandaFontSize28">28</x:Double>
+            <x:Double x:Key="OrandaPaneHeaderHeight">30</x:Double>
+            <x:Double x:Key="DockFontSizeNormal">12</x:Double>
             <FontFamily x:Key="OrandaGridFontFamily">Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
             <FontFamily x:Key="OrandaEditorFontFamily">Cascadia Mono, Consolas, Malgun Gothic</FontFamily>
             <!-- 설정과 무관한 고정폭 글꼴(Shell/Appearance/MonoFonts.cs 와 같은 값). 값·DDL 칸 = Fixed, SQL 코드·출력 칸 = Code. -->

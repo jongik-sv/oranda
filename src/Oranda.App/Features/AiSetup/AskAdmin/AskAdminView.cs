@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.AiSetup.AskAdmin;
 
@@ -15,7 +16,7 @@ internal sealed class AskAdminView : UserControl
         ArgumentNullException.ThrowIfNull(vm);
         DataContext = vm;
 
-        var title = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap };
+        var title = new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap };
         title.Bind(TextBlock.TextProperty, new Binding(nameof(AskAdminViewModel.Title)));
         var intro = new TextBlock { TextWrapping = TextWrapping.Wrap };
         intro.Bind(TextBlock.TextProperty, new Binding(nameof(AskAdminViewModel.Intro)));

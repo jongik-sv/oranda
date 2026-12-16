@@ -14,7 +14,7 @@
 
     <!-- 1쪽: 있는 위키 연결 또는 새로 만들기 -->
     <StackPanel x:Name="Page1Panel" Spacing="12" IsVisible="{Binding IsPage1}">
-      <TextBlock Text="이 접속에는 아직 SQL 위키가 없습니다" FontSize="15" FontWeight="SemiBold" />
+      <TextBlock Text="이 접속에는 아직 SQL 위키가 없습니다" FontSize="{DynamicResource OrandaFontSize15}" FontWeight="SemiBold" />
       <TextBlock Text="등록한 쿼리를 둘 업무 위키를 먼저 정하세요. 한 번만 하면 이 접속이 기억합니다." TextWrapping="Wrap" Opacity="0.8" />
 
       <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">
@@ -70,7 +70,7 @@
 
     <!-- 2쪽: 새 위키(또는 빠진 설정)의 설정 -->
     <StackPanel x:Name="Page2Panel" Spacing="10" IsVisible="{Binding IsPage2}">
-      <TextBlock x:Name="SettingsHeadingText" Text="{Binding SettingsHeading}" FontSize="15" FontWeight="SemiBold" />
+      <TextBlock x:Name="SettingsHeadingText" Text="{Binding SettingsHeading}" FontSize="{DynamicResource OrandaFontSize15}" FontWeight="SemiBold" />
       <TextBlock Text="만들자마자 위키 질문까지 되도록 규칙과 스킬을 같이 만듭니다." TextWrapping="Wrap" Opacity="0.8" />
       <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
         <TextBlock Grid.Row="0" Text="실행 AI" VerticalAlignment="Top" Margin="0,6,0,0" />

@@ -23,6 +23,10 @@ public class ThemeResourceTests
         ThemeService.EditorTabSizeKey,
         ThemeService.GridFontFamilyKey,
         ThemeService.GridFontSizeKey,
+        ThemeService.GridSmallFontSizeKey,
+        ThemeService.PaneHeaderHeightKey,
+        ThemeService.DockFontSizeKey,
+        .. UiFont.Steps.Select(UiFont.Key),
     ];
 
     [Fact]

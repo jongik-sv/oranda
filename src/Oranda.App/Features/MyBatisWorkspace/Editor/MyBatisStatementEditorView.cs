@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Oranda.App.Features.Localization;
 using Oranda.App.Features.MyBatisWorkspace.Expanded;
@@ -11,6 +12,7 @@ using Oranda.App.Features.MyBatisWorkspace.Hooks;
 using Oranda.App.Features.MyBatisWorkspace.Workspace;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Keymaps;
 using Oranda.App.Shell.Settings;
 using TextRun = Avalonia.Controls.Documents.Run; // 이 폴더 위 이름 공간(…MyBatisWorkspace.Run)과 겹치지 않게 별칭을 쓴다.
@@ -37,7 +39,7 @@ public sealed class MyBatisStatementEditorView : UserControl, IEditorFocusTarget
     private readonly IServiceProvider? _services;
     private readonly MyBatisExpandedView _expandedView = new();
     private readonly MyBatisExpandedSplit _split;
-    private readonly Border _headerBar = new() { Height = MyBatisExpandedView.PaneHeaderHeight, Classes = { "panel-toolbar" } };
+    private readonly Border _headerBar = new() { [!HeightProperty] = new DynamicResourceExtension(ThemeService.PaneHeaderHeightKey), Classes = { "panel-toolbar" } };
     private readonly DockPanel _editorPane;
     private readonly MyBatisScrollSync _scrollSync;
     private SqlEditorViewModel _tab;
@@ -172,7 +174,7 @@ public sealed class MyBatisStatementEditorView : UserControl, IEditorFocusTarget
     }
 
     /// <summary>
-    /// 원문 칸(분할 왼쪽 · 가로 분할이면 위): 문장 머리 줄(<see cref="MyBatisExpandedView.PaneHeaderHeight"/> DIP) / 알림 띠 / 원문 편집기.
+    /// 원문 칸(분할 왼쪽 · 가로 분할이면 위): 문장 머리 줄(<see cref="ThemeService.PaneHeaderHeightKey"/>) / 알림 띠 / 원문 편집기.
     /// 머리 줄이 칸 안에 있어 오른쪽 펼친 SQL 의 시나리오 바와 같은 높이에서 시작한다.
     /// </summary>
     private DockPanel BuildEditorPane()

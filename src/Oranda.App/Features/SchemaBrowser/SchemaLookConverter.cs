@@ -7,6 +7,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Icons;
 using Path = Avalonia.Controls.Shapes.Path;
 
@@ -157,15 +158,15 @@ public sealed class SchemaBadgesConverter : IValueConverter
         var text = new TextBlock
         {
             Text = badge.Label,
-            FontSize = PillFontSize,
+            [!UiFont.Size] = UiFont.Scaled(PillFontSize),
             FontWeight = FontWeight.SemiBold,
-            LineHeight = PillHeight - 2,
+            [!TextBlock.LineHeightProperty] = UiFont.Scaled(PillHeight - 2),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var pill = new Border
         {
-            Height = PillHeight,
-            MinWidth = PillHeight,
+            [!Layoutable.HeightProperty] = UiFont.Scaled(PillHeight),
+            [!Layoutable.MinWidthProperty] = UiFont.Scaled(PillHeight),
             Padding = new Thickness(4, 0),
             CornerRadius = new CornerRadius(PillHeight / 2),
             BorderThickness = new Thickness(1),

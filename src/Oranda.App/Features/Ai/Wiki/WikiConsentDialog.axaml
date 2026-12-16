@@ -10,7 +10,7 @@
         FontSize="{DynamicResource OrandaFontSizeBase}">
   <!-- 위키를 붙일 때 한 번(설계 §4 3단계): 폴더 · 방식 · 켤 도구를 보이고 외부 AI 로 보내도 되는지 묻는다. SKILL.md 가 바뀌면 까닭 줄과 함께 다시 뜬다. -->
   <StackPanel Margin="20" Spacing="12">
-    <TextBlock Text="이 위키를 붙일까요?" FontSize="15" FontWeight="SemiBold" />
+    <TextBlock Text="이 위키를 붙일까요?" FontSize="{DynamicResource OrandaFontSize15}" FontWeight="SemiBold" />
     <TextBlock x:Name="ReasonText" Text="{Binding Reason}" IsVisible="{Binding HasReason}" TextWrapping="Wrap"
                Foreground="{DynamicResource OrandaWarningForegroundBrush}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
     <Border Padding="12,10" CornerRadius="6" Background="{DynamicResource OrandaToolbarBackgroundBrush}">

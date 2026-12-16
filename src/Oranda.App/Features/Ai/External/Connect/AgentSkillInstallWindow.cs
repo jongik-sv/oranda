@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.Ai.External.Connect;
 
@@ -71,7 +72,7 @@ public sealed class AgentSkillInstallWindow : Window
         state.Bind(TextBlock.TextProperty, new Binding(nameof(AgentSkillRow.StateText)));
         var overwrite = Button(ExternalAgentText.T("덮어쓰기", "Overwrite"), async () => await vm.OverwriteAsync(row));
         overwrite.Bind(IsVisibleProperty, new Binding(nameof(AgentSkillRow.SkippedForeign)));
-        var file = new TextBlock { Text = row.FilePath, Margin = new Thickness(28, 0, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+        var file = new TextBlock { Text = row.FilePath, Margin = new Thickness(28, 0, 0, 0), TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(11) };
         file.Classes.Add("panel-caption");
         return new StackPanel
         {

@@ -13,7 +13,7 @@
     <StackPanel Orientation="Horizontal" Spacing="10">
       <Path Data="M7 1.5 13 12.5H1Z M7 5.5v3.5M7 10.4v.6" Stroke="{DynamicResource OrandaEnvProductionBrush}" StrokeThickness="1.2" Width="22" Height="22"
             Stretch="Uniform" VerticalAlignment="Center" />
-      <TextBlock Text="이미지의 값은 가려지지 않습니다" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+      <TextBlock Text="이미지의 값은 가려지지 않습니다" FontSize="{DynamicResource OrandaFontSize15}" FontWeight="SemiBold" VerticalAlignment="Center" />
     </StackPanel>
     <TextBlock x:Name="MessageText" TextWrapping="Wrap" LineHeight="20"
                Text="이 대화는 SQL 리터럴을 가리고 있지만, 이미지 안의 값은 가릴 수 없습니다. 실행 계획의 조건절에 실제 값이 보이는지 확인하십시오." />

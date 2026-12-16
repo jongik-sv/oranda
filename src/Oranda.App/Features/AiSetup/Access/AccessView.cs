@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.AiSetup.Access;
 
@@ -19,7 +20,7 @@ internal sealed class AccessView : UserControl
         ArgumentNullException.ThrowIfNull(vm);
         DataContext = vm;
 
-        var title = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 16, TextWrapping = TextWrapping.Wrap };
+        var title = new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap };
         title.Bind(TextBlock.TextProperty, new Binding(nameof(AccessStepViewModel.Title)));
         var intro = new TextBlock { TextWrapping = TextWrapping.Wrap };
         intro.Bind(TextBlock.TextProperty, new Binding(nameof(AccessStepViewModel.Intro)));
@@ -53,7 +54,7 @@ internal sealed class AccessTableView : UserControl
         var rows = new ItemsControl { Name = "AccessRows", ItemTemplate = new FuncDataTemplate<AccessRow>((row, _) => RowView(row)) };
         rows.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(AccessStepViewModel.Rows)));
 
-        var legend = new TextBlock { Name = "AccessLegend", TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var legend = new TextBlock { Name = "AccessLegend", TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) };
         legend.Classes.Add("dim");
         legend.Bind(TextBlock.TextProperty, new Binding(nameof(AccessStepViewModel.Legend)));
 
@@ -85,7 +86,7 @@ internal sealed class AccessTableView : UserControl
         var name = new TextBlock { Text = row.Name, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(name, row.Name);
 
-        var envText = new TextBlock { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+        var envText = new TextBlock { [!UiFont.Size] = UiFont.Scaled(11), VerticalAlignment = VerticalAlignment.Center };
         envText.Bind(TextBlock.TextProperty, new Binding(nameof(AccessRow.EnvironmentLabel)));
         var env = new Border { Padding = new Thickness(6, 1), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Center, Child = envText };
         if (row.IsProduction)
@@ -111,12 +112,12 @@ internal sealed class AccessTableView : UserControl
             buttonLine.Children.Add(LevelButton(level));
         }
 
-        var limit = new TextBlock { Text = row.LimitNote, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, IsVisible = row.IsProduction, Margin = new Thickness(6, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+        var limit = new TextBlock { Text = row.LimitNote, [!UiFont.Size] = UiFont.Scaled(12), VerticalAlignment = VerticalAlignment.Center, IsVisible = row.IsProduction, Margin = new Thickness(6, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
         limit.Classes.Add("dim");
         limit.Bind(TextBlock.TextProperty, new Binding(nameof(AccessRow.LimitNote)));
         buttonLine.Children.Add(limit);
 
-        var description = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var description = new TextBlock { TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) };
         description.Classes.Add("dim");
         description.Bind(TextBlock.TextProperty, new Binding(nameof(AccessRow.Description)));
 
@@ -127,11 +128,11 @@ internal sealed class AccessTableView : UserControl
         confirm.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(AccessRow.ConfirmPlaceholder)));
 
         // 민감 데이터 가리기(D-069): 모든 줄. 끄면 경고 글.
-        var mask = new CheckBox { Name = "AccessMaskSensitive", FontSize = 12 };
+        var mask = new CheckBox { Name = "AccessMaskSensitive", [!UiFont.Size] = UiFont.Scaled(12) };
         mask.Bind(ContentProperty, new Binding(nameof(AccessRow.MaskSensitiveLabel)));
         mask.Bind(ToggleButton.IsCheckedProperty, new Binding(nameof(AccessRow.MaskSensitive)) { Mode = BindingMode.TwoWay });
         mask.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(AccessRow.MaskSensitiveLabel)));
-        var maskWarning = new TextBlock { Name = "AccessMaskOffWarning", TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var maskWarning = new TextBlock { Name = "AccessMaskOffWarning", TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) };
         maskWarning.Classes.Add("warning-text");
         maskWarning.Bind(TextBlock.TextProperty, new Binding(nameof(AccessRow.MaskOffWarning)));
         maskWarning.Bind(IsVisibleProperty, new Binding(nameof(AccessRow.MaskOffWarningVisible)));
@@ -157,7 +158,7 @@ internal sealed class AccessTableView : UserControl
             DataContext = level,
             Padding = new Thickness(10, 3),
             MinWidth = 0,
-            FontSize = 12,
+            [!UiFont.Size] = UiFont.Scaled(12),
             IsEnabled = level.IsEnabled,
             Command = level.Row.ChooseCommand,
             CommandParameter = level.Level,

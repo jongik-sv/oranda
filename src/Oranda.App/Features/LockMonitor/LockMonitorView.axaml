@@ -44,7 +44,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaGridFontSizeSmall}" />
     </Style>
     <!-- 잎 줄(펼칠 것 없음)·눌림·올림 때도 바탕·테두리를 그리지 않는다(공통 단추 모양이 칸을 가리지 않게). -->
     <Style Selector="Button.expander /template/ ContentPresenter#PART_ContentPresenter, Button.expander:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.expander:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.expander:disabled /template/ ContentPresenter#PART_ContentPresenter">
@@ -158,7 +158,7 @@
       <Setter Property="Margin" Value="0,1,6,0" />
     </Style>
     <Style Selector="Border.todo TextBlock">
-      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSize11}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Opacity" Value="0.7" />
     </Style>

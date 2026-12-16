@@ -33,6 +33,15 @@ public sealed class ThemeService : IDisposable
 
     public const string GridFontSizeKey = "OrandaGridFontSize";
 
+    /// <summary>표 머리글·행 번호 글자 크기 키. 표 글자(<see cref="GridFontSizeKey"/>)와 같은 비율로 움직인다.</summary>
+    public const string GridSmallFontSizeKey = "OrandaGridFontSizeSmall";
+
+    /// <summary>분할 칸 머리 줄 높이 키(펼친 SQL 과 원문 칸이 같은 값을 써서 한 줄로 맞는다).</summary>
+    public const string PaneHeaderHeightKey = "OrandaPaneHeaderHeight";
+
+    /// <summary>Dock 테마의 도구 창 제목 글자 크기 키(테마 기본값은 12 로 고정).</summary>
+    public const string DockFontSizeKey = "DockFontSizeNormal";
+
     public const string UiFontSizeBaseKey = "OrandaFontSizeBase";
 
     public const string UiFontSizeSmallKey = "OrandaFontSizeSmall";
@@ -40,6 +49,12 @@ public sealed class ThemeService : IDisposable
     public const double BaseUiFontSize = 14;
 
     public const double SmallUiFontSize = 12;
+
+    /// <summary>비율 100 % 에서 분할 칸 머리 줄 높이(DIP). 글자가 작아져도 단추가 들어가게 이보다 낮아지지 않는다.</summary>
+    public const double PaneHeaderHeight = 30;
+
+    // 표 머리글 12 : 표 글자 13(기본값).
+    private const double GridSmallRatio = 12.0 / 13.0;
 
     public const double MinUiScale = 0.8;
 
@@ -78,6 +93,16 @@ public sealed class ThemeService : IDisposable
             ? SmallUiFontSize
             : Math.Clamp(size, SettingsService.MinEditorFontSize, SettingsService.MaxEditorFontSize);
 
+    /// <summary>
+    /// 제목 묶음(편집기 본문과 표를 뺀 모든 화면 글자)의 비율. 보조 글자 크기를 정해 두었으면 그 크기에 맞춘 비율이고 화면 글자 배율은 쓰지 않는다.
+    /// 보조 글자만 바꾸면 작은 글자가 메뉴·탭·제목보다 커진다.
+    /// </summary>
+    public static double TitleRatio(Oranda.Core.Settings.AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.Ui.PanelFontSize is { } panel ? ClampPanelFontSize(panel) / SmallUiFontSize : ClampScale(settings.Ui.UiScale);
+    }
+
     /// <summary>OS 고대비 설정이 켜져 있는가.</summary>
     public static bool SystemPrefersHighContrast(Application app) =>
         app.PlatformSettings?.GetColorValues().ContrastPreference == ColorContrastPreference.High;
@@ -105,10 +130,17 @@ public sealed class ThemeService : IDisposable
         }
 
         app.RequestedThemeVariant = highContrast ? HighContrastVariant : ToVariant(s.Ui.Theme);
-        var scale = ClampScale(s.Ui.UiScale);
-        SetIfChanged(app, UiFontSizeBaseKey, BaseUiFontSize * scale);
-        SetIfChanged(app, UiFontSizeSmallKey, s.Ui.PanelFontSize is { } panel ? ClampPanelFontSize(panel) : SmallUiFontSize * scale);
-        SetIfChanged(app, TabHeaderFontSizeKey, (BaseUiFontSize - 0.5) * scale);
+        var ratio = TitleRatio(s);
+        SetIfChanged(app, UiFontSizeBaseKey, BaseUiFontSize * ratio);
+        SetIfChanged(app, UiFontSizeSmallKey, SmallUiFontSize * ratio);
+        SetIfChanged(app, TabHeaderFontSizeKey, (BaseUiFontSize - 0.5) * ratio);
+        SetIfChanged(app, DockFontSizeKey, SmallUiFontSize * ratio);
+        SetIfChanged(app, PaneHeaderHeightKey, Math.Max(PaneHeaderHeight, Math.Ceiling(PaneHeaderHeight * ratio)));
+        foreach (var size in UiFont.Steps)
+        {
+            SetIfChanged(app, UiFont.Key(size), size * ratio);
+        }
+
         var family = string.IsNullOrWhiteSpace(s.Editor.FontFamily)
             ? DefaultEditorFontFamily
             : s.Editor.FontFamily + ", " + DefaultEditorFontFamily;
@@ -118,7 +150,9 @@ public sealed class ThemeService : IDisposable
         SetIfChanged(app, GridFontFamilyKey, new FontFamily(string.IsNullOrWhiteSpace(s.Grid.FontFamily)
             ? DefaultGridFontFamily
             : s.Grid.FontFamily + ", " + DefaultGridFontFamily));
-        SetIfChanged(app, GridFontSizeKey, Math.Clamp(s.Grid.FontSize, SettingsService.MinEditorFontSize, SettingsService.MaxEditorFontSize));
+        var grid = Math.Clamp(s.Grid.FontSize, SettingsService.MinEditorFontSize, SettingsService.MaxEditorFontSize);
+        SetIfChanged(app, GridFontSizeKey, grid);
+        SetIfChanged(app, GridSmallFontSizeKey, grid * GridSmallRatio);
     }
 
     /// <summary>값이 달라졌을 때만 앱 리소스에 넣는다: 같은 값을 다시 넣어도 리소스 변경 통지가 앱 전체로 퍼져 비싸다.</summary>

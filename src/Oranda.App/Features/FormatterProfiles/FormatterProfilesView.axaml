@@ -61,7 +61,7 @@
     <!-- 이름 칸: 평소엔 제목처럼 보이고, 마우스를 올리면 테두리, 고치는 중엔 입력 칸. -->
     <Style Selector="TextBox.profile-name">
       <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeBase}" />
       <Setter Property="MinHeight" Value="28" />
       <Setter Property="MinWidth" Value="80" />
       <Setter Property="Padding" Value="6,3" />

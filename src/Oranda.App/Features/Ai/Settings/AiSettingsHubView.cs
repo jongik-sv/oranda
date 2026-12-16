@@ -6,6 +6,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.AiSetup.Access;
+using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.Ai.Settings;
 
@@ -104,13 +105,13 @@ public sealed class AiSettingsHubView : UserControl
     private StackPanel Build()
     {
         // ---- 맨 위 큰 칸(연결 전·막힘) ----
-        var headline = new TextBlock { Name = "AiHubHeadline", FontSize = 17, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var headline = new TextBlock { Name = "AiHubHeadline", [!UiFont.Size] = UiFont.Scaled(17), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         headline.Bind(TextBlock.TextProperty, new Binding(nameof(AiSettingsHubPage.Headline)));
         var detail = Plain(nameof(AiSettingsHubPage.Detail));
         StartWizardButton = CommandButton(nameof(AiSettingsHubPage.StartWizardText), nameof(AiSettingsHubPage.StartWizardCommand), accent: true);
         StartWizardButton.Name = "AiHubStartWizard";
         StartWizardButton.Padding = new Thickness(20, 10);
-        StartWizardButton.FontSize = 15;
+        StartWizardButton[!UiFont.Size] = UiFont.Scaled(15);
         StartWizardButton.Bind(IsVisibleProperty, new Binding(nameof(AiSettingsHubPage.IsNotConnected)));
         BlockedButton = CommandButton(nameof(AiSettingsHubPage.BlockedActionText), nameof(AiSettingsHubPage.ResolveBlockedCommand), accent: true);
         BlockedButton.Name = "AiHubBlockedAction";
@@ -252,7 +253,7 @@ public sealed class AiSettingsHubView : UserControl
             Child = new TextBlock
             {
                 Text = number.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                FontSize = 12,
+                [!UiFont.Size] = UiFont.Scaled(12),
                 FontWeight = FontWeight.SemiBold,
                 Foreground = Brushes.White,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -260,9 +261,9 @@ public sealed class AiSettingsHubView : UserControl
             },
         };
         badge.Bind(Border.BackgroundProperty, badge.GetResourceObservable("OrandaButtonAccentBrush"));
-        var title = new TextBlock { FontSize = 16, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var title = new TextBlock { [!UiFont.Size] = UiFont.Scaled(16), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         title.Bind(TextBlock.TextProperty, new Binding(titleProperty));
-        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) };
         hint.Classes.Add("dim");
         hint.Bind(TextBlock.TextProperty, new Binding(collapsedHintProperty));
         hint.Bind(IsVisibleProperty, new Binding(expandedProperty) { Converter = BoolConverters.Not });
@@ -322,7 +323,7 @@ public sealed class AiSettingsHubView : UserControl
         if (dim)
         {
             block.Classes.Add("dim");
-            block.FontSize = 12;
+            block[!UiFont.Size] = UiFont.Scaled(12);
         }
 
         block.Bind(TextBlock.TextProperty, new Binding(property));

@@ -203,7 +203,7 @@
             </WrapPanel>
             <ScrollViewer HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="10" Margin="0,0,8,0">
-                <SelectableTextBlock x:Name="QuestionText" Text="{Binding DetailQuestion}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
+                <SelectableTextBlock x:Name="QuestionText" Text="{Binding DetailQuestion}" FontSize="{DynamicResource OrandaFontSize16}" FontWeight="Bold" TextWrapping="Wrap" />
                 <TextBlock x:Name="MetaText" Text="{Binding DetailMeta}" TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
                 <TextBlock x:Name="DescriptionText" Text="{Binding DetailDescription}" TextWrapping="Wrap" IsVisible="{Binding HasDetailDescription}" />
                 <Border x:Name="SqlBlock" Background="{DynamicResource OrandaCodeBackgroundBrush}" BorderBrush="{DynamicResource OrandaSeparatorBrush}"
@@ -235,7 +235,7 @@
 
           <!-- 위키 페이지 자세히(읽기 전용) -->
           <DockPanel x:Name="PageDetail" IsVisible="{Binding HasPageDetail}">
-            <TextBlock DockPanel.Dock="Top" Text="{Binding PageTitle}" FontSize="16" FontWeight="Bold" Margin="0,0,0,8" TextTrimming="CharacterEllipsis" />
+            <TextBlock DockPanel.Dock="Top" Text="{Binding PageTitle}" FontSize="{DynamicResource OrandaFontSize16}" FontWeight="Bold" Margin="0,0,0,8" TextTrimming="CharacterEllipsis" />
             <Border Background="{DynamicResource OrandaCodeBackgroundBrush}" BorderBrush="{DynamicResource OrandaSeparatorBrush}" BorderThickness="1"
                     CornerRadius="4" Padding="10,8">
               <ScrollViewer HorizontalScrollBarVisibility="Disabled">

@@ -10,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.RecentFiles;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Features;
 using Oranda.App.Shell.Icons;
 using Oranda.App.Shell.Menus;
@@ -604,7 +605,7 @@ public sealed class StartPage : UserControl
         new()
         {
             Opacity = 0.5,
-            FontSize = 11,
+            [!UiFont.Size] = UiFont.Scaled(11),
             Margin = new Thickness(0, 16, 0, 0),
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis, // 작은 창에서는 스크롤로 본다
@@ -682,7 +683,7 @@ public sealed class StartPage : UserControl
             Spacing = 6,
             Children =
             {
-                new TextBlock { Text = "Oranda", FontSize = 28, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = "Oranda", [!UiFont.Size] = UiFont.Scaled(28), FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
                 new TextBlock { Text = "Oracle 개발·운영 도구", Opacity = 0.6, Margin = new Thickness(0, 0, 0, 18), TextTrimming = TextTrimming.CharacterEllipsis },
                 firstRunCard,
                 columns,

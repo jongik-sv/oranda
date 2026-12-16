@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Controls;
 using Oranda.Core.Connection;
 
@@ -47,14 +48,14 @@ internal static class LockKillDialog
         // 머리 띠: 운영 빨강·테스트 주황·개발 초록 바탕 + 접속 글자.
         var header = new Border { Padding = new Thickness(16, 10) };
         // 사용자가 고른 색이 있으면 그 색(운영은 항상 빨강) — 접속 관리자 목록과 같은 규칙.
-        var title = new TextBlock { Text = r.HeaderTitle, FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = r.HeaderTitle, [!UiFont.Size] = UiFont.Scaled(16), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var detail = new TextBlock { Text = r.HeaderDetail, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         Oranda.App.Features.ConnectionManager.EnvironmentColors.ApplyHeader(header, [title, detail], r.Environment, r.EnvironmentColor,
             Oranda.App.Features.ConnectionManager.EnvironmentColors.BrushKeyOf(r.Environment), "OrandaEnvProductionForegroundBrush");
         header.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { title, detail } };
 
         var body = new StackPanel { Margin = new Thickness(16, 14), Spacing = 10 };
-        body.Children.Add(new TextBlock { Text = r.Question, FontSize = 15, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(new TextBlock { Text = r.Question, [!UiFont.Size] = UiFont.Scaled(15), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
 
         var facts = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12, RowSpacing = 3 };
         for (var i = 0; i < r.Facts.Count; i++)
@@ -104,7 +105,7 @@ internal static class LockKillDialog
                         Children =
                         {
                             new TextBlock { Text = headline, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-                            new TextBlock { Text = r.WaiterLine, TextWrapping = TextWrapping.Wrap, FontSize = 12, Classes = { "mono" } },
+                            new TextBlock { Text = r.WaiterLine, TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12), Classes = { "mono" } },
                         },
                     },
                 },
@@ -113,7 +114,7 @@ internal static class LockKillDialog
             body.Children.Add(callout);
         }
 
-        body.Children.Add(new TextBlock { Text = r.Note, TextWrapping = TextWrapping.Wrap, FontSize = 12, Classes = { "dim" }, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left });
+        body.Children.Add(new TextBlock { Text = r.Note, TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12), Classes = { "dim" }, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left });
         var sql = new SqlCodeView { Text = r.Statement, ShowLineNumbers = false, Height = 34, MinWidth = 420 };
         DialogShell.AutomationName(sql, "보낼 문장");
         body.Children.Add(new Border { Classes = { "code" }, Padding = new Thickness(2), Child = sql });
@@ -134,7 +135,7 @@ internal static class LockKillDialog
                 buttons,
                 new TextBlock
                 {
-                    Text = "이 명령은 DB 에 씁니다(세션 상태 바꿈).", FontSize = 12, Classes = { "dim" },
+                    Text = "이 명령은 DB 에 씁니다(세션 상태 바꿈).", [!UiFont.Size] = UiFont.Scaled(12), Classes = { "dim" },
                     VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 12, 0),
                 },
             },
