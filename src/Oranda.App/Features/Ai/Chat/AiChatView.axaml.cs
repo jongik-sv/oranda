@@ -15,6 +15,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Wiki;
+using Oranda.App.Shell.Settings;
 using Oranda.Core.Ai.Wiki;
 
 namespace Oranda.App.Features.Ai.Chat;
@@ -72,9 +73,16 @@ public partial class AiChatView : UserControl
         _progressTimer.Tick += (_, _) => Vm?.RefreshProgress();
         ConversationScroll.ScrollChanged += OnConversationScrollChanged;
         _selection = new ChatTextSelection(ConversationScroll, ConversationContent);
+        InputResizer = new ChatInputResizer(this, TitleRow, InputResizeHandle, InputPanel, DraftBox, ConversationScroll, () => InputSettings());
     }
 
     private readonly ChatTextSelection _selection;
+
+    /// <summary>입력칸 높이 조절(시험용으로 열어 둔다).</summary>
+    internal ChatInputResizer InputResizer { get; }
+
+    /// <summary>고른 입력칸 높이를 기억할 설정 서비스. 시험이 바꿔 낀다.</summary>
+    internal Func<SettingsService?> InputSettings { get; init; } = () => ServicesProvider()?.GetService(typeof(SettingsService)) as SettingsService;
 
     /// <summary>대화 창의 여러 문단 선택(시험용).</summary>
     internal ChatTextSelection Selection => _selection;

@@ -15,6 +15,13 @@
     <Style Selector="Button.aiIconButton">
       <Setter Property="MinWidth" Value="0" />
     </Style>
+    <!-- 입력칸 높이 손잡이의 짧은 막대: 마우스를 올리거나 끄는 동안 강조색. -->
+    <Style Selector="Border#InputResizeGrip">
+      <Setter Property="Background" Value="{DynamicResource OrandaSplitterBrush}" />
+    </Style>
+    <Style Selector="Border#InputResizeHandle:pointerover > Border#InputResizeGrip, Border#InputResizeHandle.dragging > Border#InputResizeGrip">
+      <Setter Property="Background" Value="{DynamicResource OrandaButtonAccentBrush}" />
+    </Style>
     <!-- 도구 묶음 머리 줄: 펼친 채(:checked)에도 강조색으로 바뀌지 않는 옅은 회색 줄. -->
     <Style Selector="ToggleButton.toolGroup">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -299,7 +306,7 @@
   </UserControl.DataTemplates>
   <DockPanel>
     <!-- 제목 줄: 제목 · 오른쪽 아이콘 단추 「튜닝 결과 레포트 저장」(튜닝 결과가 있고 실행 중이 아닐 때만 켜진다. 툴팁이 단추 이름). -->
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="10,4,4,4">
+    <Grid x:Name="TitleRow" DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="10,4,4,4">
       <TextBlock x:Name="TitleText" Text="{Binding Title}" VerticalAlignment="Center" Opacity="0.8"
                  FontSize="{DynamicResource OrandaFontSizeSmall}" TextTrimming="CharacterEllipsis" />
       <!-- 지금 대화가 쓰는 모델(프로필 이름 또는 Claude Code). 설정을 모르면 비어 있다. -->
@@ -314,8 +321,9 @@
       <Button x:Name="ProblemReportButton" Grid.Column="4" Classes="toolbar" Focusable="False" Content="문제 보고서 저장…"
               icons:ButtonIcon.Key="bug" icons:ButtonIcon.IconOnly="True" />
     </Grid>
-    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource OrandaSeparatorBrush}" BorderThickness="0,1,0,0" Padding="8">
-      <StackPanel x:Name="InputPanel" Spacing="6">
+    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource OrandaSeparatorBrush}" BorderThickness="0,1,0,0">
+      <Panel>
+      <StackPanel x:Name="InputPanel" Spacing="6" Margin="8">
         <!-- 입력은 처음부터 열려 있다: 튜닝 없이 묻고 요청할 수 있다. 줄이 없을 때만 안내하고, AI 를 쓸 수 없는 원인이 있으면 그것을 대신 보인다(입력은 그대로 받는다). -->
         <TextBlock x:Name="StartHint" Text="무엇이든 물어보세요. 문장 튜닝은 편집기에서 「AI 튜닝」 으로 시작합니다." IsVisible="{Binding ShowStartHint}"
                    TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}" />
@@ -412,6 +420,12 @@
           <Button x:Name="SendButton" Grid.Column="4" Classes="tool" Content="보내기" icons:ButtonIcon.Key="run" Command="{Binding SendCommand}" />
         </Grid>
       </StackPanel>
+      <!-- 입력칸 높이 손잡이(ChatInputResizer): 위 여백 8 을 그대로 쓰므로 자리를 더 차지하지 않는다. -->
+      <Border x:Name="InputResizeHandle" Height="8" VerticalAlignment="Top" Background="Transparent" Cursor="SizeNorthSouth"
+              AutomationProperties.Name="입력칸 높이 조절" ToolTip.Tip="끌어서 입력칸 높이를 바꿉니다. 두 번 누르면 글에 맞춰 저절로 늘어납니다.">
+        <Border x:Name="InputResizeGrip" Width="36" Height="3" CornerRadius="1.5" />
+      </Border>
+      </Panel>
     </Border>
     <!-- 복사 키(Ctrl/Cmd+C)는 이 영역이 스스로 처리한다(여러 문단에 걸친 선택 복사). 주 창 키맵·시스템 메뉴가 편집기 복사로 가져가지 않게 표시한다. -->
     <ScrollViewer x:Name="ConversationScroll" HorizontalScrollBarVisibility="Disabled" keymaps:EditKeyScope.Owns="True">

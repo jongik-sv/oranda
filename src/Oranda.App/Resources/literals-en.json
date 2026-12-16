@@ -1630,6 +1630,8 @@
   "입력한 글과 붙인 파일은 가려지지 않습니다": "Text you type and files you attach are not masked",
   "이 대화는 SQL 리터럴을 가리고 있지만, 직접 입력한 글과 붙인 파일의 내용은 가리지 않고 그대로 나갑니다. 글과 파일에 실제 값(이름·번호·금액 등)이 들어 있지 않은지 확인하십시오. 이 대화에서는 다시 묻지 않습니다.": "This conversation masks SQL literals, but text you type and the contents of files you attach are sent as is. Check that they contain no real values (names, numbers, amounts). You will not be asked again in this conversation.",
   "AI 에게 보낼 글": "Message for the AI",
+  "입력칸 높이 조절": "Resize the input box",
+  "끌어서 입력칸 높이를 바꿉니다. 두 번 누르면 글에 맞춰 저절로 늘어납니다.": "Drag to change the height of the input box. Double-click to let it grow with the text again.",
   "멈춤": "Stop",
   "계속 기다리거나 아래 「멈춤」 으로 끝낼 수 있습니다.": "Keep waiting, or end it with Stop below.",
   "보내기": "Send",
