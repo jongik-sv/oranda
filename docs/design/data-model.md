@@ -76,10 +76,10 @@
 | `editor.lintEnabled` | bool | ○ | true | SQL 점검(lint) 켜기, TSK-13-04 |
 | `keymapId` | string | ○ | `"default"` | 프리셋 id 또는 `{data}/keymaps/{id}` |
 | `formatterProfileId` | string | ○ | `"oranda-default"` | 기본 포매터 프로필(FMT-08) |
-| `execution.autoCommit` | bool | ○ | false | SAFE-04 |
+| `execution.autoCommitDefault` | bool | ○ | false | SAFE-04. 앱을 시작할 때의 값. 옛 키 `autoCommit`·`scriptErrorMode`·`splitOnBlankLine` 은 0.1.40 까지 저장만 하고 쓰지 않았으므로 읽지 않는다 |
 | `execution.dbmsOutput` | bool | ○ | true | 세션 시작 시 `DBMS_OUTPUT.ENABLE` |
-| `execution.scriptErrorMode` | `ScriptErrorMode` = `Ask`\|`Stop`\|`Continue` | ○ | `Ask` | EXEC-10 |
-| `execution.splitOnBlankLine` | bool | ○ | false | 빈 줄을 문장 끝으로 볼지 |
+| `execution.scriptErrorModeDefault` | `ScriptErrorMode` = `Ask`\|`Stop`\|`Continue` | ○ | `Ask` | EXEC-10 |
+| `execution.splitOnBlankLineDefault` | bool | ○ | false | 빈 줄을 문장 끝으로 볼지 |
 | `execution.gatherPlanStatisticsHint` | bool | ○ | false | 실제 계획에 A-Rows 가 없으면 묻지 않고 `GATHER_PLAN_STATISTICS` 힌트 사본으로 다시 실행(질의만, TSK-06-04) |
 | `grid.pageSize` | int | ○ | 500 | 행/페이지 |
 | `grid.memoryLimitMb` | int | ○ | 200 | 페이지 캐시 상한 |

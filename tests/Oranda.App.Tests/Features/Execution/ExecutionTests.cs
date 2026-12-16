@@ -657,6 +657,25 @@ public sealed class ExecutionTests
         Assert.Equal(PolicyRule.ProductionChange, request.Decision.Rule);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_backup_table_is_offered_only_while_the_setting_is_on(bool on)
+    {
+        var dialogs = new FakeDialogs { ConfirmAnswer = true };
+        var interaction = new AppExecutionInteraction
+        {
+            Dialogs = dialogs,
+            RollbackSettingsProvider = () => new Oranda.Core.Rollback.RollbackSettings { SuggestBackupBeforeDataLossDdl = on },
+        };
+        var stmt = new SqlStatement("TRUNCATE TABLE emp", default, StatementKind.Ddl) { Verb = "TRUNCATE" };
+        var offer = new Oranda.Core.Rollback.BackupOffer(new Oranda.Core.Metadata.DbObjectRef("SCOTT", "EMP", "TABLE"), "EMP_BAK", "CREATE TABLE SCOTT.EMP_BAK AS SELECT * FROM SCOTT.EMP", "되돌릴 수 없습니다.");
+
+        await interaction.ConfirmChangeAsync(stmt, new PolicyDecision(PolicyDecisionKind.Confirm, PolicyRule.DangerousCommand, "위험 명령"), new Oranda.Core.Rollback.ConfirmExtras(null, offer), default);
+
+        Assert.Equal(on, new ConfirmDialogModel(Assert.Single(dialogs.Confirms)).ShowsBackupOption);
+    }
+
     // D-065: 개발 접속이라 정책 관문이 확인을 묻지 않고 진행한 문장은 실행 로그에 한 줄을 남긴다.
     [Fact]
     public Task Run_log_says_the_confirmation_was_skipped_for_a_development_connection() => Ui.Run(async () =>

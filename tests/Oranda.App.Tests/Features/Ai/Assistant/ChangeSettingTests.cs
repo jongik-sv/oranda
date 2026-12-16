@@ -167,7 +167,7 @@ public sealed class ChangeSettingTests
     [Theory]
     [InlineData("editor.nothing")]
     [InlineData("ai.driver")] // 설정 창만 여는 묶음
-    [InlineData("execution.autoCommit")] // 앱이 아직 쓰지 않아 뺀 항목
+    [InlineData("execution.autoCommit")] // 커밋은 사람이 정하므로 뺀 항목
     [InlineData("")]
     public async Task A_key_outside_the_catalog_is_not_found(string key)
     {

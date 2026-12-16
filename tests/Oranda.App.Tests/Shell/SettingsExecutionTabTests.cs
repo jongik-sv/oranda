@@ -19,8 +19,8 @@ namespace Oranda.App.Tests.Shell;
 public sealed class SettingsExecutionTabTests
 {
     [Theory]
-    [InlineData("ko", "새 탭·다음 실행의 기본값입니다. 지금 탭은 SQL 메뉴에서 바꿉니다.", "(기본값)")]
-    [InlineData("en", "These are defaults for new tabs and later runs. Change the current tab from the SQL menu.", "(default)")]
+    [InlineData("ko", "저장하면 바로 적용되고, 앱을 시작할 때도 이 값으로 시작합니다. 이번 실행에서만 바꾸려면 SQL 메뉴를 쓰세요.", "(기본값)")]
+    [InlineData("en", "Saving applies these at once, and the app starts with them. To change only this run, use the SQL menu.", "(default)")]
     public Task Execution_tab_shows_the_default_notice_and_marks_each_field_as_default(string lang, string notice, string mark) => HeadlessHost.Run(() =>
     {
         var text = new ShellText(language: lang);

@@ -101,6 +101,7 @@ public sealed partial class SessionMonitorViewModel : ToolPanelViewModelBase, ID
     {
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
+        RefreshSeconds = (services.GetService(typeof(Oranda.App.Shell.Settings.SettingsService)) as Oranda.App.Shell.Settings.SettingsService)?.Current.Monitor.RefreshSeconds ?? RefreshSeconds; // 설정 「모니터」 의 새로 고침 간격으로 시작한다
         Keys = services.GetService(typeof(ContextKeyService)) as ContextKeyService;
         if (Keys is not null && services.GetService(typeof(IEventBus)) is IEventBus bus)
         {

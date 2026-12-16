@@ -12,10 +12,10 @@
   "keymapId": "my-keys",
   "formatterProfileId": "team-default",
   "execution": {
-    "autoCommit": false,
+    "autoCommitDefault": false,
     "dbmsOutput": true,
-    "scriptErrorMode": "Ask",
-    "splitOnBlankLine": false
+    "scriptErrorModeDefault": "Ask",
+    "splitOnBlankLineDefault": false
   },
   "grid": {
     "pageSize": 500,

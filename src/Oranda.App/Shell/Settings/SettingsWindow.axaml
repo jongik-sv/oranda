@@ -236,7 +236,7 @@
 
       <TabItem Header="{Binding Strings[tab.execution]}">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-          <!-- 여기 값은 새 탭·다음 실행의 기본값이다. 지금 탭은 SQL 메뉴의 「(이번 실행)」 토글로 바꾼다(D-016). -->
+          <!-- 앞의 네 값은 저장하면 바로, 그리고 앱을 시작할 때 쓰인다(ExecutionDefaults). 이번 실행에서만 바꾸려면 SQL 메뉴의 「(이번 실행)」 토글을 쓴다(D-016). -->
           <StackPanel Spacing="10">
             <TextBlock x:Name="ExecNotice" Classes="hint" HorizontalAlignment="Left" Text="{Binding Strings[execNotice]}" />
             <Grid Classes="form" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="10">

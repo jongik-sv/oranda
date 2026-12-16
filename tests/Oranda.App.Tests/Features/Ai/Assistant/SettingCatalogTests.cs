@@ -33,6 +33,7 @@ public sealed class SettingCatalogTests
         ["grid.initialLobFetchSize"] = "LobFetchSize",
         ["grid.fontSize"] = "GridFontSize",
         ["grid.flashbackTrackDays"] = "FlashbackTrackDays",
+        ["monitor.refreshSeconds"] = "MonitorRefreshSeconds",
         ["history.maxEntries"] = "HistoryMaxEntries",
         ["history.maxAgeDays"] = "HistoryMaxAgeDays",
         ["metadataCache.retentionDays"] = "CacheRetentionDays",
@@ -108,10 +109,11 @@ public sealed class SettingCatalogTests
         [
             "history.enabled", "history.saveBindValues", "history.maxEntries", "history.maxAgeDays", "grid.codeLookupOnProduction",
             "rollback.recordPoint", "rollback.scriptOnProduction", "rollback.maxRowsPerStatement", "rollback.retentionDays",
-            "rollback.warnRowCountMismatch",
+            "rollback.warnRowCountMismatch", "rollback.suggestBackupBeforeDataLossDdl",
+            "execution.scriptErrorMode", "execution.splitOnBlankLine",
         ];
         Assert.Equal(expected.Order().ToList(), confirm);
-        Assert.Equal(5, SettingCatalog.All.Count(e => e.Key.StartsWith("rollback.", StringComparison.Ordinal)));
+        Assert.Equal(6, SettingCatalog.All.Count(e => e.Key.StartsWith("rollback.", StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -129,7 +131,8 @@ public sealed class SettingCatalogTests
         var diff = before.Keys.Union(after.Keys)
             .Where(k => !before.TryGetValue(k, out var a) || !after.TryGetValue(k, out var b) || a != b)
             .ToList();
-        Assert.Equal([e.Key], diff);
+        // 이 둘은 파일에서 새 이름으로 저장한다(ExecutionSettings 의 설명).
+        Assert.Equal([e.Key is "execution.scriptErrorMode" or "execution.splitOnBlankLine" ? e.Key + "Default" : e.Key], diff);
         Assert.Equal(Show(e, other), Show(e, e.Get(changed)));
     }
 
@@ -226,8 +229,7 @@ public sealed class SettingCatalogTests
 
         var numeric = SettingCatalog.All.Where(e => e.Kind is SettingKind.Integer or SettingKind.Number).Select(e => e.Key).Order().ToList();
         Assert.Equal(AxamlBinding.Keys.Order().ToList(), numeric);
-        // 모니터 새로 고침 칸은 앱이 값을 읽지 않아 등록표에서 뺐다(Settings_nothing_reads_are_not_listed).
-        Assert.Equal(AxamlBinding.Values.Order().ToList(), boxes.Keys.Where(b => b != "MonitorRefreshSeconds").Order().ToList());
+        Assert.Equal(AxamlBinding.Values.Order().ToList(), boxes.Keys.Order().ToList());
         foreach (var (key, binding) in AxamlBinding)
         {
             var e = Entry(key);
@@ -601,18 +603,11 @@ public sealed class SettingCatalogTests
         Assert.Equal("D2Coding", SettingValueParser.Show(Entry("editor.fontFamily"), "D2Coding"));
     }
 
-    // 앱이 저장만 하고 읽지 않는 설정. 채팅이 바꾸면 바뀐 척만 하게 되므로, 앱이 읽도록 이어 놓기 전에는 등록표에 넣지 않는다.
-    // 이어 놓은 뒤에 넣을 때 이 목록에서 뺀다. (실행 기본값 넷은 ExecutionState 로 복사되지 않고, 모니터 새로 고침은 모니터가 5초로 시작한다.)
-    [Theory]
-    [InlineData("execution.autoCommit")]
-    [InlineData("execution.dbmsOutput")]
-    [InlineData("execution.scriptErrorMode")]
-    [InlineData("execution.splitOnBlankLine")]
-    [InlineData("monitor.refreshSeconds")]
-    [InlineData("rollback.suggestBackupBeforeDataLossDdl")]
-    public void Settings_nothing_reads_are_not_listed(string key)
+    // 커밋은 사람이 정한다: 문장이 성공할 때마다 커밋하게 만드는 값은 채팅이 바꾸지 않고 설정 창만 안내한다.
+    [Fact]
+    public void Auto_commit_is_left_to_the_settings_window()
     {
-        Assert.Null(SettingCatalog.Find(key));
+        Assert.Null(SettingCatalog.Find("execution.autoCommit"));
     }
 
     [Fact]
@@ -633,6 +628,7 @@ public sealed class SettingCatalogTests
             ["history.maxEntries"] = "prune",
             ["history.maxAgeDays"] = "prune",
             ["rollback.retentionDays"] = "prune",
+            ["monitor.refreshSeconds"] = "newMonitor",
         };
         var actual = SettingCatalog.All.Where(e => e.AppliesKey is not null).ToDictionary(e => e.Key, e => e.AppliesKey!["Ai.setting.applies.".Length..]);
         Assert.Equal(expected.OrderBy(p => p.Key), actual.OrderBy(p => p.Key));

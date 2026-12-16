@@ -88,6 +88,7 @@ public partial class App : Application
         var loaded = (preload ?? Task.Run(() => shell.LoadAsync())).GetAwaiter().GetResult();
         PerfMarks.Mark("settings-loaded");
         shell.Initialize(loaded);
+        services.GetRequiredService<Features.Execution.ExecutionDefaults>().Start(); // 시작 작업은 뒤로 밀릴 수 있어 여기서 넣는다
         AppMenu?.Bind(shell.Text);
         window.Attach(services);
         PerfMarks.Mark("shell-attached");

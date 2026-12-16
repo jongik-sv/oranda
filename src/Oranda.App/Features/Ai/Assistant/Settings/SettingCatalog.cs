@@ -18,6 +18,7 @@ public static class SettingCatalog
     private static readonly (string Name, string Key) Rollback = ("되돌리기", "Shell.settings.tab.rollback");
     private static readonly (string Name, string Key) Grid = ("결과 그리드", "Shell.settings.tab.grid");
     private static readonly (string Name, string Key) History = ("이력·캐시", "Shell.settings.tab.history");
+    private static readonly (string Name, string Key) Monitor = ("모니터", "Shell.settings.tab.monitor");
     private static readonly (string Name, string Key) Update = ("업데이트", "Shell.settings.tab.update");
 
     // 숫자 항목의 단위(설정 창 글자에서 온다). 말한 글의 단위가 다르면 값을 바꾸지 않고 되묻는다.
@@ -28,6 +29,7 @@ public static class SettingCatalog
         ["editor.fontSize"] = "pt",
         ["grid.fontSize"] = "pt",
         ["workspace.autosaveSeconds"] = "sec",
+        ["monitor.refreshSeconds"] = "sec",
         ["execution.plsqlCompileWaitSeconds"] = "sec",
         ["editor.tabSize"] = "col",
         ["grid.pageSize"] = "row",
@@ -55,6 +57,7 @@ public static class SettingCatalog
     private const string Restart = "Ai.setting.applies.restart";
     private const string Edit = "Ai.setting.applies.edit";
     private const string Prune = "Ai.setting.applies.prune";
+    private const string NewMonitor = "Ai.setting.applies.newMonitor";
 
     private static readonly Dictionary<string, string> Applies = new()
     {
@@ -71,6 +74,7 @@ public static class SettingCatalog
         ["history.maxEntries"] = Prune,
         ["history.maxAgeDays"] = Prune,
         ["rollback.retentionDays"] = Prune,
+        ["monitor.refreshSeconds"] = NewMonitor,
     };
 
     private static readonly Lazy<IReadOnlyList<SettingEntry>> Entries = new(() =>
@@ -143,6 +147,12 @@ public static class SettingCatalog
             C("ko", "한국어", "Shell.settings.language.ko", "한글", "korean", "ko", "국문"),
             C("en", "English", "Shell.settings.language.en", "영어", "영문", "english", "en"),
         };
+        var errorModes = new[]
+        {
+            C("ask", "물어보기", "Shell.settings.mode.ask", "묻기", "물어봐", "ask"),
+            C("stop", "멈추기", "Shell.settings.mode.stop", "중지", "멈춤", "stop"),
+            C("continue", "계속하기", "Shell.settings.mode.continue", "계속", "무시하고 계속", "continue"),
+        };
         var trackRanges = new[]
         {
             C("recent", "최근 N일", "Shell.settings.flashbackRecent", "최근", "일수", "며칠", "recent"),
@@ -199,7 +209,23 @@ public static class SettingCatalog
                 W("SQL 점검", "린트", "lint", "주황색 줄", "경고 밑줄"),
                 s => s.Editor.LintEnabled, (s, v) => s with { Editor = s.Editor with { LintEnabled = v } }),
 
-            // ---- 실행 ----
+            // ---- 실행 (「자동 커밋」 은 일부러 없다: 커밋을 사람이 정하게 두고 AI 는 설정 창만 안내한다) ----
+            Toggle("execution.dbmsOutput", "DBMS_OUTPUT", "Shell.settings.dbmsOutput", Execution, Now,
+                W("DBMS_OUTPUT 기본값", "DBMS 출력 기본값", "DBMS_OUTPUT 함께 받기"),
+                s => s.Execution.DbmsOutput, (s, v) => s with { Execution = s.Execution with { DbmsOutput = v } }),
+            Choice("execution.scriptErrorMode", "스크립트 오류 시 (기본값)", "Shell.settings.errorLabel", Execution, Confirm,
+                W("스크립트 오류 기본값", "스크립트 오류 처리 기본값"), errorModes,
+                s => s.Execution.ScriptErrorMode switch { ScriptErrorMode.Stop => "stop", ScriptErrorMode.Continue => "continue", _ => "ask" },
+                (s, v) => s with
+                {
+                    Execution = s.Execution with
+                    {
+                        ScriptErrorMode = v switch { "stop" => ScriptErrorMode.Stop, "continue" => ScriptErrorMode.Continue, _ => ScriptErrorMode.Ask },
+                    },
+                }),
+            Toggle("execution.splitOnBlankLine", "빈 줄을 문장 끝으로 보기 (기본값)", "Shell.settings.split", Execution, Confirm,
+                W("빈 줄 문장 나누기 기본값", "문장 나누기 기본값"),
+                s => s.Execution.SplitOnBlankLine, (s, v) => s with { Execution = s.Execution with { SplitOnBlankLine = v } }),
             Toggle("execution.gatherPlanStatisticsHint", "실제 계획", "Shell.settings.planHintLabel", Execution, Now,
                 W("실제 계획 다시 실행", "A-Rows 힌트", "실제 계획 자동 재실행", "계획 통계 힌트"),
                 s => s.Execution.GatherPlanStatisticsHint, (s, v) => s with { Execution = s.Execution with { GatherPlanStatisticsHint = v } }),
@@ -207,7 +233,7 @@ public static class SettingCatalog
                 W("컴파일 대기", "PL/SQL 컴파일 대기", "컴파일 시간 제한", "컴파일 타임아웃"), 0, ExecutionSettings.MaxPlsqlCompileWaitSeconds,
                 s => s.Execution.PlsqlCompileWaitSeconds, (s, v) => s with { Execution = s.Execution with { PlsqlCompileWaitSeconds = v } }),
 
-            // ---- 되돌리기(모두 카드로 확인. 「백업 테이블 권하기」는 읽는 곳이 없어 뺐다) ----
+            // ---- 되돌리기(모두 카드로 확인) ----
             Toggle("rollback.recordPoint", "쓰기 문장을 실행할 때 직전 시점(SCN) 기록", "Shell.settings.rollback.recordPoint", Rollback, Confirm,
                 W("직전 시점 기록", "SCN 기록", "되돌리기 지점 기록"),
                 s => s.Rollback.RecordPoint, (s, v) => s with { Rollback = s.Rollback with { RecordPoint = v } }),
@@ -223,6 +249,10 @@ public static class SettingCatalog
             Toggle("rollback.warnRowCountMismatch", "잠근 행 수와 실행한 행 수가 다르면 커밋 전에 알리기", "Shell.settings.rollback.warnMismatch", Rollback, Confirm,
                 W("행 수 불일치 경고", "잠근 행 수 경고", "커밋 전 경고"),
                 s => s.Rollback.WarnRowCountMismatch, (s, v) => s with { Rollback = s.Rollback with { WarnRowCountMismatch = v } }),
+            Toggle("rollback.suggestBackupBeforeDataLossDdl", "TRUNCATE·DROP COLUMN·DROP … PURGE 앞에서 백업 테이블 만들기 권하기", "Shell.settings.rollback.suggestBackup", Rollback, Confirm,
+                W("백업 테이블 권하기", "백업 테이블 제안", "TRUNCATE 전 백업"),
+                s => s.Rollback.SuggestBackupBeforeDataLossDdl, (s, v) => s with { Rollback = s.Rollback with { SuggestBackupBeforeDataLossDdl = v } }),
+
             // ---- 결과 그리드 ----
             Int("grid.pageSize", "한 번에 가져올 행", "Shell.settings.page", Grid,
                 W("가져올 행", "한 번에 가져올 행", "페이지 크기", "조회 건수", "몇 건씩 조회"), 50, 100000,
@@ -276,6 +306,11 @@ public static class SettingCatalog
             Int("metadataCache.objectListMaxAgeDays", "객체 목록 유효기간(일)", "Shell.settings.listMaxAge", History,
                 W("객체 목록 유효기간", "객체 목록 갱신", "목록 캐시 기간"), 0, 365,
                 s => s.MetadataCache.ObjectListMaxAgeDays, (s, v) => s with { MetadataCache = s.MetadataCache with { ObjectListMaxAgeDays = v } }),
+
+            // ---- 모니터 ----
+            Int("monitor.refreshSeconds", "새로 고침(초)", "Shell.settings.refresh", Monitor,
+                W("모니터 새로 고침", "모니터 새로 고침 간격", "세션 모니터 간격", "Lock 모니터 간격"), 2, 60,
+                s => s.Monitor.RefreshSeconds, (s, v) => s with { Monitor = s.Monitor with { RefreshSeconds = v } }),
 
             // ---- 업데이트(주소·고정은 창만 연다) ----
             Toggle("update.checkOnStartup", "시작할 때와 실행 중에 업데이트 확인", "Shell.settings.update.checkOnStartup", Update, Now,

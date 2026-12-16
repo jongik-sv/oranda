@@ -514,14 +514,22 @@ public sealed record EditorSettings
     public bool LintEnabled { get; init; } = true;
 }
 
+/// <summary>
+/// 앱을 시작할 때의 실행 방식. 0.1.40 까지는 앞의 네 값을 저장만 하고 쓰지 않았다.
+/// DB 로 가는 내용을 바꾸는 셋(자동 커밋·스크립트 오류 처리·빈 줄로 나누기)은 파일의 키 이름을 새로 지었다: 쓰이지 않던 때 저장한 값이 새 버전에서 갑자기 커밋하거나
+/// 문장을 자르면 안 되므로, 옛 키(<c>autoCommit</c>·<c>scriptErrorMode</c>·<c>splitOnBlankLine</c>)는 읽지 않고 처음 값에서 다시 시작한다.
+/// </summary>
 public sealed record ExecutionSettings
 {
+    [JsonPropertyName("autoCommitDefault")]
     public bool AutoCommit { get; init; }
 
     public bool DbmsOutput { get; init; } = true;
 
+    [JsonPropertyName("scriptErrorModeDefault")]
     public ScriptErrorMode ScriptErrorMode { get; init; } = ScriptErrorMode.Ask;
 
+    [JsonPropertyName("splitOnBlankLineDefault")]
     public bool SplitOnBlankLine { get; init; }
 
     /// <summary>

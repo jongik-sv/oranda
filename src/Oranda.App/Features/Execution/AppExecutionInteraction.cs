@@ -42,12 +42,18 @@ public sealed class AppExecutionInteraction : IExecutionInteraction
         var shown = grid is { Statements: > 1 } many && decision.Message is { Length: > 0 } m
             ? decision with { Message = m + Environment.NewLine + $"그리드 편집 {many.Statements}문장({many.Verbs})을 이 확인 한 번으로 모두 실행합니다. 원복 경고는 첫 문장 기준입니다." }
             : decision;
+        var rollback = RollbackSettingsProvider?.Invoke() ?? new RollbackSettings();
         extras ??= ConfirmExtras.None;
+        if (!rollback.SuggestBackupBeforeDataLossDdl)
+        {
+            extras = extras with { Backup = null }; // 설정 「백업 테이블 만들기 권하기」 를 껐다: 확인란을 보이지 않는다
+        }
+
         var batch = grid is null && extras.Batch.Count > 0 ? extras.Batch : null;
         var request = new ConfirmRequest(stmt, shown, grid?.Profile ?? (batch is null ? null : extras.Profile) ?? ProfileProvider?.Invoke())
         {
             Extras = extras,
-            Rollback = RollbackSettingsProvider?.Invoke() ?? new RollbackSettings(),
+            Rollback = rollback,
             Preview = grid?.Preview ?? (batch is null ? null : BatchPreview(batch)),
             Notice = grid?.Notice ?? (batch is null ? null : BatchNotice(batch.Count, extras.Findings)),
             StatementCount = grid?.Statements ?? batch?.Count ?? 1,

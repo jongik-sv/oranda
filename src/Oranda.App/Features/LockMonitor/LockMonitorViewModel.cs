@@ -321,6 +321,7 @@ public sealed partial class LockMonitorViewModel : ToolPanelViewModelBase, IDisp
     {
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
+        RefreshSeconds = (services.GetService(typeof(Oranda.App.Shell.Settings.SettingsService)) as Oranda.App.Shell.Settings.SettingsService)?.Current.Monitor.RefreshSeconds ?? RefreshSeconds; // 설정 「모니터」 의 새로 고침 간격으로 시작한다
         Keys = services.GetService(typeof(ContextKeyService)) as ContextKeyService;
         UseAi(new Oranda.App.Features.Ai.InPlace.AiInPlaceHost(services)); // 「AI 풀이」 띠(설계 §3.2)
     }
