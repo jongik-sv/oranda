@@ -39,6 +39,7 @@ export default defineConfig({
         { label: '도구와 모니터', items: [{ autogenerate: { directory: 'tools' } }] },
         { label: '설정', items: [{ autogenerate: { directory: 'settings' } }] },
         { label: 'AI', items: [{ autogenerate: { directory: 'ai' } }] },
+        { label: '참고', items: [{ autogenerate: { directory: 'reference' } }] },
         { label: '도움말', items: [{ autogenerate: { directory: 'help' } }] },
       ],
     }),
