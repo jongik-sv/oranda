@@ -373,7 +373,12 @@ public class AssistantGeneralChatTests
             "Never say that something was opened, run or changed unless a tool result you received in this turn has status done or changed",
             style, StringComparison.Ordinal);
         Assert.Contains(
-            "If the call failed, was refused, timed out or returned nothing, or if the tool is missing, say plainly that it was not done",
+            "If the call failed, was refused or returned nothing, or if the tool is missing, say plainly that it was not done",
+            style, StringComparison.Ordinal);
+
+        // 시간이 지난 호출은 실행됐을 수도 있다: 했다고도, 하지 않았다고도 하지 않는다.
+        Assert.Contains(
+            "If the call timed out, it may have run all the same: say that it is not confirmed and ask the user to check the screen",
             style, StringComparison.Ordinal);
         Assert.Contains("name the menu path or the settings tab where the user can do it", style, StringComparison.Ordinal);
         Assert.Contains("do not invent one", style, StringComparison.Ordinal);
@@ -400,12 +405,17 @@ public class AssistantGeneralChatTests
     }
 
     [Fact]
-    public void A_custom_cli_prompt_does_not_mention_the_app_tools()
+    public void A_custom_cli_prompt_names_no_app_tool_and_says_that_it_cannot_act_on_the_app()
     {
         var style = AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.CustomCli);
 
         Assert.DoesNotContain("app tools", style, StringComparison.Ordinal);
         Assert.All(AssistantTools.All, t => Assert.DoesNotContain(t.Name, style, StringComparison.Ordinal));
+
+        // 도구가 없으니 「열었습니다」 는 늘 거짓이다.
+        Assert.Contains("You cannot open windows, run menu commands or change settings in Oranda", style, StringComparison.Ordinal);
+        Assert.Contains("never say that you did", style, StringComparison.Ordinal);
+        Assert.Contains("do it in the Oranda menu or to switch to another AI provider", style, StringComparison.Ordinal);
     }
 
     // ── 틀 ──
