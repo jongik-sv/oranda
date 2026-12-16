@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Oranda.App.Features.Ai.Assistant;
+using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Execution;
@@ -147,6 +149,28 @@ public class AssistantGeneralChatTests
         Assert.Same(card, Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>()).Card);
         Assert.False(h.Cards.TryAdd(h.Driver.Requests[0].Session!.RunId, new object())); // 끝난 실행의 늦은 카드는 받지 않는다
         Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>());
+    }
+
+    /// <summary>카드의 글(대상의 이름, 누른 뒤의 알림)은 사람만 본다. 이어 말하는 차례의 요청에는 실리지 않는다.</summary>
+    [Fact]
+    public async Task What_a_card_says_is_not_sent_with_the_next_turn()
+    {
+        const string name = "ZQXNAME.sql";
+        var h = new Harness();
+        var card = new AssistantCommandCard("저장", "파일 > 저장", _ => Task.FromResult(new AssistantRunResult(AssistantRunStatus.NotUsable, name)), note: name, target: name);
+        h.Driver.OnRun = request =>
+        {
+            h.Cards.TryAdd(request.Session!.RunId, card);
+            return Task.CompletedTask;
+        };
+        await h.SendAsync("저장해줘");
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.All(new[] { card.TargetText, card.Note, card.Status }, text => Assert.Contains(name, text, StringComparison.Ordinal)); // 시험의 전제
+
+        await h.SendAsync("그다음은 뭐야?");
+
+        Assert.Equal(2, h.Driver.Requests.Count);
+        Assert.All(h.Driver.Requests, r => Assert.DoesNotContain(name, r.Prompt + JsonSerializer.Serialize(r.Context), StringComparison.Ordinal));
     }
 
     [Theory]

@@ -332,7 +332,7 @@ public class AssistantScreenTargetTests
         using var desk = await ResultDesk.OpenAsync();
         var commands = desk.Shell.Get<ICommandRegistry>();
         var editor = desk.DocumentOf(desk.OpenTab("A"));
-        string? WhyNot(string id) => AssistantVisibleDocument.WhyNot(commands.Find(id)!, desk.Docking);
+        string? WhyNot(string id) => AssistantVisibleDocument.WhyNot(commands.Find(id)!, desk.Docking, named: true);
         Assert.Null(WhyNot("oranda.tuning.report"));
 
         var monitor = desk.Docking.OpenDocument(SqlMonitorCommands.PanelId)!;

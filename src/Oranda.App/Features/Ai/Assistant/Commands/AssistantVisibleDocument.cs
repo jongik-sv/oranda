@@ -171,7 +171,10 @@ internal static partial class AssistantVisibleDocument
     public static SqlEditorViewModel? FrontTab(DockWorkspace? docking) => (docking?.ActiveDocument?.Panel as SqlWorkspaceViewModel)?.ActiveTab;
 
     /// <summary>앞에 있는 것에 이 명령을 쓸 수 없는 까닭과, 앞으로 가져올 탭이나 먼저 할 일(화면 언어). 쓸 수 있거나 문서와 상관없는 명령이면 null.</summary>
-    public static string? WhyNot(CommandDefinition command, DockWorkspace docking)
+    /// <param name="command">볼 명령.</param>
+    /// <param name="docking">앞에 있는 것을 아는 도킹.</param>
+    /// <param name="named">탭을 제목으로 부른다(사람만 보는 카드). 아니면 종류로 부른다: AI 로 나가는 글에는 탭·문서·작업 공간의 이름을 싣지 않는다.</param>
+    public static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named = false)
     {
         if (RuleOf(command) is not { Front: not Kinds.None } rule)
         {
@@ -182,7 +185,7 @@ internal static partial class AssistantVisibleDocument
         if ((rule.Front & KindOf(front?.Panel)) != Kinds.None)
         {
             return rule.Result && VisibleResult(docking) is null
-                ? AssistantCommandText.F(AssistantCommandText.NoVisibleResult, Short((front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? TitleOf(front)))
+                ? AssistantCommandText.F(AssistantCommandText.NoVisibleResult, named ? Short((front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? TitleOf(front)) : Name(KindOf(front!.Panel)))
                 : null;
         }
 
@@ -196,7 +199,7 @@ internal static partial class AssistantVisibleDocument
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
         return bring is null ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(rule.Front))
             : rule.BringsForward ? null
-            : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), TitleOf(bring));
+            : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), named ? TitleOf(bring) : Name(KindOf(bring.Panel)));
     }
 
     /// <summary>

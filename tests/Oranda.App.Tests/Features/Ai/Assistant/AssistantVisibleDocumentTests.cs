@@ -178,7 +178,7 @@ public class AssistantVisibleDocumentTests
         var output = await CallOn(desk.Shell.Services, id);
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains(ResultDesk.NameOf(desk.SqlDocument), output.ErrorMessage, StringComparison.Ordinal); // 앞으로 가져올 탭
+        Assert.Contains("「SQL 편집기」 탭을 앞으로", output.ErrorMessage, StringComparison.Ordinal); // 제목이 아니라 종류로 말한다
         Assert.Empty(desk.Cards);
         Assert.False(desk.Sql.IsFindPanelOpen);
         Assert.Equal(SqlText, desk.Sql.Text);
@@ -220,8 +220,7 @@ public class AssistantVisibleDocumentTests
         var output = await CallOn(desk.Shell.Services, id);
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains("SQL 편집기", output.ErrorMessage, StringComparison.Ordinal);
-        Assert.Contains(ResultDesk.NameOf(desk.SqlDocument), output.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("「SQL 편집기」 탭을 앞으로", output.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(desk.Cards);
         Assert.Equal(SqlText, desk.Sql.Text);
         Assert.Contains(desk.SqlDocument, desk.Docking.Documents);

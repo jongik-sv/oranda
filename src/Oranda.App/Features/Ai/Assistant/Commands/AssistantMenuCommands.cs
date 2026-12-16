@@ -57,7 +57,7 @@ internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Rea
 /// 쓸 수 있다 = 모달 창이 떠 있지 않고 메뉴가 보이고(<see cref="MenuVisibility.InScope"/>) 앞에 있는 문서에 쓰는 명령이며(<see cref="AssistantVisibleDocument"/>)
 /// 회색이 아니다(<see cref="ICommandRegistry.CanExecute"/>). UI 스레드에서 부른다.
 /// </summary>
-internal sealed partial class AssistantMenuCommands(CommandShell shell, IServiceProvider services)
+internal sealed partial class AssistantMenuCommands(CommandShell shell, IServiceProvider services, bool named)
 {
     /// <summary>도구 창을 모두 기본 배치로 되돌리는 명령.</summary>
     internal const string ResetLayout = "oranda.view.resetLayout";
@@ -81,8 +81,10 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     private IContextKeys Keys => Docking is { } docking ? AssistantVisibleDocument.Keys(shell.Keys, docking) : shell.Keys;
 
     /// <summary>셸이 아직 안 붙었으면 null.</summary>
-    public static AssistantMenuCommands? From(IServiceProvider services) =>
-        CommandShell.From(services) is { } shell ? new AssistantMenuCommands(shell, services) : null;
+    /// <param name="services">앱의 서비스.</param>
+    /// <param name="named">쓸 수 없는 까닭에 탭의 제목을 적는다. 사람만 보는 카드만 켠다: 도구의 결과는 허용 수준과 상관없이 AI 로 나간다.</param>
+    public static AssistantMenuCommands? From(IServiceProvider services, bool named = false) =>
+        CommandShell.From(services) is { } shell ? new AssistantMenuCommands(shell, services, named) : null;
 
     /// <summary>id·별칭으로 명령을, 없으면 도구 창을 찾는다.</summary>
     public AssistantMenuItem? Find(string idOrAlias)
@@ -142,7 +144,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>앞에 있는 문서에 쓸 수 없는 명령이면 그 까닭과 앞으로 가져올 탭. 아니면 null.</summary>
     public string? WhyNotOnFrontDocument(AssistantMenuItem item) =>
-        item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command, docking) : null;
+        item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command, docking, named) : null;
 
     /// <summary>켜고 끄는 명령의 지금 상태(<see cref="AssistantToggleStates"/>). 아니면 null.</summary>
     public string? State(AssistantMenuItem item) => AssistantToggleStates.Read(item.Id, services);
@@ -165,7 +167,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     private static Task<AssistantRunResult> RunConfirmedAsync(
         IServiceProvider services, string id, string? wanted, bool askIfUnknown, AssistantCommandTarget? target, CancellationToken ct)
     {
-        if (From(services) is not { } menu || menu.Find(id) is not { Grade: not AssistantCommandGrade.UserOnly } item)
+        if (From(services, named: true) is not { } menu || menu.Find(id) is not { Grade: not AssistantCommandGrade.UserOnly } item)
         {
             return Task.FromResult(NotUsable(null));
         }
