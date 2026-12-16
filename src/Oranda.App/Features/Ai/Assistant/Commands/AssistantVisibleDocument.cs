@@ -334,9 +334,22 @@ internal static partial class AssistantVisibleDocument
     // 거절 글은 관문이 300자에서 자른다.
     private static string Short(string title) => title.Length <= 60 ? title : title[..59] + "…";
 
-    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking) : IContextKeys
+    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking) : IContextKeys, IFocusSlotSource
     {
         private Kinds Front => KindOf(docking.ActiveDocument?.Panel);
+
+        /// <summary>앞에 있는 화면의 포커스 자리. 앞서 쓰던 자리가 그 화면의 것이거나 열려 있는 스키마 브라우저면 그대로 둔다.</summary>
+        public string? FocusSlot => ((inner as IFocusSlotSource)?.FocusSlot, Front) switch
+        {
+            ("schema", _) when docking.IsToolVisible(SchemaBrowserPanel) => "schema",
+            ("sqlGrid", Kinds.Sql or Kinds.MyBatis) => "sqlGrid",
+            (_, Kinds.Sql) => "sqlText",
+            (_, Kinds.MyBatis) => "mybatisText",
+            (_, Kinds.Plsql) => "plsql",
+            (_, Kinds.SessionMonitor or Kinds.SqlMonitor) => "monitor",
+            (_, Kinds.LockMonitor) => "lockMonitor",
+            _ => null,
+        };
 
         public bool Evaluate(string? expression) => ContextKeyReasons.Evaluate(expression, Get, malformed: false);
 

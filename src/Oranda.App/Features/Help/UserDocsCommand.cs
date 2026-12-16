@@ -13,7 +13,7 @@ public sealed class UserDocsCommandHandler : ICommandHandler
 
     public Task ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        var slot = (context.Keys as ContextKeyService)?.FocusSlot;
+        var slot = (context.Keys as IFocusSlotSource)?.FocusSlot;
         var url = ManualCatalog.UrlFor(ManualCatalog.PathFor(slot));
         if (!OpenUrl(url))
         {

@@ -11,7 +11,7 @@ namespace Oranda.App.Shell;
 /// 모르는 이름은 거짓. 상태 키는 <see cref="Set"/>, 포커스 키는 <see cref="SetFocusSlot"/> 으로 바꾼다
 /// (포커스 자리는 한 순간에 하나만 참, <see cref="FocusScopes"/>).
 /// </summary>
-public sealed class ContextKeyService : IContextKeys
+public sealed class ContextKeyService : IContextKeys, IFocusSlotSource
 {
     /// <summary>
     /// 주 창에 붙은 셸의 문맥 키. DI 없이 ViewLocator 가 만드는 화면(결과 그리드 등)이 상태 키를 알릴 때 쓴다. 주 창이 설정한다.
