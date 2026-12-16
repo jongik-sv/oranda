@@ -589,6 +589,9 @@ public sealed partial class SchemaBrowserViewModel : ToolPanelViewModelBase, IDi
 
     public SchemaFilter Filter => _filter;
 
+    /// <summary>화면에 붙은 View 가 부탁(필터 칸 포커스·필터 편집 창)을 받고 있다. 아니면 부탁해도 아무 일이 없다.</summary>
+    internal bool IsOnScreen => FilterFocusRequested is not null;
+
     public void RequestFilterFocus() => FilterFocusRequested?.Invoke(this, EventArgs.Empty);
 
 

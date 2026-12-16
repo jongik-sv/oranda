@@ -5,14 +5,17 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Features.ExecutionPlan;
 using Oranda.App.Features.Localization;
+using Oranda.App.Features.ResultGrid;
+using Oranda.App.Features.Rollback;
 
 namespace Oranda.App.Features.Ai.Assistant.Commands;
 
 /// <summary>
 /// AI 가 부탁한 확인 등급 명령의 카드(설계 2026-12-16 ai-menu-help §3.3): 명령 이름 · 메뉴 경로 · 「그만두기」·「실행」. 사람이 「실행」 을 눌러야 실행한다.
 /// 누를 때 등급과 쓸 수 있는지를 다시 보고, 쓸 수 없으면 까닭만 보이고 단추를 남긴다. 한 번 실행했거나 그만두면 단추가 꺼진다.
-/// 오래 걸리는 명령은 시작했다고만 하고, 나중에 실패하면 글을 실패로 바꾼다.
+/// 오래 걸리는 명령은 시작했다고만 하고, 나중에 실패하면 글을 실패로, 앱이 하지 않았으면 그 까닭으로 바꾼다(이때는 단추가 다시 켜진다).
 /// 대화가 답하는 중에도 누를 수 있다. 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
 /// </summary>
 public sealed partial class AssistantCommandCard : ObservableObject
@@ -99,7 +102,12 @@ public sealed partial class AssistantCommandCard : ObservableObject
     private async Task ShowLaterFailureAsync(Task pending)
     {
         await pending.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-        if (pending.IsFaulted)
+        if (pending.Exception?.InnerException is AssistantNotDoneException refused)
+        {
+            Status = AssistantCommandText.F(AssistantCommandText.NotRun, refused.Message);
+            IsFinished = false; // 까닭을 고친 뒤 다시 누를 수 있다
+        }
+        else if (pending.IsFaulted)
         {
             Status = AssistantCommandText.L(AssistantCommandText.Failed);
         }
@@ -159,6 +167,15 @@ public static class AssistantCommandText
     public const string TuningAssistant = "튜닝 도우미";
     public const string TableStats = "통계 보기";
 
+    /// <summary>스키마 브라우저 명령인데 그 창을 보일 수 없다(사이드바로 접어 둔 창은 처리기가 찾지 못한다).</summary>
+    public const string BrowserNotOpen = "스키마 브라우저 창을 펼치지 못했습니다. 창을 고정해 연 뒤 다시 하세요.";
+
+    public const string CompareFromJournal = "변경 일지에서 커밋 묶음의 테이블을 고른 뒤 「이 실행 전과 비교…」를 누르세요.";
+    public const string NoCellSelected = "결과 그리드에서 셀을 고르세요";
+
+    /// <summary>정렬 명령이 끝났는데 차례가 그대로다(묻는 창에서 그만두었거나, 남은 행을 가져오지 못했다).</summary>
+    public const string NotSorted = "정렬이 바뀌지 않았습니다. 결과의 상태 줄을 확인하세요.";
+
     /// <summary>실행 취소인데 앞에 있는 것이 컴파일 중인 PL/SQL 탭이다.</summary>
     public const string CompileRunning = "컴파일은 그 PL/SQL 탭의 「컴파일 취소」 단추로 멈춥니다.";
 
@@ -174,7 +191,8 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

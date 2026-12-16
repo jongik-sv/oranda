@@ -217,16 +217,14 @@ public sealed class ResultGridCommandHandler : ICommandHandler
     }
 
     // 머리글 오른쪽 클릭 메뉴(필터를 꺼서 머리글 클릭이 정렬이 아닐 때의 정렬 길): 현재 칸의 열을 정렬한다. 머리글 오른쪽 클릭은 그 열을 현재 열로 고른다.
-    private static Task SortActiveColumnAsync(ResultGridModel g, bool descending, CancellationToken ct)
+    private static Task SortActiveColumnAsync(ResultGridModel g, bool descending, CancellationToken ct) =>
+        SortTarget(g) is { } ordinal ? RunSortAsync(() => g.SortAsync(ordinal, descending, ct)) : Task.CompletedTask;
+
+    /// <summary>정렬 명령이 정렬할 열(ordinal). 고른 칸이 없으면 null.</summary>
+    internal static int? SortTarget(ResultGridModel g)
     {
         var col = g.HeaderContextColumn >= 0 ? g.HeaderContextColumn : g.Active.Col;
-        if (!g.HasSelection || col < 0 || col >= g.VisibleColumns.Count)
-        {
-            return Task.CompletedTask;
-        }
-
-        var ordinal = g.VisibleColumns[col];
-        return RunSortAsync(() => g.SortAsync(ordinal, descending, ct));
+        return g.HasSelection && col >= 0 && col < g.VisibleColumns.Count ? g.VisibleColumns[col] : null;
     }
 
     private static async Task RunSortAsync(Func<Task> sort)

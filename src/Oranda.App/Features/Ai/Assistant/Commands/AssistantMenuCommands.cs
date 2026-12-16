@@ -118,9 +118,9 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             return document;
         }
 
-        return shell.Registry.CanExecute(command.Id, keys)
-            ? null
-            : MenuVisibility.Reason(command.Enablement, keys, phrase) ?? AssistantCommandText.L(AssistantCommandText.NotUsableNow);
+        return !shell.Registry.CanExecute(command.Id, keys)
+            ? MenuVisibility.Reason(command.Enablement, keys, phrase) ?? AssistantCommandText.L(AssistantCommandText.NotUsableNow)
+            : AssistantIdleCommands.Why(command.Id, Docking) is { } idle ? AssistantCommandText.L(idle) : null;
     }
 
     /// <summary>앞에 있는 문서에 쓸 수 없는 명령이면 그 까닭과 앞으로 가져올 탭. 아니면 null.</summary>
@@ -129,6 +129,10 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>켜고 끄는 명령의 지금 상태(<see cref="AssistantToggleStates"/>). 아니면 null.</summary>
     public string? State(AssistantMenuItem item) => AssistantToggleStates.Read(item.Id, services);
+
+    /// <summary>이미 원하는 상태이거나 이미 그렇게 정렬되어 있어 실행할 것이 없다.</summary>
+    public bool IsAlreadyThere(AssistantMenuItem item, string? wanted) =>
+        (wanted is not null && State(item) == wanted) || AssistantIdleCommands.IsAlreadySorted(item.Id, AssistantVisibleDocument.VisibleResult(Docking)?.Pane?.Model);
 
     /// <summary>카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·지금 상태·쓸 수 있는지를 다시 본다.</summary>
     public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, string? wanted, CancellationToken ct) =>
@@ -145,7 +149,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     {
         try
         {
-            if (wanted is not null && State(item) == wanted)
+            if (IsAlreadyThere(item, wanted))
             {
                 return new AssistantRunResult(AssistantRunStatus.AlreadyThere, State: wanted);
             }
@@ -164,13 +168,18 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             if (docking is not null)
             {
                 AssistantVisibleDocument.Align(command, docking);
+                if (!await AssistantVisibleDocument.IsToolReadyAsync(command, services).ConfigureAwait(true))
+                {
+                    return NotUsable(AssistantCommandText.L(AssistantCommandText.BrowserNotOpen));
+                }
             }
 
             var before = State(item);
-            var watch = AssistantStartedWork.Watch(command.Id, AssistantVisibleDocument.VisibleResult(docking)?.Pane);
+            var work = AssistantStartedWork.Watch(command.Id, AssistantVisibleDocument.WorksOnResult(command) ? AssistantVisibleDocument.VisibleResult(docking)?.Pane : null);
             var run = await ExecuteAsync(command.Id, confirmed, ct).ConfigureAwait(true);
             if (!run.Ran)
             {
+                work?.Dispose();
                 return NotUsable(WhyNotUsable(item));
             }
 
@@ -179,24 +188,19 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
                 var now = State(item);
                 return new AssistantRunResult(AssistantRunStatus.Done, State: SameState(now, before) ? AssistantToggleStates.Unknown : now, Running: true)
                 {
-                    Pending = watch is null ? pending : ThenAsync(pending, watch),
+                    Pending = work is null ? pending : ThenAsync(pending, work),
                 };
             }
 
-            if (watch is not null)
+            if (work is not null)
             {
-                if (watch() is not { } rest)
-                {
-                    return new AssistantRunResult(AssistantRunStatus.Done, Running: true); // 알 수 없으면 끝났다고 하지 않는다
-                }
-
+                var rest = work.Finish();
                 if (await Task.WhenAny(rest, Task.Delay(WorkWait, CancellationToken.None)).ConfigureAwait(true) != rest)
                 {
                     return new AssistantRunResult(AssistantRunStatus.Done, Running: true) { Pending = rest };
                 }
 
-                await rest.ConfigureAwait(true); // 되지 않았으면 예외: 아래에서 실패로 알린다
-                return new AssistantRunResult(AssistantRunStatus.Done);
+                await rest.ConfigureAwait(true); // 되지 않았으면 예외: 아래에서 까닭이나 실패로 알린다
             }
 
             var state = await StateAfterAsync(command.Id, before).ConfigureAwait(true);
@@ -218,8 +222,12 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             }
 
             return command.Id == AssistantToggleStates.ColumnFilter
-                ? new AssistantRunResult(AssistantRunStatus.Done, State: AssistantToggleStates.Unknown) // 아직 바뀌는 중일 수 있다
+                ? new AssistantRunResult(AssistantRunStatus.Done, State: AssistantToggleStates.Unknown, Running: true) // 열 필터를 지우는 중일 수 있다
                 : new AssistantRunResult(AssistantRunStatus.Unchanged, State: state);
+        }
+        catch (AssistantNotDoneException ex)
+        {
+            return NotUsable(ex.Message);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -239,10 +247,13 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     }
 
     /// <summary>처리기가 끝난 뒤 시킨 일까지 끝나기를 기다린다. 둘 가운데 하나라도 실패하면 예외로 끝난다.</summary>
-    private static async Task ThenAsync(Task pending, Func<Task?> watch)
+    private static async Task ThenAsync(Task pending, AssistantStartedWork work)
     {
-        await pending.ConfigureAwait(true);
-        await (watch() ?? Task.CompletedTask).ConfigureAwait(true);
+        using (work)
+        {
+            await pending.ConfigureAwait(true);
+            await work.Finish().ConfigureAwait(true);
+        }
     }
 
     private static AssistantRunResult NotUsable(string? reason) =>

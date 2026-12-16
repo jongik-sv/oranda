@@ -597,6 +597,11 @@ public sealed partial class PlanViewModel : ToolPanelViewModelBase, IDisposable
         AfterApply(plan);
     }
 
+    /// <summary>고정·비교할 것이 없을 때의 안내. AI 대화도 실행하지 않고 같은 글로 답한다.</summary>
+    internal const string NoPlanToPin = "고정할 계획이 없습니다. 먼저 예상(Ctrl+E) 또는 실제(Ctrl+Shift+E) 계획을 만드세요.";
+    internal const string NoPinnedPlan = "먼저 「이 계획 고정」으로 비교 기준 계획을 고정하세요.";
+    internal const string NoPlanToCompare = "비교할 지금 계획이 없습니다. 예상 또는 실제 계획을 만드세요.";
+
     /// <summary>지금 계획을 비교 기준으로 고정한다(<c>oranda.plan.pinForCompare</c>). 계획이 없으면 false.</summary>
     public bool PinCurrent()
     {
@@ -607,7 +612,7 @@ public sealed partial class PlanViewModel : ToolPanelViewModelBase, IDisposable
 
         if (CurrentPlan is not { } plan)
         {
-            StatusText = "고정할 계획이 없습니다. 먼저 예상(Ctrl+E) 또는 실제(Ctrl+Shift+E) 계획을 만드세요.";
+            StatusText = NoPlanToPin;
             return false;
         }
 
@@ -637,13 +642,13 @@ public sealed partial class PlanViewModel : ToolPanelViewModelBase, IDisposable
 
         if (PinnedPlan is null)
         {
-            StatusText = "먼저 「이 계획 고정」으로 비교 기준 계획을 고정하세요.";
+            StatusText = NoPinnedPlan;
             return false;
         }
 
         if (CurrentPlan is null)
         {
-            StatusText = "비교할 지금 계획이 없습니다. 예상 또는 실제 계획을 만드세요.";
+            StatusText = NoPlanToCompare;
             return false;
         }
 

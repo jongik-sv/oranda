@@ -1,10 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.GridEdit;
 using Oranda.App.Features.LockMonitor;
+using Oranda.App.Features.ObjectDetail;
 using Oranda.App.Features.PlsqlEditor;
 using Oranda.App.Features.PlsqlWorkspace;
 using Oranda.App.Features.ResultGrid;
@@ -55,20 +59,26 @@ internal static partial class AssistantVisibleDocument
     }
 
     /// <summary>명령이 쓰는 것.</summary>
-    /// <param name="Front">앞에 있어야 하는 문서.</param>
+    /// <param name="Front">앞에 있어야 하는 문서. <see cref="Kinds.None"/> 이면 문서와 상관없다.</param>
     /// <param name="Result">그 문서에 보이는 조회 결과가 있어야 한다.</param>
-    private sealed record Rule(Kinds Front, bool Result = false)
+    /// <param name="Tool">처리기가 보이는 도구 창에서만 대상을 찾는다: 닫혀 있거나 다른 창 뒤에 있으면 먼저 보인다.</param>
+    private sealed record Rule(Kinds Front, bool Result = false, string? Tool = null)
     {
         public static implicit operator Rule(Kinds front) => new(front);
 
         /// <summary>뒤에 있으면 앞으로 가져와도 되는 대상이다.</summary>
-        public bool BringsForward => (Front & ~Kinds.Screens) == Kinds.None;
+        public bool BringsForward => Front != Kinds.None && (Front & ~Kinds.Screens) == Kinds.None;
     }
 
     private const string Cancel = "oranda.exec.cancel";
 
     /// <summary>앞에 있는 SQL 탭의 보이는 결과에 쓰는 명령.</summary>
-    private static readonly Rule VisibleGrid = new(Kinds.HostTab, Result: true);
+    private static readonly Rule VisibleGrid = new(Kinds.HostTab, Result: true, Tool: ExecutionController.ResultsPanelId);
+
+    private const string SchemaBrowserPanel = "oranda.panel.schemaBrowser";
+
+    /// <summary>스키마 브라우저와 거기서 고른 노드에 쓰는 명령.</summary>
+    private static readonly Rule Browser = new(Kinds.None, Tool: SchemaBrowserPanel);
 
     /// <summary>
     /// 명령의 보이는 조건(<see cref="CommandDefinition.When"/>)·활성 조건에 있는 키가 말하는 대상. 키는 이 글로 시작한다.
@@ -82,6 +92,7 @@ internal static partial class AssistantVisibleDocument
         ("monitorSession", Kinds.SessionMonitor),
         ("tuningAssistantOpen", Kinds.TuningAssistant),
         (TableStatsCommands.ActiveKey, Kinds.TableStats),
+        ("schemaFocus", Browser),
     ];
 
     /// <summary>
@@ -133,9 +144,12 @@ internal static partial class AssistantVisibleDocument
         ["oranda.exec.bindVariables"] = new Rule(Kinds.HostTab),
         ["oranda.exec.pasteBindValues"] = new Rule(Kinds.HostTab),
         ["oranda.exec.goToError"] = new Rule(Kinds.HostTab),
-        ["oranda.schema.insertName"] = new Rule(Kinds.HostTab),
-        ["oranda.schema.insertSelect"] = new Rule(Kinds.HostTab),
-        ["oranda.schema.insertColumns"] = new Rule(Kinds.HostTab),
+        ["oranda.schema."] = Browser,
+        ["oranda.schema.insertName"] = new Rule(Kinds.HostTab, Tool: SchemaBrowserPanel),
+        ["oranda.schema.insertSelect"] = new Rule(Kinds.HostTab, Tool: SchemaBrowserPanel),
+        ["oranda.schema.insertColumns"] = new Rule(Kinds.HostTab, Tool: SchemaBrowserPanel),
+        ["oranda.schema.compileInvalid"] = null, // 이 둘은 접속에 쓴다
+        ["oranda.schema.objectSearch"] = null,
     };
 
     /// <summary>목록에 온전한 id 로 적힌 명령(시험이 실제 명령인지 본다).</summary>
@@ -145,10 +159,16 @@ internal static partial class AssistantVisibleDocument
     public static ResultTabItem? VisibleResult(DockWorkspace? docking) =>
         docking?.ActiveDocument?.Panel is SqlWorkspaceViewModel { ActiveTab.ResultPane: ResultTabsViewModel { Selected: { Pane.Model.HasResult: true } result } } ? result : null;
 
+    /// <summary>보이는 조회 결과에 쓰는 명령인가.</summary>
+    public static bool WorksOnResult(CommandDefinition command) => RuleOf(command) is { Result: true };
+
+    /// <summary>앞에 있는 SQL 탭. 앞에 있는 문서가 SQL 편집기가 아니면 null.</summary>
+    public static SqlEditorViewModel? FrontTab(DockWorkspace? docking) => (docking?.ActiveDocument?.Panel as SqlWorkspaceViewModel)?.ActiveTab;
+
     /// <summary>앞에 있는 것에 이 명령을 쓸 수 없는 까닭과, 앞으로 가져올 탭이나 먼저 할 일(화면 언어). 쓸 수 있거나 문서와 상관없는 명령이면 null.</summary>
     public static string? WhyNot(CommandDefinition command, DockWorkspace docking)
     {
-        if (RuleOf(command) is not { } rule)
+        if (RuleOf(command) is not { Front: not Kinds.None } rule)
         {
             return null;
         }
@@ -179,7 +199,7 @@ internal static partial class AssistantVisibleDocument
 
     /// <summary>
     /// 실행하기 바로 전에 처리기가 볼 대상을 앞에 있는 것으로 맞춘다: 활성 SQL 작업 공간·활성 PL/SQL 탭, 결과 그리드 명령이면 활성 그리드와 그 편집 세션.
-    /// 결과 창이 닫혀 있거나 다른 창 뒤에 있으면 보이고, 하나만 열리는 화면(<see cref="Kinds.Screens"/>)이 뒤에 있으면 앞으로 가져온다.
+    /// 쓰는 도구 창(결과·스키마 브라우저)이 닫혀 있거나 다른 창 뒤에 있으면 보이고, 하나만 열리는 화면(<see cref="Kinds.Screens"/>)이 뒤에 있으면 앞으로 가져온다.
     /// <see cref="WhyNot"/> 이 null 일 때 부른다.
     /// </summary>
     public static void Align(CommandDefinition command, DockWorkspace docking)
@@ -197,9 +217,13 @@ internal static partial class AssistantVisibleDocument
             PlsqlEditorViewModel.Active = tab;
         }
 
+        if (rule?.Tool is { } tool)
+        {
+            docking.ShowTool(tool);
+        }
+
         if (rule is { Result: true } && VisibleResult(docking)?.Pane is { Model: { } grid } pane)
         {
-            docking.ShowTool(ExecutionController.ResultsPanelId);
             ResultGridCommands.Active = grid;
             GridEditCommands.Active = GridEditBinding.Of(grid); // 값 보기가 이 세션의 접속으로 읽는다
 
@@ -210,6 +234,33 @@ internal static partial class AssistantVisibleDocument
             }
         }
     }
+
+    /// <summary>
+    /// <see cref="Align"/> 이 보인 스키마 브라우저를 처리기가 찾고 화면이 부탁을 받을 때까지 잠깐 기다린다. 사이드바로 접어 둔 창처럼 처리기가 찾지 못하면 거짓
+    /// (그대로 실행하면 처리기는 조용히 끝난다). 다른 명령은 늘 참.
+    /// </summary>
+    public static async Task<bool> IsToolReadyAsync(CommandDefinition command, IServiceProvider services)
+    {
+        if (RuleOf(command)?.Tool != SchemaBrowserPanel)
+        {
+            return true;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        while (ObjectDetailCommandHandler.FindSchemaBrowser(services) is not { IsOnScreen: true })
+        {
+            if (Stopwatch.GetElapsedTime(started) > ToolWait)
+            {
+                return false;
+            }
+
+            await Task.Delay(25, CancellationToken.None).ConfigureAwait(true);
+        }
+
+        return true;
+    }
+
+    private static readonly TimeSpan ToolWait = TimeSpan.FromSeconds(1);
 
     private static Rule? RuleOf(CommandDefinition command)
     {

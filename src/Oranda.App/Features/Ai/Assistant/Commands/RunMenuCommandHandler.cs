@@ -67,7 +67,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             wanted = null; // 켜고 끄는 명령이 아니다
         }
 
-        if (wanted is not null && state == wanted)
+        if (menu.IsAlreadyThere(item, wanted))
         {
             return Ok(item, AssistantStatus.Unchanged, state, wanted);
         }

@@ -17,6 +17,9 @@ namespace Oranda.App.Features.Rollback;
 [OrandaCommand(RollbackCommandIds.RunScript, CommandCategory.Tools, Title = "원복 실행 (커밋 안 함)")]
 public sealed class RollbackCommandHandler : ICommandHandler
 {
+    /// <summary>묶음 없이 「원복 스크립트 열기」 를 부르면 하는 말(AI 대화도 같은 글로 답한다).</summary>
+    internal const string NeedsGroup = "변경 일지에서 원복 스크립트가 있는 커밋 묶음을 고른 뒤 「원복 스크립트 열기」를 누르세요.";
+
     private readonly IServiceProvider? _services;
 
     public RollbackCommandHandler()
@@ -43,7 +46,7 @@ public sealed class RollbackCommandHandler : ICommandHandler
                 await OpenAsync(args.GroupId, cancellationToken).ConfigureAwait(true);
                 break;
             case RollbackCommandIds.OpenScript:
-                Tell("변경 일지에서 원복 스크립트가 있는 커밋 묶음을 고른 뒤 「원복 스크립트 열기」를 누르세요.", failure: true);
+                Tell(NeedsGroup, failure: true);
                 break;
             case RollbackCommandIds.RunScript:
                 if ((ActiveScript?.Invoke() ?? ActiveFromDocking()) is { } vm)
