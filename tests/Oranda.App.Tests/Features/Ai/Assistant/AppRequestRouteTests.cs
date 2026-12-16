@@ -1,4 +1,5 @@
 using Oranda.App.Features.Ai.Assistant;
+using Oranda.App.Features.Localization;
 using Oranda.App.Tests.Shell;
 using Oranda.Core.Shell;
 
@@ -251,6 +252,17 @@ public class AppRequestRouteTests
         Assert.False(Route.IsAppRequest("락 모니터 열어줘\n그리고 주문도"));
         Assert.False(Route.IsAppRequest("락 모니터 열어줘\n세션 모니터 열어줘"));
         Assert.False(Route.IsAppRequest(string.Join(' ', Enumerable.Repeat("락 모니터 열어줘", 10))));
+    }
+
+    /// <summary>한국어 제목이 없는 명령·도구 창은 갈래가 조용히 모르게 된다.</summary>
+    [Fact]
+    public void Every_registered_command_and_panel_has_a_korean_title_to_learn()
+    {
+        var keys = ShellTestHelpers.CreateCommandRegistry().Commands.Select(c => "Cmd." + c.Id)
+            .Concat(ShellTestHelpers.CreatePanelRegistry().Panels.Where(p => !p.DevBuildOnly).Select(p => "Panel." + p.Id)).ToList();
+
+        Assert.NotEmpty(keys);
+        Assert.Empty(keys.Where(key => StringCatalog.Get("ko", key) is null));
     }
 
     [Fact]
