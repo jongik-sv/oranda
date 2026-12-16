@@ -79,7 +79,7 @@ public sealed partial class SqlResultPaneViewModel
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // 저장하지 못해도 이 결과의 상태는 바뀌었다. 다음 시작 때 이전 상태로 돌아갈 뿐이다.
+                // 저장하지 못해도 이 결과의 상태는 바뀌었다. 설정은 앞의 값 그대로라 새로 여는 결과부터는 이전 상태다.
             }
         }
     }

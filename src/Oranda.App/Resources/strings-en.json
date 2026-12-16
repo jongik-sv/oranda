@@ -912,6 +912,7 @@
   "Shell.settings.planHintLabel": "Actual plan",
   "Shell.settings.planHint": "Rerun a hinted copy automatically when A-Rows is missing (default)",
   "Shell.settings.planHintTip": "When the actual plan (Ctrl+Shift+E) has no A-Rows, rerun a copy with /*+ GATHER_PLAN_STATISTICS */ once, automatically. Only queries (SELECT) are rerun; DML, DDL and PL/SQL never are. All rows are read to the end.",
+  "Shell.settings.planHintNotSaved": "\"Always add the hint\" could not be saved to the settings file, so it went back to the previous value: {0}",
   "Shell.settings.plsqlCompileWait": "PL/SQL compile wait (seconds)",
   "Shell.settings.plsqlCompileWaitName": "PL/SQL compile wait limit (seconds)",
   "Shell.settings.plsqlCompileWaitHint": "If a compile does not finish within this time, it is stopped and you are told. While another session is running the object, the compile waits for its lock. 0 = no limit.",

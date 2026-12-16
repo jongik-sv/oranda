@@ -253,7 +253,7 @@ public sealed class MyBatisExpandedSplit : Grid
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // 설정 파일을 못 써도 화면은 고른 대로 둔다(다음 실행에서 기본값으로 돌아갈 뿐이다).
+            // 설정 파일을 못 써도 지금 화면은 고른 대로 둔다. 설정은 앞의 값 그대로라 새 탭이나 다른 탭에 다녀온 뒤에는 그 값으로 보인다(LoadSettings).
             Trace.TraceWarning("펼친 SQL 분할 설정을 저장하지 못했다: {0}", ex.Message);
         }
     }

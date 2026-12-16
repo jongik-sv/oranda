@@ -912,6 +912,7 @@
   "Shell.settings.planHintLabel": "실제 계획",
   "Shell.settings.planHint": "A-Rows 가 없으면 힌트 사본으로 자동 다시 실행 (기본값)",
   "Shell.settings.planHintTip": "실제 계획(Ctrl+Shift+E)에 A-Rows 가 없으면 /*+ GATHER_PLAN_STATISTICS */ 를 넣은 사본으로 한 번 자동 다시 실행합니다. 질의(SELECT)만 다시 실행하며 DML·DDL·PL/SQL 은 하지 않습니다. 모든 행을 끝까지 읽습니다.",
+  "Shell.settings.planHintNotSaved": "「늘 힌트 넣기」를 설정 파일에 저장하지 못해 앞의 값으로 되돌렸습니다: {0}",
   "Shell.settings.plsqlCompileWait": "PL/SQL 컴파일 대기(초)",
   "Shell.settings.plsqlCompileWaitName": "PL/SQL 컴파일 대기 상한(초)",
   "Shell.settings.plsqlCompileWaitHint": "이 시간 안에 컴파일이 끝나지 않으면 멈추고 알립니다. 다른 세션이 그 객체를 실행 중이면 컴파일이 잠금을 기다립니다. 0 = 상한 없음.",

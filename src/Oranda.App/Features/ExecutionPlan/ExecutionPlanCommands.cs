@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using System.Linq;
 using Oranda.App.Features.Binds;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.Execution;
+using Oranda.App.Features.Localization;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Settings;
 using Oranda.Core.Execution;
@@ -301,7 +303,22 @@ public sealed class ExecutionPlanCommandHandler : ICommandHandler
         vm.Rerunner = (mode, stmt, ct) => rerunner.RunAsync(stmt, mode, ct);
         if (container.GetService<SettingsService>() is { } settings)
         {
-            vm.SaveAlwaysHint = on => _ = settings.UpdateAsync(s => s with { Execution = s.Execution with { GatherPlanStatisticsHint = on } });
+            vm.SaveAlwaysHint = on => _ = SaveAlwaysHintAsync(settings, vm, on);
+        }
+    }
+
+    /// <summary>「늘 힌트 넣기」를 저장한다. 저장하지 못하면 설정은 앞의 값이라 다음 계획을 만들 때 확인란이 말없이 돌아간다: 알림과 함께 바로 되돌린다.</summary>
+    internal static async Task SaveAlwaysHintAsync(SettingsService settings, PlanViewModel vm, bool on)
+    {
+        try
+        {
+            await settings.UpdateAsync(s => s with { Execution = s.Execution with { GatherPlanStatisticsHint = on } }).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            vm.SetAlwaysHintFromSettings(settings.Current.Execution.GatherPlanStatisticsHint);
+            vm.StatusText = UiText.Format(
+                "Shell.settings.planHintNotSaved", "「늘 힌트 넣기」를 설정 파일에 저장하지 못해 앞의 값으로 되돌렸습니다: {0}", ex.Message.Split('\n', 2)[0].Trim());
         }
     }
 

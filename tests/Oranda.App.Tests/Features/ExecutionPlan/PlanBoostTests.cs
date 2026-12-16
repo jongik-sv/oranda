@@ -2,11 +2,14 @@ using System.Runtime.CompilerServices;
 using Oranda.App.Features.Binds;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.ExecutionPlan;
+using Oranda.App.Shell.Settings;
+using Oranda.App.Tests.Features.Ai;
 using Oranda.Core.Connection;
 using Oranda.Core.Execution;
 using Oranda.Core.Grid;
 using Oranda.Core.Plans;
 using Oranda.Core.Sessions;
+using Oranda.Core.Settings;
 using CorePlan = Oranda.Core.Plans.ExecutionPlan;
 using TestData = Oranda.Testing.TestData;
 using TestResultSet = Oranda.Testing.FakeResultSet;
@@ -683,5 +686,33 @@ public class PlanBoostTests
 
         Assert.True(vm.AlwaysHint);
         Assert.Empty(saved);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Always_hint_that_cannot_be_saved_goes_back_with_a_notice(bool on)
+    {
+        var store = new TestSettingsStore(new AppSettings { Execution = new ExecutionSettings { GatherPlanStatisticsHint = !on } }) { FailSave = true };
+        var settings = new SettingsService(store);
+        await settings.LoadAsync();
+        var vm = NewVm(new FakePlans(), out _);
+        vm.SetAlwaysHintFromSettings(!on);
+        Task? save = null;
+        vm.SaveAlwaysHint = value => save = ExecutionPlanCommandHandler.SaveAlwaysHintAsync(settings, vm, value);
+
+        vm.AlwaysHint = on;
+        await save!;
+
+        Assert.Equal(!on, vm.AlwaysHint); // 다음 계획 때 말없이 바뀌지 않고, 알림과 함께 바로 돌아간다
+        Assert.Contains("disk full (test)", vm.StatusText, StringComparison.Ordinal);
+        Assert.Equal(1, store.SaveCalls);
+
+        store.FailSave = false;
+        vm.AlwaysHint = on;
+        await save!;
+
+        Assert.Equal(on, vm.AlwaysHint);
+        Assert.Equal(on, store.Saved.Execution.GatherPlanStatisticsHint);
     }
 }
