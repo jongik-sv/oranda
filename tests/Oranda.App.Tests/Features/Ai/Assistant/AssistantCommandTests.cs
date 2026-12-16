@@ -271,9 +271,10 @@ public class AssistantCommandTests
         Assert.Contains(text.Lookup("Menu.result") + " > " + text.Title(rig.Commands.Registry.Find("oranda.grid.copy")!), output.ErrorMessage, StringComparison.Ordinal);
     }
 
+    /// <summary>모르는 id 는 실패가 아니라 거부로 돌려준다. 실패로 세면 일부 CLI 드라이버가 답 전체를 버린다.</summary>
     [Theory]
-    [InlineData("oranda.nope", AgentErrorCodes.CommandNotFound)]
-    [InlineData("oranda.panel.nope", AgentErrorCodes.CommandNotFound)]
+    [InlineData("oranda.nope", AgentErrorCodes.CommandDenied)]
+    [InlineData("oranda.panel.nope", AgentErrorCodes.CommandDenied)]
     [InlineData(null, AgentErrorCodes.InvalidArguments)]
     public async Task Unknown_or_missing_ids_are_refused(string? id, string code) => AssertRefused(await new Rig().Call(id), code);
 
@@ -464,12 +465,12 @@ public class AssistantCommandTests
     [Theory]
     [InlineData("oranda.panel.extensionTest")] // 개발 빌드에만 있는 창
     [InlineData("oranda.panel.sessionMonitor")] // 도구 창이 아니라 문서 탭(명령으로 연다)
-    public Task Windows_that_are_not_in_the_menu_are_not_found(string id) => HeadlessHost.Run(async () =>
+    public Task Windows_that_are_not_in_the_menu_are_refused(string id) => HeadlessHost.Run(async () =>
     {
         using var h = new ShellHarness();
         Assert.NotNull(h.Get<IToolPanelRegistry>().Find(id));
 
-        AssertRefused(await CallOn(h.Services, id), AgentErrorCodes.CommandNotFound);
+        AssertRefused(await CallOn(h.Services, id), AgentErrorCodes.CommandDenied);
     });
 
     [Fact]

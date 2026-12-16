@@ -45,7 +45,8 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
 
         if (menu.Find(id) is not { } item)
         {
-            return AppToolOutputs.Deny(AgentErrorCodes.CommandNotFound, "No menu command has this id. Use an id that search_oranda returned.");
+            // 「실패」(command_not_found)로 세면 일부 CLI 드라이버가 답 전체를 버리므로 거부로 돌려준다.
+            return AppToolOutputs.Deny(AgentErrorCodes.CommandDenied, "No menu command has this id. Use an id that search_oranda returned.");
         }
 
         switch (item.Grade)
