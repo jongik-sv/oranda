@@ -34,6 +34,7 @@ public sealed partial class AssistantSettingCard : ObservableObject
     private readonly SettingEntry _entry;
     private readonly object? _new;
     private object? _old;
+    private (string Key, string? Detail)? _status;
 
     /// <param name="writer">설정을 쓰는 길.</param>
     /// <param name="entry">바꿀 항목.</param>
@@ -97,7 +98,9 @@ public sealed partial class AssistantSettingCard : ObservableObject
     public bool HasWarning => Warning.Length > 0;
 
     /// <summary>단추를 누른 뒤의 알림(바꾸지 못한 까닭 등). 없으면 빈 글.</summary>
-    public string Status { get; private set; } = string.Empty;
+    public string Status => _status is not { } status ? string.Empty
+        : status.Detail is { } detail ? SettingText.Get(status.Key) + " (" + detail + ")"
+        : SettingText.Get(status.Key);
 
     public bool HasStatus => Status.Length > 0;
 
@@ -133,14 +136,14 @@ public sealed partial class AssistantSettingCard : ObservableObject
             var current = _writer.Current(_entry);
             if (Equals(current, _new))
             {
-                Show(SettingCardState.Dismissed, SettingText.Get("Ai.setting.card.already"));
+                Show(SettingCardState.Dismissed, ("Ai.setting.card.already", null));
                 return refusal;
             }
 
             _old = current; // 사람이 본 값과 다르다: 지금 값(과 그에 맞는 경고)을 보이고 다시 묻는다
         }
 
-        Show(SettingCardState.Confirm, Describe(refusal));
+        Show(SettingCardState.Confirm, (refusal.ReasonKey, refusal.Detail));
         return refusal;
     }
 
@@ -161,17 +164,17 @@ public sealed partial class AssistantSettingCard : ObservableObject
             return;
         }
 
-        Show(SettingCardState.Applied, Describe(refusal));
+        Show(SettingCardState.Applied, (refusal.ReasonKey, refusal.Detail));
     }
 
-    private static string Describe(SettingRefusal refusal) => refusal.Detail is { } detail ? refusal.Reason + " (" + detail + ")" : refusal.Reason;
+    /// <summary>화면 언어가 바뀌었다: 글을 모두 다시 읽게 한다(글은 상태와 화면 언어에서만 나온다).</summary>
+    internal void RereadTexts() => OnPropertyChanged(string.Empty);
 
-    // 글은 모두 상태와 화면 언어에서 나온다: 한꺼번에 다시 읽게 한다.
-    private void Show(SettingCardState state, string status = "")
+    private void Show(SettingCardState state, (string Key, string? Detail)? status = null)
     {
         State = state;
-        Status = status;
-        OnPropertyChanged(string.Empty);
+        _status = status;
+        RereadTexts();
         ApplyCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
         UndoCommand.NotifyCanExecuteChanged();

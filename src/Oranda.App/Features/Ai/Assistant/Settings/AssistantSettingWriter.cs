@@ -7,10 +7,14 @@ namespace Oranda.App.Features.Ai.Assistant.Settings;
 
 /// <summary>설정을 바꾸지 않은 까닭. 카드와 도구 결과가 같은 글을 쓴다.</summary>
 /// <param name="Code">도구 오류 코드(<see cref="AgentErrorCodes"/>).</param>
-/// <param name="Reason">지금 화면 언어의 글.</param>
+/// <param name="ReasonKey">까닭 글의 리소스 키. 카드에 남는 글이라 언어가 바뀌면 다시 찾는다.</param>
 /// <param name="Detail">저장 예외의 원문. 경로가 섞일 수 있어 사람(카드)과 로그에만 보이고 AI 에게는 보내지 않는다.</param>
 /// <param name="Moved">지금 값이 부른 쪽이 본 값과 다르다.</param>
-internal sealed record SettingRefusal(string Code, string Reason, string? Detail = null, bool Moved = false);
+internal sealed record SettingRefusal(string Code, string ReasonKey, string? Detail = null, bool Moved = false)
+{
+    /// <summary>지금 화면 언어의 까닭.</summary>
+    public string Reason => SettingText.Get(ReasonKey);
+}
 
 /// <summary>
 /// 채팅이 설정 한 칸을 쓰는 길(설계 2026-12-16 ai-menu-help §3.4). 도구와 카드의 「바꾸기」·「되돌리기」가 같은 검사를 지난다.
@@ -32,8 +36,8 @@ internal sealed class AssistantSettingWriter(SettingsService settings, Func<bool
 
     /// <summary>지금은 어느 설정도 바꿀 수 없는 까닭. 없으면 null.</summary>
     public SettingRefusal? Blocked() =>
-        windowOpen() ? new SettingRefusal(AgentErrorCodes.SettingsWindowOpen, SettingText.Get("Ai.setting.refuse.windowOpen"))
-        : settings.IsReadOnly ? new SettingRefusal(AgentErrorCodes.SettingsReadOnly, SettingText.Get("Ai.setting.refuse.readOnly"))
+        windowOpen() ? new SettingRefusal(AgentErrorCodes.SettingsWindowOpen, "Ai.setting.refuse.windowOpen")
+        : settings.IsReadOnly ? new SettingRefusal(AgentErrorCodes.SettingsReadOnly, "Ai.setting.refuse.readOnly")
         : null;
 
     /// <summary>설정 창이 이 칸을 흐리게 하는 조건이면 그 까닭(<c>SettingsWindow.axaml</c> 의 <c>IsEnabled</c> 와 같다). 없으면 null.</summary>
@@ -58,7 +62,7 @@ internal sealed class AssistantSettingWriter(SettingsService settings, Func<bool
                 return Equals(entry.Get(s), expected)
                     ? entry.Set(s, value)
                     : throw new RefusedException(new SettingRefusal(
-                        AgentErrorCodes.ToolFailed, SettingText.Get(undo ? "Ai.setting.card.undoMoved" : "Ai.setting.card.moved"), Moved: true));
+                        AgentErrorCodes.ToolFailed, undo ? "Ai.setting.card.undoMoved" : "Ai.setting.card.moved", Moved: true));
             }).ConfigureAwait(true);
         }
         catch (RefusedException ex)
@@ -67,7 +71,7 @@ internal sealed class AssistantSettingWriter(SettingsService settings, Func<bool
         }
         catch (Exception ex)
         {
-            return new SettingRefusal(AgentErrorCodes.ToolFailed, SettingText.Get("Ai.setting.refuse.saveFailed"), ex.Message);
+            return new SettingRefusal(AgentErrorCodes.ToolFailed, "Ai.setting.refuse.saveFailed", ex.Message);
         }
 
         saved(entry);
@@ -83,7 +87,7 @@ internal sealed class AssistantSettingWriter(SettingsService settings, Func<bool
             "grid.flashbackTrackDays" when s.Grid.FlashbackTrackRange == FlashbackTrackRange.All => "Ai.setting.refuse.trackingAll",
             _ => null,
         };
-        return reason is null ? null : new SettingRefusal(AgentErrorCodes.NotAllowed, SettingText.Get(reason));
+        return reason is null ? null : new SettingRefusal(AgentErrorCodes.NotAllowed, reason);
     }
 }
 

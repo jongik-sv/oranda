@@ -28,14 +28,22 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
 
     private readonly SettingsService _settings;
     private readonly AssistantCardHost _cards;
-    private readonly IServiceProvider _services;
+    private readonly IShellText? _text;
     private readonly AssistantSettingWriter _writer;
+
+    // 대화에 있는 카드. 약하게만 쥔다: 닫힌 대화의 카드를 붙잡지 않는다. UI 스레드에서만 쓴다.
+    private readonly List<WeakReference<AssistantSettingCard>> _shown = [];
 
     public ChangeSettingHandler(SettingsService settings, AssistantCardHost cards, IServiceProvider services)
     {
         _settings = settings;
         _cards = cards;
-        _services = services;
+        _text = services.GetService(typeof(IShellText)) as IShellText;
+        if (_text is not null)
+        {
+            _text.LanguageChanged += (_, _) => RereadCards(); // 채팅이 바꿨든 설정 창이 바꿨든 같은 사건이다
+        }
+
         _writer = new AssistantSettingWriter(
             settings,
             () => SettingsWindowOpen(),
@@ -107,6 +115,8 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
             return AgentToolOutput.Error(AgentErrorCodes.ToolFailed, SettingText.Get("Ai.setting.refuse.noChat"));
         }
 
+        _shown.RemoveAll(static reference => !reference.TryGetTarget(out _));
+        _shown.Add(new WeakReference<AssistantSettingCard>(card));
         if (entry.Grade == SettingGrade.Confirm)
         {
             var pending = Result(AssistantStatus.NeedsUser, entry, old, value);
@@ -127,6 +137,17 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
         return Accepted(AssistantStatus.Changed, changed, entry, old, value);
     }
 
+    private void RereadCards() => _shown.RemoveAll(reference =>
+    {
+        if (!reference.TryGetTarget(out var card))
+        {
+            return true;
+        }
+
+        card.RereadTexts();
+        return false;
+    });
+
     /// <summary>저장소의 사건만으로 바로 맞지 않는 화면을 맞춘다(UI 스레드).</summary>
     private void OnSaved(SettingEntry entry)
     {
@@ -134,10 +155,10 @@ internal sealed class ChangeSettingHandler : IAssistantToolHandler
         {
             RefreshUpdate(); // 저장소는 update 섹션에 사건을 내지 않는다(설정 창도 저장한 뒤 직접 부른다)
         }
-        else if (entry.Key == "ui.language" && _services.GetService(typeof(IShellText)) is IShellText text)
+        else if (entry.Key == "ui.language")
         {
             // 셸은 사건을 받아 다음 차례에 언어를 바꾼다. 카드와 도구 결과가 앞의 언어로 남지 않게 여기서 같은 값으로 먼저 바꾼다.
-            text.SetLanguage(UiLanguage.Resolve(_settings.Current.Ui.Language));
+            _text?.SetLanguage(UiLanguage.Resolve(_settings.Current.Ui.Language));
         }
     }
 

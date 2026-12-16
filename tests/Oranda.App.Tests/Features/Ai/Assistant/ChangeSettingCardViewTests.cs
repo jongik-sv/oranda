@@ -100,9 +100,12 @@ public sealed class ChangeSettingCardViewTests
         public bool Shows(string name) => Window.GetVisualDescendants().OfType<Control>().Any(c => c.Name == name && c.IsEffectivelyVisible);
 
         /// <summary>마지막 카드에서 보이는 글 전부(단추 글 포함).</summary>
-        public IReadOnlyList<string> VisibleTexts()
+        public IReadOnlyList<string> VisibleTexts() => VisibleTexts(^1);
+
+        /// <summary>대화의 몇 번째 설정 카드에서 보이는 글 전부.</summary>
+        public IReadOnlyList<string> VisibleTexts(Index card)
         {
-            var root = Window.GetVisualDescendants().OfType<Border>().Last(b => b.Name == "SettingCard");
+            var root = Window.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "SettingCard").ToList()[card];
             return [.. root.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text)).Select(t => t.Text!)];
         }
 
@@ -282,6 +285,59 @@ public sealed class ChangeSettingCardViewTests
         Assert.False(rig.Shows("SettingCardButtons"));
         Assert.Contains("설정을 바꾸지 않았습니다", rig.VisibleTexts());
         Assert.Equal(180, rig.Settings.Current.History.MaxAgeDays);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_language_change_reaches_the_cards_that_were_already_in_the_chat(bool inSettingsWindow) => HeadlessHost.Run(async () =>
+    {
+        using var rig = new Rig();
+        await SwitchAsync("ko");
+
+        // 바꾼 뒤 되돌리지 못한 카드(알림이 보인다)
+        await rig.CallAsync("editor.tabSize", "8");
+        await rig.Settings.UpdateAsync(s => s with { Editor = s.Editor with { TabSize = 2 } });
+        await rig.PressAsync("SettingCardUndo");
+        // 답을 기다리는 확인 카드(기록 삭제 경고가 보인다)
+        await rig.CallAsync("history.maxAgeDays", "30");
+        var cards = rig.Chat.Entries.Count;
+        AssertTexts("ko");
+
+        await SwitchAsync("en");
+        AssertTexts("en");
+
+        await SwitchAsync("ko");
+        AssertTexts("ko");
+
+        void AssertTexts(string language)
+        {
+            string T(string key) => StringCatalog.Get(language, key)!;
+            Assert.Equal(
+                [T("Ai.setting.card.applied"), T("Shell.settings.tab.editor") + " · " + T("Shell.settings.tabSize"), "4 → 8", T("Ai.setting.card.undoMoved"), T("Ai.setting.card.undo")],
+                rig.VisibleTexts(cards - 2));
+            Assert.Equal(
+                [T("Ai.setting.card.confirm"), T("Shell.settings.tab.history") + " · " + T("Shell.settings.maxAge"), "180 → 30", T("Ai.setting.applies.prune"),
+                    T("Ai.setting.lowerWarning.history"), T("Ai.setting.card.cancel"), T("Ai.setting.card.apply")],
+                rig.VisibleTexts(cards - 1));
+        }
+
+        async Task SwitchAsync(string language)
+        {
+            if (inSettingsWindow)
+            {
+                var vm = new SettingsViewModel(rig.Settings, rig.Shell.Get<IShellText>());
+                vm.SelectedLanguage = vm.Languages.Single(l => l.Code == language);
+                await vm.SaveAsync();
+            }
+            else
+            {
+                await rig.CallAsync("ui.language", language);
+            }
+
+            await HeadlessHost.WaitUntil(() => LiteralTranslator.Language == language);
+            HeadlessHost.Settle(rig.Window);
+        }
     });
 
     [Fact]

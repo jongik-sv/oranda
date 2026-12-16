@@ -68,20 +68,23 @@ public sealed class ChangeSettingTests
         }
     }
 
-    private sealed class Services(IRollbackStore? rollback) : IServiceProvider
+    private sealed class Services(IRollbackStore? rollback, IShellText? text) : IServiceProvider
     {
-        public object? GetService(Type serviceType) => serviceType == typeof(IRollbackStore) ? rollback : null;
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(IRollbackStore) ? rollback
+            : serviceType == typeof(IShellText) ? text
+            : null;
     }
 
     private sealed class Rig
     {
-        public Rig(AppSettings? initial = null, IRollbackStore? rollback = null, ISettingsStore? store = null)
+        public Rig(AppSettings? initial = null, IRollbackStore? rollback = null, ISettingsStore? store = null, IShellText? text = null)
         {
             Store = new Store(initial ?? new AppSettings());
             Settings = new SettingsService(store ?? Store);
             Settings.LoadAsync().GetAwaiter().GetResult();
             Attachment = Host.Attach(RunId, Cards.Add);
-            Handler = new ChangeSettingHandler(Settings, Host, new Services(rollback))
+            Handler = new ChangeSettingHandler(Settings, Host, new Services(rollback, text))
             {
                 OnUiThread = body => body(),
                 SettingsWindowOpen = () => WindowOpen,
@@ -231,6 +234,37 @@ public sealed class ChangeSettingTests
         Assert.Equal(AssistantStatus.Changed, Field(output, "status"));
         Assert.Equal("자동", Field(output, "new"));
         Assert.Null(rig.Settings.Current.Ui.PanelFontSize);
+    }
+
+    // ---- 화면 언어 ----
+
+    [Fact]
+    public async Task A_language_change_rereads_the_card_without_keeping_a_dropped_one_alive()
+    {
+        var text = new ShellText(language: "ko"); // 사건만 쓴다(글이 바뀌는 것은 화면 시험이 본다)
+        var rig = new Rig(text: text);
+        var dropped = AddAndDrop(rig);
+        await rig.CallAsync("editor.tabSize", "8");
+        var rereads = 0;
+        rig.Card.PropertyChanged += (_, e) => rereads += string.IsNullOrEmpty(e.PropertyName) ? 1 : 0;
+
+        text.SetLanguage("en");
+
+        Assert.Equal(1, rereads);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(dropped.TryGetTarget(out _)); // 닫힌 대화의 카드
+        GC.KeepAlive(rig);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference<AssistantSettingCard> AddAndDrop(Rig rig)
+    {
+        rig.CallAsync("history.maxAgeDays", "30").GetAwaiter().GetResult();
+        var card = new WeakReference<AssistantSettingCard>(rig.Card);
+        rig.Cards.Clear();
+        return card;
     }
 
     // ---- 감사 메모: 받아들인 값만 남긴다(관문은 value 인자를 길이로만 적는다) ----
