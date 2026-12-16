@@ -69,8 +69,12 @@ public sealed record CommandRunResult(CommandRefusal Refusal, CommandRunStatus S
 /// 대화상자를 여는 명령은 사람이 닫을 때까지 끝나지 않으므로 <see cref="StartWait"/> 만 기다리고 돌려준다(다리를 잡지 않는다).
 /// 그 뒤의 예외는 메뉴·단추와 같이 기록에만 남긴다.
 /// </summary>
-public sealed class AgentCommandRunner(ICommandRegistry registry, IContextKeys keys)
+/// <param name="registry">명령 레지스트리.</param>
+/// <param name="keys">지금 문맥 키.</param>
+/// <param name="grade">정식 id → 등급. 없으면 바깥 에이전트의 등급표(<see cref="CommandGradeTable.Grade"/>). 앱 안 대화는 제 등급을 넘긴다.</param>
+public sealed class AgentCommandRunner(ICommandRegistry registry, IContextKeys keys, Func<string, CommandGrade>? grade = null)
 {
+    private readonly Func<string, CommandGrade> _grade = grade ?? CommandGradeTable.Grade;
     private readonly ICommandRegistry _registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly IContextKeys _keys = keys ?? throw new ArgumentNullException(nameof(keys));
 
@@ -86,7 +90,7 @@ public sealed class AgentCommandRunner(ICommandRegistry registry, IContextKeys k
             return CommandRunResult.Refused(CommandRefusal.NotFound, null, CommandGrade.Deny);
         }
 
-        var grade = CommandGradeTable.Grade(command.Id);
+        var grade = _grade(command.Id);
         if (grade == CommandGrade.Deny)
         {
             return CommandRunResult.Refused(CommandRefusal.Denied, command, grade);

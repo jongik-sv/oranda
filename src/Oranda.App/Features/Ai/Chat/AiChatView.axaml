@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Oranda.App.Features.Ai.Chat"
+             xmlns:cmd="using:Oranda.App.Features.Ai.Assistant.Commands"
              xmlns:ad="using:Oranda.App.Features.TableEdit.Advisor"
              xmlns:kit="using:Oranda.App.Features.Ai.Kit"
              xmlns:setting="using:Oranda.App.Features.Ai.Assistant.Settings"
@@ -204,6 +205,24 @@
                      Foreground="{DynamicResource OrandaWarningForegroundBrush}" />
           <Button x:Name="ExportCardOpen" Classes="accent" Content="내보내기 창 열기" HorizontalAlignment="Right" Margin="0,4,0,0" Command="{Binding OpenCommand}"
                   ToolTip.Tip="형식과 대상을 골라 둔 내보내기 창을 엽니다" AutomationProperties.Name="내보내기 창 열기" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:DataType="cmd:AssistantCommandCard">
+      <!-- AI 가 부탁한 메뉴 명령의 확인 카드: 이름 · 메뉴 경로 · 「그만두기」·「실행」. 대화가 답하는 중에도 눌린다(IsBusy 에 묶지 않는다). -->
+      <Border Padding="12,10" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="CommandCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock x:Name="CommandCardPath" Text="{Binding MenuPath}" IsVisible="{Binding HasMenuPath}" TextWrapping="Wrap" />
+          <TextBlock x:Name="CommandCardNote" Text="AI 가 이 메뉴 명령을 실행하려 합니다. 「실행」 을 눌러야 실행됩니다." Opacity="0.75" TextWrapping="Wrap"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBlock x:Name="CommandCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+            <Button x:Name="CommandCardDismiss" Content="그만두기" Command="{Binding DismissCommand}"
+                    ToolTip.Tip="이 명령을 실행하지 않습니다" AutomationProperties.Name="그만두기" />
+            <Button x:Name="CommandCardRun" Classes="accent" Content="실행" Command="{Binding RunCommand}"
+                    ToolTip.Tip="메뉴에서 고른 것과 같이 이 명령을 실행합니다" AutomationProperties.Name="실행" />
+          </StackPanel>
         </StackPanel>
       </Border>
     </DataTemplate>

@@ -19,8 +19,7 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
     private readonly List<RegistryCommand> _commands = [];
 
     /// <summary>숨김·이유 계산에 쓰는 문맥 키(PL/SQL 탭 여부를 도킹에서 채운다, <see cref="MenuScopeKeys"/>).</summary>
-    private readonly IContextKeys _menuKeys = new MenuScopeKeys(keys, () => workspace.ActiveDocument?.Panel
-        is Oranda.App.Features.PlsqlEditor.PlsqlEditorViewModel or Oranda.App.Features.PlsqlWorkspace.PlsqlWorkspaceViewModel { ActiveTab: not null });
+    private readonly IContextKeys _menuKeys = ScopeKeys(keys, workspace);
 
     /// <summary>시스템 메뉴 뿌리(창)마다 따로 갖는 추적 목록. 창이 여럿(메인 창·떠 있는 도킹 창)이어도 각자 자기 메뉴 인스턴스를 갖는다.</summary>
     private readonly Dictionary<NativeMenu, NativeSet> _natives = [];
@@ -530,8 +529,15 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
         return at;
     }
 
+    /// <summary>메뉴의 숨김·이유 계산에 쓰는 문맥 키. 같은 판단을 하는 다른 길(앱 안 AI 대화)도 쓴다.</summary>
+    internal static IContextKeys ScopeKeys(IContextKeys keys, DockWorkspace workspace) => new MenuScopeKeys(keys, () => workspace.ActiveDocument?.Panel
+        is Oranda.App.Features.PlsqlEditor.PlsqlEditorViewModel or Oranda.App.Features.PlsqlWorkspace.PlsqlWorkspaceViewModel { ActiveTab: not null });
+
     /// <summary>편집기 호스트의 활성 작업 공간을 지금 도킹에서 보이는 SQL 작업 공간에 맞춘다(보이는 문서가 SQL 작업 공간이 아니면 그대로 둔다).</summary>
-    internal void AlignEditorTarget()
+    internal void AlignEditorTarget() => AlignEditorTarget(workspace);
+
+    /// <summary>메뉴와 같은 대상에 대고 실행하려는 다른 길(앱 안 AI 대화)도 쓴다.</summary>
+    internal static void AlignEditorTarget(DockWorkspace workspace)
     {
         var host = SqlEditorHost.Current;
         if (workspace.ActiveDocument?.Panel is SqlWorkspaceViewModel shown && host.Workspaces.Contains(shown))

@@ -280,6 +280,23 @@ public class ProblemReportTests
         Assert.Contains("[wiki] editor SQL: other-document", files[ProblemReportFiles.AppLogName]);
     }
 
+    /// <summary>앱 명령 확인 카드는 형식 이름이 아니라 무슨 명령이었고 어떻게 끝났는지로 남는다(대화 내용·위키 차례의 「Oranda 가 한 일」).</summary>
+    [Fact]
+    public async Task The_report_names_the_command_of_an_assistant_card()
+    {
+        var h = new Harness();
+        await h.SendAsync("부서별 사원 수");
+        var card = new Oranda.App.Features.Ai.Assistant.Commands.AssistantCommandCard("저장", "파일 > 저장", _ => throw new InvalidOperationException());
+        h.Chat.AddCard(card);
+        card.DismissCommand.Execute(null);
+        h.Chat.ProblemLog.FinishWiki("Query");
+
+        Assert.Contains(h.Chat.ProblemLog.WikiTurns[^1].Actions, a => a.Contains("파일 > 저장", StringComparison.Ordinal));
+        var report = (await SaveAsync(await h.Chat.CreateProblemReportAsync()))[ProblemReportFiles.ReportName];
+        Assert.Contains("파일 > 저장 · " + card.Status, report, StringComparison.Ordinal);
+        Assert.DoesNotContain("AssistantCommandCard", report, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_profile_host_service_and_user_never_appear_even_when_recorded()
     {

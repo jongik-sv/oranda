@@ -1,0 +1,113 @@
+using System;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Threading;
+using Oranda.Core.Ai.Gate;
+using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Schemas;
+using Oranda.Core.Composition;
+
+namespace Oranda.App.Features.Ai.Assistant.Commands;
+
+/// <summary>
+/// 앱 안 대화의 <c>run_menu_command</c>(설계 2026-12-16 ai-menu-help §3.2·§3.3): 메뉴에서 고른 것과 같이 명령을 실행하거나 도구 창을 연다.
+/// 확인 등급은 실행하지 않고 그 실행의 대화에 카드(<see cref="AssistantCommandCard"/>)를 남긴 뒤 <c>needs_user</c> 를 바로 돌려준다(사람을 기다리지 않는다).
+/// 실행하지 않은 것은 늘 오류나 <c>needs_user</c> 로 알린다.
+/// </summary>
+[OrandaService(typeof(IAssistantToolHandler))]
+internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssistantToolHandler
+{
+    public string ToolName => AssistantToolNames.RunMenuCommand;
+
+    /// <summary>본문을 UI 스레드로 넘긴다(시험 = 바로). 문맥 키·메뉴 명령·카드는 UI 상태다.</summary>
+    internal Func<Func<Task<AgentToolOutput>>, Task<AgentToolOutput>> OnUiThread { get; init; } = body =>
+        Application.Current is null || Dispatcher.UIThread.CheckAccess() ? body() : Dispatcher.UIThread.InvokeAsync(body);
+
+    public ValueTask<AgentToolOutput> ExecuteAsync(AssistantToolInvocation invocation, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
+        return AppToolOutputs.Guard(async () =>
+        {
+            var id = AppToolArgs.RequiredText(invocation.Arguments, AssistantFields.Id);
+            return await OnUiThread(() => HandleAsync(invocation.Session.RunId, id, ct)).ConfigureAwait(false);
+        });
+    }
+
+    private async Task<AgentToolOutput> HandleAsync(string runId, string id, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (AssistantMenuCommands.From(services) is not { } menu)
+        {
+            return AppToolOutputs.Deny(AgentErrorCodes.NotImplemented, "Menu commands are not available right now.");
+        }
+
+        if (menu.Find(id) is not { } item)
+        {
+            return AppToolOutputs.Deny(AgentErrorCodes.CommandNotFound, "No menu command has this id. Use an id that search_oranda returned.");
+        }
+
+        switch (item.Grade)
+        {
+            case AssistantCommandGrade.UserOnly:
+                return AppToolOutputs.Deny(AgentErrorCodes.CommandDenied, "Not run: only the user may run this. Tell them where it is: " + Where(menu, item) + ".");
+            case AssistantCommandGrade.Confirm:
+                return AskUser(menu, item, runId);
+        }
+
+        var run = await menu.RunAsync(item, confirmed: false, ct).ConfigureAwait(true);
+        return run.Status switch
+        {
+            AssistantRunStatus.Done => Ok(item, AssistantStatus.Done, run.State),
+            AssistantRunStatus.NotUsable => Disabled(run.Reason),
+            AssistantRunStatus.Unchanged => AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "The command was started, but nothing changed: it is still " + run.State + "."),
+            _ => AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "The command failed with an error. Do not say it was done; ask the user to look at the Oranda window."),
+        };
+    }
+
+    private AgentToolOutput AskUser(AssistantMenuCommands menu, AssistantMenuItem item, string runId)
+    {
+        if (menu.WhyNotUsable(item) is { } reason)
+        {
+            return Disabled(reason);
+        }
+
+        var card = new AssistantCommandCard(item.Title, item.MenuPath, token => AssistantMenuCommands.RunConfirmedAsync(services, item.Id, token));
+        return services.GetService(typeof(AssistantCardHost)) is AssistantCardHost host && host.TryAdd(runId, card)
+            ? Ok(item, AssistantStatus.NeedsUser, AssistantToggleStates.Read(item.Id, services))
+            : AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "Not run: this command needs the user's confirmation, and there is no open chat to ask in.");
+    }
+
+    private static AgentToolOutput Disabled(string? reason) =>
+        AppToolOutputs.Deny(AgentErrorCodes.CommandDisabled, "Not run: it cannot be used right now. Reason: " + reason);
+
+    /// <summary>메뉴 자리와 단축키. 메뉴에 없으면 명령 팔레트에서 찾을 이름, 팔레트에도 없으면 이름만.</summary>
+    private static string Where(AssistantMenuCommands menu, AssistantMenuItem item)
+    {
+        var place = item.MenuPath is { } path ? "menu " + path
+            : (item.Command is { ShowInPalette: true } ? "command palette, " : string.Empty) + "\"" + item.Title + "\"";
+        return menu.Shortcut(item) is { Length: > 0 } shortcut ? place + " (shortcut " + shortcut + ")" : place;
+    }
+
+    /// <param name="state">켜고 끄는 명령의 지금 상태(<c>needs_user</c> 면 아직 바꾸기 전). 아니면 null.</param>
+    private static AgentToolOutput Ok(AssistantMenuItem item, string status, string? state)
+    {
+        var json = new JsonObject
+        {
+            ["status"] = status,
+            ["title"] = item.Title,
+        };
+        if (item.MenuPath is { } path)
+        {
+            json["menu_path"] = path;
+        }
+
+        if (state is not null)
+        {
+            json["state"] = state;
+        }
+
+        return AgentToolOutput.Ok(json) with { AuditNote = "grade=" + AssistantCommandGrades.ToWire(item.Grade) + ",status=" + status };
+    }
+}

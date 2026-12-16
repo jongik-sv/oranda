@@ -1,0 +1,135 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Features.Localization;
+
+namespace Oranda.App.Features.Ai.Assistant.Commands;
+
+/// <summary>
+/// AI 가 부탁한 확인 등급 명령의 카드(설계 2026-12-16 ai-menu-help §3.3): 명령 이름 · 메뉴 경로 · 「그만두기」·「실행」. 사람이 「실행」 을 눌러야 실행한다.
+/// 누를 때 등급과 쓸 수 있는지를 다시 보고, 쓸 수 없으면 까닭만 보이고 단추를 남긴다. 한 번 실행했거나 그만두면 단추가 꺼진다.
+/// 대화가 답하는 중에도 누를 수 있다. 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
+/// </summary>
+public sealed partial class AssistantCommandCard : ObservableObject
+{
+    private readonly Func<CancellationToken, Task<AssistantRunResult>> _run;
+
+    /// <param name="title">명령 이름(지금 화면 언어).</param>
+    /// <param name="menuPath">메뉴 막대의 자리. 메뉴에 없으면 null.</param>
+    /// <param name="run">다시 검사하고 실행한다(<see cref="AssistantMenuCommands.RunConfirmedAsync"/>).</param>
+    internal AssistantCommandCard(string title, string? menuPath, Func<CancellationToken, Task<AssistantRunResult>> run)
+    {
+        Title = title ?? throw new ArgumentNullException(nameof(title));
+        MenuPath = menuPath;
+        _run = run ?? throw new ArgumentNullException(nameof(run));
+    }
+
+    public string Title { get; }
+
+    public string? MenuPath { get; }
+
+    public bool HasMenuPath => !string.IsNullOrEmpty(MenuPath);
+
+    /// <summary>단추를 누른 뒤의 알림. 없으면 빈 글.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatus))]
+    private string _status = string.Empty;
+
+    public bool HasStatus => Status.Length > 0;
+
+    /// <summary>실행했거나 그만두었다. 단추가 꺼진다.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RunCommand), nameof(DismissCommand))]
+    private bool _isFinished;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RunCommand), nameof(DismissCommand))]
+    private bool _isRunning;
+
+    /// <summary>문제 보고서의 한 줄: 메뉴 자리(없으면 이름)와 마지막 알림.</summary>
+    internal string ReportLine => (HasMenuPath ? MenuPath : Title) + (HasStatus ? " · " + Status : string.Empty);
+
+    private bool CanAct() => !IsFinished && !IsRunning;
+
+    [RelayCommand(CanExecute = nameof(CanAct))]
+    private async Task RunAsync(CancellationToken ct)
+    {
+        if (!CanAct())
+        {
+            return;
+        }
+
+        IsRunning = true;
+        try
+        {
+            var result = await _run(ct).ConfigureAwait(true);
+            Status = result.Status switch
+            {
+                AssistantRunStatus.Done => AssistantCommandText.L(AssistantCommandText.Ran),
+                AssistantRunStatus.Unchanged => AssistantCommandText.L(AssistantCommandText.Unchanged),
+                AssistantRunStatus.NotUsable => AssistantCommandText.F(AssistantCommandText.NotRun, result.Reason),
+                _ => AssistantCommandText.L(AssistantCommandText.Failed),
+            };
+            IsFinished = result.Status != AssistantRunStatus.NotUsable;
+        }
+        finally
+        {
+            IsRunning = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanAct))]
+    private void Dismiss()
+    {
+        if (!CanAct())
+        {
+            return;
+        }
+
+        Status = AssistantCommandText.L(AssistantCommandText.Dismissed);
+        IsFinished = true;
+    }
+}
+
+/// <summary>
+/// 명령 카드와 「지금 쓸 수 없는 까닭」 의 글. 바인딩으로 보이거나 값이 섞이므로 <see cref="LiteralTranslator"/> 가 바꾸지 않는다:
+/// 영어 화면이면 만들 때 문구 표(literals-en.json)의 영어를 쓴다.
+/// </summary>
+public static class AssistantCommandText
+{
+    public const string Ran = "실행했습니다.";
+    public const string Unchanged = "실행했지만 켜짐·꺼짐이 바뀌지 않았습니다.";
+    public const string NotRun = "실행하지 않았습니다. {0}";
+    public const string Failed = "실행하다 오류가 났습니다. 화면을 확인하세요.";
+    public const string Dismissed = "그만두었습니다. 실행하지 않았습니다.";
+
+    /// <summary>명령의 탭이 없는데 그 탭의 문구도 없을 때.</summary>
+    public const string TabNotOpen = "이 명령이 쓰이는 탭(예: SQL 편집기)이 열려 있지 않습니다.";
+
+    /// <summary>{0} = 「SQL 편집기 탭에서 쓸 수 있습니다」 같은 메뉴의 이유 문구.</summary>
+    public const string TabNotOpenWhere = "이 명령이 쓰이는 탭이 열려 있지 않습니다. {0}";
+
+    public const string NotUsableNow = "지금은 쓸 수 없는 명령입니다.";
+
+    /// <summary>카드 모양(<c>AiChatView.axaml</c>)에 바로 적은 글.</summary>
+    public const string Ask = "AI 가 이 메뉴 명령을 실행하려 합니다. 「실행」 을 눌러야 실행됩니다.";
+    public const string Run = "실행";
+    public const string RunTip = "메뉴에서 고른 것과 같이 이 명령을 실행합니다";
+    public const string Dismiss = "그만두기";
+    public const string DismissTip = "이 명령을 실행하지 않습니다";
+
+    /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
+    public static IReadOnlyList<string> All { get; } =
+        [Ran, Unchanged, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, Ask, Run, RunTip, Dismiss, DismissTip];
+
+    /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
+    public static string L(string korean) =>
+        LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
+
+    /// <summary>틀(<c>{0}</c>)을 언어에 맞게 고른 뒤 값을 채운다.</summary>
+    public static string F(string template, params object?[] args) => string.Format(CultureInfo.CurrentCulture, L(template), args);
+}
