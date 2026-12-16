@@ -54,6 +54,11 @@ public partial class AiChatView : UserControl
         {
             ConnectAi();
             SyncProgressTimer();
+            if (_followEnd && Vm is { Entries.Count: > 0 })
+            {
+                // 배치를 다시 지으면 화면이 새로 만들어져 맨 위에서 시작한다: 보던 맨 아래를 보인다. 위로 올려 둔 화면은 그대로 둔다.
+                Dispatcher.UIThread.Post(() => ConversationScroll.ScrollToEnd(), DispatcherPriority.Background);
+            }
         };
         DetachedFromVisualTree += (_, _) => _progressTimer.Stop();
         DataContextChanged += (_, _) =>

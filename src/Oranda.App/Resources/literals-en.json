@@ -2453,7 +2453,7 @@
   "고른 칸이 카드의 칸과 다릅니다. 그 칸을 다시 고른 뒤 누르거나 AI 에게 다시 부탁하세요.": "The selected cell is not the one on this card. Select that cell and press again, or ask the AI again.",
   "고른 대기 세션이 카드의 세션과 다릅니다. 그 세션을 다시 고른 뒤 누르거나 AI 에게 다시 부탁하세요.": "The selected waiting session is not the one on this card. Select that session and press again, or ask the AI again.",
   "이 접속으로 연 세션이 모두 닫힙니다({0}개).": "All sessions of this connection will close ({0}).",
-  "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 이 대화 창은 다시 열립니다.": "The tool windows go back to their default position and size. This chat window opens again.",
+  "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 나눈 문서 영역과 떼어 낸 문서는 한 영역으로 모입니다. 이 대화 창은 다시 열립니다.": "The tool windows go back to their default position and size. Split document areas and detached documents are gathered into one area. This chat window opens again.",
   "열려 있는 창이 있어 메뉴를 쓸 수 없습니다. 그 창을 먼저 닫으세요.": "A window is open, so the menu cannot be used. Close the open window first.",
   "이 작업 공간이 따로 연 세션만 닫힙니다.": "Only the session this workspace opened for itself will close.",
   "PL/SQL 편집기": "PL/SQL editor",

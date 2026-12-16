@@ -196,7 +196,7 @@ public static class AssistantCommandText
     public const string DisconnectsOne = "이 작업 공간이 따로 연 세션만 닫힙니다.";
 
     /// <summary>「기본 배치로」 카드: 누르면 무엇이 바뀌는지.</summary>
-    public const string ResetsLayout = "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 이 대화 창은 다시 열립니다.";
+    public const string ResetsLayout = "도구 창의 위치와 크기가 기본 배치로 돌아갑니다. 나눈 문서 영역과 떼어 낸 문서는 한 영역으로 모입니다. 이 대화 창은 다시 열립니다.";
 
     public const string SqlEditor = "SQL 편집기";
     public const string PlsqlEditor = "PL/SQL 편집기";
