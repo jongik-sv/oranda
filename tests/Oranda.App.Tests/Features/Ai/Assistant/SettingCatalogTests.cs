@@ -34,7 +34,6 @@ public sealed class SettingCatalogTests
         ["history.maxAgeDays"] = "HistoryMaxAgeDays",
         ["metadataCache.retentionDays"] = "CacheRetentionDays",
         ["metadataCache.objectListMaxAgeDays"] = "ObjectListMaxAgeDays",
-        ["monitor.refreshSeconds"] = "MonitorRefreshSeconds",
     };
 
     private static string RepoRoot()
@@ -104,12 +103,12 @@ public sealed class SettingCatalogTests
         var confirm = SettingCatalog.All.Where(e => e.Grade == SettingGrade.Confirm).Select(e => e.Key).Order().ToList();
         string[] expected =
         [
-            "execution.autoCommit", "execution.scriptErrorMode", "history.enabled", "history.saveBindValues", "history.maxEntries", "history.maxAgeDays", "grid.codeLookupOnProduction",
+            "history.enabled", "history.saveBindValues", "history.maxEntries", "history.maxAgeDays", "grid.codeLookupOnProduction",
             "rollback.recordPoint", "rollback.scriptOnProduction", "rollback.maxRowsPerStatement", "rollback.retentionDays",
-            "rollback.warnRowCountMismatch", "rollback.suggestBackupBeforeDataLossDdl",
+            "rollback.warnRowCountMismatch",
         ];
         Assert.Equal(expected.Order().ToList(), confirm);
-        Assert.Equal(6, SettingCatalog.All.Count(e => e.Key.StartsWith("rollback.", StringComparison.Ordinal)));
+        Assert.Equal(5, SettingCatalog.All.Count(e => e.Key.StartsWith("rollback.", StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -224,7 +223,8 @@ public sealed class SettingCatalogTests
 
         var numeric = SettingCatalog.All.Where(e => e.Kind is SettingKind.Integer or SettingKind.Number).Select(e => e.Key).Order().ToList();
         Assert.Equal(AxamlBinding.Keys.Order().ToList(), numeric);
-        Assert.Equal(AxamlBinding.Values.Order().ToList(), boxes.Keys.Order().ToList());
+        // 모니터 새로 고침 칸은 앱이 값을 읽지 않아 등록표에서 뺐다(Settings_nothing_reads_are_not_listed).
+        Assert.Equal(AxamlBinding.Values.Order().ToList(), boxes.Keys.Where(b => b != "MonitorRefreshSeconds").Order().ToList());
         foreach (var (key, binding) in AxamlBinding)
         {
             var e = Entry(key);
@@ -237,7 +237,7 @@ public sealed class SettingCatalogTests
     [InlineData("editor.fontSize", "13.5", 13.5)]
     [InlineData("ui.uiScale", "150%", 150)]
     [InlineData("grid.pageSize", "100,000", 100000)]
-    [InlineData("monitor.refreshSeconds", "10초", 10)]
+    [InlineData("workspace.autosaveSeconds", "5초", 5)]
     [InlineData("execution.plsqlCompileWaitSeconds", "0", 0)]
     public void Numbers_are_read_with_units_and_thousands_commas(string key, string text, object expected)
     {
@@ -369,6 +369,48 @@ public sealed class SettingCatalogTests
         Assert.Equal("D2Coding", SettingValueParser.Show(Entry("editor.fontFamily"), "D2Coding"));
     }
 
+    // 앱이 저장만 하고 읽지 않는 설정. 채팅이 바꾸면 바뀐 척만 하게 되므로, 앱이 읽도록 이어 놓기 전에는 등록표에 넣지 않는다.
+    // 이어 놓은 뒤에 넣을 때 이 목록에서 뺀다. (실행 기본값 넷은 ExecutionState 로 복사되지 않고, 모니터 새로 고침은 모니터가 5초로 시작한다.)
+    [Theory]
+    [InlineData("execution.autoCommit")]
+    [InlineData("execution.dbmsOutput")]
+    [InlineData("execution.scriptErrorMode")]
+    [InlineData("execution.splitOnBlankLine")]
+    [InlineData("monitor.refreshSeconds")]
+    [InlineData("rollback.suggestBackupBeforeDataLossDdl")]
+    public void Settings_nothing_reads_are_not_listed(string key)
+    {
+        Assert.Null(SettingCatalog.Find(key));
+    }
+
+    [Fact]
+    public void Applies_note_is_set_where_the_value_is_not_used_at_once()
+    {
+        var expected = new Dictionary<string, string>
+        {
+            ["workspace.restoreOnStartup"] = "restart",
+            ["workspace.autosaveSeconds"] = "restart",
+            ["workspace.sessionPerWorkspace"] = "next",
+            ["editor.lintEnabled"] = "edit",
+            ["execution.gatherPlanStatisticsHint"] = "next",
+            ["grid.pageSize"] = "next",
+            ["grid.memoryLimitMb"] = "next",
+            ["grid.initialLobFetchSize"] = "next",
+            ["grid.codeLookupEnabled"] = "next",
+            ["grid.codeLookupOnProduction"] = "next",
+            ["history.maxEntries"] = "prune",
+            ["history.maxAgeDays"] = "prune",
+            ["rollback.retentionDays"] = "prune",
+        };
+        var actual = SettingCatalog.All.Where(e => e.AppliesKey is not null).ToDictionary(e => e.Key, e => e.AppliesKey!["Ai.setting.applies.".Length..]);
+        Assert.Equal(expected.OrderBy(p => p.Key), actual.OrderBy(p => p.Key));
+        foreach (var e in SettingCatalog.All.Where(e => e.AppliesKey is not null))
+        {
+            Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("ko", e.AppliesKey!)));
+            Assert.False(string.IsNullOrWhiteSpace(StringCatalog.Get("en", e.AppliesKey!)));
+        }
+    }
+
     [Fact]
     public void Lower_warning_is_set_only_where_lowering_deletes_records()
     {
@@ -415,7 +457,7 @@ public sealed class SettingCatalogTests
     [InlineData("editor.tabSize", "2칸", 2)]
     [InlineData("editor.fontSize", "14 포인트", 14.0)]
     [InlineData("grid.fontSize", "14pt", 14.0)]
-    [InlineData("monitor.refreshSeconds", "10", 10)]
+    [InlineData("workspace.autosaveSeconds", "5", 5)]
     public void The_entrys_own_unit_is_accepted_in_either_language_without_conversion(string key, string text, object expected)
     {
         Assert.True(SettingValueParser.TryParse(Entry(key), text, out var value, out var error), error);
@@ -435,9 +477,9 @@ public sealed class SettingCatalogTests
     }
 
     [Theory]
-    [InlineData("execution.scriptErrorMode", "멈춰줘", "stop")]
-    [InlineData("execution.scriptErrorMode", "계속해줘", "continue")]
-    [InlineData("execution.scriptErrorMode", "멈춰 주세요", "stop")]
+    [InlineData("grid.flashbackTrackRange", "전체 해줘", "all")]
+    [InlineData("grid.flashbackTrackRange", "전체 해주세요", "all")]
+    [InlineData("grid.flashbackTrackRange", "최근으로 바꿔줘", "recent")]
     [InlineData("ui.theme", "어둡게 해줘", "dark")]
     [InlineData("ui.theme", "어둡게 해주세요", "dark")]
     [InlineData("ui.theme", "밝게 바꿔줘", "light")]

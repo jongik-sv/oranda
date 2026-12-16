@@ -1259,6 +1259,10 @@
   "Ai.setting.off": "Off",
   "Ai.setting.auto": "Auto",
   "Ai.setting.default": "Default",
-  "Ai.setting.lowerWarning.history": "Lowering this deletes older history records right away, and raising the setting again does not bring them back.",
-  "Ai.setting.lowerWarning.rollback": "Lowering this deletes rollback scripts and bundles older than the new period at the next cleanup, and raising the setting again does not bring them back."
+  "Ai.setting.lowerWarning.history": "Lowering this deletes older history records at the next cleanup, and raising the setting again does not bring them back.",
+  "Ai.setting.lowerWarning.rollback": "Lowering this deletes rollback scripts and bundles older than the new period at the next cleanup, and raising the setting again does not bring them back.",
+  "Ai.setting.applies.next": "Applies from the next run.",
+  "Ai.setting.applies.restart": "Applies after you restart the app.",
+  "Ai.setting.applies.edit": "Applies the next time you edit in the editor.",
+  "Ai.setting.applies.prune": "Applies at the next cleanup (at app start, or after more records pile up)."
 }

@@ -37,6 +37,7 @@ public sealed record SettingChoice(string Value, string Label, IReadOnlyList<str
 /// <param name="LabelKey">현재 언어로 <see cref="Label"/> 을 찾을 리소스 키.</param>
 /// <param name="TabKey">현재 언어로 <see cref="Tab"/> 을 찾을 리소스 키.</param>
 /// <param name="LowerWarningKey">값을 낮추면 지금 있는 기록이 지워지고 설정을 되돌려도 돌아오지 않는 항목의 경고 글 리소스 키. 확인 카드가 새 값이 지금보다 낮을 때 보인다.</param>
+/// <param name="AppliesKey">저장해도 바로 쓰이지 않는 항목(다음 실행부터, 재시작 뒤 등)의 안내 글 리소스 키. null 이면 저장하면 바로 쓰인다. 카드와 AI 가 사용자에게 알린다.</param>
 /// <param name="Unit">숫자가 쓰는 단위(<c>percent</c>·<c>pt</c>·<c>sec</c>·<c>day</c>·<c>row</c>·<c>count</c>·<c>mb</c>·<c>byte</c>·<c>col</c>). 말한 글의 단위가 이것과 다르면 오류다. null 은 단위 없는 숫자.</param>
 public sealed record SettingEntry(
     string Key,
@@ -54,7 +55,8 @@ public sealed record SettingEntry(
     string? LabelKey = null,
     string? TabKey = null,
     string? LowerWarningKey = null,
-    string? Unit = null)
+    string? Unit = null,
+    string? AppliesKey = null)
 {
     /// <summary>매뉴얼 안에서 이 항목이 든 절(탭 이름).</summary>
     public string Section => Tab;
