@@ -271,7 +271,7 @@ public static partial class ManualLibrary
             ? LinkRegex().Replace(line, m =>
             {
                 var target = m.Groups[1].Value;
-                if (target.StartsWith('#') || target.Contains("://", StringComparison.Ordinal) || target.StartsWith("mailto:", StringComparison.Ordinal))
+                if (target.Contains("://", StringComparison.Ordinal) || target.StartsWith("mailto:", StringComparison.Ordinal))
                 {
                     return m.Value;
                 }

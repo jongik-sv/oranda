@@ -75,7 +75,7 @@ public sealed class ManualLibraryTests
         Assert.Contains("[단축키](https://jongik-sv.github.io/oranda/settings/shortcuts/)", text);
         Assert.Contains("(https://jongik-sv.github.io/oranda/settings/layout/#배치)", text);
         Assert.Contains("(https://example.com/x)", text);
-        Assert.Contains("(#위)", text);
+        Assert.Contains("(" + page.Url + "#위)", text); // 답에 옮겨 적어도 열린다
     }
 
     [Fact]
