@@ -518,6 +518,12 @@ public class AppRequestRouteTests
     [InlineData("화면 어떻게 해?")]
     [InlineData("설정 값 어떻게 돼?")]
     [InlineData("데이터 설정 어떻게 해?")]
+    [InlineData("락 설정 어떻게 해?")]
+    [InlineData("비밀번호 설정 어떻게 해?")]
+    [InlineData("정렬 설정 어떻게 돼?")]
+    [InlineData("커밋 설정 어떻게 해?")]
+    [InlineData("실행 계획 설정 어떻게 해?")]
+    [InlineData("설정 락 어떻게 해?")]
     public void Words_setting_and_window_alone_do_not_take_a_data_question(string text) => Assert.False(Route.IsAppRequest(text), text);
 
     /// <summary>데이터 이야기에도 흔한 앱 이름(언어, 이력 기록, 사용자 문서, 변경 일지)은 이름만으로는 앱 물건이 아니다.</summary>

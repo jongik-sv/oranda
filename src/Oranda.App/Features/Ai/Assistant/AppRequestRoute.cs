@@ -203,7 +203,7 @@ public sealed partial class AppRequestRoute
             {
                 return !hasData && (sentence.InApp || things.Any(t => t.OnScreen || (sentence.How
                     ? (sentence.AsksToDo && t.Name is { Setting: true, Window: false }) // 「다크 모드 어떻게 해요?」. 「실행 계획 어떻게 돼?」 는 SQL 질문이다
-                        || t.Name.NamesScreen || (t.Name.Key == "설정" && things.Count > 1) // 「환경설정은 어떻게 하나요?」「단축키 설정 어떻게 해?」「바인드 변수 창 어떻게 해?」
+                        || t.Name.NamesScreen // 「환경설정은 어떻게 하나요?」「단축키 설정 어떻게 해?」「바인드 변수 창 어떻게 해?」
                     : t.Name.Window || t.Name.Setting))); // 「이력 창 어디 있어?」
             }
 
