@@ -62,7 +62,8 @@ internal static partial class AssistantVisibleDocument
     /// <param name="Front">앞에 있어야 하는 문서. <see cref="Kinds.None"/> 이면 문서와 상관없다.</param>
     /// <param name="Result">그 문서에 보이는 조회 결과가 있어야 한다.</param>
     /// <param name="Tool">처리기가 보이는 도구 창에서만 대상을 찾는다: 닫혀 있거나 다른 창 뒤에 있으면 먼저 보인다.</param>
-    private sealed record Rule(Kinds Front, bool Result = false, string? Tool = null)
+    /// <param name="Whole">안쪽 탭이 아니라 작업 공간 전체에 쓴다(카드의 대상 이름).</param>
+    private sealed record Rule(Kinds Front, bool Result = false, string? Tool = null, bool Whole = false)
     {
         public static implicit operator Rule(Kinds front) => new(front);
 
@@ -132,10 +133,13 @@ internal static partial class AssistantVisibleDocument
         ["oranda.file.duplicateTab"] = new Rule(Kinds.HostTab),
         ["oranda.file.renameTab"] = new Rule(Kinds.HostTab),
         ["oranda.file.renameWorkspace"] = new Rule(Kinds.HostTab),
-        ["oranda.file.closeWorkspace"] = new Rule(Kinds.HostTab),
-        ["oranda.file.saveWorkspace"] = new Rule(Kinds.HostTab),
-        ["oranda.file.saveWorkspaceFile"] = new Rule(Kinds.HostTab),
-        ["oranda.file.saveWorkspaceFileAs"] = new Rule(Kinds.HostTab),
+        ["oranda.file.closeWorkspace"] = new Rule(Kinds.HostTab, Whole: true),
+        ["oranda.file.saveWorkspace"] = new Rule(Kinds.HostTab, Whole: true),
+        ["oranda.file.saveWorkspaceFile"] = new Rule(Kinds.HostTab, Whole: true),
+        ["oranda.file.saveWorkspaceFileAs"] = new Rule(Kinds.HostTab, Whole: true),
+        ["oranda.mybatis.save"] = new Rule(Kinds.MyBatis, Whole: true),
+        ["oranda.mybatis.expandMapper"] = new Rule(Kinds.MyBatis, Whole: true),
+        ["oranda.plsql.saveWorkspaceFile"] = new Rule(Kinds.Plsql, Whole: true),
         ["oranda.format.document"] = new Rule(Kinds.HostTab),
         ["oranda.format.statement"] = new Rule(Kinds.HostTab),
         ["oranda.nav.goToDefinition"] = new Rule(Kinds.HostTab),
@@ -177,7 +181,7 @@ internal static partial class AssistantVisibleDocument
         if ((rule.Front & KindOf(front?.Panel)) != Kinds.None)
         {
             return rule.Result && VisibleResult(docking) is null
-                ? AssistantCommandText.F(AssistantCommandText.NoVisibleResult, Short((front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? front.Title))
+                ? AssistantCommandText.F(AssistantCommandText.NoVisibleResult, Short((front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? TitleOf(front)))
                 : null;
         }
 
@@ -191,7 +195,7 @@ internal static partial class AssistantVisibleDocument
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
         return bring is null ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(rule.Front))
             : rule.BringsForward ? null
-            : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), Short(bring.Title));
+            : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), TitleOf(bring));
     }
 
     /// <summary>앞에 있는 문서와 그 결과에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키와 결과 그리드의 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
@@ -302,13 +306,14 @@ internal static partial class AssistantVisibleDocument
     };
 
     /// <summary>화면 언어의 탭 종류. 둘 이상이면 가운뎃점으로 잇는다.</summary>
-    private static string Name(Kinds kinds) => kinds == Kinds.AnyEditor
-        ? AssistantCommandText.L(AssistantCommandText.AnyEditor)
+    private static string Name(Kinds kinds) => kinds is Kinds.AnyEditor or Kinds.MyBatis
+        ? AssistantCommandText.L(kinds == Kinds.MyBatis ? AssistantCommandText.MyBatisEditor : AssistantCommandText.AnyEditor)
         : string.Join('·', Names.Where(n => (kinds & n.Kinds) != Kinds.None).Select(n => AssistantCommandText.L(n.Text)));
 
     private static readonly (Kinds Kinds, string Text)[] Names =
     [
         (Kinds.HostTab, AssistantCommandText.SqlEditor),
+        (Kinds.Plsql, AssistantCommandText.PlsqlEditor),
         (Kinds.SessionMonitor, AssistantCommandText.SessionMonitor),
         (Kinds.LockMonitor, AssistantCommandText.LockMonitor),
         (Kinds.SqlMonitor, AssistantCommandText.SqlMonitor),

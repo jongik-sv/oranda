@@ -3,6 +3,7 @@ using Avalonia.VisualTree;
 using Oranda.App.Features.Ai.Assistant;
 using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.Chat;
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.Execution;
 using Oranda.App.Features.GridEdit;
 using Oranda.App.Features.PlsqlEditor;
@@ -11,14 +12,19 @@ using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Docking;
+using Oranda.App.Tests.Features.ConnectionManager;
 using Oranda.App.Tests.Features.GridEdit;
 using Oranda.App.Tests.Shell.Headless;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Composition;
+using Oranda.Core.Connection;
+using Oranda.Core.Events;
 using Oranda.Core.Execution;
 using Oranda.Core.Grid;
 using Oranda.Core.Metadata;
+using Oranda.Core.Sessions;
 using Oranda.Core.Shell;
+using Oranda.Core.Storage;
 using Oranda.Core.Text;
 using Oranda.Language.Editing;
 using static Oranda.App.Tests.Features.Ai.Assistant.AssistantCommandTests;
@@ -140,12 +146,40 @@ internal sealed class ResultDesk : IDisposable
 
     public PanelDocument DocumentOf(SqlEditorViewModel tab) => Docking.Documents.Single(d => ReferenceEquals(d.Panel, Host.WorkspaceOf(tab)));
 
+    /// <summary>대화가 탭을 부르는 이름: 저장하지 않은 표시(「* 」)를 뺀 제목.</summary>
+    public static string NameOf(PanelDocument document) => document.Title.TrimStart('*', ' ');
+
     public PanelDocument OpenPlsql()
     {
         var document = PlsqlWorkspaceRouter.Of(Shell.Services)!.Place(new PlsqlEditorViewModel())!;
         Show(document);
         return document;
     }
+
+    /// <summary>가짜 세션 관리자로 접속을 연다(라우터·도킹 연결은 앱과 같다). 처음 부를 때 접속 서비스를 넣는다.</summary>
+    public async Task<ISession> ConnectAsync(string name)
+    {
+        if (_connections is null)
+        {
+            var events = Shell.Get<IEventBus>();
+            var sessions = new StubSessionManager(events) { PublishOpened = true };
+            _connections = new ConnectionService(Shell.Get<IConnectionStore>(), new MemoryCredentials(), sessions, Shell.Get<IAppDataPaths>(), events);
+            Shell.Services.AddInstance<IConnectionService>(_connections);
+            SessionRouter.Resolve(Shell.Services);
+        }
+
+        var profile = await _connections.SaveProfileAsync(new ConnectionProfile(name, "scott", "example.com:1521/FREEPDB1"), null, false, default);
+        var outcome = await _connections.ConnectAsync(profile, "pw", default);
+        Assert.True(outcome.IsConnected, outcome.Message);
+        HeadlessHost.Pump(6);
+        return outcome.Session!;
+    }
+
+    public SessionRouter Router => SessionRouter.Resolve(Shell.Services);
+
+    public ConnectionService Connections => _connections!;
+
+    private ConnectionService? _connections;
 
     public Task<AgentToolOutput> Call(string id, string? state = null) => CallOn(Shell.Services, id, state);
 

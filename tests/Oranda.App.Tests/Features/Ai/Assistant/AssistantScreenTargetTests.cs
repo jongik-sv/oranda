@@ -189,7 +189,7 @@ public class AssistantScreenTargetTests
         desk.Show(monitor);
         Assert.Null(WhyNot("oranda.tuning.report"));
         Assert.Null(WhyNot("oranda.tuning.childCursors"));
-        Assert.Contains($"「{editor.Title}」", WhyNot("oranda.tuning.stats") ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains($"「{ResultDesk.NameOf(editor)}」", WhyNot("oranda.tuning.stats") ?? string.Empty, StringComparison.Ordinal);
 
         desk.Show(desk.Docking.OpenDocument(LockMonitorCommands.PanelId)!);
         Assert.NotNull(WhyNot("oranda.tuning.report"));

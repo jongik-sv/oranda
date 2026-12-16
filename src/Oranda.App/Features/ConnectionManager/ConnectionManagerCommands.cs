@@ -148,8 +148,7 @@ public static class ConnectionManagerCommands
             return false;
         }
 
-        Guid? target = router.ShownSession is { } shown && router.IsBroken(shown) ? shown.Profile.Id : router.ShownMissing;
-        if (target is not { } profileId)
+        if (ReconnectTarget(router) is not { } profileId)
         {
             return false;
         }
@@ -157,6 +156,15 @@ public static class ConnectionManagerCommands
         await router.ReconnectAsync(profileId, () => ConnectProfileAsync(container, profileId)).ConfigureAwait(true);
         return true;
     }
+
+    /// <summary>「다시 접속」 이 붙을 프로필: 보이는 끊긴 접속, 또는 활성 탭의 닫힌 접속. 없으면 null.</summary>
+    internal static Guid? ReconnectTarget(SessionRouter router) =>
+        router.ShownSession is { } shown && router.IsBroken(shown) ? shown.Profile.Id : router.ShownMissing;
+
+    /// <summary>「접속 끊기」 가 끊을 세션: 보이는 접속, 없으면 지금 접속. 활성 탭의 접속이 이미 닫혔으면 null.</summary>
+    internal static ISession? DisconnectTarget(SessionRouter router, IConnectionService service) =>
+        router.ShownSession is { } shown && service.IsOpen(shown) ? shown
+        : router.ShownMissing is null ? service.ActiveSession : null;
 }
 
 /// <summary>접속 메뉴·명령 팔레트의 접속 명령(CONN-01~04).</summary>
@@ -212,10 +220,7 @@ public sealed class ConnectionCommandHandler(ServiceContainer container) : IComm
     private async Task DisconnectAsync(IConnectionService service, CancellationToken ct)
     {
         var router = SessionRouter.Resolve(container);
-        var target = router.ShownSession is { } shown && service.IsOpen(shown)
-            ? shown
-            : router.ShownMissing is null ? service.ActiveSession : null;
-        if (target is null)
+        if (ConnectionManagerCommands.DisconnectTarget(router, service) is not { } target)
         {
             ExecutionLog.For(container.GetService<IEventBus>()).AddMessage(MessageKind.Info, "이 탭의 접속은 이미 닫혀 있습니다.");
             return;

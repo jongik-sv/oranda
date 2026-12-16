@@ -178,7 +178,7 @@ public class AssistantVisibleDocumentTests
         var output = await CallOn(desk.Shell.Services, id);
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains(desk.SqlDocument.Title, output.ErrorMessage, StringComparison.Ordinal); // 앞으로 가져올 탭
+        Assert.Contains(ResultDesk.NameOf(desk.SqlDocument), output.ErrorMessage, StringComparison.Ordinal); // 앞으로 가져올 탭
         Assert.Empty(desk.Cards);
         Assert.False(desk.Sql.IsFindPanelOpen);
         Assert.Equal(SqlText, desk.Sql.Text);
@@ -221,7 +221,7 @@ public class AssistantVisibleDocumentTests
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
         Assert.Contains("SQL 편집기", output.ErrorMessage, StringComparison.Ordinal);
-        Assert.Contains(desk.SqlDocument.Title, output.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains(ResultDesk.NameOf(desk.SqlDocument), output.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(desk.Cards);
         Assert.Equal(SqlText, desk.Sql.Text);
         Assert.Contains(desk.SqlDocument, desk.Docking.Documents);
@@ -245,7 +245,7 @@ public class AssistantVisibleDocumentTests
         desk.ShowMonitor();
         await card.RunCommand.ExecuteAsync(null);
         Assert.False(card.IsFinished);
-        Assert.Contains(desk.SqlDocument.Title, card.Status, StringComparison.Ordinal);
+        Assert.Contains(ResultDesk.NameOf(desk.SqlDocument), card.Status, StringComparison.Ordinal);
         Assert.Equal(string.Empty, Desk.Saved(desk.Sql));
 
         desk.Show(desk.SqlDocument);

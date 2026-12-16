@@ -209,11 +209,12 @@
       </Border>
     </DataTemplate>
     <DataTemplate x:DataType="cmd:AssistantCommandCard">
-      <!-- AI 가 부탁한 메뉴 명령의 확인 카드: 이름 · 메뉴 경로 · 「그만두기」·「실행」. 대화가 답하는 중에도 눌린다(IsBusy 에 묶지 않는다). -->
+      <!-- AI 가 부탁한 메뉴 명령의 확인 카드: 이름 · 메뉴 경로 · 대상 · 「그만두기」·「실행」. 대화가 답하는 중에도 눌린다(IsBusy 에 묶지 않는다). -->
       <Border Padding="12,10" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
         <StackPanel Spacing="4">
           <TextBlock x:Name="CommandCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
           <TextBlock x:Name="CommandCardPath" Text="{Binding MenuPath}" IsVisible="{Binding HasMenuPath}" TextWrapping="Wrap" />
+          <TextBlock x:Name="CommandCardTarget" Text="{Binding TargetText}" IsVisible="{Binding HasTarget}" TextWrapping="Wrap" />
           <TextBlock x:Name="CommandCardState" Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
           <TextBlock x:Name="CommandCardNote" Text="AI 가 이 메뉴 명령을 실행하려 합니다. 「실행」 을 눌러야 실행됩니다." Opacity="0.75" TextWrapping="Wrap"
                      FontSize="{DynamicResource OrandaFontSizeSmall}" />

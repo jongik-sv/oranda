@@ -134,11 +134,25 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     public bool IsAlreadyThere(AssistantMenuItem item, string? wanted) =>
         (wanted is not null && State(item) == wanted) || AssistantIdleCommands.IsAlreadySorted(item.Id, AssistantVisibleDocument.VisibleResult(Docking)?.Pane?.Model);
 
-    /// <summary>카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·지금 상태·쓸 수 있는지를 다시 본다.</summary>
-    public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, string? wanted, CancellationToken ct) =>
-        From(services) is { } menu && menu.Find(id) is { Grade: not AssistantCommandGrade.UserOnly } item
-            ? menu.RunAsync(item, wanted, confirmed: true, ct)
-            : Task.FromResult(NotUsable(null));
+    /// <summary>지금 실행하면 적용될 대상(<see cref="AssistantVisibleDocument.TargetOf"/>). 대상이 하나뿐인 명령이면 null.</summary>
+    public AssistantCommandTarget? Target(AssistantMenuItem item) =>
+        item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.TargetOf(command, docking, services) : null;
+
+    /// <summary>
+    /// 카드의 「실행」: 카드를 남긴 뒤 바뀌었을 수 있으므로 id 로 다시 찾고 등급·대상·지금 상태·쓸 수 있는지를 다시 본다.
+    /// 대상이 카드의 것(<paramref name="target"/>)과 다르면 다른 것은 보지 않고 실행하지 않는다.
+    /// </summary>
+    public static Task<AssistantRunResult> RunConfirmedAsync(IServiceProvider services, string id, string? wanted, AssistantCommandTarget? target, CancellationToken ct)
+    {
+        if (From(services) is not { } menu || menu.Find(id) is not { Grade: not AssistantCommandGrade.UserOnly } item)
+        {
+            return Task.FromResult(NotUsable(null));
+        }
+
+        return AssistantCommandTarget.WhyMoved(target, menu.Target(item)) is { } moved
+            ? Task.FromResult(NotUsable(moved))
+            : menu.RunAsync(item, wanted, confirmed: true, ct);
+    }
 
     /// <summary>쓸 수 있는지 보고 메뉴와 같은 길로 실행한다. 도구 창은 열기만 하고 닫지 않는다.</summary>
     /// <param name="item"><see cref="Find"/> 가 준 항목.</param>

@@ -95,11 +95,13 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             return Disabled(reason);
         }
 
+        var target = menu.Target(item);
         var card = new AssistantCommandCard(
             item.Title,
             item.MenuPath,
-            token => AssistantMenuCommands.RunConfirmedAsync(services, item.Id, wanted, token),
-            wanted is not null && state == AssistantToggleStates.Unknown ? AssistantCommandText.L(AssistantCommandText.StateUnknown) : null);
+            token => AssistantMenuCommands.RunConfirmedAsync(services, item.Id, wanted, target, token),
+            wanted is not null && state == AssistantToggleStates.Unknown ? AssistantCommandText.L(AssistantCommandText.StateUnknown) : target?.Note,
+            target?.Name);
         return services.GetService(typeof(AssistantCardHost)) is AssistantCardHost host && host.TryAdd(runId, card)
             ? Ok(item, AssistantStatus.NeedsUser, state, wanted)
             : AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "Not run: this command needs the user's confirmation, and there is no open chat to ask in.");

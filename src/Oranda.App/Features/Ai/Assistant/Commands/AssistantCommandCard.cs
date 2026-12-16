@@ -13,8 +13,8 @@ using Oranda.App.Features.Rollback;
 namespace Oranda.App.Features.Ai.Assistant.Commands;
 
 /// <summary>
-/// AI 가 부탁한 확인 등급 명령의 카드(설계 2026-12-16 ai-menu-help §3.3): 명령 이름 · 메뉴 경로 · 「그만두기」·「실행」. 사람이 「실행」 을 눌러야 실행한다.
-/// 누를 때 등급과 쓸 수 있는지를 다시 보고, 쓸 수 없으면 까닭만 보이고 단추를 남긴다. 한 번 실행했거나 그만두면 단추가 꺼진다.
+/// AI 가 부탁한 확인 등급 명령의 카드(설계 2026-12-16 ai-menu-help §3.3): 명령 이름 · 메뉴 경로 · 대상 · 「그만두기」·「실행」. 사람이 「실행」 을 눌러야 실행한다.
+/// 누를 때 등급·대상·쓸 수 있는지를 다시 보고, 대상이 바뀌었거나 쓸 수 없으면 까닭만 보이고 단추를 남긴다. 한 번 실행했거나 그만두면 단추가 꺼진다.
 /// 오래 걸리는 명령은 시작했다고만 하고, 나중에 실패하면 글을 실패로, 앱이 하지 않았으면 그 까닭으로 바꾼다(이때는 단추가 다시 켜진다).
 /// 대화가 답하는 중에도 누를 수 있다. 모양은 <c>AiChatView.axaml</c> 의 DataTemplate.
 /// </summary>
@@ -26,11 +26,13 @@ public sealed partial class AssistantCommandCard : ObservableObject
     /// <param name="menuPath">메뉴 막대의 자리. 메뉴에 없으면 null.</param>
     /// <param name="run">다시 검사하고 실행한다(<see cref="AssistantMenuCommands.RunConfirmedAsync"/>).</param>
     /// <param name="note">누르기 전에 알아야 할 것 한 문장(화면 언어). 없으면 null.</param>
-    internal AssistantCommandCard(string title, string? menuPath, Func<CancellationToken, Task<AssistantRunResult>> run, string? note = null)
+    /// <param name="target">명령이 적용될 탭·결과 탭·접속의 이름. 대상이 하나뿐인 명령이면 null.</param>
+    internal AssistantCommandCard(string title, string? menuPath, Func<CancellationToken, Task<AssistantRunResult>> run, string? note = null, string? target = null)
     {
         Title = title ?? throw new ArgumentNullException(nameof(title));
         MenuPath = menuPath;
         Note = note;
+        TargetText = target is null ? null : AssistantCommandText.F(AssistantCommandText.Target, target);
         _run = run ?? throw new ArgumentNullException(nameof(run));
     }
 
@@ -39,6 +41,11 @@ public sealed partial class AssistantCommandCard : ObservableObject
     public string? MenuPath { get; }
 
     public bool HasMenuPath => !string.IsNullOrEmpty(MenuPath);
+
+    /// <summary>「대상: 기본 / 쿼리 1 / 결과 1」. 대상이 하나뿐인 명령이면 null.</summary>
+    public string? TargetText { get; }
+
+    public bool HasTarget => !string.IsNullOrEmpty(TargetText);
 
     /// <summary>누르기 전에 알아야 할 것(예: 지금 상태를 몰라 뒤집힌다).</summary>
     public string? Note { get; }
@@ -159,7 +166,20 @@ public static class AssistantCommandText
     /// <summary>결과 그리드 명령인데 앞에 있는 SQL 탭에 고른 조회 결과가 없다. {0} = 그 탭 이름.</summary>
     public const string NoVisibleResult = "「{0}」 탭에 보이는 조회 결과가 없습니다. 먼저 조회를 실행하거나 결과 탭을 고르세요.";
 
+    /// <summary>카드의 대상 줄. {0} = 탭·결과 탭·접속의 이름.</summary>
+    public const string Target = "대상: {0}";
+
+    /// <summary>「실행」 을 눌렀는데 카드의 대상이 앞에 없다. {0} = 앞으로 가져올 탭.</summary>
+    public const string TargetBehind = "이 명령의 대상이 앞에 없습니다. 「{0}」 탭을 앞으로 가져온 뒤 다시 누르세요.";
+    public const string TargetGone = "이 명령의 대상이 닫혔거나 새로 바뀌었습니다. 필요하면 AI 에게 다시 부탁하세요.";
+    public const string TargetConnectionChanged = "지금 접속이 카드의 접속과 다릅니다. 카드의 접속으로 바꾼 뒤 다시 누르세요.";
+    public const string TargetNodeChanged = "스키마 브라우저에서 고른 객체가 카드의 대상과 다릅니다. 그 객체를 다시 고른 뒤 누르세요.";
+    public const string DisconnectsAll = "이 접속으로 연 세션이 모두 닫힙니다({0}개).";
+    public const string DisconnectsOne = "이 작업 공간이 따로 연 세션만 닫힙니다.";
+
     public const string SqlEditor = "SQL 편집기";
+    public const string PlsqlEditor = "PL/SQL 편집기";
+    public const string MyBatisEditor = "MyBatis";
     public const string AnyEditor = "SQL·PL/SQL 편집기";
     public const string SessionMonitor = "세션 모니터";
     public const string LockMonitor = "Lock 모니터";
@@ -191,7 +211,7 @@ public static class AssistantCommandText
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
+        [Ran, Started, Unchanged, AlreadyThere, NotRun, Failed, Dismissed, TabNotOpen, TabNotOpenWhere, NotUsableNow, EditorBehind, EditorNotOpen, NoVisibleResult, Target, TargetBehind, TargetGone, TargetConnectionChanged, TargetNodeChanged, DisconnectsAll, DisconnectsOne, PlsqlEditor, BrowserNotOpen, RollbackCommandHandler.NeedsGroup, CompareFromJournal, NoCellSelected, NotSorted,
         PlanViewModel.NoPlanToPin, PlanViewModel.NoPinnedPlan, PlanViewModel.NoPlanToCompare, ResultGridModel.SortBlockedNotice, ResultGridModel.FilterBlockedNotice, CompileRunning, SessionMonitor, LockMonitor, SqlMonitor, TuningAssistant, TableStats, SqlEditor, AnyEditor, StateUnknown, Ask, Run, RunTip, Dismiss, DismissTip];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
