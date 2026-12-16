@@ -222,7 +222,7 @@ public static class SettingValueParser { public static bool TryParse(SettingEntr
 
 - 항목과 등급은 설계 3.4 표. 키는 `settings.json` 경로와 같다(`ui.theme`, `editor.fontSize`, `grid.pageSize`, `history.maxAgeDays`, `rollback.retentionDays` …). 화면 글자 배율은 퍼센트(80~250)로 주고받는다.
 - 범위는 `SettingsWindow.axaml` 의 `Minimum`·`Maximum` 과 같고, 저장할 때의 자르기(`SaveCoreAsync`)와 같은 값이 된다.
-- 켬/끔은 `true/false/on/off/켬/끔/켜기/끄기` 를 읽는다. 글꼴은 설치된 글꼴인지 보지 않고 받되 빈 글·`기본` 은 null.
+- 켬/끔은 `true/false/on/off/켬/끔/켜기/끄기` 를 읽는다. 글꼴은 설정 창처럼 이 PC 의 글꼴 목록에 있는 이름만 받고(한글 글꼴은 한국어·영어 이름 모두), 빈 글·`기본` 은 null.
 
 - [ ] **Step 1: 실패하는 시험.**
   - 키가 겹치지 않는다. 설계의 「창만 연다」 묶음(`ai.*`, `features.*`, `drivers.*`, `update.feedUrl`, `update.pinnedVersion`, `tableLayout.*`, `formatterProfileId`)이 없다.
