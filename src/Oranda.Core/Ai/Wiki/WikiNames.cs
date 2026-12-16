@@ -101,6 +101,22 @@ public static class WikiNames
         return string.Equals(TrimFolder(a), TrimFolder(b), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>두 폴더가 같거나 한쪽이 다른 쪽 안에 있다. 링크를 풀고, 한글의 풀어 쓴 꼴(macOS)을 맞추고, Linux 밖에서는 대소문자를 무시한다. 아직 없는 폴더도 된다.</summary>
+    public static bool Overlaps(string a, string b)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(a);
+        ArgumentException.ThrowIfNullOrWhiteSpace(b);
+        var (x, y) = (Comparable(a), Comparable(b));
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        return x.StartsWith(y, comparison) || y.StartsWith(x, comparison);
+
+        static string Comparable(string folder)
+        {
+            var full = Path.GetFullPath(folder);
+            return Path.TrimEndingDirectorySeparator(WikiRealPath.Resolve(full) ?? full).Normalize(System.Text.NormalizationForm.FormC) + Path.DirectorySeparatorChar;
+        }
+    }
+
     /// <summary>폴더 이름(마지막 마디). 없으면 경로 그대로.</summary>
     public static string FolderName(string folder)
     {

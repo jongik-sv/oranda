@@ -27,6 +27,9 @@ public sealed record SqlWikiSetupRequest(Guid? ConnectionId, string? ConnectionN
     /// <summary>「새로 만들기」 에 미리 채울 원본 SQL 폴더(위키가 아닌 폴더를 붙이려 했을 때). 없으면 null.</summary>
     public string? SourceFolder { get; init; }
 
+    /// <summary>원본 SQL 폴더를 고를 수 없는 까닭(접속의 AI 허용 「끔」: 만들어도 쿼리를 등록할 수 없다). 고를 수 있으면 null.</summary>
+    public string? SourceBlocked { get; init; }
+
     /// <summary>2쪽 「주 위키에서 채우기」: 고른 주 위키(항목 id)를 AI 로 읽어 채울 값을 받는다. 취소는 예외로 낸다. null 이면 단추가 꺼진다.</summary>
     public Func<Guid, SqlSetupInput, CancellationToken, Task<SqlSetupFill>>? FillFromMain { get; init; }
 
@@ -82,7 +85,7 @@ public interface IWikiRegisterDialogs
 
     /// <summary>
     /// 「SQL 파일로 자동 등록」 의 「열린 탭 더하기」: 모든 작업 공간의 열린 SQL 편집기 탭(글 전체·접속).
-    /// 창의 접속과 다른 탭은 모델(<see cref="WikiAutoRegisterViewModel.AddTabs(IEnumerable{WikiAutoRegisterTab})"/>)이 빼고 그 수를 알린다.
+    /// 창의 접속과 다른 탭은 모델(<see cref="WikiAutoRegisterViewModel.AddTabsAsync(IEnumerable{WikiAutoRegisterTab})"/>)이 빼고 그 수를 알린다.
     /// </summary>
     IReadOnlyList<WikiAutoRegisterTab> OpenSqlTabs();
 }

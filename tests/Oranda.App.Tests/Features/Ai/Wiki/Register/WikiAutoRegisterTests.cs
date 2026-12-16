@@ -53,19 +53,19 @@ public sealed class WikiAutoRegisterTests : IDisposable
     }
 
     [Fact]
-    public void Splits_tabs_and_drops_sqlplus_and_blank_statements()
+    public async Task Splits_tabs_and_drops_sqlplus_and_blank_statements()
     {
         var rig = Make();
         rig.Vm.ReadTabs = () => [new WikiAutoRegisterTab(Guid.NewGuid(), "탭1", "SET SERVEROUTPUT ON\nSELECT * FROM EMP;\n;\nSELECT * FROM DEPT;", Conn)];
 
-        rig.Vm.AddTabsCommand.Execute(null);
+        await rig.Vm.AddTabsCommand.ExecuteAsync(null);
 
         Assert.Equal("탭1", Assert.Single(rig.Vm.Sources).Label);
         Assert.Equal(["SELECT * FROM EMP", "SELECT * FROM DEPT"], rig.Vm.Items.Select(i => i.Sql));
     }
 
     [Fact]
-    public void Tabs_of_other_connections_are_left_out()
+    public async Task Tabs_of_other_connections_are_left_out()
     {
         var rig = Make(); // 개발 접속 창
         var production = Guid.NewGuid();
@@ -78,7 +78,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
             new WikiAutoRegisterTab(Guid.NewGuid(), "개발", "SELECT * FROM DEPT", Conn),
         ];
 
-        rig.Vm.AddTabsCommand.Execute(null);
+        await rig.Vm.AddTabsCommand.ExecuteAsync(null);
 
         Assert.Equal(["개발"], rig.Vm.Sources.Select(s => s.Label));
         Assert.Equal(["SELECT * FROM DEPT"], rig.Vm.Items.Select(i => i.Sql));
@@ -86,7 +86,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
     }
 
     [Fact]
-    public void Window_without_connection_takes_only_tabs_without_connection()
+    public async Task Window_without_connection_takes_only_tabs_without_connection()
     {
         var rig = Make();
         var vm = new WikiAutoRegisterViewModel(rig.Area, new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, 600), "tester", new DateOnly(2026, 12, 15), false)
@@ -98,7 +98,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
             ],
         };
 
-        vm.AddTabsCommand.Execute(null);
+        await vm.AddTabsCommand.ExecuteAsync(null);
 
         Assert.Equal(["SELECT * FROM EMP"], vm.Items.Select(i => i.Sql));
         Assert.Equal("다른 접속의 탭 1개는 뺐습니다", vm.Summary);
@@ -328,10 +328,74 @@ public sealed class WikiAutoRegisterTests : IDisposable
 
         await next.RunAsync(CancellationToken.None);
 
-        Assert.Equal([10, 10], Ingests(rig).Select(QueryCount));
+        Assert.Equal([5, 5, 5, 5], Ingests(rig).Select(QueryCount)); // 한 번 실패한 것들이라 작게 나눈다
         Assert.DoesNotContain(rig.Runner.Requests, r => r.Profile == WikiToolProfile.ReadOnly);
         Assert.Empty(PendingIngest.Read(rig.Area.SqlFolder));
         Assert.False(next.StartCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Statements_that_always_fail_do_not_block_the_rest()
+    {
+        var rig = Make(parallel: 1);
+        rig.Runner.FailFillOn = _ => true;
+        rig.Vm.AddFiles([Sql("many.sql", Many(6))]);
+        await rig.Vm.RunAsync(CancellationToken.None);
+        Assert.Empty(SavedFiles(rig)); // 앞의 셋이 실패해 멈췄다
+
+        rig.Runner.Requests.Clear();
+        rig.Runner.FailFillOn = n => n > 6; // 3번(앞 실행) + 다음 셋은 성공, 앞의 셋은 또 실패
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal(["SELECT 4 AS N4 FROM DUAL", "SELECT 5 AS N5 FROM DUAL", "SELECT 6 AS N6 FROM DUAL"], rig.Vm.Items.Where(i => i.SavedPath is not null).Select(i => i.Sql));
+    }
+
+    [Fact]
+    public async Task Leftovers_that_fail_again_do_not_block_new_queries()
+    {
+        var rig = Make();
+        rig.Runner.FailIngest = true;
+        rig.Vm.AddFiles([Sql("a.sql", Many(20))]);
+        await rig.Vm.RunAsync(CancellationToken.None);
+        var before = PendingIngest.Read(rig.Area.SqlFolder);
+        Assert.Equal(20, before.Count);
+
+        rig.Runner.Requests.Clear();
+        var ingests = 0;
+        rig.Runner.OnIngest = () => rig.Runner.FailIngest = ++ingests <= 2; // 남은 것 두 묶음이 또 실패하고 새 쿼리의 정리는 된다
+        rig.Vm.AddFiles([Sql("b.sql", "SELECT * FROM EMP;")]);
+        await rig.Vm.RunAsync(CancellationToken.None);
+
+        Assert.Equal([5, 5, 1], Ingests(rig).Select(QueryCount));
+        Assert.NotNull(rig.Vm.Items[^1].SavedPath);
+        Assert.Equal([.. before.Skip(10), .. before.Take(10)], PendingIngest.Read(rig.Area.SqlFolder)); // 다음에는 아직 안 해 본 것부터
+        Assert.DoesNotContain("멈췄습니다", rig.Vm.Summary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_second_window_does_not_ingest_what_the_first_one_just_finished()
+    {
+        var rig = Make();
+        rig.Runner.FailIngest = true;
+        rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;")]);
+        await rig.Vm.RunAsync(CancellationToken.None);
+        rig.Runner.FailIngest = false;
+        rig.Runner.Requests.Clear();
+
+        var second = (await rig.Flow.CreateAutoRegisterAsync(Conn, CancellationToken.None))!;
+        await second.OpenAsync();
+        Assert.Equal(1, second.Leftover);
+        Task? other = null;
+        rig.Runner.OnIngest = () =>
+        {
+            rig.Runner.OnIngest = null;
+            other = second.RunAsync(CancellationToken.None); // 첫 창의 정리가 도는 동안 시작한다
+        };
+        await rig.Vm.RunAsync(CancellationToken.None);
+        await other!;
+
+        Assert.Single(Ingests(rig));
+        Assert.Empty(PendingIngest.Read(rig.Area.SqlFolder));
     }
 
     [Fact]
@@ -444,13 +508,15 @@ public sealed class WikiAutoRegisterTests : IDisposable
     public async Task Markdown_prose_is_not_sent_for_a_masking_connection()
     {
         var rig = Make(maskSetting: true);
-        rig.Vm.AddFiles([Sql("memo.md", "# 반품\n\n고객 홍길동 건\n\n```sql\nSELECT * FROM EMP\n```\n")]);
+        rig.Vm.AddFiles([Sql("memo.md", "# 반품 SO20240001\n\n고객 홍길동 건\n\n```sql\nSELECT * FROM EMP\n```\n")]);
 
         await rig.Vm.RunAsync(CancellationToken.None);
 
         var prompt = rig.Runner.Requests.Single(r => r.Profile == WikiToolProfile.ReadOnly).Prompt;
         Assert.DoesNotContain("홍길동", prompt, StringComparison.Ordinal);
-        Assert.Contains("memo.md · 반품", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("SO20240001", prompt, StringComparison.Ordinal); // 제목에도 값이 섞일 수 있다
+        Assert.Contains("memo.md", prompt, StringComparison.Ordinal);
+        Assert.Equal("memo.md · 반품 SO20240001", Assert.Single(rig.Vm.Items).Origin); // 화면에는 보인다
     }
 
     [Fact]
@@ -500,6 +566,26 @@ public sealed class WikiAutoRegisterTests : IDisposable
         await vm.RunAsync(CancellationToken.None);
         Assert.Equal(2, reader.Calls.Count);
         Assert.Empty(rig.Runner.Requests); // 채울 것도 정리할 것도 없다: AI 를 부르지 않는다
+    }
+
+    [Fact]
+    public async Task Tables_already_read_are_not_read_again_when_the_run_is_resumed()
+    {
+        var rig = Make(parallel: 1);
+        var reader = new FakeTables();
+        var vm = NewVm(rig, reader);
+        rig.Runner.FailFillOn = _ => true;
+        vm.AddFiles([Sql("a.sql", Many(4))]);
+        vm.IncludeTables = true;
+        await vm.RunAsync(CancellationToken.None);
+        rig.Runner.FailFillOn = _ => false;
+        await vm.RunAsync(CancellationToken.None);
+
+        Assert.Single(reader.Calls);
+        Assert.Equal(4, SavedFiles(rig).Length);
+        vm.AddFiles([Sql("b.sql", "SELECT * FROM EMP;")]);
+        await vm.RunAsync(CancellationToken.None);
+        Assert.Equal(2, reader.Calls.Count); // 쿼리가 늘면 다시
     }
 
     [Fact]
@@ -654,7 +740,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
         Assert.Equal(blocked, vm.Summary);
 
         vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;\nSELECT * FROM DEPT;")]);
-        vm.AddTabs([new WikiAutoRegisterTab(Guid.NewGuid(), "다른 접속", "SELECT * FROM EMP", Guid.NewGuid())]);
+        await vm.AddTabsAsync([new WikiAutoRegisterTab(Guid.NewGuid(), "다른 접속", "SELECT * FROM EMP", Guid.NewGuid())]);
         Assert.Equal(2, vm.Items.Count(i => i.IsPending));
         Assert.False(vm.StartCommand.CanExecute(null));
         Assert.StartsWith(blocked, vm.Summary, StringComparison.Ordinal); // 다른 안내가 와도 까닭은 남는다
@@ -708,7 +794,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
     // ---- 위키 사용 확인(I2) ----
 
     [Fact]
-    public async Task Unconfirmed_wiki_declined_at_start_sends_nothing_to_the_ai_but_saves()
+    public async Task Unconfirmed_wiki_declined_at_start_saves_nothing_and_can_be_started_again()
     {
         var rig = Make(consented: false);
         rig.Consent.Accept = false;
@@ -718,8 +804,13 @@ public sealed class WikiAutoRegisterTests : IDisposable
 
         Assert.Equal(1, rig.Consent.Confirms); // 실행 시작에 한 번
         Assert.Empty(rig.Runner.Requests); // 채우기도 넣기도 없다
+        Assert.Empty(SavedFiles(rig)); // 자리 질문으로 저장하면 다음부터 「이미 있음」 이라 채울 길이 없다
+        Assert.StartsWith("위키 사용 확인을 받지 못해 아무것도 저장하지 않았습니다", rig.Vm.Summary, StringComparison.Ordinal);
+        Assert.True(rig.Vm.StartCommand.CanExecute(null));
+
+        rig.Consent.Accept = true;
+        await rig.Vm.RunAsync(CancellationToken.None);
         Assert.Equal(2, SavedFiles(rig).Length);
-        Assert.Contains(WikiText.L(RegisterText.ConsentRefused), rig.Vm.Summary, StringComparison.Ordinal);
     }
 
     [Fact]

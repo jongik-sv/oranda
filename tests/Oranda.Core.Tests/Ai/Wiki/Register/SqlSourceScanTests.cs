@@ -150,4 +150,37 @@ public sealed class SqlSourceScanTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_root, PendingIngest.RelativePath)));
         Assert.Empty(PendingIngest.Read(_root));
     }
+
+    [Fact]
+    public void Pending_list_takes_names_with_dots_lines_written_before_the_file_and_a_missing_last_newline()
+    {
+        PendingIngest.Add(_root, "queries/m/2024..2025 실적.md");
+        Assert.Empty(PendingIngest.Read(_root)); // 쿼리 파일은 아직 없다
+        Put("queries/m/2024..2025 실적.md");
+        Put("queries/m/b.md");
+        Put("queries/m/c.md");
+        File.AppendAllText(Path.Combine(_root, PendingIngest.RelativePath), "queries/m/b.md");
+        PendingIngest.Add(_root, "queries/m/c.md");
+
+        Assert.Equal(["queries/m/2024..2025 실적.md", "queries/m/b.md", "queries/m/c.md"], PendingIngest.Read(_root));
+        PendingIngest.MoveToEnd(_root, ["queries/m/2024..2025 실적.md", "queries/m/none.md"]);
+        Assert.Equal(["queries/m/b.md", "queries/m/c.md", "queries/m/2024..2025 실적.md"], PendingIngest.Read(_root));
+    }
+
+    [Fact]
+    public void Pending_list_that_cannot_be_read_is_an_error_not_an_empty_list()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, PendingIngest.RelativePath)); // 파일 자리에 폴더: 읽기·쓰기가 실패한다
+        Put("queries/m/a.md");
+        Assert.ThrowsAny<Exception>(() => PendingIngest.Add(_root, "queries/m/a.md"));
+    }
+
+    [Fact]
+    public void HasAny_stops_at_the_first_file()
+    {
+        Assert.False(SqlSourceScan.HasAny(_root));
+        Put("깊은/폴더/a.sql");
+        Assert.True(SqlSourceScan.HasAny(_root));
+        Assert.True(SqlSourceScan.HasAny(Path.Combine(_root, "깊은")));
+    }
 }

@@ -82,18 +82,33 @@ public static class WikiAutoRegisterCommands
     internal static async Task ShowFolderAsync(IServiceProvider services, SqlWikiArea area, Guid? connectionId, string folder, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (_window is { DataContext: WikiAutoRegisterViewModel { IsBusy: true } } busy)
+        if (ShowBusy())
         {
-            (services.GetService(typeof(IWikiRegisterDialogs)) as IWikiRegisterDialogs)?.Message(WikiText.F(AutoRegisterText.BusyWindow, area.Name), failure: true);
-            busy.Activate();
             return;
         }
 
         if (services.GetService(typeof(WikiRegisterFlow)) is WikiRegisterFlow flow
             && await flow.CreateAutoRegisterAsync(connectionId, area, folder, ct).ConfigureAwait(true) is { } vm)
         {
+            if (ShowBusy())
+            {
+                return; // 새 창을 준비하는 사이 열려 있던 창에서 「시작」 을 눌렀다
+            }
+
             _window?.Close();
             Open(services, vm);
+        }
+
+        bool ShowBusy()
+        {
+            if (_window is not { DataContext: WikiAutoRegisterViewModel { IsBusy: true } } busy)
+            {
+                return false;
+            }
+
+            (services.GetService(typeof(IWikiRegisterDialogs)) as IWikiRegisterDialogs)?.Message(WikiText.F(AutoRegisterText.BusyWindow, area.Name), failure: true);
+            busy.Activate();
+            return true;
         }
     }
 

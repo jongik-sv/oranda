@@ -23,7 +23,6 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
     /// <summary>index.md 를 찾을 하위 폴더 깊이(맨 위 = 0).</summary>
     public const int MaxIndexDepth = 2;
 
-    private const int MaxLinkDepth = 40;
 
     private const string IndexFileName = "index.md";
 
@@ -235,8 +234,8 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
                 return true;
             }
 
-            _realRoot ??= RealPath(Root, 0);
-            var real = RealPath(path, 0);
+            _realRoot ??= WikiRealPath.Resolve(Root);
+            var real = WikiRealPath.Resolve(path);
             if (_realRoot is null || real is null)
             {
                 return false;
@@ -265,47 +264,6 @@ public sealed class WikiFolderScanner : IWikiFolderScanner
         {
             FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
             return info.LinkTarget;
-        }
-
-        // 각 단계의 링크를 풀어 실제 절대 경로를 만든다. 풀 수 없거나 너무 깊으면 null.
-        private static string? RealPath(string fullPath, int depth)
-        {
-            if (depth > MaxLinkDepth)
-            {
-                return null;
-            }
-
-            var rootPart = Path.GetPathRoot(fullPath);
-            if (string.IsNullOrEmpty(rootPart))
-            {
-                return null;
-            }
-
-            var current = rootPart;
-            var rest = fullPath[rootPart.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
-            foreach (var segment in rest)
-            {
-                var next = Path.Combine(current, segment);
-                FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
-                if (info.LinkTarget is not null)
-                {
-                    var target = info.ResolveLinkTarget(returnFinalTarget: true);
-                    if (target is null)
-                    {
-                        return null;
-                    }
-
-                    next = RealPath(Path.GetFullPath(target.FullName), depth + 1);
-                    if (next is null)
-                    {
-                        return null;
-                    }
-                }
-
-                current = next;
-            }
-
-            return Path.TrimEndingDirectorySeparator(current);
         }
     }
 }

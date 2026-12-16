@@ -527,6 +527,59 @@ public sealed class SqlWikiSetupTests : IDisposable
         Assert.Equal(expected, vm.AreaName);
     }
 
+    [Theory]
+    [InlineData("wiki/영업", "영업")] // 기본 업무 홈과 같은 폴더
+    [InlineData("wiki/영업/SQL", "영업")] // 기본 업무 홈의 SQL 폴더
+    public async Task Default_home_moves_away_from_the_source_folder(string relative, string name)
+    {
+        var source = SourceFolder(relative);
+        var vm = new SqlWikiSetupViewModel(new SqlWikiSetupRequest(Conn, "DEV", "oracle"), new AiWikiSettings(), new FakeWikiDialogs(), new FakeGit(), userProfile: _root);
+
+        await vm.UseSourceAsync(source);
+
+        Assert.Equal(name, vm.AreaName);
+        Assert.Equal(Path.Combine(_root, "wiki", name + " 2"), vm.Home);
+        Assert.True(vm.CanNext, vm.Error);
+        await vm.NextCommand.ExecuteAsync(null);
+        await vm.FinishCommand.ExecuteAsync(null);
+        Assert.NotNull(vm.Result);
+        Assert.Equal(3, CountFiles(source)); // 원본에는 아무것도 생기지 않는다
+
+        vm.ClearSourceCommand.Execute(null);
+        Assert.Equal(Path.Combine(_root, "wiki", name), vm.Home);
+    }
+
+    [Fact]
+    public async Task Home_that_would_write_into_the_source_folder_is_refused()
+    {
+        var vm = Make().NewVm();
+        var source = SourceFolder();
+        await vm.UseSourceAsync(source);
+
+        vm.Home = source;
+        Assert.False(vm.CanNext);
+        Assert.StartsWith("SQL 파일 폴더와 새 위키 폴더가 겹칩니다", vm.Error, StringComparison.Ordinal);
+        vm.Home = Path.Combine(source, "위키");
+        Assert.False(vm.CanNext);
+        vm.Home = _root; // 원본은 홈 안이지만 SQL 폴더 밖이다
+        Assert.True(vm.CanNext, vm.Error);
+    }
+
+    [Fact]
+    public async Task Source_folder_cannot_be_chosen_for_a_connection_with_ai_off()
+    {
+        var rig = Make();
+        var source = SourceFolder();
+        rig.Folders.Folder = source;
+        var vm = rig.NewVm(new SqlWikiSetupRequest(Conn, "DEV", "oracle") { SourceBlocked = "AI 허용이 꺼진 접속의 쿼리는 위키에 등록할 수 없습니다" });
+
+        Assert.False(vm.BrowseSourceCommand.CanExecute(null));
+        Assert.Equal("AI 허용이 꺼진 접속의 쿼리는 위키에 등록할 수 없습니다", vm.SourceStatus);
+        await vm.BrowseConnectCommand.ExecuteAsync(null);
+        Assert.Null(vm.SourceFolder);
+        Assert.Equal(SqlWikiSetupMode.Connect, vm.Mode); // 위키를 찾지 못했다는 안내만
+    }
+
     [Fact]
     public async Task Folder_without_sql_says_so_and_is_not_returned()
     {

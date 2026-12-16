@@ -39,6 +39,7 @@ internal static class SetupText
     public const string SourcePickTitle = "SQL 파일이 있는 폴더";
     public const string SourceScanning = "SQL 파일을 찾는 중…";
     public const string SourceFound = "SQL 파일 {0}개를 찾았습니다. 만든 뒤 자동 등록 창에서 이 파일들을 읽습니다(원본은 고치지 않음).";
+    public const string SourceOverlap = "SQL 파일 폴더와 새 위키 폴더가 겹칩니다. 원본을 건드리지 않게 다른 업무 홈을 고르세요.";
     public const string SourceNone = "이 폴더에서 SQL 파일을 찾지 못했습니다(.sql · .sqd · sql 블록이 있는 .md)";
     public const string SourceFromConnect = "고른 폴더는 위키가 아니라 SQL 파일 폴더라서 「새로 만들기」 로 바꿨습니다.";
     public const string FillNeedsMain = "주 위키를 고르면 모듈·업무 규칙을 채울 수 있습니다.";
@@ -80,6 +81,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
     private Guid? _connectAreaId;
     private SqlSourceFolder? _source;
     private CancellationTokenSource? _sourceScan;
+    private CancellationTokenSource? _connectProbe;
     private CancellationTokenSource? _fill;
     private string? _sourceAreaName; // 원본 폴더가 채운 이름·모듈: 사용자가 고치지 않았으면 다른 폴더를 고를 때 바꾼다
     private string? _sourceModules;
@@ -108,6 +110,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             ? WikiText.F(SetupText.TimeoutDefault, WikiText.Timeout(s))
             : WikiText.Timeout(s)))];
         _selectedTimeout = TimeoutOptions.First(o => o.Seconds == AiWikiSettings.DefaultTimeoutSeconds);
+        _sourceStatus = request.SourceBlocked ?? string.Empty;
         Recompute();
         if (request.SourceFolder is { } source)
         {
@@ -208,6 +211,12 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
 
     public bool HasSource => SourceFolder is not null;
 
+    partial void OnSourceFolderChanged(string? value)
+    {
+        FollowAreaName(); // 기본 업무 홈이 원본과 겹치면 비킨다
+        Recompute();
+    }
+
     /// <summary>찾은 SQL 파일 수 등. 없으면 빈 글.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSourceStatus))]
@@ -287,8 +296,10 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         }
     }
 
+    private bool CanBrowseSource() => _request.SourceBlocked is null;
+
     /// <summary>원본 폴더 찾아보기.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanBrowseSource))]
     private async Task BrowseSourceAsync()
     {
         if (await _folders.PickFolderAsync(CancellationToken.None, WikiText.L(SetupText.SourcePickTitle)).ConfigureAwait(true) is { Length: > 0 } picked)
@@ -312,7 +323,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
     /// 「있는 위키 연결」 로 고른 폴더가 위키가 아니라 SQL 파일 폴더인가: 홈 아래 <c>SQL</c> 폴더가 없거나, 있어도 위키의 표지(규칙 파일·목차·스킬·위키 폴더)가 하나도 없고 대상 파일이 있다.
     /// 이런 폴더에는 규칙 파일·스킬을 쓰지 않고 새 위키의 원본으로 삼는다. 표지가 있으면 지금처럼 빠진 설정만 만든다.
     /// </summary>
-    private static bool IsSourceOnly(string picked, string home)
+    private static bool IsSourceOnly(string picked, string home, CancellationToken ct)
     {
         string[] marks = [SqlWikiLayout.IndexFile, "CLAUDE.md", "AGENTS.md", ".claude", ".agents", SqlWikiLayout.QueriesFolder, SqlWikiLayout.ConceptsFolder, SqlWikiLayout.TablesFolder];
         var sql = Path.Combine(home, SqlWikiLayout.FolderName);
@@ -321,7 +332,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             SqlWikiHomeState.NoSqlWiki => true,
             SqlWikiHomeState.Partial => !marks.Any(m => Path.Exists(Path.Combine(sql, m))),
             _ => false,
-        } && SqlSourceScan.Scan(picked).Files.Count > 0;
+        } && SqlSourceScan.HasAny(picked, ct);
     }
 
     // ---- 쪽 ----------------------------------------------------------------------------------
@@ -469,6 +480,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
     {
         _sourceScan?.Cancel();
         _sourceScan = null;
+        _connectProbe?.Cancel();
         _fill?.Cancel();
     }
 
@@ -555,15 +567,42 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
 
     partial void OnAreaNameChanged(string value)
     {
-        if (!_homeEdited)
-        {
-            _settingHome = true;
-            Home = Path.Combine(_wikiRoot, WikiNames.Clean(value) ?? string.Empty);
-            _settingHome = false;
-        }
-
+        FollowAreaName();
         OnPropertyChanged(nameof(SettingsHeading));
         Recompute();
+    }
+
+    /// <summary>사용자가 고치지 않은 업무 홈을 업무 이름에 맞춘다. 원본 SQL 폴더와 겹치면 번호를 붙여 비킨다.</summary>
+    private void FollowAreaName()
+    {
+        if (_homeEdited)
+        {
+            return;
+        }
+
+        var wanted = Path.Combine(_wikiRoot, WikiNames.Clean(AreaName) ?? string.Empty);
+        var home = wanted;
+        for (var n = 2; n < 10 && OverlapsSource(home); n++)
+        {
+            home = $"{wanted} {n}";
+        }
+
+        _settingHome = true;
+        Home = home;
+        _settingHome = false;
+    }
+
+    /// <summary>그 업무 홈에 만들 위키 폴더가 원본 SQL 폴더와 같거나 한쪽이 다른 쪽 안이다: 원본에 쓰게 되므로 막는다.</summary>
+    private bool OverlapsSource(string home)
+    {
+        try
+        {
+            return SourceFolder is { } source && WikiNames.Overlaps(Path.Combine(home, SqlWikiLayout.FolderName), source);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false; // 쓸 수 없는 경로는 만들 때 까닭이 나온다
+        }
     }
 
     partial void OnHomeChanged(string value)
@@ -618,7 +657,27 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         }
 
         var home = ResolveHome(picked);
-        if (await Task.Run(() => IsSourceOnly(picked, home)).ConfigureAwait(true))
+        bool sourceOnly;
+        _connectProbe?.Cancel();
+        using var probe = new CancellationTokenSource();
+        _connectProbe = probe;
+        try
+        {
+            sourceOnly = _request.SourceBlocked is null && await Task.Run(() => IsSourceOnly(picked, home, probe.Token), probe.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // 창을 닫았거나 다른 폴더를 골랐다
+        }
+        finally
+        {
+            if (_connectProbe == probe)
+            {
+                _connectProbe = null;
+            }
+        }
+
+        if (sourceOnly)
         {
             await UseSourceAsync(picked, fromConnect: true).ConfigureAwait(true); // 위키가 아니라 SQL 파일 폴더다
             return;
@@ -791,6 +850,11 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         if (!Path.IsPathFullyQualified(Home.Trim()))
         {
             return WikiText.L(SetupText.HomeNotRooted);
+        }
+
+        if (OverlapsSource(Home.Trim()))
+        {
+            return WikiText.L(SetupText.SourceOverlap); // 「이미 위키」 보다 먼저: 「있는 위키 연결」 로 가도 다시 이리로 온다
         }
 
         var state = SqlWikiLayout.Probe(Home.Trim());

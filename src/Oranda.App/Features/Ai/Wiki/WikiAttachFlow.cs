@@ -98,7 +98,7 @@ public sealed class WikiAttachFlow
                 return new WikiAttachResult(null, WikiText.L(WikiText.CodexOnly));
             }
 
-            var hasSql = await Task.Run(() => SqlSourceScan.Scan(scan.Folder, ct).Files.Count > 0, ct).ConfigureAwait(true);
+            var hasSql = await Task.Run(() => SqlSourceScan.HasAny(scan.Folder, ct), ct).ConfigureAwait(true);
             return new WikiAttachResult(null, WikiText.L(WikiText.NothingToAttach) + "\n\n" + WikiText.L(WikiText.SkillHint)) { SqlFolder = hasSql ? scan.Folder : null };
         }
 

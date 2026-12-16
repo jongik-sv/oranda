@@ -31,8 +31,13 @@ public static partial class SqlSourceScan
     /// <summary>폴더 이름에서 만드는 모듈의 최대 수.</summary>
     public const int MaxModules = 20;
 
+    /// <summary>대상 파일이 하나라도 있는가. 첫 파일에서 그친다.</summary>
+    public static bool HasAny(string root, CancellationToken ct = default) => Scan(root, firstOnly: true, ct).Files.Count > 0;
+
     /// <summary>폴더를 찾는다. 폴더가 없으면 빈 결과.</summary>
-    public static SqlSourceFolder Scan(string root, CancellationToken ct = default)
+    public static SqlSourceFolder Scan(string root, CancellationToken ct = default) => Scan(root, firstOnly: false, ct);
+
+    private static SqlSourceFolder Scan(string root, bool firstOnly, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
@@ -82,6 +87,10 @@ public static partial class SqlSourceScan
                     else if (!IsMarkdown(file.Name) || HasSqlBlock(file.FullName))
                     {
                         files.Add(new SqlSourceFile(file.FullName, prefix + file.Name));
+                        if (firstOnly)
+                        {
+                            return;
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -98,6 +107,10 @@ public static partial class SqlSourceScan
                 }
 
                 Walk(child.FullName, prefix + child.Name + "/");
+                if (firstOnly && files.Count > 0)
+                {
+                    return;
+                }
             }
         }
     }

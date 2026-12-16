@@ -2873,6 +2873,8 @@
   "편집기에서 열기": "Open in Editor",
   "고른 파일·폴더(.sql · .sqd · sql 블록이 있는 .md)와 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 이미 있는 SQL 은 건너뜁니다. 쿼리를 DB 에 실행하지 않습니다.": "Splits the chosen files and folders (.sql · .sqd · .md with sql blocks) and this connection's open editor tabs into statements, lets AI fill the question and description for each query (SELECT, WITH), and adds them to the personal wiki as Pending review. SQL that is already there is skipped. No query is run on the DB.",
   "폴더 더하기…": "Add folder…",
+  "위키 사용 확인을 받지 못해 아무것도 저장하지 않았습니다. 이 업무의 SQL 위키가 위키 목록에 있는지 보고 「시작」 을 다시 누르세요": "Nothing was saved because wiki use was not confirmed. Check that this area's SQL wiki is in the wiki list, then press Start again",
+  "SQL 파일 폴더와 새 위키 폴더가 겹칩니다. 원본을 건드리지 않게 다른 업무 홈을 고르세요.": "The SQL folder and the new wiki folder overlap. Choose another home so the originals stay untouched.",
   "DB 테이블 정보 포함": "Include DB table info",
   "목록의 쿼리가 쓰는 테이블의 컬럼·타입·키·설명을 이 접속의 DB 사전에서 읽어 위키의 schema/ 에 씁니다. 행 데이터는 읽지 않습니다.": "Reads the columns, types, keys and comments of the tables used by the listed queries from this connection's DB dictionary and writes them to schema/ in the wiki. No row data is read.",
   "DB 테이블 정보: {0}": "DB table info: {0}",

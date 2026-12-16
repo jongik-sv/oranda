@@ -69,7 +69,7 @@ public sealed class WikiTableReader : IWikiTableReader
         try
         {
             var written = statements.SelectMany(s => StatementReferenceExtractor.Extract(s).Objects).Where(o => !o.IsRemote).Distinct().ToList();
-            var owner = session.Profile.User.ToUpperInvariant();
+            var owner = (session.Server.SessionUser ?? session.Profile.User).ToUpperInvariant(); // 프록시로 들어왔으면 실제 사용자
             var seen = new HashSet<(string, string)>();
             for (var i = 0; i < written.Count; i++)
             {
