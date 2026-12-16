@@ -1,4 +1,5 @@
 using Dock.Model.Core;
+using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.ObjectDetail;
 using Oranda.App.Features.PlsqlEditor;
 using Oranda.App.Features.SchemaBrowser;
@@ -34,7 +35,7 @@ public sealed class ObjectNavigationCommandHandler : ICommandHandler
     public const string RevealId = "oranda.schema.reveal";
 
     /// <summary>되지 않은 까닭(<see cref="NotDoneContext"/>).</summary>
-    internal const string NothingToReveal = "스키마 브라우저에서 찾을 객체를 알 수 없습니다. 객체 상세나 PL/SQL 탭을 앞에 두고 다시 하세요.";
+    internal const string NothingToReveal = "스키마 브라우저에서 찾을 객체를 알 수 없습니다. 객체 이름에 커서를 두거나, 객체 상세나 PL/SQL 탭을 앞에 두고 다시 하세요.";
     internal const string NotInTree = "스키마 브라우저에서 그 객체를 찾지 못했습니다.";
 
     private const string SchemaPanelId = "oranda.panel.schemaBrowser";
@@ -95,11 +96,11 @@ public sealed class ObjectNavigationCommandHandler : ICommandHandler
             case RevealId:
                 {
                     var session = ResolveSession();
-                    var (target, inSession) = await ResolveTargetAsync(context.Parameter, session, cancellationToken).ConfigureAwait(true);
+                    var (target, inSession, whyNot) = await ResolveTargetAsync(context.Parameter, session, cancellationToken).ConfigureAwait(true);
                     if (target is null)
                     {
                         Notify?.Invoke("스키마 브라우저에서 찾을 객체가 없다");
-                        context.NotDone(NothingToReveal);
+                        context.NotDone(whyNot ?? NothingToReveal);
                         return;
                     }
 
@@ -275,42 +276,48 @@ public sealed class ObjectNavigationCommandHandler : ICommandHandler
 
     /// <summary>
     /// 찾을 객체와 그 접속. 객체 상세·PL/SQL 문서의 객체는 지금 트리의 접속에서 찾고(세션 null),
-    /// 편집기 이름은 그 편집기의 접속에서 찾는다.
+    /// 편집기 이름은 그 편집기의 접속에서 찾는다. 찾지 못했으면 <c>WhyNot</c> 이 까닭이다.
     /// </summary>
-    private async Task<(DbObjectRef? Target, ISession? Session)> ResolveTargetAsync(object? parameter, ISession? session, CancellationToken ct)
+    private async Task<(DbObjectRef? Target, ISession? Session, string? WhyNot)> ResolveTargetAsync(object? parameter, ISession? session, CancellationToken ct)
     {
         if (FromDocument(parameter) is { } given)
         {
-            return (given, null);
+            return (given, null, null);
         }
 
         var active = ActiveDocumentProvider is not null ? ActiveDocumentProvider() : Get<IShellUi>()?.Docking.ActiveDocument?.Panel;
         if (FromDocument(active) is { } shown)
         {
-            return (shown, null);
+            return (shown, null, null);
         }
 
         // 그 밖의 문서(결과 모니터 등)가 활성이면 뒤에 숨은 SQL 편집기의 커서를 쓰지 않는다.
         if (active is not null and not SqlEditorViewModel and not SqlWorkspaceViewModel)
         {
-            return (null, null);
+            return (null, null, NothingToReveal);
         }
 
         var meta = Meta;
-        if (EditorContext?.GetActiveDocument() is not { } doc || session is null || meta is null)
+        var editing = EditorContext?.GetActiveDocument();
+        if (editing?.ConnectionProfileId is { } bound && session?.Profile.Id != bound)
         {
-            return (null, null);
+            return (null, null, ConnectionManagerCommands.TabNotConnected); // 다른 접속의 같은 이름을 고르지 않는다
+        }
+
+        if (editing is not { } doc || session is null || meta is null)
+        {
+            return (null, null, NothingToReveal);
         }
 
         var offset = Math.Clamp(doc.CaretOffset, 0, doc.Text.Length);
         var sym = Get<ISymbolLocator>()?.GetSymbolAt(doc.Text, offset) ?? SymbolAnalyzer.GetSymbolAt(doc.Text, offset);
         if (sym is null)
         {
-            return (null, null);
+            return (null, null, NothingToReveal);
         }
 
         var (obj, _) = await NavigationService.ResolveAsync(meta, session, sym, ct).ConfigureAwait(true);
-        return (obj, obj is null ? null : session);
+        return obj is null ? (null, null, NothingToReveal) : (obj, session, null);
     }
 
     private static DbObjectRef? FromDocument(object? value) => value switch

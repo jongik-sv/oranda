@@ -2439,7 +2439,7 @@
   "커서 자리에 찾을 이름이 없습니다. 편집기에서 이름 위에 커서를 두고 다시 하세요.": "There is no name at the cursor. Put the cursor on a name in the editor and try again.",
   "커서 자리의 이름으로 DB 객체를 찾지 못했습니다.": "No database object was found for the name at the cursor.",
   "DB 에서 객체를 읽다가 오류가 났습니다. 접속을 확인하고 다시 하세요.": "Reading the object from the database failed. Check the connection and try again.",
-  "스키마 브라우저에서 찾을 객체를 알 수 없습니다. 객체 상세나 PL/SQL 탭을 앞에 두고 다시 하세요.": "It is not clear which object to find in the schema browser. Bring an object detail or PL/SQL tab to the front and try again.",
+  "스키마 브라우저에서 찾을 객체를 알 수 없습니다. 객체 이름에 커서를 두거나, 객체 상세나 PL/SQL 탭을 앞에 두고 다시 하세요.": "It is not clear which object to find in the schema browser. Put the cursor on an object name, or bring an object detail or PL/SQL tab to the front, and try again.",
   "스키마 브라우저에서 그 객체를 찾지 못했습니다.": "The object was not found in the schema browser.",
   "이 탭의 접속이 열려 있지 않습니다. 접속한 뒤 다시 하세요.": "The connection of this tab is not open. Connect and try again.",
   "{0} 탭에 접속이 없습니다. 메뉴에서 {0}를 다시 열면 접속합니다.": "The {0} tab has no connection. Open the {0} again from the menu to connect.",

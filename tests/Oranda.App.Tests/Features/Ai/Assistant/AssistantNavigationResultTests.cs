@@ -217,6 +217,27 @@ public class AssistantNavigationResultTests
         await names.RefusedAsync(Reveal, ObjectNavigationCommandHandler.NothingToReveal);
     });
 
+    /// <summary>탭의 접속이 닫혀 있으면 열려 있는 다른 접속에서 같은 이름을 골라 놓고 했다고 하지 않는다.</summary>
+    [Fact]
+    public Task Revealing_from_a_tab_whose_connection_is_closed_never_uses_another_connection() => HeadlessHost.Run(async () =>
+    {
+        using var names = await Names.OpenAsync();
+        names.Meta.Schemas.Add("SCOTT");
+        names.Meta.Objects.Add(new DbObjectRef("SCOTT", "EMP", "TABLE"));
+        names.CaretOnEmp();
+        var a = names.Desk.Router.SessionFor(names.Tab)!;
+        names.Tab.ConnectionProfileId = a.Profile.Id;
+        await names.Desk.ConnectAsync("b");
+        names.Tab.ConnectionProfileId = a.Profile.Id;
+        await names.Desk.Connections.DisconnectAsync(a, default);
+        HeadlessHost.Pump(6);
+        Assert.Single(names.Desk.Connections.Sessions);
+        names.Desk.Keys.Set("hasSession", true);
+
+        await names.RefusedAsync(Reveal, ConnectionManagerCommands.TabNotConnected);
+        Assert.NotEqual("EMP", (names.Desk.Docking.CreatedToolPanel("oranda.panel.schemaBrowser") as SchemaBrowserViewModel)?.SelectedNode?.Ref?.Name);
+    });
+
     /// <summary>메뉴·바깥 연결에서는 지금처럼 조용히 끝난다: 까닭은 듣는 키에만 간다.</summary>
     [Fact]
     public Task The_menu_still_ends_quietly() => HeadlessHost.Run(async () =>
