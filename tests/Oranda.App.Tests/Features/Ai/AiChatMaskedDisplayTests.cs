@@ -176,6 +176,8 @@ public class AiChatMaskedDisplayTests
     {
         public bool CanApplyToEditor { get; set; } = true;
 
+        public bool IsOtherConnection { get; set; }
+
         public List<string> Applied { get; } = [];
 
         public List<string> Opened { get; } = [];
@@ -236,6 +238,11 @@ public class AiChatMaskedDisplayTests
             MarkdownView.RefreshApply(apply, actions);
             Assert.False(apply.IsEnabled);
             Assert.Equal(MarkdownView.ApplyToEditorDisabledTip, ToolTip.GetTip(apply));
+
+            actions.IsOtherConnection = true; // 탭은 있지만 답을 받은 접속의 탭이 아니다
+            MarkdownView.RefreshApply(apply, actions);
+            Assert.False(apply.IsEnabled);
+            Assert.Equal(MarkdownView.ApplyToEditorOtherConnectionTip, ToolTip.GetTip(apply));
         }
         finally
         {
@@ -269,7 +276,7 @@ public class AiChatMaskedDisplayTests
     {
         foreach (var text in new[]
         {
-            MarkdownView.ApplyToEditorText, MarkdownView.OpenInNewTabText, MarkdownView.ApplyToEditorTip, MarkdownView.ApplyToEditorDisabledTip, MarkdownView.OpenInNewTabTip,
+            MarkdownView.ApplyToEditorText, MarkdownView.OpenInNewTabText, MarkdownView.ApplyToEditorTip, MarkdownView.ApplyToEditorDisabledTip, MarkdownView.ApplyToEditorOtherConnectionTip, MarkdownView.OpenInNewTabTip,
             AiTuningFlow.ApplyToEditorTitle, AiTuningFlow.OpenInNewTabTitle,
             "주석도 가리기 (값을 가릴 때 주석·힌트도 --c1 · /*c1*/ 로 바꿔 보냄)",
             "끄면 주석과 힌트는 업무 설명이므로 그대로 보냅니다. TO_CHAR 의 'YYYY-MM-DD' 같은 서식은 어느 쪽이든 가리지 않습니다.",

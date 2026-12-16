@@ -10,6 +10,7 @@ using Oranda.App.Tests.Shell;
 using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
+using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Ai.Wiki;
@@ -20,6 +21,7 @@ using Oranda.Core.Extensibility;
 using Oranda.Core.Settings;
 using Oranda.Core.Shell;
 using Oranda.Core.Text;
+using Oranda.Language.Ai.Literals;
 
 namespace Oranda.App.Tests.Features.Ai.Assistant;
 
@@ -250,6 +252,87 @@ public class AssistantGeneralChatTests
         Assert.Equal("general-1", h.Driver.Requests[^1].ResumeId); // 위키를 끄면 앞 일반 대화를 잇는다
     }
 
+    // ── 답의 SQL 단추가 쓰는 접속 ──
+
+    [Fact]
+    public async Task An_answer_opens_its_sql_on_the_connection_it_was_written_for_even_after_an_app_request_elsewhere()
+    {
+        var h = new Harness();
+        await h.SendAsync("NVL 과 COALESCE 차이");
+        var first = h.SqlActions[^1];
+        h.UseWiki(ConnectionB);
+        h.ConnectionId = ConnectionB;
+
+        await h.SendAsync(AppRequest);
+        var aside = h.SqlActions[^1];
+        first.OpenInNewTab("SELECT 1 FROM DUAL");
+        aside.OpenInNewTab("SELECT 2 FROM DUAL");
+
+        Assert.Equal([ConnectionA, ConnectionB], h.Opened);
+    }
+
+    [Fact]
+    public async Task An_answer_keeps_its_connection_when_the_general_chat_moves_to_another_one()
+    {
+        var h = new Harness();
+        await h.SendAsync("NVL 과 COALESCE 차이");
+        h.ConnectionId = ConnectionB;
+        await h.SendAsync("DECODE 는?");
+        h.Connected = null;
+        h.ConnectionId = null;
+        await h.SendAsync("CASE 는?");
+
+        foreach (var actions in h.SqlActions)
+        {
+            actions.OpenInNewTab("SELECT 1 FROM DUAL");
+        }
+
+        Assert.Equal([ConnectionA, ConnectionB, null], h.Opened);
+    }
+
+    /// <summary>「편집기에 적용」 도 같다: 다른 접속에서 실행될 탭에는 넣지 않는다. 묶이지 않은 탭은 지금 접속에서 실행된다.</summary>
+    [Fact]
+    public async Task An_answer_is_not_applied_to_a_tab_that_would_run_on_another_connection()
+    {
+        var h = new Harness();
+        await h.SendAsync("NVL 과 COALESCE 차이");
+        var actions = h.SqlActions[^1];
+        Assert.True(actions.CanApplyToEditor);
+        Assert.False(actions.IsOtherConnection);
+
+        h.Editor.TabConnection = ConnectionB;
+        Assert.False(actions.CanApplyToEditor);
+        Assert.True(actions.IsOtherConnection);
+        Assert.False(await actions.ApplyToEditorAsync("SELECT 1 FROM DUAL", CancellationToken.None));
+
+        h.Editor.TabConnection = null; // 묶이지 않은 탭
+        h.ConnectionId = ConnectionB;
+        Assert.False(actions.CanApplyToEditor);
+        Assert.False(await actions.ApplyToEditorAsync("SELECT 1 FROM DUAL", CancellationToken.None));
+        Assert.Equal(0, h.Editor.Proposed);
+
+        h.ConnectionId = ConnectionA;
+        Assert.True(actions.CanApplyToEditor);
+        Assert.True(await actions.ApplyToEditorAsync("SELECT 1 FROM DUAL", CancellationToken.None));
+        Assert.Equal(1, h.Editor.Proposed);
+
+        h.Editor.HasDocument = false;
+        Assert.False(actions.CanApplyToEditor);
+        Assert.False(actions.IsOtherConnection); // 탭이 없는 것은 다른 까닭이다
+    }
+
+    [Fact]
+    public async Task An_answer_without_a_connection_may_go_into_any_tab()
+    {
+        var h = new Harness { Connected = null, ConnectionId = null };
+        await h.SendAsync("CASE 는?");
+
+        h.ConnectionId = ConnectionB;
+        h.Editor.TabConnection = ConnectionB;
+
+        Assert.True(h.SqlActions[^1].CanApplyToEditor); // 어느 접속을 보고 쓴 SQL 이 아니다
+    }
+
     [Fact]
     public async Task Without_a_wiki_an_app_request_is_an_ordinary_turn_of_the_conversation()
     {
@@ -285,6 +368,7 @@ public class AssistantGeneralChatTests
         var settings = new SettingsService(store);
         await settings.LoadAsync();
         var driver = new RecordingDriver();
+        var editor = new Editor();
         var runner = new WikiRunner();
         var cards = new AssistantCardHost();
         var added = false;
@@ -296,7 +380,7 @@ public class AssistantGeneralChatTests
         var launcher = new AiTuningLauncher(new Services(new()
         {
             [typeof(IEventBus)] = bus,
-            [typeof(IEditorContext)] = new Editor(),
+            [typeof(IEditorContext)] = editor,
             [typeof(IAiDriver)] = driver,
             [typeof(SettingsService)] = settings,
             [typeof(IWikiAgentRunner)] = runner,
@@ -328,6 +412,13 @@ public class AssistantGeneralChatTests
         Assert.True(Assert.Single(driver.Requests).Session!.Run.Assistant);
         Assert.True(added);
         Assert.Single(chat.Entries.OfType<ChatCardEntry>());
+
+        // 답의 단추도 앱의 「지금 접속」 을 본다: 묶이지 않은 탭은 그 접속에서 실행된다.
+        var actions = chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.SqlActions).OfType<IChatSqlActions>().Single();
+        editor.TabConnection = null;
+        Assert.True(actions.CanApplyToEditor);
+        ExecutionState.For(bus).FocusPending(new ConnectionProfile("TEST-APP", "u", "h/s", Id: ConnectionB, AiAccess: AiAccessLevel.Query));
+        Assert.True(actions.IsOtherConnection);
     }
 
     // ── 프롬프트 ──
@@ -432,16 +523,23 @@ public class AssistantGeneralChatTests
             }
 
             Flow = new AiTuningFlow(
-                Editor, Driver, Chat, (_, _, _) => { },
+                Editor, Driver, Chat, (_, _, connection) => Opened.Add(connection),
                 generalSessionFactory: _sessions.Make,
+                masker: new SqlLiteralMasker(),
+                confirmText: (_, _) =>
+                {
+                    Confirms++;
+                    return Task.FromResult(AllowText);
+                },
                 settings: () => Settings,
-                generalContext: _ => Task.FromResult(new AiGeneralScope(Connected, false, ConnectionId, true)),
+                generalContext: _ => Task.FromResult(new AiGeneralScope(Connected, Masking, ConnectionId, true)),
                 wikiRunner: Runner,
                 wikiConsent: new Consent(),
                 wikiTabs: null,
                 wikiDirectoryExists: _ => true,
                 assistantCards: Cards,
-                isAppRequest: Route.IsAppRequest);
+                isAppRequest: Route.IsAppRequest,
+                shownConnection: () => ConnectionId);
             Chat.SettingsProvider = () => Settings;
             Flow.Attach();
         }
@@ -456,7 +554,17 @@ public class AssistantGeneralChatTests
 
         public AssistantCardHost Cards { get; } = new();
 
-        public AiSettings Settings { get; private set; } = new();
+        public AiSettings Settings { get; set; } = new();
+
+        public bool Masking { get; set; }
+
+        /// <summary>입력 글 확인 창에서 「보내기」 를 누른다.</summary>
+        public bool AllowText { get; set; } = true;
+
+        public int Confirms { get; private set; }
+
+        /// <summary>「새 탭에 열기」 가 쓴 접속.</summary>
+        public List<Guid?> Opened { get; } = [];
 
         public AiContext? Connected { get; set; } = Connection;
 
@@ -469,6 +577,15 @@ public class AssistantGeneralChatTests
         public void UseWiki(Guid connection) => Settings = new() { Wiki = new AiWikiSettings { Entries = [Wiki], TimeoutSeconds = 90 }.WithActive(connection, Wiki.Id) };
 
         public void UseNoWiki() => Settings = new();
+
+        /// <summary>위키 칩을 끈다(붙인 위키는 남아 있다).</summary>
+        public void TurnWikiOff() => Settings = new() { Wiki = new AiWikiSettings { Entries = [Wiki], TimeoutSeconds = 90 } };
+
+        /// <summary>일반 대화 답의 SQL 단추(차례마다 하나).</summary>
+        public IReadOnlyList<IChatSqlActions> SqlActions => [.. Chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.SqlActions).OfType<IChatSqlActions>()];
+
+        /// <summary>일반 대화의 답(화면에 보이는 글).</summary>
+        public IReadOnlyList<string> Answers => [.. Chat.Entries.OfType<ChatAssistantEntry>().Where(e => e.SqlActions is not null).Select(e => e.DisplayText)];
 
         public async Task SendAsync(string text)
         {
@@ -499,6 +616,8 @@ public class AssistantGeneralChatTests
 
         public Func<AiRequest, Task>? OnRun { get; set; }
 
+        public string? Answer { get; set; }
+
         public AiDriverCapabilities Capabilities { get; } = new(false, true, true, false, false, true);
 
         public async IAsyncEnumerable<AiEvent> RunAsync(AiRequest request, [EnumeratorCancellation] CancellationToken ct)
@@ -511,7 +630,7 @@ public class AssistantGeneralChatTests
                 await onRun(request);
             }
 
-            yield return new AiFinal("일반 답 " + Requests.Count, null, id);
+            yield return new AiFinal(Answer ?? "일반 답 " + Requests.Count, null, id);
         }
     }
 
@@ -535,15 +654,25 @@ public class AssistantGeneralChatTests
 
     private sealed class Editor : IEditorContext
     {
-        private const string Sql = "SELECT * FROM EMP";
+        public string Sql { get; set; } = "SELECT * FROM EMP";
+
+        public bool HasDocument { get; set; } = true;
 
         public bool HasStatement { get; set; } = true;
 
-        public EditorSnapshot? GetActiveDocument() => new(Guid.Empty, Sql, new TextRange(0, 0), 0) { ConnectionProfileId = ConnectionA };
+        public Guid? TabConnection { get; set; } = ConnectionA;
+
+        public int Proposed { get; private set; }
+
+        public EditorSnapshot? GetActiveDocument() => HasDocument ? new(Guid.Empty, Sql, new TextRange(0, 0), 0) { ConnectionProfileId = TabConnection } : null;
 
         public SqlStatement? GetCurrentStatement() => HasStatement ? new(Sql, new TextRange(0, Sql.Length), StatementKind.Query) : null;
 
-        public Task<bool> ProposeEditAsync(TextEdit edit, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool> ProposeEditAsync(TextEdit edit, CancellationToken ct)
+        {
+            Proposed++;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class Services(Dictionary<Type, object> map) : IServiceProvider

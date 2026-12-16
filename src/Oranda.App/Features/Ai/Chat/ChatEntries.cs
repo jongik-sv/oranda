@@ -168,13 +168,16 @@ public sealed record ChatAssistantEntry(string Text) : ChatEntry
 /// </summary>
 public interface IChatSqlActions
 {
-    /// <summary>「편집기에 적용」 을 쓸 수 있다(활성 SQL 탭이 있다). 누를 때 다시 확인한다.</summary>
+    /// <summary>「편집기에 적용」 을 쓸 수 있다(활성 SQL 탭이 있고, 그 탭이 답을 받은 접속에서 실행된다). 누를 때 다시 확인한다.</summary>
     bool CanApplyToEditor { get; }
+
+    /// <summary>활성 SQL 탭은 있지만 이 답을 받은 접속과 다른 접속에서 실행될 탭이라 「편집기에 적용」 을 막았다.</summary>
+    bool IsOtherConnection => false;
 
     /// <summary>활성 SQL 탭의 지금 문장을 <paramref name="sql"/> 로 바꾸는 편집 제안(차이 미리보기)을 띄운다. 받아들였으면 true.</summary>
     System.Threading.Tasks.Task<bool> ApplyToEditorAsync(string sql, System.Threading.CancellationToken ct);
 
-    /// <summary><paramref name="sql"/> 을 대화의 접속으로 새 SQL 탭에 연다.</summary>
+    /// <summary><paramref name="sql"/> 을 그 답을 받은 접속으로 새 SQL 탭에 연다(그 뒤에 대화의 접속이 바뀌었어도).</summary>
     void OpenInNewTab(string sql);
 }
 

@@ -92,7 +92,6 @@ public sealed partial class AiTuningFlow
     private string? _generalSignature; // 이 일반 대화가 시작된 접속(id)과 가림 상태
     private (int Generation, string Signature, AiConversationTarget? Route)? _textConfirmed; // 입력 글 확인을 받은 대화
     private (int Generation, string Key)? _scopeShown; // 대화에 마지막으로 보인 도구 범위 안내
-    private Guid? _generalConnectionId; // 이 일반 대화의 접속(답의 SQL 을 「새 탭에 열기」 할 때 묶는다)
 
     /// <summary>일반 대화에서 보내기 전에 준비를 마친 한 차례.</summary>
     private sealed record GeneralTurn(string Prompt, AiContext Context, bool Tools, LiteralVault? Vault, AiConversationTarget? Route, int Generation, bool Masking)
@@ -102,6 +101,9 @@ public sealed partial class AiTuningFlow
 
         /// <summary>위키 대화 사이에 낀 앱 요청: 앞 대화를 잇지도, 이 차례를 이어 갈 대화로 남기지도 않는다.</summary>
         public bool Aside { get; init; }
+
+        /// <summary>이 차례의 접속. 답의 SQL 단추가 이 접속에만 열고 넣는다(대화의 접속은 차례마다 바뀔 수 있다). 접속을 모르면 null.</summary>
+        public Guid? ConnectionId { get; init; }
     }
 
     private async Task GeneralFollowUpAsync(ChatFollowUp followUp, CancellationToken ct)
@@ -317,8 +319,6 @@ public sealed partial class AiTuningFlow
             _generalVault = null;
         }
 
-        _generalConnectionId = scope.ConnectionId is { } chatConnection && chatConnection != Guid.Empty ? chatConnection : null;
-
         var generation = chat.ConversationGeneration;
         var route = _route;
 
@@ -414,6 +414,7 @@ public sealed partial class AiTuningFlow
         {
             Assistant = !custom,
             Aside = aside,
+            ConnectionId = scope.ConnectionId is { } connection && connection != Guid.Empty ? connection : null,
         };
     }
 
@@ -608,7 +609,7 @@ public sealed partial class AiTuningFlow
             // 이 차례의 AI 글은 이 대화의 사전으로 되돌려 보이고(가리는 대화만, 화면 전용), SQL 코드 블록에 「편집기에 적용」·「새 탭에 열기」 를 붙인다.
             // 도구를 닫은 차례라도 앞 차례의 자리표시를 되풀이할 수 있으므로 차례의 사전이 아니라 대화의 사전을 쓴다.
             chat.DisplayVault = turn.Vault ?? _generalVault; // 가리는 대화에만 사전이 있다
-            chat.SqlActions = new GeneralSqlActions(this);
+            chat.SqlActions = new GeneralSqlActions(this, turn.ConnectionId);
             var events = driver.RunAsync(request, cts.Token);
             await chat.RunAsync(turn.Aside ? WithoutResume(events, cts.Token) : events, cts.Token).ConfigureAwait(true);
         }
@@ -643,21 +644,26 @@ public sealed partial class AiTuningFlow
 
     /// <summary>
     /// 일반 대화 답의 SQL 코드 블록 단추(<see cref="IChatSqlActions"/>). 「편집기에 적용」 은 활성 SQL 탭의 지금 문장(문장이 없으면 선택 영역·캐럿)을
-    /// 편집기 제안(<see cref="IEditorContext.ProposeEditAsync"/>, 차이 미리보기)으로 바꾸고, 「새 탭에 열기」 는 대화의 접속으로 새 SQL 탭을 연다.
+    /// 편집기 제안(<see cref="IEditorContext.ProposeEditAsync"/>, 차이 미리보기)으로 바꾸고, 「새 탭에 열기」 는 그 답을 받은 차례의 접속(<c>connectionId</c>)으로 새 SQL 탭을 연다.
+    /// 대화의 접속은 뒤에 바뀔 수 있으므로 누를 때 읽지 않는다. 한 접속을 보고 쓴 SQL 이 다른 접속에서 실행될 탭에 들어가지 않게 「편집기에 적용」 도 탭의 접속이 다르면 막는다.
     /// 어느 쪽도 실행하지 않는다. 글은 화면에 보인 되돌린 글이다(대화 창이 넘긴다).
     /// </summary>
     private IEditorContext GeneralEditor => editor;
 
     private Action<string, string, Guid?> GeneralOpenTab => openTab;
 
-    private sealed class GeneralSqlActions(AiTuningFlow flow) : IChatSqlActions
+    private Guid? ShownConnection => shownConnection?.Invoke();
+
+    private sealed class GeneralSqlActions(AiTuningFlow flow, Guid? connectionId) : IChatSqlActions
     {
-        public bool CanApplyToEditor => flow.GeneralEditor.GetActiveDocument() is not null;
+        public bool CanApplyToEditor => flow.GeneralEditor.GetActiveDocument() is { } document && !RunsElsewhere(document);
+
+        public bool IsOtherConnection => flow.GeneralEditor.GetActiveDocument() is { } document && RunsElsewhere(document);
 
         public async Task<bool> ApplyToEditorAsync(string sql, CancellationToken ct)
         {
             ArgumentNullException.ThrowIfNull(sql);
-            if (flow.GeneralEditor.GetActiveDocument() is not { } document)
+            if (flow.GeneralEditor.GetActiveDocument() is not { } document || RunsElsewhere(document))
             {
                 return false;
             }
@@ -669,8 +675,12 @@ public sealed partial class AiTuningFlow
         public void OpenInNewTab(string sql)
         {
             ArgumentNullException.ThrowIfNull(sql);
-            flow.GeneralOpenTab(OpenInNewTabTitle, sql, flow._generalConnectionId);
+            flow.GeneralOpenTab(OpenInNewTabTitle, sql, connectionId);
         }
+
+        /// <summary>이 탭이 답의 접속과 다른 접속에서 실행된다. 묶이지 않은 탭은 지금 접속에서 실행된다. 접속 없이 받은 답은 견줄 것이 없다.</summary>
+        private bool RunsElsewhere(EditorSnapshot document) =>
+            connectionId is { } own && (document.ConnectionProfileId ?? flow.ShownConnection) is { } tab && tab != own;
     }
 
     /// <summary>

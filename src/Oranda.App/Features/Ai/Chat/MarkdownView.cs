@@ -44,8 +44,11 @@ public sealed partial class MarkdownView : StackPanel
     /// <summary>활성 SQL 탭이 없어 「편집기에 적용」 을 쓸 수 없을 때의 풍선 도움말.</summary>
     public const string ApplyToEditorDisabledTip = "활성 SQL 탭이 없어 편집기에 적용할 수 없습니다";
 
+    /// <summary>활성 SQL 탭이 답을 받은 접속과 다른 접속의 탭이라 「편집기에 적용」 을 막았을 때의 풍선 도움말.</summary>
+    public const string ApplyToEditorOtherConnectionTip = "활성 SQL 탭의 접속이 이 답을 받은 접속과 달라 편집기에 적용할 수 없습니다. 「새 탭에 열기」 를 쓰면 답을 받은 접속으로 엽니다";
+
     /// <summary>「새 탭에 열기」 단추 풍선 도움말.</summary>
-    public const string OpenInNewTabTip = "이 SQL 을 대화의 접속으로 새 SQL 탭에 엽니다(실행하지 않습니다)";
+    public const string OpenInNewTabTip = "이 SQL 을 답을 받은 접속으로 새 SQL 탭에 엽니다(실행하지 않습니다)";
 
     private const double CellMaxWidth = 320;
 
@@ -372,7 +375,7 @@ public sealed partial class MarkdownView : StackPanel
     {
         var can = actions.CanApplyToEditor;
         apply.IsEnabled = can;
-        ToolTip.SetTip(apply, can ? ApplyToEditorTip : ApplyToEditorDisabledTip);
+        ToolTip.SetTip(apply, can ? ApplyToEditorTip : actions.IsOtherConnection ? ApplyToEditorOtherConnectionTip : ApplyToEditorDisabledTip);
     }
 
     /// <summary>코드 블록 머리 줄의 작은 글 단추(「복사」 와 같은 모양).</summary>
