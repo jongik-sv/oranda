@@ -196,7 +196,7 @@ public static class SettingCatalog
                 W("탭 너비", "탭 크기", "들여쓰기 칸 수", "탭 간격"), 1, 16,
                 s => s.Editor.TabSize, (s, v) => s with { Editor = s.Editor with { TabSize = v } }),
             Toggle("editor.lintEnabled", "SQL 점검(lint) 켜기", "Shell.settings.lintEnabled", Editor, Now,
-                W("SQL 점검", "린트", "lint", "문법 점검", "경고 밑줄"),
+                W("SQL 점검", "린트", "lint", "주황색 줄", "경고 밑줄"),
                 s => s.Editor.LintEnabled, (s, v) => s with { Editor = s.Editor with { LintEnabled = v } }),
 
             // ---- 실행 ----

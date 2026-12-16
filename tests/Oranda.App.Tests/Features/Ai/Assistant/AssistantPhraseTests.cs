@@ -96,7 +96,7 @@ public sealed class AssistantPhraseTests(ITestOutputHelper output)
         { "시작할 때 업데이트 확인하지 마", "update.checkOnStartup" },
         { "업데이트 자동으로 받지 마", "update.autoDownload" },
         { "결과에 메모리 좀 더 쓰게 해줘", "grid.memoryLimitMb" },
-        { "쿼리 빨간 줄 검사 꺼줘", "editor.lintEnabled" },
+        { "주황색 밑줄 좀 안 나오게 해줘", "editor.lintEnabled" }, // 빨간 줄은 문법 오류라 끄는 설정이 없다
         { "원복 스크립트 한 달 보관", "rollback.retentionDays" },
         { "코드값 이름 보이는 거 꺼줘", "grid.codeLookupEnabled" },
         { "테이블 한 번 클릭할 때 미리보기 안 뜨게", "schemaBrowser.singleClickPreview" },
