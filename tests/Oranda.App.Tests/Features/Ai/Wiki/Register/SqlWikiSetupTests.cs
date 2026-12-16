@@ -470,7 +470,7 @@ public sealed class SqlWikiSetupTests : IDisposable
         Assert.Equal("SQL 파일이 있는 폴더", rig.Folders.PickedTitle);
         Assert.Equal(source, vm.SourceFolder);
         Assert.Contains("SQL 파일 3개를 찾았습니다", vm.SourceStatus, StringComparison.Ordinal);
-        Assert.Equal("제품 SQL", vm.AreaName);
+        Assert.Equal("제품", vm.AreaName); // 폴더 이름 「제품 SQL」 의 끝 SQL 은 뗀다
         Assert.Equal("반품, 입고-현황", vm.ModulesText);
         vm.Home = Path.Combine(_root, "wiki");
         Assert.True(vm.CanNext);
@@ -507,11 +507,24 @@ public sealed class SqlWikiSetupTests : IDisposable
     [Fact]
     public async Task Source_folder_name_that_is_taken_gets_a_number()
     {
-        var rig = Make(new AiWikiSettings().WithArea(new SqlWikiArea(Guid.NewGuid(), "제품 SQL", Path.Combine(_root, "x"))));
+        var rig = Make(new AiWikiSettings().WithArea(new SqlWikiArea(Guid.NewGuid(), "제품", Path.Combine(_root, "x"))));
         var vm = rig.NewVm();
         await vm.UseSourceAsync(SourceFolder());
-        Assert.Equal("제품 SQL 2", vm.AreaName);
+        Assert.Equal("제품 2", vm.AreaName);
         Assert.True(vm.CanNext);
+    }
+
+    [Theory]
+    [InlineData("원자재/SQL", "원자재")]
+    [InlineData("MySQL", "MySQL")]
+    [InlineData("재고_sql", "재고")]
+    public async Task Area_name_comes_from_the_folder_name(string relative, string expected)
+    {
+        var folder = Path.Combine(_root, relative);
+        Directory.CreateDirectory(folder);
+        var vm = Make().NewVm();
+        await vm.UseSourceAsync(folder);
+        Assert.Equal(expected, vm.AreaName);
     }
 
     [Fact]
@@ -582,7 +595,7 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         var area = await rig.Flow.AddAreaAsync(Conn, source, CancellationToken.None);
 
-        Assert.Equal("제품 SQL", area!.Name);
+        Assert.Equal("제품", area!.Name);
         Assert.Equal(source, Assert.Single(rig.Dialogs.Requests).SourceFolder);
         Assert.Equal((area, Conn, source), Assert.Single(rig.Dialogs.Imports));
         Assert.Contains(rig.Wiki.Areas, a => a.Id == area.Id);

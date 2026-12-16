@@ -28,6 +28,7 @@ public class WikiRegisterCompositionTests
         Assert.True(wiring.Connections, "접속 저장소");
         Assert.True(wiring.Consent, "위키 사용 확인");
         Assert.True(flow.HasOrigins, "위키 탭 기억");
+        Assert.True(flow.HasTables, "DB 테이블 정보 읽기");
 
         var origins = container.GetService<Oranda.App.Features.Ai.Tuning.WikiTabOrigins>();
         Assert.NotNull(origins);

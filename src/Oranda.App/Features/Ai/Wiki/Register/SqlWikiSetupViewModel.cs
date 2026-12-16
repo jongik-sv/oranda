@@ -255,10 +255,18 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         }
     }
 
-    /// <summary>폴더 이름으로 만든 업무 이름: 쓸 수 없는 글자를 빼고 길이를 맞추며, 있는 업무와 겹치면 번호를 붙인다.</summary>
+    /// <summary>
+    /// 폴더 이름으로 만든 업무 이름: 끝의 「SQL」 은 떼고(이름이 SQL 뿐이면 그 위 폴더 이름), 쓸 수 없는 글자를 빼고 길이를 맞추며, 있는 업무와 겹치면 번호를 붙인다.
+    /// </summary>
     private string AreaNameFrom(string folder)
     {
-        var name = WikiNames.Clean(string.Concat(WikiNames.FolderName(folder).Where(c => !Path.GetInvalidFileNameChars().Contains(c) && c is not ('/' or '\\' or ':')))) ?? string.Empty;
+        var raw = TrimSql(WikiNames.FolderName(folder));
+        if (raw.Length == 0 && Path.GetDirectoryName(folder) is { Length: > 0 } parent)
+        {
+            raw = TrimSql(WikiNames.FolderName(parent));
+        }
+
+        var name = WikiNames.Clean(string.Concat(raw.Where(c => !Path.GetInvalidFileNameChars().Contains(c) && c is not ('/' or '\\' or ':')))) ?? string.Empty;
         if (name.Length > MaxAreaNameLength - 4)
         {
             name = name[..(MaxAreaNameLength - 4)].TrimEnd(); // 번호 자리
@@ -271,6 +279,12 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
         }
 
         return name;
+
+        static string TrimSql(string text)
+        {
+            var trimmed = text.EndsWith("SQL", StringComparison.OrdinalIgnoreCase) ? text[..^3].TrimEnd(' ', '-', '_', '.') : text;
+            return trimmed.Length > 0 && trimmed.Length == text.Length - 3 && char.IsAsciiLetter(trimmed[^1]) ? text : trimmed; // MySQL 처럼 낱말의 일부면 그대로
+        }
     }
 
     /// <summary>원본 폴더 찾아보기.</summary>
