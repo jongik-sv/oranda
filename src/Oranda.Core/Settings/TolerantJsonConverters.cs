@@ -132,6 +132,35 @@ internal sealed class TolerantFalseBoolConverter : JsonConverter<bool>
     public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) => writer.WriteBooleanValue(value);
 }
 
+/// <summary><c>ai.a2ui</c> 판독기(기본이 켬인 참거짓). 참거짓이 아닌 값은 예외 대신 null(= 적혀 있지 않음, 기본값)로 읽는다.</summary>
+internal sealed class TolerantNullableBoolConverter : JsonConverter<bool?>
+{
+    public override bool HandleNull => true;
+
+    public override bool? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        return reader.TokenType switch { JsonTokenType.True => true, JsonTokenType.False => false, _ => null };
+    }
+
+    public override void Write(Utf8JsonWriter writer, bool? value, JsonSerializerOptions options)
+    {
+        if (value is { } on)
+        {
+            writer.WriteBooleanValue(on);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
+}
+
 /// <summary>
 /// <c>ai.joinSyntax</c> 판독기. 이름이 아닌 값이나 모르는 이름은 예외 대신 Oracle 로 읽어, 설정 파일 전체가 손상으로 취급되지 않게 한다.
 /// </summary>

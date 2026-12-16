@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Oranda.App.Features.Ai.Chat;
+using Oranda.Core.Ai.A2ui;
 using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
@@ -111,14 +112,15 @@ public sealed partial class AiTuningFlow
     {
         // 결과 저장 요청(「엑셀로 저장해줘」)은 AI 에게 보내지 않는다: 앱 안 AI 는 파일을 쓰지 않으므로, 형식·대상을 골라 둔 내보내기 창을 여는 카드를 남긴다.
         // 위키로 보내는 판단보다 먼저 본다(위키가 이 글을 질문으로 가져가지 않게).
-        if (TryOfferExport(followUp))
+        if (!followUp.IsFromSurface && TryOfferExport(followUp))
         {
             return;
         }
 
+        // AI 가 만든 화면에서 누른 것도 일반 대화가 받는다: 그 화면을 그린 것이 일반 대화이고, 위키는 규격의 JSON 을 모른다.
         // 위키를 켠 대화라도 앱에 대한 부탁(「락 모니터 열어줘」)은 일반 대화로 보낸다(설계 2026-12-16 ai-menu-help §3.5). 첨부가 있으면 앱 요청으로 보지 않는다.
         var wikiOn = settings?.Invoke()?.Wiki.Entries.Count > 0;
-        var appRequest = wikiOn && followUp.Images.Count == 0 && followUp.Files.Count == 0 && IsAppRequest(followUp.Text);
+        var appRequest = wikiOn && (followUp.IsFromSurface || (followUp.Images.Count == 0 && followUp.Files.Count == 0 && IsAppRequest(followUp.Text)));
         if (!appRequest)
         {
             // 이 접속에 위키가 켜져 있고 보낼 곳이 Claude Code 면 이 글은 위키로 간다(설계 결정 3). 그 밖에는 아래 일반 대화 그대로.
@@ -452,8 +454,14 @@ public sealed partial class AiTuningFlow
             : followUp.Images.Count > 0 ? "Look at the attached image(s) and answer."
             : "Look at the attached file(s) and answer.";
         var files = AiFileReader.InlineSection(followUp.FileAttachments); // 글 파일은 내용을 넣고 PDF 는 이름만(문서 블록으로 간다)
+        if (followUp.Panel.Length > 0 && !Resumes())
+        {
+            text += Environment.NewLine + Environment.NewLine + "You do not see the earlier conversation. The panel that the user pressed, as text:" + Environment.NewLine + followUp.Panel;
+        }
+
         var prompt = text + (files.Length == 0 ? string.Empty : Environment.NewLine + Environment.NewLine + files.TrimEnd())
             + Environment.NewLine + Environment.NewLine + GeneralStyle(styleReason, vault is not null)
+            + (settings?.Invoke()?.A2ui == false ? string.Empty : Environment.NewLine + Environment.NewLine + A2uiPrompt.Rules)
             + (promptStatement is null ? string.Empty : Environment.NewLine + Environment.NewLine + "<statement>" + Environment.NewLine + promptStatement + Environment.NewLine + "</statement>")
             + (vault is null ? string.Empty : Environment.NewLine + PlaceholderReminder(vault, statementOnly: true));
         return new GeneralTurn(prompt, context, tools, vault, route, generation, scope.Masking || scope.UnsafeBinding || generalContext is null)
@@ -654,7 +662,7 @@ public sealed partial class AiTuningFlow
             return;
         }
 
-        chat.BeginTurn(followUp.Text.Length > 0 ? followUp.Text : followUp.Images.Count > 0 ? "(이미지)" : "(파일)", followUp.Images, followUp.Files);
+        chat.BeginTurn(followUp.Text.Length > 0 ? followUp.DisplayText : followUp.Images.Count > 0 ? "(이미지)" : "(파일)", followUp.Images, followUp.Files);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _running = cts;

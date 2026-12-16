@@ -119,6 +119,10 @@ public sealed partial class AiModelSettingsPage : ObservableObject
     [ObservableProperty]
     private bool _maskComments;
 
+    /// <summary>일반 대화의 AI 가 입력 칸·단추가 있는 화면을 그릴 수 있게 한다(「AI가 화면을 그리게 하기」, <see cref="AiSettings.A2ui"/>).</summary>
+    [ObservableProperty]
+    private bool _a2ui;
+
     /// <summary>운영 벤치마크 제한 시간(초) 입력 글. 올바르지 않으면 <see cref="ToSettings(AiSettings)"/> 가 설정의 기존 값을 그대로 둔다.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BenchmarkTimeoutValid), nameof(ShowBenchmarkTimeoutError), nameof(ShowBenchmarkTimeoutWarning))]
@@ -252,6 +256,7 @@ public sealed partial class AiModelSettingsPage : ObservableObject
         _profiles = _source.Profiles;
         _maskLiterals = _source.MaskLiterals;
         _maskComments = _source.MaskComments;
+        _a2ui = _source.A2ui;
         _benchmarkTimeoutText = _source.BenchmarkTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _wikiTimeoutInitial = WikiTimeoutMinutesText(_source.Wiki.TimeoutSeconds);
         _wikiTimeoutText = _wikiTimeoutInitial;
@@ -479,6 +484,7 @@ public sealed partial class AiModelSettingsPage : ObservableObject
             Effort = Effort == DefaultEffortText ? null : Effort,
             MaskLiterals = MaskLiterals,
             MaskComments = MaskComments,
+            A2ui = A2ui,
             BenchmarkTimeoutSeconds = ParsedBenchmarkTimeout ?? current.BenchmarkTimeoutSeconds, // 올바르지 않은 글은 저장하지 않는다
             Wiki = EditedWikiTimeoutSeconds is { } wikiSeconds ? current.Wiki with { TimeoutSeconds = wikiSeconds } : current.Wiki, // 위키의 다른 칸은 지금 값 그대로
             JoinSyntax = JoinSyntax,

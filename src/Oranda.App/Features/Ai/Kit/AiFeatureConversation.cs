@@ -101,7 +101,7 @@ public abstract class AiFeatureConversation : IAiChatConversation
             return;
         }
 
-        await TurnAsync(followUp.Text, followUp.Text, ct).ConfigureAwait(true);
+        await TurnAsync(followUp.DisplayText, followUp.Text, ct).ConfigureAwait(true);
     }
 
     public void CancelRun() => _cts?.Cancel();

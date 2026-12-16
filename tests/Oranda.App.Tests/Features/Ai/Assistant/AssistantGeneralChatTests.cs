@@ -17,6 +17,7 @@ using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Schemas;
+using Oranda.Core.Ai.A2ui;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Connection;
 using Oranda.Core.Events;
@@ -919,6 +920,79 @@ public class AssistantGeneralChatTests
         public Task ExecuteAsync(CommandContext context, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
+    // ── AI 가 만든 화면(A2UI) ──
+
+    private const string Panel =
+        "<a2ui-json>[{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"main\",\"components\":[{\"id\":\"root\",\"component\":\"Button\",\"child\":\"t\",\"action\":{\"event\":{\"name\":\"save\"}}},"
+        + "{\"id\":\"t\",\"component\":\"Text\",\"text\":\"엑셀로 저장해줘\"}]}}]</a2ui-json>";
+
+    private static void PressPanel(Harness h)
+    {
+        var surface = ((Oranda.App.Features.Ai.Chat.A2ui.ChatA2uiBlock)h.Chat.Entries.OfType<ChatAssistantEntry>().Last(e => e.Ui is not null).Ui!.Parts[0]).Screens[0].Surface;
+        h.Chat.SurfaceHost.Send(A2uiOutbound.Action(surface.Root!, new A2uiScope(surface), "엑셀로 저장해줘", DateTimeOffset.UnixEpoch)!);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_ai_is_told_how_to_draw_panels_unless_the_setting_is_off(bool on)
+    {
+        var h = new Harness { Settings = new AiSettings { A2ui = on } };
+        await h.SendAsync("부서를 고르게 해줘");
+        Assert.Equal(on, Assert.Single(h.Driver.Requests).Prompt.Contains(A2uiPrompt.Rules, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_panel_button_goes_to_the_ai_and_the_chat_shows_only_its_label()
+    {
+        var h = new Harness();
+        h.Driver.Answer = Panel;
+        await h.SendAsync("저장 단추 만들어줘");
+        h.Driver.Answer = null;
+
+        PressPanel(h);
+        await h.IdleAsync();
+
+        Assert.Equal(2, h.Driver.Requests.Count); // 「엑셀로 저장해줘」 를 친 글처럼 앱이 가로채지 않는다
+        Assert.Equal("general-1", h.Driver.Requests[1].ResumeId);
+        Assert.Contains("\"name\":\"save\"", h.Driver.Requests[1].Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("The panel that the user pressed", h.Driver.Requests[1].Prompt, StringComparison.Ordinal); // 이어받은 대화라 AI 가 화면을 안다
+        Assert.Equal("엑셀로 저장해줘", h.Chat.Entries.OfType<ChatUserEntry>().Last().Text);
+    }
+
+    [Fact]
+    public async Task A_panel_button_pressed_with_the_wiki_on_goes_to_the_general_chat_with_the_panel_as_text()
+    {
+        var h = new Harness();
+        h.Driver.Answer = Panel;
+        await h.SendAsync("저장 단추 만들어줘");
+        h.UseWiki(ConnectionA);
+        h.Driver.Answer = null;
+
+        PressPanel(h);
+        await h.IdleAsync();
+
+        Assert.Empty(h.Runner.Requests);
+        var request = h.Driver.Requests[1];
+        Assert.Null(request.ResumeId);
+        Assert.Contains("as text:" + Environment.NewLine + "[엑셀로 저장해줘]", request.Prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_panel_press_whose_confirmation_was_refused_leaves_the_message_box_empty()
+    {
+        var h = new Harness { Masking = true };
+        h.Driver.Answer = Panel;
+        await h.SendAsync("저장 단추 만들어줘");
+        h.Chat.StartNewConversation(); // 다시 확인을 묻는 새 대화
+        h.AllowText = false;
+        h.Chat.SurfaceHost.Send(new A2uiOutbound("저장", "저장\n\n<a2ui-event>{}</a2ui-event>"));
+        await h.IdleAsync();
+
+        Assert.Single(h.Driver.Requests);
+        Assert.Equal(string.Empty, h.Chat.Draft);
+    }
+
     private sealed class Harness
     {
         private readonly RecordingSessions _sessions = new();
@@ -1017,6 +1091,11 @@ public class AssistantGeneralChatTests
         {
             Chat.Draft = text;
             Chat.SendCommand.Execute(null);
+            await IdleAsync();
+        }
+
+        public async Task IdleAsync()
+        {
             await Task.Delay(10);
             while (Chat.IsRunning || Flow.IsRunning || Chat.IsBusy)
             {

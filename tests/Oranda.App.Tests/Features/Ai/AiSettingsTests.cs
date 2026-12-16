@@ -58,6 +58,25 @@ public class AiSettingsTests
     });
 
     [Fact]
+    public Task Model_page_panel_checkbox_round_trips_through_the_settings() => HeadlessHost.Run(() =>
+    {
+        var page = new AiModelSettingsPage(new AiSettings { ExecutablePath = "claude-example" });
+        var window = new Window { Content = new AiModelSettingsView { DataContext = page } };
+        window.Show();
+
+        var check = ((AiModelSettingsView)window.Content!).FindControl<CheckBox>("A2uiCheck")!;
+        Assert.True(check.IsChecked);
+        Assert.True(page.ToSettings().A2ui);
+
+        check.IsChecked = false;
+        var saved = page.ToSettings();
+        Assert.False(saved.A2ui);
+        Assert.Equal("claude-example", saved.ExecutablePath);
+        Assert.False(new AiModelSettingsPage(saved).A2ui);
+        window.Close();
+    });
+
+    [Fact]
     public Task Model_page_mask_literals_checkbox_round_trips_through_the_settings() => HeadlessHost.Run(() =>
     {
         var page = new AiModelSettingsPage(new AiSettings { ExecutablePath = "claude-example", MaskLiterals = true });

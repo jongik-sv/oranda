@@ -143,7 +143,7 @@ public sealed class ChatProblemLog
         {
             var text = _entries[i] switch
             {
-                ChatAssistantEntry assistant => assistant.Text,
+                ChatAssistantEntry assistant => assistant.PlainText,
                 ChatCardEntry { Card: WikiSqlRunCard card } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + card.Title,
                 ChatCardEntry { Card: WikiDiagnosisCard diagnosis } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + diagnosis.Title + " · " + string.Join(" / ", diagnosis.ReportLines),
                 ChatCardEntry { Card: AssistantSettingCard setting } => "[" + ProblemReportText.L(ProblemReportText.Card) + "] " + setting.ReportLine,

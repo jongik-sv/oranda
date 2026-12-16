@@ -368,6 +368,21 @@ public sealed record AiSettings
 
     private readonly AiSetupSettings _setup = new();
 
+    /// <summary>
+    /// 일반 대화의 AI 에게 화면을 그릴 수 있다고 알린다(설정 「AI가 화면을 그리게 하기」, A2UI). 끄면 알리지 않는다(그래도 온 화면은 그린다).
+    /// 키가 없거나 읽을 수 없는 값은 켬이다. 파일에서는 <see cref="A2uiStored"/> 로 읽고 쓴다.
+    /// </summary>
+    [JsonIgnore]
+    public bool A2ui { get => !_a2uiOff; init => _a2uiOff = !value; }
+
+    /// <summary>파일 칸(<c>a2ui</c>). 원본 생성 역직렬화는 파일에 없는 init 칸에도 <c>default</c>(끔)를 넣으므로 null 허용으로 받아 없음을 켬으로 읽는다.</summary>
+    [JsonInclude]
+    [JsonPropertyName("a2ui")]
+    [JsonConverter(typeof(TolerantNullableBoolConverter))]
+    internal bool? A2uiStored { get => A2ui; init => _a2uiOff = value == false; }
+
+    private readonly bool _a2uiOff;
+
     /// <summary>AI 대화 입력칸의 높이(DIP). 대화 창의 손잡이로 끌어 정한다. null = 글에 맞춰 늘어난다(처음 값, 키가 없는 옛 파일).</summary>
     public double? ChatInputHeight { get; init; }
 
@@ -401,6 +416,7 @@ public sealed record AiSettings
         && ExecutablePath == other.ExecutablePath
         && MaskLiterals == other.MaskLiterals
         && MaskComments == other.MaskComments
+        && A2ui == other.A2ui
         && BenchmarkTimeoutSeconds == other.BenchmarkTimeoutSeconds
         && JoinSyntax == other.JoinSyntax
         && ActiveProfileId == other.ActiveProfileId

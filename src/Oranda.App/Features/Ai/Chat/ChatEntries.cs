@@ -7,9 +7,11 @@ using System.Text;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Oranda.App.Features.Ai.Chat.A2ui;
 using Oranda.App.Features.Ai.Report;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
+using Oranda.Core.Ai.A2ui;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Settings;
@@ -123,6 +125,18 @@ public sealed class ChatFile(AiFileAttachment attachment, string? fullPath = nul
 /// <summary>보내기를 눌러 확정한 이어 말하기: 글과 붙인 이미지·파일. 호출 쪽이 취소하면 <see cref="AiChatViewModel.RestoreFollowUp"/> 으로 되돌린다.</summary>
 public sealed record ChatFollowUp(string Text, IReadOnlyList<ChatImage> Images)
 {
+    /// <summary>AI 가 만든 화면에서 온 이어 말하기면 대화에 보일 짧은 글(<see cref="Text"/> 에는 규격의 JSON 이 붙어 있다). 사용자가 친 글이면 null.</summary>
+    public string? Shown { get; init; }
+
+    /// <summary>누른 화면을 글로 푼 것(<see cref="A2uiOutbound.Panel"/>).</summary>
+    public string Panel { get; init; } = string.Empty;
+
+    /// <summary>대화의 사용자 줄에 보일 글.</summary>
+    public string DisplayText => Shown ?? Text;
+
+    /// <summary>AI 가 만든 화면의 단추를 눌러 보낸 것이다: 친 글이 아니므로 입력칸으로 되돌리지 않고, 글로 뜻을 헤아리지도 않는다.</summary>
+    public bool IsFromSurface => Shown is not null;
+
     /// <summary>붙인 파일(사용자 요청 2026-12-11). 없으면 비어 있다.</summary>
     public IReadOnlyList<ChatFile> Files { get; init; } = [];
 
@@ -153,6 +167,24 @@ public sealed record ChatModelEntry(string Label) : ChatEntry;
 /// </summary>
 public sealed record ChatAssistantEntry(string Text) : ChatEntry
 {
+    private readonly string _text = Text;
+
+    /// <summary>받은 글 그대로.</summary>
+    public string Text
+    {
+        get => Ui?.Source ?? _text;
+        init => _text = value;
+    }
+
+    /// <summary>글에 A2UI 블록이 있으면 나눠 그릴 조각들(설계 2026-12-16 ai-chat-a2ui). 이때 이 줄은 바뀌지 않고 조각만 늘어난다.</summary>
+    public ChatA2uiContent? Ui { get; init; }
+
+    /// <summary>사람이 읽을 글: A2UI 블록은 JSON 대신 화면을 풀어 쓴 글이다. 보고서·문제 보고처럼 그릴 수 없는 곳이 쓴다. 자리표시는 그대로다.</summary>
+    public string PlainText => Ui is null ? Text : A2uiPlainText.Flatten(Text, A2uiText.L(A2uiText.Unreadable));
+
+    /// <summary>한 덩어리로 그릴 Markdown. 조각으로 그리는 줄이면 null.</summary>
+    public string? Markdown => Ui is null ? DisplayText : null;
+
     /// <summary>이 글을 받은 가리는 대화의 사전. 있으면 화면에 보일 때 그 사전이 발급한 자리표시만 원래 값으로 되돌린다. 안 가리는 대화·앱 안내면 null.</summary>
     public Oranda.Core.Ai.Gate.LiteralVault? Vault { get; init; }
 
@@ -160,7 +192,7 @@ public sealed record ChatAssistantEntry(string Text) : ChatEntry
     public IChatSqlActions? SqlActions { get; init; }
 
     /// <summary>화면에 보이는 글: <see cref="Vault"/> 가 있으면 자리표시를 되돌린 글(<see cref="Oranda.Core.Ai.Gate.LiteralVault.RestoreForDisplay"/>). 화면·복사·편집기 적용 전용이다.</summary>
-    public string DisplayText => Vault is { } vault ? vault.RestoreForDisplay(Text) : Text;
+    public string DisplayText => Vault is { } vault ? vault.RestoreForDisplay(PlainText) : PlainText;
 }
 
 /// <summary>

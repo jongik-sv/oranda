@@ -66,7 +66,7 @@ public static class AiTuningReportAssembler
                     tools.Add(new AiTuningReportTool(tool.Headline, tool.Verdict, tool.ResponseSize, tool.Elapsed));
                     break;
                 case ChatAssistantEntry assistant when question is not null && !IsNotice(assistant.Text):
-                    answers.Add(assistant.Text);
+                    answers.Add(assistant.PlainText);
                     break;
             }
         }

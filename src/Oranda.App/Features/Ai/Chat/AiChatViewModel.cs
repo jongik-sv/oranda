@@ -404,7 +404,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     public void RestoreFollowUp(ChatFollowUp followUp)
     {
         ArgumentNullException.ThrowIfNull(followUp);
-        if (followUp.Text.Length > 0)
+        if (followUp.Text.Length > 0 && !followUp.IsFromSurface) // 화면에서 누른 것은 그 화면에 값이 그대로 있다: 다시 누르면 된다
         {
             Draft = string.IsNullOrWhiteSpace(Draft) ? followUp.Text : followUp.Text + Environment.NewLine + Draft;
         }
@@ -572,6 +572,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     private void ResetConversation(string title)
     {
         ConversationGeneration++;
+        ForgetSurfaces();
         Owner = null; // 앞 대화를 가진 흐름은 새 대화의 이어 말하기를 받지 않는다
         Entries.Clear();
         ProblemLog.Clear(); // 앞 대화의 위키 차례 기록을 새 대화의 문제 보고서에 넣지 않게
@@ -641,7 +642,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     public IChatSqlActions? SqlActions { get; set; }
 
     /// <summary>드라이버가 보낸 AI 글 한 줄(이 차례의 사전·단추를 붙인다).</summary>
-    private ChatAssistantEntry ModelText(string text) => new(text) { Vault = DisplayVault, SqlActions = SqlActions };
+    private ChatAssistantEntry ModelText(string text) => WithSurfaces(new(text) { Vault = DisplayVault, SqlActions = SqlActions });
 
     /// <summary>
     /// 제안 카드를 남긴다. <paramref name="reopen"/> 은 같은 제안의 비교 창을 다시 여는 호출 쪽 동작, <paramref name="change"/> 는 벤치마크 변화율(없으면 null),
@@ -676,10 +677,14 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
                 break;
             case AiTextDelta delta:
                 _writingAnswer = true;
-                if (Entries.Count > 0 && Entries[^1] is ChatAssistantEntry last)
+                if (Entries.Count > 0 && Entries[^1] is ChatAssistantEntry { Ui: { IsCompleted: false } ui })
+                {
+                    ui.Append(delta.Text);
+                }
+                else if (Entries.Count > 0 && Entries[^1] is ChatAssistantEntry { Ui: null } last)
                 {
                     // 받은 글 전체를 이어 붙인 뒤 되돌린다(:v 와 1 이 다른 조각으로 와도 맞게). 앞 줄의 사전·단추는 그대로 둔다.
-                    Entries[^1] = last with { Text = last.Text + delta.Text, Vault = last.Vault ?? DisplayVault, SqlActions = last.SqlActions ?? SqlActions };
+                    Entries[^1] = WithSurfaces(last with { Text = last.Text + delta.Text, Vault = last.Vault ?? DisplayVault, SqlActions = last.SqlActions ?? SqlActions });
                 }
                 else
                 {
@@ -788,6 +793,7 @@ public sealed partial class AiChatViewModel : ToolPanelViewModelBase
     public void EndTurn()
     {
         var wasRunning = IsRunning;
+        CompleteSurfaces();
         IsRunning = false;
         MarkUnfinishedToolsInterrupted();
         foreach (var group in Entries.OfType<ChatToolGroupEntry>())

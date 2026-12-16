@@ -65,6 +65,6 @@ public static class TryItAnswerReader
             return new TryItExplainResult(false, null, answer?.Text.StartsWith(ErrorPrefix, StringComparison.Ordinal) == true ? answer.Text : null);
         }
 
-        return new TryItExplainResult(true, answer.Text);
+        return new TryItExplainResult(true, answer.PlainText);
     }
 }

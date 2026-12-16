@@ -228,6 +228,11 @@
               Content="주석도 가리기 (값을 가릴 때 주석·힌트도 --c1 · /*c1*/ 로 바꿔 보냄)"
               ToolTip.Tip="끄면 주석과 힌트는 업무 설명이므로 그대로 보냅니다. TO_CHAR 의 'YYYY-MM-DD' 같은 서식은 어느 쪽이든 가리지 않습니다." />
 
+    <!-- A2UI: 일반 대화에서 AI 가 입력 칸·고르기·단추가 있는 작은 화면을 답에 넣는다. 화면의 단추는 이어 말하기만 한다. -->
+    <CheckBox x:Name="A2uiCheck" IsChecked="{Binding A2ui, Mode=TwoWay}"
+              Content="AI가 화면을 그리게 하기 (대화 답에 입력 칸·고르기·단추를 넣음)"
+              ToolTip.Tip="끄면 글로만 답합니다. 화면의 단추는 고른 값을 AI에게 보내기만 하고 SQL이나 메뉴를 실행하지 않습니다." />
+
     <StackPanel x:Name="JoinSyntaxPanel" Spacing="4"
                 ToolTip.Tip="AI 튜닝의 재작성 제안과 오류 고치기에 적용됩니다. AI 에 주는 지시이므로 적용 전에 비교 창에서 확인하세요.">
       <TextBlock Text="AI 가 쓰는 조인 문법" />

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Oranda.App.Features.Ai.Chat"
+             xmlns:ui="using:Oranda.App.Features.Ai.Chat.A2ui"
              xmlns:cmd="using:Oranda.App.Features.Ai.Assistant.Commands"
              xmlns:ad="using:Oranda.App.Features.TableEdit.Advisor"
              xmlns:kit="using:Oranda.App.Features.Ai.Kit"
@@ -41,6 +42,37 @@
       <Setter Property="Background" Value="{DynamicResource OrandaToolbarHoverBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource OrandaSeparatorBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+    </Style>
+    <!-- AI 가 만든 화면(A2UI)의 탭 머리와 칩. 고른 것은 강조색 글자·테두리로, 고르지 않은 것은 꺼진 단추처럼 보이지 않게. -->
+    <Style Selector="ToggleButton.a2uiTab, ToggleButton.a2uiChip">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.a2uiTab">
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.a2uiChip">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaButtonBorderBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.a2uiTab:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.a2uiChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrandaToolbarHoverBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.a2uiTab:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.a2uiTab:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaButtonAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconBlueBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.a2uiChip:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.a2uiChip:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource OrandaTableSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OrandaButtonAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource OrandaIconBlueBrush}" />
     </Style>
     <!-- 이미지 첨부 단추가 꺼지면(이미지 미지원 프로필) 클립 그림도 흐리게. -->
     <Style Selector="Button#AttachButton:disabled Path">
@@ -590,8 +622,66 @@
             </Border>
           </DataTemplate>
           <DataTemplate x:DataType="vm:ChatAssistantEntry">
-            <!-- AI 글: Markdown 부분 집합으로 그린다. 글 선택·복사가 된다(SelectableTextBlock). -->
-            <vm:MarkdownView Markdown="{Binding DisplayText}" SqlActions="{Binding SqlActions}" Margin="0,0,0,12" />
+            <!-- AI 글: Markdown 부분 집합으로 그린다. 글 선택·복사가 된다(SelectableTextBlock). A2UI 블록이 든 답은 조각(글·화면)으로 나눠 그린다. -->
+            <Panel Margin="0,0,0,12">
+              <vm:MarkdownView Markdown="{Binding Markdown}" SqlActions="{Binding SqlActions}" IsVisible="{Binding Markdown, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <ContentControl Content="{Binding Ui}" HorizontalContentAlignment="Stretch" IsVisible="{Binding Ui, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <ContentControl.DataTemplates>
+                  <DataTemplate x:DataType="ui:ChatA2uiContent">
+                    <ItemsControl ItemsSource="{Binding Parts}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="12" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.DataTemplates>
+                        <DataTemplate x:DataType="ui:ChatA2uiText">
+                          <vm:MarkdownView Markdown="{Binding Text}" SqlActions="{Binding SqlActions}" />
+                        </DataTemplate>
+                        <DataTemplate x:DataType="ui:ChatA2uiBlock">
+                          <StackPanel Spacing="8">
+                            <StackPanel x:Name="SurfacePending" Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsPending}">
+                              <Arc Classes="aiSpinner" Classes.aiSpin="{Binding IsPending}" Width="14" Height="14" />
+                              <TextBlock Text="화면을 만드는 중…" Opacity="0.72" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ItemsControl ItemsSource="{Binding Screens}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <StackPanel Spacing="8" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.DataTemplates>
+                                <DataTemplate x:DataType="ui:ChatA2uiScreen">
+                                  <ui:A2uiSurfaceView Screen="{Binding}" />
+                                </DataTemplate>
+                              </ItemsControl.DataTemplates>
+                            </ItemsControl>
+                            <StackPanel x:Name="SurfaceUpdated" Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasUpdated}">
+                              <TextBlock Text="앞의 화면을 바꿨습니다" Opacity="0.72" VerticalAlignment="Center" />
+                              <Button x:Name="SurfaceRevealButton" Classes="toolbar toolbar-text" Content="화면 보기" Command="{Binding RevealCommand}" Foreground="{DynamicResource OrandaIconBlueBrush}" />
+                            </StackPanel>
+                            <!-- 그리지 못한 블록: 까닭과 원문, AI 에게 되돌려 보내는 단추. -->
+                            <Border x:Name="SurfaceError" BorderThickness="4,1,1,1" CornerRadius="6" Padding="10,8" BorderBrush="{DynamicResource OrandaWarningForegroundBrush}" IsVisible="{Binding HasError}">
+                              <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding ErrorTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <SelectableTextBlock Text="{Binding ErrorDetail}" TextWrapping="Wrap" Opacity="0.72" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                                  <Button x:Name="SurfaceFixButton" Classes="accent" Content="AI에게 고쳐 달라고 하기" Command="{Binding AskFixCommand}" IsEnabled="{Binding Host.CanSend}" />
+                                  <Button x:Name="SurfaceRawButton" Content="{Binding RawToggleText}" Command="{Binding ToggleRawCommand}" />
+                                </WrapPanel>
+                                <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Auto" IsVisible="{Binding ShowRaw}">
+                                  <SelectableTextBlock x:Name="SurfaceRawText" Text="{Binding Raw}" FontFamily="{DynamicResource OrandaCodeFontFamily}" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                                </ScrollViewer>
+                              </StackPanel>
+                            </Border>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.DataTemplates>
+                    </ItemsControl>
+                  </DataTemplate>
+                </ContentControl.DataTemplates>
+              </ContentControl>
+            </Panel>
           </DataTemplate>
         </ItemsControl.DataTemplates>
       </ItemsControl>

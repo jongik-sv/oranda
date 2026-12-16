@@ -315,6 +315,48 @@ public sealed class ManualAiScreens
         window.Close();
     });
 
+    [Fact]
+    public Task Chat_panel() => HeadlessHost.Run(() =>
+    {
+        if (!ManualCapture.Enabled)
+        {
+            return;
+        }
+
+        const string Answer =
+            """
+            조건을 고르면 그 조건으로 조회 SQL을 만들겠습니다.
+
+            <a2ui-json>
+            [{"version":"1.0","createSurface":{"surfaceId":"main","components":[
+              {"id":"root","component":"Column","children":["dept","days","only","send"]},
+              {"id":"dept","component":"ChoicePicker","label":"부서","displayStyle":"chips","variant":"multipleSelection","options":[{"label":"영업","value":"30"},{"label":"연구","value":"20"},{"label":"회계","value":"10"}],"value":{"@path":"/dept"}},
+              {"id":"days","component":"Row","children":["from","to"]},
+              {"id":"from","component":"DateTimeInput","label":"입사일부터","enableDate":true,"value":{"@path":"/from"}},
+              {"id":"to","component":"DateTimeInput","label":"입사일까지","enableDate":true,"value":{"@path":"/to"}},
+              {"id":"only","component":"CheckBox","label":"급여가 있는 사람만","value":{"@path":"/only"}},
+              {"id":"send","component":"Button","variant":"primary","child":"send_label","action":{"event":{"name":"make_query"}}},
+              {"id":"send_label","component":"Text","text":"이 조건으로 SQL 만들기"}],
+              "dataModel":{"dept":["30"],"from":"2026-01-01","to":"2026-06-30","only":true}}}]
+            </a2ui-json>
+            """;
+        var vm = new AiChatViewModel { SettingsProvider = () => new AiSettings() };
+        vm.BeginTurn("부서와 입사일을 고르는 화면을 만들어줘. 고르면 SQL 만들어줘");
+        vm.Apply(new AiFinal(Answer, null, "example"));
+        var view = new AiChatView { DataContext = vm };
+        var window = Show(view, 560, 520);
+        var overlay = ManualCapture.AddOverlay(window);
+        Pump();
+
+        ManualCapture.SaveOverlaid(window, overlay, "ai-chat-panel",
+        [
+            new(view.GetVisualDescendants().OfType<Oranda.App.Features.Ai.Chat.A2ui.A2uiSurfaceView>().Single(), 1, 200, 8),
+            new(Named<Control>(view, "dept"), 2, 230, 20),
+            new(Named<Button>(view, "send"), 3, -12),
+        ]);
+        window.Close();
+    });
+
     /// <summary>가짜 응답 생성기: 도구 카드 셋과 짧은 답. 어느 모델도 부르지 않는다.</summary>
     private static async IAsyncEnumerable<AiEvent> ExampleEvents()
     {

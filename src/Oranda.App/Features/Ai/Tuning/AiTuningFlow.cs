@@ -386,7 +386,7 @@ public sealed partial class AiTuningFlow(
                 return;
             }
 
-            await RunAsync(prompt, chat.ResumeId, followUp.Text, followUp.Images, ct, route).ConfigureAwait(true);
+            await RunAsync(prompt, chat.ResumeId, followUp.DisplayText, followUp.Images, ct, route).ConfigureAwait(true);
         }
         finally
         {

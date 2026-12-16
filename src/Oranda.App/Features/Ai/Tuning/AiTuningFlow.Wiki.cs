@@ -587,7 +587,7 @@ public sealed partial class AiTuningFlow
         // 되물음에 답한 차례면 처음 질문까지 함께 본다(「반품 조회해줘」 → 「기간은?」 → 「지난달」 도 실행을 바란 것이다).
         var said = WikiQuestionOf(followUp); // 이미지·파일만 보낸 차례는 대신 쓰는 질문
         var question = turn.AskedQuestion is { } asked ? asked + "\n" + said : said;
-        chat.BeginTurn(followUp.Text, followUp.Images, followUp.Files);
+        chat.BeginTurn(followUp.DisplayText, followUp.Images, followUp.Files);
         chat.Apply(new AiModelChosen(WikiHeader(turn.Wiki), AiTier.Main)); // 차례 머리에 작게: 어느 위키·방식으로 찾는지(글 조각이 이 줄에 붙지 않게 답 줄과 따로)
 
         var capture = new WikiCapture();
