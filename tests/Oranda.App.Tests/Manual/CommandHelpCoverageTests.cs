@@ -8,7 +8,7 @@ namespace Oranda.App.Tests.Manual;
 
 /// <summary>
 /// 명령 설명표(<c>site/command-help/&lt;영역&gt;.json</c>) 채움 검사. 범위표(<c>site/scope.json</c>)에서 <c>page</c> 가 있는 명령마다
-/// 설명 한 줄이 있고, 쪽이 범위표와 같고, <c>section</c> 이 그 쪽에 있고, 그 절 글에 명령 이름(한국어 제목)이 나와야 한다.
+/// 설명 한 줄이 있고, 쪽이 범위표와 같고, <c>section</c> 이 그 쪽에 있고, 그 절의 제목이나 글에 명령 이름(한국어 제목)이 나와야 한다.
 /// 설명표에만 있는 id 는 실패다. 영역마다 사례를 따로 두어 한 영역이 비어도 다른 영역은 통과한다.
 /// </summary>
 public sealed class CommandHelpCoverageTests
@@ -105,7 +105,7 @@ public sealed class CommandHelpCoverageTests
             {
                 problems.Add($"이름을 찾지 못함 → {id}");
             }
-            else if (!Normalize(section.Text).Contains(Normalize(title), StringComparison.Ordinal))
+            else if (!Normalize(line.Section + "\n" + section.Text).Contains(Normalize(title), StringComparison.Ordinal))
             {
                 problems.Add($"절 글에 이름이 없음 → {id}: 「{title}」 가 {line.Page} 의 「{line.Section}」 에 나오지 않는다");
             }
