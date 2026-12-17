@@ -308,7 +308,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     private readonly string _author;
     private readonly DateOnly _today;
     private readonly bool _production;
-    private readonly Dictionary<string, DateTime> _files = new(StringComparer.Ordinal); // 이미 읽은 파일(폴더로 넣은 것 포함) → 읽은 때의 수정 시각
+    private readonly Dictionary<string, DateTime> _files = new(StringComparer.Ordinal); // 이미 읽은 파일(폴더로 넣은 것 포함, QueryOrigin.Normal 경로) → 읽은 때의 수정 시각
     private readonly List<string> _folders = []; // 이 창에서 읽은 폴더
     private readonly Dictionary<string, QueryOrigin> _origins = new(StringComparer.Ordinal); // 시작할 때 원본을 적을 등록 쿼리
     private Snapshot? _snapshot;
@@ -573,8 +573,9 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanReadAgain))]
     private Task ReadAgainAsync()
     {
-        var all = (_snapshot?.Folders ?? []).Concat(_folders).Distinct(StringComparer.Ordinal).ToList();
-        var roots = all.Where(f => !all.Any(other => other != f && IsUnder(f, other))).ToList();
+        // 한글 이름은 같은 폴더라도 풀어 쓴 경로(macOS 파인더)와 모아 쓴 경로(적어 둔 것)가 따로 올 수 있다.
+        var all = _folders.Concat(_snapshot?.Folders ?? []).DistinctBy(QueryOrigin.Normal, StringComparer.Ordinal).ToList();
+        var roots = all.Where(f => !all.Any(other => other != f && IsUnder(QueryOrigin.Normal(f), QueryOrigin.Normal(other)))).ToList();
         return LoadAsync(ct => [.. roots.Select(f => LoadFolder(f, ct))]);
     }
 
@@ -642,7 +643,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     }
 
     /// <summary>이미 읽었고 그 뒤에 바뀌지 않은 파일이다.</summary>
-    private bool IsRead(string path) => _files.TryGetValue(path, out var modified) && modified == File.GetLastWriteTimeUtc(path);
+    private bool IsRead(string path) => _files.TryGetValue(QueryOrigin.Normal(path), out var modified) && modified == File.GetLastWriteTimeUtc(path);
 
     private Loaded LoadFolder(string folder, CancellationToken ct)
     {
@@ -716,32 +717,34 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     {
         foreach (var source in loaded)
         {
+            var key = QueryOrigin.Normal(source.Key);
+
             // 다시 읽은 파일의 옛 문장은 새 문장으로 바꾼다.
-            var again = source.Files.Select(f => f.Path).Where(_files.ContainsKey).ToHashSet(StringComparer.Ordinal);
+            var again = source.Files.Select(f => QueryOrigin.Normal(f.Path)).Where(_files.ContainsKey).ToHashSet(StringComparer.Ordinal);
             if (again.Count > 0)
             {
-                Remove(i => i.FilePath is { } file && again.Contains(file));
+                Remove(i => i.FilePath is { } file && again.Contains(QueryOrigin.Normal(file)));
             }
 
             foreach (var file in source.Files)
             {
-                _files[file.Path] = file.Modified;
+                _files[QueryOrigin.Normal(file.Path)] = file.Modified;
             }
 
-            if (source.Folder is { } folder && !_folders.Contains(folder, StringComparer.Ordinal))
+            if (source.Folder is { } folder && !_folders.Any(f => QueryOrigin.Normal(f) == QueryOrigin.Normal(folder)))
             {
                 _folders.Add(folder);
             }
 
             foreach (var item in source.Items)
             {
-                item.SourceKey = source.Key;
+                item.SourceKey = key;
                 Items.Add(item);
             }
 
-            if (source.Listed && !Sources.Any(s => string.Equals(s.Key, source.Key, StringComparison.Ordinal)))
+            if (source.Listed && !Sources.Any(s => string.Equals(s.Key, key, StringComparison.Ordinal)))
             {
-                Sources.Add(new WikiAutoRegisterSource(source.Label, source.Key, 0));
+                Sources.Add(new WikiAutoRegisterSource(source.Label, key, 0));
             }
         }
 

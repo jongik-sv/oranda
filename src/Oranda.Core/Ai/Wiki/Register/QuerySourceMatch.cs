@@ -101,6 +101,7 @@ public static class QuerySourceMatch
         // 남은 것끼리: 같은 원본 파일 안에서 가장 비슷한 짝부터 잇는다.
         var left = registered.Where(r => r.Origin is not null && !matched.Contains(r.RelativePath)).ToLookup(r => r.Origin!.File, StringComparer.Ordinal);
         var pairs = new List<(double Score, int Source, RegisteredQuery Query)>();
+        var words = new Dictionary<string, WordBag>(StringComparer.Ordinal); // 한 파일에 문장이 많아도 글마다 한 번만 나눈다
         for (var i = 0; i < sources.Count; i++)
         {
             if (items[i] is not null || sources[i].File is not { } file)
@@ -110,7 +111,7 @@ public static class QuerySourceMatch
 
             foreach (var query in left[QueryOrigin.Normal(file)])
             {
-                var score = Similarity(sources[i].BoundKey, query.Key);
+                var score = Similarity(BagOf(sources[i].BoundKey), BagOf(query.Key));
                 var titled = sources[i].Title is { Length: > 0 } title && string.Equals(title, query.Origin!.Title, StringComparison.Ordinal);
                 if (score >= (titled ? MinSimilarityWithTitle : MinSimilarity))
                 {
@@ -132,20 +133,37 @@ public static class QuerySourceMatch
             items[i] ??= new SourceQueryMatch(SourceQueryState.New);
         }
 
+        WordBag BagOf(string text) => words.TryGetValue(text, out var bag) ? bag : words[text] = Words(text);
+
         var read = readFiles.Select(QueryOrigin.Normal).ToHashSet(StringComparer.Ordinal);
         return new SourceComparison(items, [.. left.SelectMany(g => g).Where(q => !matched.Contains(q.RelativePath) && (read.Contains(q.Origin!.File) || isGone(q.Origin.File)))]);
     }
 
     /// <summary>두 글의 낱말(되풀이 포함)이 겹치는 정도. 0(하나도 안 겹침)~1(같음).</summary>
-    public static double Similarity(string a, string b)
+    public static double Similarity(string a, string b) => Similarity(Words(a), Words(b));
+
+    private static double Similarity(WordBag a, WordBag b)
     {
-        var left = Words(a);
-        var right = Words(b);
-        var total = left.Values.Sum() + right.Values.Sum();
-        return total == 0 ? 0 : 2.0 * left.Sum(p => Math.Min(p.Value, right.GetValueOrDefault(p.Key))) / total;
+        var total = a.Total + b.Total;
+        if (total == 0 || 2.0 * Math.Min(a.Total, b.Total) / total < MinSimilarityWithTitle)
+        {
+            return 0; // 길이가 너무 달라 다 겹쳐도 모자란다
+        }
+
+        var (few, many) = a.Counts.Count <= b.Counts.Count ? (a.Counts, b.Counts) : (b.Counts, a.Counts);
+        var shared = 0;
+        foreach (var (word, count) in few)
+        {
+            shared += Math.Min(count, many.GetValueOrDefault(word));
+        }
+
+        return 2.0 * shared / total;
     }
 
-    private static Dictionary<string, int> Words(string text)
+    /// <summary>글의 낱말과 그 수.</summary>
+    private sealed record WordBag(Dictionary<string, int> Counts, int Total);
+
+    private static WordBag Words(string text)
     {
         var words = new Dictionary<string, int>(StringComparer.Ordinal);
         var start = -1;
@@ -164,6 +182,6 @@ public static class QuerySourceMatch
             }
         }
 
-        return words;
+        return new WordBag(words, words.Values.Sum());
     }
 }

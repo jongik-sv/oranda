@@ -108,6 +108,8 @@ public class AiSettingsTests
     {
         var page = new AiModelSettingsPage(new AiSettings { Driver = AiDriverKind.ClaudeCode, Model = "claude-opus-5-5" });
 
+        Assert.False(new AiModelSettingsPage(new AiSettings()).ShowModelError); // 처음 여는 설정에는 안내가 없다
+        Assert.False(new AiModelSettingsPage(new AiSettings { Driver = AiDriverKind.None }).ShowModelError);
         page.Model = " claude-sonnet-5-5 ";
         Assert.False(page.ShowModelError);
         Assert.Equal("claude-sonnet-5-5", page.ToSettings().Model);

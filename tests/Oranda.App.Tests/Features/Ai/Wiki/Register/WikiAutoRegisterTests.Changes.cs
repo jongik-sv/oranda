@@ -70,6 +70,27 @@ public sealed partial class WikiAutoRegisterTests
         Assert.False(again.StartCommand.CanExecute(null));
     }
 
+    /// <summary>macOS 파인더가 만든 한글 이름은 풀어 쓴 글자(NFD)로 온다. 적어 둔 원본은 모아 쓴 글자(NFC)다.</summary>
+    [Fact]
+    public async Task Decomposed_hangul_names_are_the_same_folder_and_file()
+    {
+        var folder = Path.Combine(_root, "조업쿼리".Normalize(System.Text.NormalizationForm.FormD));
+        var name = "한글.sql".Normalize(System.Text.NormalizationForm.FormD);
+        Put(folder, name, EmpSql + ";");
+        var rig = Make();
+        await rig.Vm.AddFolderAsync(folder);
+        await rig.Vm.StartCommand.ExecuteAsync(null);
+        Put(folder, name, EmpSqlChanged + ";");
+        File.SetLastWriteTimeUtc(Path.Combine(folder, name), DateTime.UtcNow.AddMinutes(5));
+
+        await rig.Vm.ReadAgainCommand.ExecuteAsync(null);
+
+        Assert.Equal("바뀜", Assert.Single(rig.Vm.Items).State); // 한 번만 읽고 바뀐 것으로 안다
+        Assert.Equal(1, Assert.Single(rig.Vm.Sources).Count);
+        await rig.Vm.AddFolderAsync(folder.Normalize());
+        Assert.Single(rig.Vm.Items);
+    }
+
     [Fact]
     public async Task Only_the_added_query_is_registered_when_the_folder_is_read_again()
     {
