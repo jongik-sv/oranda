@@ -251,6 +251,20 @@ public sealed class SearchOrandaTests
 
     // ---- 설정 ----
 
+    // 설정 창의 이름이 바뀌어도 전에 쓰던 말로 찾는다. 글자 크기 세 묶음이 서로 섞이지 않는다.
+    [Theory]
+    [InlineData("에디터 글자 크기", "editor.fontSize")]
+    [InlineData("에디터 본문 글자 크기", "editor.fontSize")]
+    [InlineData("제목 글자 크기", "ui.panelFontSize")]
+    [InlineData("메뉴 글자 크기", "ui.panelFontSize")]
+    [InlineData("테이블 글자 크기", "grid.fontSize")]
+    public async Task Each_text_size_is_found_by_its_names(string query, string key)
+    {
+        var rig = new Rig();
+        var settings = (JsonArray)(await rig.FindAsync(query))["settings"]!;
+        Assert.Equal(key, (string?)settings[0]!["key"]);
+    }
+
     [Fact]
     public async Task A_setting_comes_with_its_value_its_default_and_what_it_accepts()
     {

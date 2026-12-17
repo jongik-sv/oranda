@@ -62,6 +62,7 @@
       <Setter Property="FontSize" Value="{DynamicResource OrandaFontSizeSmall}" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="MaxWidth" Value="360" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
     <!-- Avalonia 는 같은 속성이면 뒤에 나온 스타일이 이긴다(선택자 구체성이 없다). 오류 문구는 .hint 의 Opacity 0.6 을 되돌려야 하므로 반드시 .hint 뒤에 둔다. -->
     <Style Selector="TextBlock.hint.error">

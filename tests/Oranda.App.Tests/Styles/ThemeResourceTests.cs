@@ -26,6 +26,8 @@ public class ThemeResourceTests
         ThemeService.GridSmallFontSizeKey,
         ThemeService.PaneHeaderHeightKey,
         ThemeService.DockFontSizeKey,
+        ThemeService.ControlFontSizeKey,
+        ThemeService.ToolTipFontSizeKey,
         .. UiFont.Steps.Select(UiFont.Key),
     ];
 

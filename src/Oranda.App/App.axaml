@@ -709,6 +709,8 @@
             <x:Double x:Key="OrandaFontSize28">28</x:Double>
             <x:Double x:Key="OrandaPaneHeaderHeight">30</x:Double>
             <x:Double x:Key="DockFontSizeNormal">12</x:Double>
+            <x:Double x:Key="ControlContentThemeFontSize">14</x:Double>
+            <x:Double x:Key="ToolTipContentThemeFontSize">12</x:Double>
             <FontFamily x:Key="OrandaGridFontFamily">Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
             <FontFamily x:Key="OrandaEditorFontFamily">Cascadia Mono, Consolas, Malgun Gothic</FontFamily>
             <!-- 설정과 무관한 고정폭 글꼴(Shell/Appearance/MonoFonts.cs 와 같은 값). 값·DDL 칸 = Fixed, SQL 코드·출력 칸 = Code. -->

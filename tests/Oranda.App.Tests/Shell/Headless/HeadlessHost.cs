@@ -258,6 +258,8 @@ internal sealed record AppearanceResources(IReadOnlyDictionary<string, object?> 
         Oranda.App.Shell.Appearance.ThemeService.GridSmallFontSizeKey,
         Oranda.App.Shell.Appearance.ThemeService.PaneHeaderHeightKey,
         Oranda.App.Shell.Appearance.ThemeService.DockFontSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.ControlFontSizeKey,
+        Oranda.App.Shell.Appearance.ThemeService.ToolTipFontSizeKey,
         .. Oranda.App.Shell.Appearance.UiFont.Steps.Select(Oranda.App.Shell.Appearance.UiFont.Key),
     ];
 

@@ -125,7 +125,9 @@ public partial class SettingsWindow : Window
         var limit = Screens.ScreenFromWindow(this) is { } screen
             ? screen.WorkingArea.Size.ToSize(screen.Scaling)
             : Size.Infinity;
-        var limitWidth = Math.Min(limit.Width, MaxBodyWidth + marginWidth);
+        // 상한은 글자가 커진 만큼 함께 커진다: 그대로 두면 큰 글자에서 이름 칸이 폭을 다 써 입력 칸이 창 밖으로 밀린다.
+        var textRatio = Math.Max(1, FontSize / Appearance.ThemeService.BaseUiFontSize);
+        var limitWidth = Math.Min(limit.Width, (MaxBodyWidth * textRatio) + marginWidth);
         var limitHeight = limit.Height * WorkAreaHeightRatio;
         if (Owner is { } owner)
         {

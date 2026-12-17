@@ -42,6 +42,12 @@ public sealed class ThemeService : IDisposable
     /// <summary>Dock 테마의 도구 창 제목 글자 크기 키(테마 기본값은 12 로 고정).</summary>
     public const string DockFontSizeKey = "DockFontSizeNormal";
 
+    /// <summary>Fluent 테마의 창·입력칸·단추·메뉴 글자 크기 키(테마 기본값은 14 로 고정). 창마다 글자 크기를 적지 않아도 대화상자가 함께 커진다.</summary>
+    public const string ControlFontSizeKey = "ControlContentThemeFontSize";
+
+    /// <summary>Fluent 테마의 도움말 풍선 글자 크기 키(테마 기본값은 12 로 고정).</summary>
+    public const string ToolTipFontSizeKey = "ToolTipContentThemeFontSize";
+
     public const string UiFontSizeBaseKey = "OrandaFontSizeBase";
 
     public const string UiFontSizeSmallKey = "OrandaFontSizeSmall";
@@ -135,6 +141,8 @@ public sealed class ThemeService : IDisposable
         SetIfChanged(app, UiFontSizeSmallKey, SmallUiFontSize * ratio);
         SetIfChanged(app, TabHeaderFontSizeKey, (BaseUiFontSize - 0.5) * ratio);
         SetIfChanged(app, DockFontSizeKey, SmallUiFontSize * ratio);
+        SetIfChanged(app, ControlFontSizeKey, BaseUiFontSize * ratio);
+        SetIfChanged(app, ToolTipFontSizeKey, SmallUiFontSize * ratio);
         SetIfChanged(app, PaneHeaderHeightKey, Math.Max(PaneHeaderHeight, Math.Ceiling(PaneHeaderHeight * ratio)));
         foreach (var size in UiFont.Steps)
         {
