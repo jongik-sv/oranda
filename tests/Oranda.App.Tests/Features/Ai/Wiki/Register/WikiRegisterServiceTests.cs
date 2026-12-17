@@ -132,6 +132,60 @@ public sealed class WikiRegisterServiceTests : IDisposable
         Assert.True(saved.Commit.Ok);
     }
 
+    private static QueryOrigin? OriginOf(Rig rig, string relative) => QueryOrigins.Read(rig.Area.SqlFolder).Queries.GetValueOrDefault(relative);
+
+    [Fact]
+    public async Task Update_rewrites_the_file_in_place_and_moves_the_origin_forward()
+    {
+        var rig = Make();
+        var old = QueryOrigin.Of("/src/a.sql", "조회", "OLD");
+        var saved = await rig.Service.SaveAsync(rig.Area, Doc(), null, default, origin: old);
+        Assert.Equal(old, OriginOf(rig, saved.RelativePath));
+        var path = Path.Combine(rig.Area.SqlFolder, saved.RelativePath);
+        File.WriteAllText(path, QueryDocumentFormat.Write(Doc() with { Description = "그 사이 사람이 고친 설명" }));
+        var origin = QueryOrigin.Of("/src/a.sql", "조회", "NEW");
+
+        var updated = await rig.Service.UpdateAsync(
+            rig.Area, saved.RelativePath, current => current with { Question = "다른 질문", Module = "m99", Sql = "SELECT 2 FROM DUAL" }, "update", "tester", _ => true, origin, null, default);
+
+        Assert.Equal((saved.RelativePath, true), (updated.RelativePath, updated.Commit.Ok)); // 질문이 바뀌어도 파일 이름은 그대로
+        var doc = QueryDocumentFormat.Read(File.ReadAllText(path))!;
+        Assert.Equal(("다른 질문", "그 사이 사람이 고친 설명", "m26", "SELECT 2 FROM DUAL"), (doc.Question, doc.Description, doc.Module, doc.Sql));
+        Assert.Equal(origin, OriginOf(rig, saved.RelativePath));
+        Assert.Equal([saved.RelativePath], PendingIngest.Read(rig.Area.SqlFolder));
+        Assert.Equal("commit:update: 다른 질문", rig.Git.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task Update_of_a_missing_file_throws_and_writes_nothing()
+    {
+        var rig = Make();
+
+        await Assert.ThrowsAsync<WikiRegisterException>(() => rig.Service.UpdateAsync(
+            rig.Area, "queries/m26/없음.md", current => current, "update", "tester", _ => true, null, null, default));
+
+        Assert.Empty(rig.Git.Calls);
+        Assert.Empty(PendingIngest.Read(rig.Area.SqlFolder));
+        await rig.Service.SaveAsync(rig.Area, Doc(), default); // 차례를 놓았다
+    }
+
+    [Fact]
+    public async Task Origins_are_recorded_once_and_follow_delete()
+    {
+        var rig = Make();
+        var saved = await rig.Service.SaveAsync(rig.Area, Doc(), default);
+        Assert.Null(OriginOf(rig, saved.RelativePath));
+        var origins = new Dictionary<string, QueryOrigin> { [saved.RelativePath] = QueryOrigin.Of("/src/a.sql", null, "K"), ["../밖.md"] = QueryOrigin.Of("/src/b.sql", null, "K") };
+
+        Assert.True((await rig.Service.RecordOriginsAsync(rig.Area, origins, ["/src"], "tester", default)).Ok);
+        Assert.True((await rig.Service.RecordOriginsAsync(rig.Area, origins, ["/src"], "tester", default)).Ok);
+
+        Assert.Equal([saved.RelativePath], QueryOrigins.Read(rig.Area.SqlFolder).Queries.Keys);
+        Assert.Single(rig.Git.Calls, c => c == "commit:origin: 1 queries"); // 바뀐 것이 없으면 기록하지 않는다
+        await rig.Service.DeleteAsync(rig.Area, saved.RelativePath, "tester", default);
+        Assert.Empty(QueryOrigins.Read(rig.Area.SqlFolder).Queries);
+    }
+
     [Fact]
     public async Task Save_twice_gets_suffix()
     {

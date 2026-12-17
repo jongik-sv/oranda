@@ -48,6 +48,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         var referencesOn = new Dictionary<Guid, IReadOnlyList<Guid>>();
         var timeout = AiWikiSettings.DefaultTimeoutSeconds;
         var versioned = false;
+        string? registerModel = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             var property = reader.GetString();
@@ -112,6 +113,10 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             {
                 versioned = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var version) && version >= TimeoutVersion;
             }
+            else if (string.Equals(property, "registerModel", StringComparison.OrdinalIgnoreCase))
+            {
+                registerModel = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+            }
 
             if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
             {
@@ -124,7 +129,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             timeout = AiWikiSettings.DefaultTimeoutSeconds; // 옛 판이 적은 옛 기본값(위 옮기기 설명)
         }
 
-        return new AiWikiSettings { Entries = entries, ActiveId = activeId, ByConnection = byConnection, Areas = areas, AreaByConnection = areaByConnection, LastAreaId = lastAreaId, References = references, AreasOnByConnection = areasOn, ReferencesOnByConnection = referencesOn, TimeoutSeconds = timeout };
+        return new AiWikiSettings { Entries = entries, ActiveId = activeId, ByConnection = byConnection, Areas = areas, AreaByConnection = areaByConnection, LastAreaId = lastAreaId, RegisterModel = registerModel, References = references, AreasOnByConnection = areasOn, ReferencesOnByConnection = referencesOn, TimeoutSeconds = timeout };
     }
 
     // {"<접속 id>": "<위키 id>"}. 객체가 아니면 건너뛰고, id 로 읽을 수 없는 칸은 버린다. 끝나면 읽개는 그 값의 마지막 토큰에 있다.
@@ -509,6 +514,11 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
         if (value.LastAreaId is { } lastArea)
         {
             writer.WriteString("lastAreaId", lastArea);
+        }
+
+        if (value.RegisterModel is { } model)
+        {
+            writer.WriteString("registerModel", model);
         }
 
         writer.WriteNumber("timeoutSeconds", value.TimeoutSeconds);

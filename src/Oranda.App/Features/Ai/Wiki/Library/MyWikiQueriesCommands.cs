@@ -56,6 +56,8 @@ public static class MyWikiQueriesCommands
         vm.OpenAutoRegister = () => WikiAutoRegisterCommands.ShowAsync(services);
         if (flow is not null)
         {
+            vm.Model = flow.CreateModelChoice();
+            vm.Regenerate = flow.RegenerateAsync;
             vm.ReIngest = (area, paths, progress, token) => flow.ReIngestAsync(area, paths, progress, token); // 접속에 기대지 않는 엄격한 길(늘 값 가림)
         }
 

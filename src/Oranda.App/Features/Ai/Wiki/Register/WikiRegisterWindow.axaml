@@ -50,6 +50,16 @@
             <StackPanel Grid.Column="1" Spacing="4">
               <TextBlock x:Name="FillStatusText" Text="{Binding FillStatus}" TextWrapping="Wrap" />
               <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsFilling}" Height="3" />
+              <WrapPanel ItemSpacing="8" LineSpacing="4" IsVisible="{Binding CanChooseModel}">
+                <TextBlock Text="AI 모델" VerticalAlignment="Center" />
+                <ComboBox x:Name="ModelBox" IsEditable="True" Width="220" ItemsSource="{Binding Model.Models}" Text="{Binding Model.Text, Mode=TwoWay}"
+                          PlaceholderText="{Binding Model.Placeholder}" AutomationProperties.Name="AI 모델"
+                          ToolTip.Tip="목록에서 고르거나 모델 이름을 직접 적습니다. 비우면 설정의 AI 모델을 씁니다." />
+                <Button x:Name="RefillButton" Content="다시 생성" Command="{Binding RefillCommand}"
+                        ToolTip.Tip="고른 모델로 질문·설명·모듈·개념을 다시 채웁니다. 직접 고친 칸은 그대로 둡니다." />
+              </WrapPanel>
+              <TextBlock x:Name="ModelErrorText" Text="{Binding Model.Error}" IsVisible="{Binding Model.HasError}" TextWrapping="Wrap" Foreground="{DynamicResource OrandaDangerForegroundBrush}"
+                         FontSize="{DynamicResource OrandaFontSizeSmall}" />
             </StackPanel>
           </Grid>
         </Border>

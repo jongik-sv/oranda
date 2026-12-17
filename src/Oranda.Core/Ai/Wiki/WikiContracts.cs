@@ -121,6 +121,7 @@ public interface IWikiFolderScanner
 /// </param>
 /// <param name="Profile">도구 묶음. 기본은 방식이 정한 도구.</param>
 /// <param name="ReadDirectories">읽기만 더 여는 폴더(<c>--add-dir</c>, 다른 위키 등). 없으면 null.</param>
+/// <param name="Model">이 실행에만 쓸 모델 이름. null 이면 설정의 모델과 노력. 설정과 다른 모델이면 노력은 그 모델의 기본값이다(가벼운 일 모델과 같다).</param>
 public sealed record WikiRunRequest(
     string Folder,
     WikiMode Mode,
@@ -131,7 +132,8 @@ public sealed record WikiRunRequest(
     IReadOnlyList<AiImageAttachment>? Images = null,
     IReadOnlyList<AiFileAttachment>? Files = null,
     WikiToolProfile Profile = WikiToolProfile.FromMode,
-    IReadOnlyList<string>? ReadDirectories = null);
+    IReadOnlyList<string>? ReadDirectories = null,
+    string? Model = null);
 
 /// <summary>위키 실행이 켜는 도구 묶음. <see cref="FromMode"/> 는 방식(<see cref="WikiMode"/>)이 정한 기존 묶음.</summary>
 public enum WikiToolProfile
@@ -261,6 +263,11 @@ public sealed record AiWikiSettings
 
     /// <summary>한 번 실행의 시간 제한(초).</summary>
     public int TimeoutSeconds { get; init; } = DefaultTimeoutSeconds;
+
+    /// <summary>쿼리 등록(채우기·다시 생성·정리)에 쓸 모델 이름. null 이면 설정의 AI 모델. 쓸 수 없는 이름(<see cref="AiModelName"/>)은 버린다.</summary>
+    public string? RegisterModel { get => _registerModel; init => _registerModel = AiModelName.Clean(value); }
+
+    private readonly string? _registerModel;
 
     /// <summary>접속 없이 대화할 때 켜진 위키. <see cref="ActiveId"/> 가 목록에 없으면 null. 접속이 있으면 <see cref="ActiveFor"/> 를 쓴다.</summary>
     public AiWikiEntry? Active => Find(ActiveId);
@@ -501,6 +508,7 @@ public sealed record AiWikiSettings
         other is not null
         && ActiveId == other.ActiveId
         && TimeoutSeconds == other.TimeoutSeconds
+        && RegisterModel == other.RegisterModel
         && Entries.SequenceEqual(other.Entries)
         && ByConnection.Count == other.ByConnection.Count
         && ByConnection.All(p => other.ByConnection.TryGetValue(p.Key, out var v) && v == p.Value)

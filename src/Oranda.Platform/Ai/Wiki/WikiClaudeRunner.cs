@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Oranda.Core.Ai;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Setup;
@@ -103,7 +104,9 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
             }
 
             var (configPath, attached) = prepared;
-            var invocation = new WikiCliInvocation(configPath, request.Mode, settings!.Model, settings.Effort, request.ResumeId, attached?.Directory, request.Profile, request.ReadDirectories);
+            // 이 실행에만 고른 모델이면 설정의 노력은 쓰지 않는다(그 모델이 모르는 값일 수 있다).
+            var ownModel = AiModelName.Clean(request.Model) is { } chosen && !string.Equals(chosen, settings!.Model, StringComparison.OrdinalIgnoreCase) ? chosen : null;
+            var invocation = new WikiCliInvocation(configPath, request.Mode, ownModel ?? settings!.Model, ownModel is null ? settings!.Effort : null, request.ResumeId, attached?.Directory, request.Profile, request.ReadDirectories);
             var prompt = attached is null ? request.Prompt : request.Prompt.TrimEnd() + "\n\n" + FilesSection(request.Files!, attached.Paths);
             var launch = new ClaudeLaunch(
                 executable!,

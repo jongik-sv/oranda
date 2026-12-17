@@ -520,6 +520,92 @@ public sealed class WikiRegisterCommandTests : IDisposable
         Assert.Equal(WikiIngestState.Skipped, (await refused.Flow.ReIngestAsync(refused.Area, ["../x.md"], null, CancellationToken.None)).State);
     }
 
+    // ---- 다시 생성 ----
+
+    private static QueryDocument ReadQuery(SqlWikiArea area, string relative) => QueryDocumentFormat.Read(File.ReadAllText(Path.Combine(area.SqlFolder, relative)))!;
+
+    private static void Restate(SqlWikiArea area, string relative, QueryStatus status) =>
+        File.WriteAllText(Path.Combine(area.SqlFolder, relative), QueryDocumentFormat.Write(ReadQuery(area, relative) with { Status = status, Question = "앞의 질문" }));
+
+    [Fact]
+    public async Task Regenerate_rewrites_the_texts_and_leaves_the_sql_and_shared_queries_alone()
+    {
+        var rig = Make(claude: true, masker: new MaskerFake());
+        await rig.Settings.UpdateAsync(s => s with { Ai = s.Ai with { Wiki = s.Ai.Wiki with { RegisterModel = "claude-sonnet-5-5" } } });
+        var mine = PutQuery(rig.Area, "mine.md", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = 'P100'");
+        var shared = PutQuery(rig.Area, "shared.md", "SELECT * FROM DEPT");
+        Restate(rig.Area, mine, QueryStatus.Personal);
+        Restate(rig.Area, shared, QueryStatus.Shared);
+        var before = ReadQuery(rig.Area, mine);
+
+        var outcome = await rig.Flow.RegenerateAsync(rig.Area, [mine, shared], null, CancellationToken.None);
+
+        Assert.Equal((1, 0, 1, false), (outcome.Done, outcome.Failed, outcome.Left, outcome.Stopped)); // 값이 든 파일은 정리에 보내지 않는다
+        var after = ReadQuery(rig.Area, mine);
+        Assert.Equal(("공장별 반품 건수", "확정 건만", QueryStatus.PendingReview), (after.Question, after.Description, after.Status));
+        Assert.Equal((before.Sql, before.Author, before.Created, before.Module), (after.Sql, after.Author, after.Created, after.Module));
+        Assert.Equal("앞의 질문", ReadQuery(rig.Area, shared).Question);
+        var fill = Assert.Single(rig.Runner.Requests);
+        Assert.Equal("claude-sonnet-5-5", fill.Model);
+        Assert.DoesNotContain("P100", fill.Prompt, StringComparison.Ordinal); // 접속을 모르므로 늘 가린다
+        Assert.Contains("commit:regenerate: 공장별 반품 건수", rig.Git.Calls);
+    }
+
+    [Fact]
+    public async Task Regenerate_ingests_queries_without_values()
+    {
+        var rig = Make(claude: true, masker: new MaskerFake());
+        var clean = PutQuery(rig.Area, "clean.md", "SELECT * FROM TB_RTN_HDR WHERE PLANT_CD = :PLANT_CD");
+        var steps = new List<WikiRegenerateStep>();
+
+        var outcome = await rig.Flow.RegenerateAsync(rig.Area, [clean], new SyncSteps(steps.Add), CancellationToken.None);
+
+        Assert.Equal((1, 0, 0), (outcome.Done, outcome.Failed, outcome.Left));
+        Assert.Equal([WikiToolProfile.ReadOnly, WikiToolProfile.Ingest], rig.Runner.Requests.Select(r => r.Profile));
+        Assert.Contains(clean, rig.Runner.Requests[1].Prompt, StringComparison.Ordinal);
+        Assert.Equal([new WikiRegenerateStep(1, 1, false), new WikiRegenerateStep(1, 1, true)], steps);
+    }
+
+    [Fact]
+    public async Task Regenerate_does_nothing_without_ai_or_consent()
+    {
+        var off = Make(claude: false);
+        var file = PutQuery(off.Area, "a.md", "SELECT * FROM DEPT");
+        Assert.Equal(new WikiRegenerateOutcome(0, 0, RegisterText.NoAiRegenerate), await off.Flow.RegenerateAsync(off.Area, [file], null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Regenerate_stops_when_consent_is_refused()
+    {
+        var rig = Make(claude: true, masker: new MaskerFake(), consented: false);
+        rig.Consent.Accept = false;
+        var file = PutQuery(rig.Area, "a.md", "SELECT * FROM DEPT");
+
+        var outcome = await rig.Flow.RegenerateAsync(rig.Area, [file], null, CancellationToken.None);
+
+        Assert.Equal((0, RegisterText.ConsentRefused), (outcome.Done, outcome.Note));
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Equal("반품 건수", ReadQuery(rig.Area, file).Question);
+    }
+
+    [Fact]
+    public async Task Cancelled_regenerate_says_it_stopped()
+    {
+        var rig = Make(claude: true, masker: new MaskerFake());
+        var file = PutQuery(rig.Area, "a.md", "SELECT * FROM DEPT");
+        using var stop = new CancellationTokenSource();
+
+        var outcome = await rig.Flow.RegenerateAsync(rig.Area, [file], new SyncSteps(_ => stop.Cancel()), stop.Token);
+
+        Assert.True(outcome.Stopped || outcome.Done == 1); // 멈춤이 늦으면 한 건은 끝날 수 있다
+        Assert.Equal(outcome.Done, rig.Runner.Requests.Count(r => r.Profile == WikiToolProfile.Ingest)); // 저장한 것만 정리한다
+    }
+
+    private sealed class SyncSteps(Action<WikiRegenerateStep> report) : IProgress<WikiRegenerateStep>
+    {
+        public void Report(WikiRegenerateStep value) => report(value);
+    }
+
     private sealed class SyncProgress(Action<WikiIngestOutcome> report) : IProgress<WikiIngestOutcome>
     {
         public void Report(WikiIngestOutcome value) => report(value);

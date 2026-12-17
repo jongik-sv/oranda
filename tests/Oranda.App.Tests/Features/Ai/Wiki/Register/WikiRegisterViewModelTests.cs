@@ -128,6 +128,48 @@ public sealed class WikiRegisterViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Second_fill_replaces_what_ai_wrote_but_not_what_the_user_wrote()
+    {
+        var vm = Make("SELECT * FROM TB_RTN_HDR");
+        vm.ApplyFill(Fill());
+        vm.Description = "사람이 고친 설명";
+
+        vm.ApplyFill(new SqlFillResult("공장별 반품 건수(최근)", "다른 설명", "m26", ["출하"], []));
+
+        Assert.Equal(("공장별 반품 건수(최근)", "사람이 고친 설명"), (vm.Question, vm.Description));
+        Assert.Equal(["출하"], vm.Concepts.Select(c => c.Name));
+
+        vm.ApplyFill(new SqlFillResult("", null, null, [], [])); // 새 값이 없으면 있던 것을 둔다
+        Assert.Equal("공장별 반품 건수(최근)", vm.Question);
+        Assert.Equal(["출하"], vm.Concepts.Select(c => c.Name));
+        Assert.DoesNotContain(WikiRegisterViewModel.QuestionField, vm.NeedsCheck);
+    }
+
+    [Fact]
+    public async Task Regenerate_button_needs_a_filler_and_a_valid_model()
+    {
+        var vm = Make("SELECT * FROM TB_RTN_HDR");
+        Assert.False(vm.CanChooseModel);
+        Assert.False(vm.RefillCommand.CanExecute(null));
+        var calls = 0;
+        vm.Refill = () =>
+        {
+            calls++;
+            return Task.CompletedTask;
+        };
+
+        Assert.True(vm.CanChooseModel);
+        vm.BeginFill();
+        Assert.False(vm.RefillCommand.CanExecute(null)); // 채우는 중
+        vm.ApplyFill(Fill());
+        vm.Model.Text = "두 낱말";
+        Assert.False(vm.RefillCommand.CanExecute(null));
+        vm.Model.Text = "claude-opus-5-5";
+        await vm.RefillCommand.ExecuteAsync(null);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void Fill_maps_module_case_insensitively_and_marks_missing_fields()
     {
         var vm = Make("SELECT * FROM TB_RTN_HDR");

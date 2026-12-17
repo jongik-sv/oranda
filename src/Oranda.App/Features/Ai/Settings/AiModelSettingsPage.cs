@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Oranda.App.Features.AiSetup.Contract;
 using Oranda.App.Features.AiSetup.Entry;
+using Oranda.Core.Ai;
 using Oranda.Core.Ai.Profiles;
 using Oranda.Core.Settings;
 
@@ -108,9 +109,14 @@ public sealed partial class AiModelSettingsPage : ObservableObject
     [NotifyPropertyChangedFor(nameof(SelectedTitle), nameof(ShowPlainTextWarning), nameof(Choices))]
     private AiDriverKind _driver;
 
+    /// <summary>Claude Code 의 모델: 목록에서 고르거나 직접 적는다. 쓸 수 없는 글이면 <see cref="ToSettings(AiSettings)"/> 가 설정의 기존 값을 그대로 둔다.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Summary))]
+    [NotifyPropertyChangedFor(nameof(Summary), nameof(ShowModelError))]
     private string _model;
+
+    public bool ShowModelError => AiModelName.Clean(Model) is null;
+
+    public string ModelErrorText => _t.T("모델 이름을 고르거나 적으세요. 영문자·숫자와 . _ : / [ ] @ - 만 쓸 수 있습니다.", "Choose or type a model name. Use only letters, digits and . _ : / [ ] @ -");
 
     [ObservableProperty]
     private bool _maskLiterals;
@@ -480,7 +486,7 @@ public sealed partial class AiModelSettingsPage : ObservableObject
             ActiveProfileId = ActiveProfileId,
             SystemCliId = SystemCliId,
             CustomClis = CurrentCustomClis(), // 목록은 이 쪽이 편집한다(프로필과 달리 관리 창이 따로 기록하지 않는다)
-            Model = Driver == AiDriverKind.None ? null : Model,
+            Model = Driver == AiDriverKind.None ? null : AiModelName.Clean(Model) ?? current.Model,
             Effort = Effort == DefaultEffortText ? null : Effort,
             MaskLiterals = MaskLiterals,
             MaskComments = MaskComments,

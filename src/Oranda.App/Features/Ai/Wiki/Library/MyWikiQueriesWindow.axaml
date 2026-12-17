@@ -68,11 +68,12 @@
     <!-- 상태줄 -->
     <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource OrandaSeparatorBrush}"
             Background="{DynamicResource OrandaToolbarBackgroundBrush}" Padding="12,4">
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="12">
         <TextBlock x:Name="StatusTextBlock" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                    FontSize="{DynamicResource OrandaFontSizeSmall}" />
         <ProgressBar Grid.Column="1" IsIndeterminate="True" IsVisible="{Binding IsWorking}" Width="80" Height="3" VerticalAlignment="Center" />
-        <TextBlock x:Name="CountsTextBlock" Grid.Column="2" Text="{Binding CountsText}" VerticalAlignment="Center" Opacity="0.75"
+        <Button x:Name="StopRegenerateButton" Grid.Column="2" Content="멈추기" Command="{Binding StopRegenerateCommand}" IsVisible="{Binding IsRegenerating}" Padding="8,1" />
+        <TextBlock x:Name="CountsTextBlock" Grid.Column="3" Text="{Binding CountsText}" VerticalAlignment="Center" Opacity="0.75"
                    FontSize="{DynamicResource OrandaFontSizeSmall}" />
       </Grid>
     </Border>
@@ -197,6 +198,26 @@
               <Button x:Name="MarkReviewedButton" Content="검토 완료" Command="{Binding MarkReviewedCommand}" ToolTip.Tip="검토 대기 쿼리를 개인 쿼리로 바꿉니다" />
               <Button x:Name="ReIngestButton" Content="다시 정리" Command="{Binding ReIngestCommand}"
                       ToolTip.Tip="체크한 쿼리(없으면 이 쿼리)로 AI 가 개인 위키 페이지를 다시 정리합니다" />
+              <Button x:Name="RegenerateButton" Content="다시 생성…" IsEnabled="{Binding CanOpenRegenerate}"
+                      ToolTip.Tip="질문·설명·개념을 AI 가 새로 씁니다. SQL 은 그대로입니다">
+                <Button.Flyout>
+                  <Flyout Placement="TopEdgeAlignedLeft">
+                    <StackPanel x:Name="RegeneratePanel" Spacing="8" Width="360">
+                      <TextBlock TextWrapping="Wrap" Text="저장된 SQL 은 그대로 두고 질문·설명·개념을 AI 가 새로 씁니다. 다시 생성한 쿼리는 「검토 대기」 가 됩니다. 쿼리마다 AI 를 한 번 실행합니다." />
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <TextBlock Text="AI 모델" VerticalAlignment="Center" />
+                        <ComboBox x:Name="ModelBox" Grid.Column="1" IsEditable="True" HorizontalAlignment="Stretch" ItemsSource="{Binding Model.Models}" Text="{Binding Model.Text, Mode=TwoWay}"
+                                  PlaceholderText="{Binding Model.Placeholder}" AutomationProperties.Name="AI 모델"
+                                  ToolTip.Tip="목록에서 고르거나 모델 이름을 직접 적습니다. 비우면 설정의 AI 모델을 씁니다." />
+                      </Grid>
+                      <TextBlock Text="{Binding Model.Error}" IsVisible="{Binding Model.HasError}" TextWrapping="Wrap" Foreground="{DynamicResource OrandaDangerForegroundBrush}"
+                                 FontSize="{DynamicResource OrandaFontSizeSmall}" />
+                      <Button x:Name="RegenerateSelectedButton" Classes="accent" HorizontalAlignment="Stretch" Content="{Binding RegenerateSelectedText}" Command="{Binding RegenerateSelectedCommand}" />
+                      <Button x:Name="RegeneratePendingButton" HorizontalAlignment="Stretch" Content="{Binding RegeneratePendingText}" Command="{Binding RegeneratePendingCommand}" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
               <Button x:Name="MoveButton" Content="다른 업무로 옮기기…" IsEnabled="{Binding CanOpenMoveMenu}" />
               <Button x:Name="DeleteButton" Content="지우기…" Command="{Binding DeleteCommand}" />
               <Button x:Name="OpenFolderButton" Content="폴더 열기" Command="{Binding OpenFolderCommand}" />

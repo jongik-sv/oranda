@@ -27,6 +27,7 @@ internal static class RegisterText
     public const string CommitFailedAfterIngest = "넣기는 끝났으나 기록하지 못했습니다: {0}";
     public const string ResetAlsoFailed = "{0} (되돌리기도 실패: {1})";
     public const string PreCommitFailed = "git 기록을 남기지 못해 정리를 건너뜁니다: {0}";
+    public const string NoAiRegenerate = "다시 생성하려면 설정 > AI 에서 Claude Code 를 고르세요";
     public const string NoSql = "등록할 SQL 이 없습니다";
     public const string Ingesting = "개인 위키 정리 중…";
     public const string IngestDone = "개인 위키 정리 끝";
@@ -118,6 +119,25 @@ public sealed record WikiIngestOutcome(WikiIngestState State, string Message)
     }
 }
 
+/// <summary>다시 생성의 진행.</summary>
+/// <param name="Current">지금 처리하는 쿼리의 차례(1부터).</param>
+/// <param name="Total">모두 몇 건인가.</param>
+/// <param name="Ingesting">묶음을 정리하는 중.</param>
+public sealed record WikiRegenerateStep(int Current, int Total, bool Ingesting);
+
+/// <summary>다시 생성의 결과.</summary>
+/// <param name="Done">새로 쓴 쿼리 수.</param>
+/// <param name="Failed">실패해 그대로 둔 쿼리 수.</param>
+/// <param name="Note">하지 않은 까닭이나 마지막 실패의 까닭. 없으면 null.</param>
+public sealed record WikiRegenerateOutcome(int Done, int Failed, string? Note)
+{
+    /// <summary>값이 남아 정리에 보내지 않은 쿼리 수.</summary>
+    public int Left { get; init; }
+
+    /// <summary>다 하지 못하고 멈췄다(취소·잇단 실패).</summary>
+    public bool Stopped { get; init; }
+}
+
 /// <summary>
 /// 업무별 개인 SQL 위키에 쿼리를 등록한다. 순서는 파일 쓰기 → 등록 기록 → (뒤에서) 넣기 → 쿼리 파일 되돌리기 → 성공 기록 / 실패 되돌리기.
 /// 등록을 먼저 기록하므로 되돌리기가 사용자가 손으로 고친 글을 지우지 않는다. 같은 업무 폴더의 넣기는 한 번에 하나만 돈다.
@@ -140,8 +160,9 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
     /// 같은 업무의 넣기가 돌고 있어 기다려야 하면 기다리기 전에 <paramref name="waiting"/> 에 「앞선 위키 정리가 끝나면 저장합니다」 를 알린다.
     /// 폴더에 <c>.git</c> 이 없으면 파일만 쓰고 기록하지 않는다(<see cref="RegisterSaved.Commit"/> 실패).
     /// <paramref name="pending"/> 이면 정리할 목록(<see cref="PendingIngest"/>)에 같은 기록으로 올린다: 정리하기 전에 멈춰도 다음에 이어 간다(git 이 없으면 정리할 수 없으니 올리지 않는다).
+    /// <paramref name="origin"/> 은 원본 파일에서 온 쿼리의 원본(<see cref="QueryOrigins"/>). 없으면 같은 이름이던 옛 파일의 기록을 지운다.
     /// </summary>
-    public async Task<RegisterSaved> SaveAsync(SqlWikiArea area, QueryDocument doc, Action<string>? waiting, CancellationToken ct, bool pending = false)
+    public async Task<RegisterSaved> SaveAsync(SqlWikiArea area, QueryDocument doc, Action<string>? waiting, CancellationToken ct, bool pending = false, QueryOrigin? origin = null)
     {
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(doc);
@@ -150,13 +171,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
 
         var module = doc.Module?.Trim() is { } named && SqlWikiLayout.IsModuleName(named) ? named : SqlWikiLayout.DefaultModule;
         doc = doc with { Module = module };
-        var gate = GateOf(area);
-        if (!gate.Wait(0, CancellationToken.None))
-        {
-            waiting?.Invoke(WikiText.L(RegisterText.WaitingForIngest));
-            await gate.WaitAsync(ct).ConfigureAwait(false);
-        }
-
+        var gate = await EnterAsync(area, waiting, ct).ConfigureAwait(false);
         try
         {
             var folder = Path.Combine(area.SqlFolder, SqlWikiLayout.QueriesFolder, module);
@@ -169,6 +184,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
                 PendingIngest.Add(area.SqlFolder, relative); // 쿼리 파일보다 먼저: 사이에 앱이 죽어도 정리에서 빠지지 않는다
             }
 
+            RecordOrigin(area, relative, origin);
             await File.WriteAllTextAsync(Path.Combine(folder, fileName), QueryDocumentFormat.Write(doc), new UTF8Encoding(false), ct).ConfigureAwait(false);
             if (!repository)
             {
@@ -180,6 +196,100 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         finally
         {
             gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 등록된 쿼리 파일을 제자리에서 고쳐 쓰고 기록한다(원본이 바뀐 쿼리·다시 생성). 파일 이름과 모듈 폴더는 그대로다: 위키 페이지의 링크가 끊기지 않게.
+    /// 차례를 기다린 뒤 지금 파일을 다시 읽어 <paramref name="change"/> 에 준다(그 사이 검토 완료한 것 등을 잃지 않게). 파일이 없거나 읽을 수 없으면 <see cref="WikiRegisterException"/>.
+    /// </summary>
+    /// <param name="change">지금 내용 → 새 내용. 모듈은 바꾸지 않는다.</param>
+    /// <param name="verb">기록 머리(<c>update</c>·<c>regenerate</c>).</param>
+    /// <param name="pending">새 내용을 정리할 목록에 올리는가.</param>
+    /// <param name="origin">새 원본. null 이면 적힌 원본을 그대로 둔다.</param>
+    public async Task<RegisterSaved> UpdateAsync(
+        SqlWikiArea area, string relativePath, Func<QueryDocument, QueryDocument> change, string verb, string author, Func<QueryDocument, bool> pending, QueryOrigin? origin,
+        Action<string>? waiting, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(change);
+        ArgumentNullException.ThrowIfNull(pending);
+        var gate = await EnterAsync(area, waiting, ct).ConfigureAwait(false);
+        try
+        {
+            if (!TryRead(area, relativePath, out var full, out var current, out var fail))
+            {
+                throw new WikiRegisterException(fail!.Message);
+            }
+
+            var doc = change(current!) with { Module = current!.Module };
+            var repository = await git.IsRepositoryAsync(area.SqlFolder).ConfigureAwait(false);
+            if (repository && pending(doc))
+            {
+                PendingIngest.Add(area.SqlFolder, relativePath);
+            }
+
+            if (origin is not null)
+            {
+                RecordOrigin(area, relativePath, origin);
+            }
+
+            if (!TryWrite(full!, doc, out fail))
+            {
+                throw new WikiRegisterException(fail!.Message);
+            }
+
+            return new RegisterSaved(relativePath, repository
+                ? await git.CommitAllAsync(area.SqlFolder, verb + ": " + Head(doc.Question, 50), author, ct).ConfigureAwait(false)
+                : new GitOutcome(false, WikiText.L(RegisterText.NoRepository)));
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>이미 등록된 쿼리의 원본과 원본 폴더를 적고 기록한다(쿼리 파일은 고치지 않는다). 바뀐 것이 없으면 기록하지 않는다.</summary>
+    public Task<WikiFileOutcome> RecordOriginsAsync(
+        SqlWikiArea area, IReadOnlyDictionary<string, QueryOrigin> origins, IReadOnlyCollection<string> folders, string author, CancellationToken ct) =>
+        InGateAsync(area, async () =>
+        {
+            try
+            {
+                var changes = origins.Where(o => IsQueryPath(area, o.Key)).ToDictionary(o => o.Key, o => (QueryOrigin?)o.Value, StringComparer.Ordinal);
+                return QueryOrigins.Update(area.SqlFolder, changes, folders)
+                    ? await CommitAsync(area, "origin: " + changes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " queries", author).ConfigureAwait(false)
+                    : new WikiFileOutcome(true, "");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new WikiFileOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message));
+            }
+        }, ct);
+
+    /// <summary>업무의 차례를 얻는다. 같은 업무의 정리가 돌고 있어 기다려야 하면 먼저 알린다.</summary>
+    private async Task<SemaphoreSlim> EnterAsync(SqlWikiArea area, Action<string>? waiting, CancellationToken ct)
+    {
+        var gate = GateOf(area);
+        if (!gate.Wait(0, CancellationToken.None))
+        {
+            waiting?.Invoke(WikiText.L(RegisterText.WaitingForIngest));
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        return gate;
+    }
+
+    /// <summary>쿼리의 원본을 적거나 지운다. 적지 못해도 등록은 이어 간다: 같은 SQL 로 다시 채워진다.</summary>
+    private static void RecordOrigin(SqlWikiArea area, string relativePath, QueryOrigin? origin)
+    {
+        try
+        {
+            QueryOrigins.Update(area.SqlFolder, new Dictionary<string, QueryOrigin?> { [relativePath] = origin });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("쿼리의 원본을 적지 못했습니다: {0}", ex.GetType().Name);
         }
     }
 
@@ -231,6 +341,7 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             var head = TryParse(full, out var doc) ? Head(doc!.Question, 50) : Path.GetFileNameWithoutExtension(full);
             try { File.Delete(full); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new WikiFileOutcome(false, WikiText.F(RegisterText.FileFailed, ex.Message)); }
+            RecordOrigin(area, relativePath, null);
             return await CommitAsync(area, "delete: " + head, author).ConfigureAwait(false);
         }, ct);
 
@@ -303,6 +414,8 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
             return new WikiMoveResult(false, WikiText.F(RegisterText.FileFailed, ex.Message), null);
         }
 
+        RecordOrigin(to, SqlWikiLayout.QueryRelativePath(module, fileName), QueryOrigins.Read(from.SqlFolder).Queries.GetValueOrDefault(relativePath));
+        RecordOrigin(from, relativePath, null);
         var head = Head(doc.Question, 50);
         // 파일은 옮겼다: 두 기록 중 하나를 못 남겨도 옮긴 것이다(안내만).
         var toCommit = await CommitAsync(to, $"move: {head} from {from.Name}", author).ConfigureAwait(false);
@@ -509,7 +622,8 @@ public sealed class WikiRegisterService(SettingsService settings, ILocalGit git,
         var hasLayouts = Directory.Exists(layouts) && Directory.EnumerateFiles(layouts).Any();
         var seconds = ReadTimeoutSeconds(area);
         var timeout = TimeSpan.FromSeconds(seconds);
-        var request = new WikiRunRequest(area.SqlFolder, WikiMode.Skill, SqlWikiPrompts.Ingest(paths), null, timeout, Profile: WikiToolProfile.Ingest);
+        var request = new WikiRunRequest(area.SqlFolder, WikiMode.Skill, SqlWikiPrompts.Ingest(paths), null, timeout, Profile: WikiToolProfile.Ingest,
+            Model: settings.Current.Ai.Wiki.RegisterModel);
 
         string? failure = null;
         var finished = false;

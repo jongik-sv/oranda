@@ -109,4 +109,15 @@ public class SqlWikiAreaSettingsTests
         var area = new SqlWikiArea(Guid.NewGuid(), "원자재", "/Volumes/Data/wiki/원자재");
         Assert.Equal(Path.Combine("/Volumes/Data/wiki/원자재", "SQL"), area.SqlFolder);
     }
+
+    [Fact]
+    public void Register_model_is_kept_and_a_name_that_could_be_an_option_is_dropped()
+    {
+        var wiki = new AiWikiSettings { RegisterModel = " claude-sonnet-5-5 " };
+        Assert.Equal("claude-sonnet-5-5", RoundTrip(s => s.Ai.Wiki, wiki).RegisterModel);
+        Assert.NotEqual(new AiWikiSettings(), wiki);
+
+        Assert.Null(new AiWikiSettings { RegisterModel = "--verbose" }.RegisterModel);
+        Assert.Null(RoundTrip(s => s.Ai.Wiki, new AiWikiSettings()).RegisterModel);
+    }
 }

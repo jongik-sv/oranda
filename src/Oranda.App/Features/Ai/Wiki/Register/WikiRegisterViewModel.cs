@@ -153,6 +153,41 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
 
     private Func<CancellationToken, Task<SqlWikiArea?>>? _addArea;
 
+    /// <summary>「다시 생성」: 고른 모델로 AI 채우기를 한 번 더 돌린다(흐름이 채운다). null 이면 단추와 모델 고르기를 숨긴다.</summary>
+    public Func<Task>? Refill
+    {
+        get => _refill;
+        set
+        {
+            _refill = value;
+            OnPropertyChanged(nameof(CanChooseModel));
+            RefillCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private Func<Task>? _refill;
+
+    public bool CanChooseModel => _refill is not null;
+
+    /// <summary>채우기·정리에 쓸 모델. 다시 생성하거나 등록할 때 저장한다.</summary>
+    public WikiModelChoice Model
+    {
+        get => _model;
+        init
+        {
+            _model = value ?? throw new ArgumentNullException(nameof(value));
+            _model.PropertyChanged += (_, _) => RefillCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    private readonly WikiModelChoice _model = new(null, null);
+
+    private bool CanRefill() => _refill is not null && !IsFilling && Model.IsValid;
+
+    /// <summary>사람이 고치지 않은 칸만 새로 채운다.</summary>
+    [RelayCommand(CanExecute = nameof(CanRefill))]
+    private Task RefillAsync() => _refill?.Invoke() ?? Task.CompletedTask;
+
     /// <summary>닫기 요청(등록이면 결과, 취소면 null). 창이 듣는다.</summary>
     public event EventHandler<WikiRegisterResult?>? CloseRequested;
 
@@ -234,6 +269,7 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
 
     /// <summary>AI 가 채우는 중.</summary>
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RefillCommand))]
     private bool _isFilling;
 
     /// <summary>AI 띠 글. AI 를 돌리지 않으면 빈 글.</summary>
@@ -280,7 +316,7 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     }
 
     /// <summary>
-    /// AI 채우기 결과를 넣는다. 사람이 손댄 칸은 바꾸지 않고, 채운 칸은 <see cref="FilledByAi"/> 에, 근거가 없어 비운 칸은 <see cref="NeedsCheck"/> 에 넣는다.
+    /// AI 채우기 결과를 넣는다. 사람이 손댄 칸은 바꾸지 않고(앞서 AI 가 채운 칸은 새 값으로 바꾸고 새 값이 없으면 그대로 둔다), 채운 칸은 <see cref="FilledByAi"/> 에, 근거가 없어 비운 칸은 <see cref="NeedsCheck"/> 에 넣는다.
     /// <paramref name="result"/> 가 null(실패·틀린 답)이면 칸은 그대로 두고 띠에 「AI 가 채우지 못했습니다」.
     /// </summary>
     public void ApplyFill(SqlFillResult? result)
@@ -295,12 +331,12 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
         _applying = true;
         try
         {
-            if (!_touched.Contains(QuestionField) && string.IsNullOrWhiteSpace(Question))
+            if (!_touched.Contains(QuestionField) && (string.IsNullOrWhiteSpace(Question) || _filledByAi.Contains(QuestionField)))
             {
                 Fill(QuestionField, result.Question, v => Question = v);
             }
 
-            if (!_touched.Contains(DescriptionField) && string.IsNullOrWhiteSpace(Description))
+            if (!_touched.Contains(DescriptionField) && (string.IsNullOrWhiteSpace(Description) || _filledByAi.Contains(DescriptionField)))
             {
                 Fill(DescriptionField, result.Description, v => Description = v);
             }
@@ -311,10 +347,15 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
                 Fill(ModuleField, module, v => Module = v);
             }
 
-            if (!_touched.Contains(ConceptsField) && Concepts.Count == 0)
+            if (!_touched.Contains(ConceptsField) && (Concepts.Count == 0 || _filledByAi.Contains(ConceptsField)))
             {
                 var names = result.Concepts.Concat(result.NewConcepts)
                     .Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+                if (names.Count > 0)
+                {
+                    Concepts.Clear();
+                }
+
                 foreach (var name in names)
                 {
                     Concepts.Add(new WikiRegisterConcept(name, result.NewConcepts.Contains(name, StringComparer.Ordinal)));
@@ -340,7 +381,11 @@ public sealed partial class WikiRegisterViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            _needsCheck.Add(field);
+            if (!_filledByAi.Contains(field))
+            {
+                _needsCheck.Add(field);
+            }
+
             return;
         }
 

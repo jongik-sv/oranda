@@ -740,13 +740,103 @@ public sealed class MyWikiQueriesTests : IDisposable
         Assert.False(vm.IsIngesting);
     }
 
+    // ---- 다시 생성 ----
+
+    [Fact]
+    public async Task Regenerate_targets_follow_the_checks_and_the_filter()
+    {
+        var rig = await ReadyAsync();
+        var vm = rig.Vm;
+        Assert.False(vm.CanOpenRegenerate); // 흐름이 없으면 꺼져 있다
+        vm.Regenerate = (_, _, _, _) => Task.FromResult(new WikiRegenerateOutcome(0, 0, null));
+        Assert.True(vm.CanOpenRegenerate); // 검토 대기가 있다
+        Assert.False(vm.RegenerateSelectedCommand.CanExecute(null));
+
+        vm.SelectedQuery = Row(rig, "shared");
+        Assert.False(vm.RegenerateSelectedCommand.CanExecute(null)); // 팀에 올린 쿼리는 다시 생성하지 않는다
+        vm.SelectedQuery = Row(rig, "personal");
+        Assert.True(vm.RegenerateSelectedCommand.CanExecute(null));
+        Assert.Equal(("고른 쿼리 1건 다시 생성", "목록의 검토 대기 1건 다시 생성"), (vm.RegenerateSelectedText, vm.RegeneratePendingText));
+
+        vm.SearchText = "지난달";
+        Assert.Equal("목록의 검토 대기 0건 다시 생성", vm.RegeneratePendingText);
+        Assert.False(vm.RegeneratePendingCommand.CanExecute(null));
+        vm.SearchText = "";
+        vm.Model.Text = "두 낱말";
+        Assert.False(vm.RegeneratePendingCommand.CanExecute(null));
+        Assert.True(vm.Model.HasError);
+    }
+
+    [Fact]
+    public Task Regenerate_asks_before_rewriting_reviewed_queries_and_reports_the_result() => HeadlessHost.Run(async () =>
+    {
+        var rig = await ReadyAsync();
+        var vm = rig.Vm;
+        var calls = new List<string>();
+        vm.Regenerate = (area, paths, progress, _) =>
+        {
+            Assert.Equal(rig.A.Id, area.Id);
+            calls.AddRange(paths);
+            Assert.True(vm.IsRegenerating);
+            progress!.Report(new WikiRegenerateStep(1, 1, false));
+            Assert.Equal("다시 생성하는 중… 1/1", vm.StatusText);
+            return Task.FromResult(new WikiRegenerateOutcome(1, 0, null));
+        };
+        var asked = new List<string>();
+        var answer = false;
+        vm.Confirm = text =>
+        {
+            asked.Add(text);
+            return Task.FromResult(answer);
+        };
+
+        await vm.RegeneratePendingCommand.ExecuteAsync(null);
+        Assert.Equal([rig.Paths["pending"]], calls);
+        Assert.Empty(asked); // 검토 대기는 묻지 않는다
+        Assert.Equal("다시 생성 1건 · 실패 0건", vm.StatusText);
+        Assert.False(vm.IsRegenerating);
+
+        vm.SelectedQuery = Row(rig, "personal");
+        await vm.RegenerateSelectedCommand.ExecuteAsync(null);
+        Assert.Single(calls);
+        Assert.Contains("사람이 검토한 쿼리 1건", Assert.Single(asked), StringComparison.Ordinal);
+        answer = true;
+        await vm.RegenerateSelectedCommand.ExecuteAsync(null);
+        Assert.Equal([rig.Paths["pending"], rig.Paths["personal"]], calls);
+    });
+
+    [Fact]
+    public async Task Regenerate_can_be_stopped_and_a_closed_window_is_announced_app_wide()
+    {
+        var rig = await ReadyAsync();
+        var vm = rig.Vm;
+        vm.Regenerate = async (_, _, _, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+            return new WikiRegenerateOutcome(2, 0, null) { Stopped = true };
+        };
+        Assert.False(vm.StopRegenerateCommand.CanExecute(null));
+        var run = vm.RegeneratePendingCommand.ExecuteAsync(null);
+        Assert.False(vm.RefreshCommand.CanExecute(null) && vm.CanOpenRegenerate); // 도는 동안 다시 시작하지 못한다
+        vm.StopRegenerateCommand.Execute(null);
+        await run;
+        Assert.Equal("멈췄습니다 · 다시 생성 2건 · 실패 0건", vm.StatusText);
+
+        var notices = new List<(string Text, bool Failure)>();
+        vm.NotifyClosed = (text, failure) => notices.Add((text, failure));
+        run = vm.RegeneratePendingCommand.ExecuteAsync(null);
+        vm.Stop();
+        await run;
+        Assert.Equal([("멈췄습니다 · 다시 생성 2건 · 실패 0건", false)], notices);
+    }
+
     // ---- 창 ----
 
     internal static readonly string[] ControlNames =
     [
         "AreaBox", "SearchBox", "ModuleBox", "StatusBox", "RefreshButton", "RefreshMergedButton", "AutoRegisterButton", "ShareButton",
         "ListTabs", "QueriesTab", "PagesTab", "QueriesList", "PagesList", "QueryDetail", "PageDetail", "OpenInEditorButton", "MarkReviewedButton",
-        "ReIngestButton", "MoveButton", "DeleteButton", "OpenFolderButton", "SqlText", "RelatedList", "StatusTextBlock", "CountsTextBlock", "EmptyText",
+        "ReIngestButton", "RegenerateButton", "StopRegenerateButton", "MoveButton", "DeleteButton", "OpenFolderButton", "SqlText", "RelatedList", "StatusTextBlock", "CountsTextBlock", "EmptyText",
     ];
 
     [Fact]

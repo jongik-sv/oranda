@@ -150,6 +150,8 @@ public sealed class WikiLibraryOperationsTests : IDisposable
         var (s, git, a, b) = Make();
         var rel = Put(a, Doc());
         Put(b, Doc(), "지난달-공장별-반품-건수.md");
+        var origin = QueryOrigin.Of("/src/a.sql", null, "K");
+        QueryOrigins.Update(a.SqlFolder, new Dictionary<string, QueryOrigin?> { [rel] = origin });
 
         var r = await s.MoveAsync(a, b, rel, "kim", default);
 
@@ -159,6 +161,8 @@ public sealed class WikiLibraryOperationsTests : IDisposable
         Assert.True(File.Exists(Path.Combine(b.SqlFolder, r.NewRelativePath!)));
         Assert.Contains("물류|move: 지난달 공장별 반품 건수 from 반품|kim", git.Calls);
         Assert.Contains("반품|move: 지난달 공장별 반품 건수 to 물류|kim", git.Calls);
+        Assert.Empty(QueryOrigins.Read(a.SqlFolder).Queries); // 원본 기록도 따라간다
+        Assert.Equal(origin, QueryOrigins.Read(b.SqlFolder).Queries[r.NewRelativePath!]);
     }
 
     [Fact]

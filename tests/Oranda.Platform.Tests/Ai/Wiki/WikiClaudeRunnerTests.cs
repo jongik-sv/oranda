@@ -130,6 +130,30 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.Equal(login + separator + _dir, child["PATH"]);
     }
 
+    /// <summary>실행에만 고른 모델: 설정의 모델 대신 쓰고, 다른 모델이면 설정의 노력은 넘기지 않는다.</summary>
+    [Theory]
+    [InlineData("haiku", "haiku", null)]
+    [InlineData("opus", "opus", "high")]
+    [InlineData(null, "opus", "high")]
+    [InlineData("--verbose", "opus", "high")]
+    public async Task Model_of_the_request_replaces_the_model_of_the_settings(string? chosen, string model, string? effort)
+    {
+        _launcher.Lines = [Init("Read", "Grep", "Glob"), Result("ok")];
+
+        await RunAsync(NewRunner(model: "opus", effort: "high"), Request(WikiMode.Index) with { Model = chosen });
+
+        var arguments = _launcher.Launches.Single().Arguments;
+        AssertPair(arguments, "--model", model);
+        if (effort is null)
+        {
+            Assert.DoesNotContain("--effort", arguments);
+        }
+        else
+        {
+            AssertPair(arguments, "--effort", effort);
+        }
+    }
+
     [Fact]
     public async Task Index_mode_passes_read_only_tools_and_no_resume()
     {

@@ -19,7 +19,7 @@ using Oranda.Testing;
 namespace Oranda.App.Tests.Features.Ai.Wiki.Register;
 
 /// <summary>「SQL 파일로 자동 등록…」: 파일·탭을 문장으로 나눠 채우고 「검토 대기」로 저장한 뒤 넣기 한 번. 실제 git·claude·DB 는 부르지 않는다.</summary>
-public sealed class WikiAutoRegisterTests : IDisposable
+public sealed partial class WikiAutoRegisterTests : IDisposable
 {
     private static readonly Guid Conn = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
@@ -172,10 +172,11 @@ public sealed class WikiAutoRegisterTests : IDisposable
         rig.Vm.AddFiles([Sql("a.sql", "SELECT * FROM EMP;")]);
         var item = Assert.Single(rig.Vm.Items);
         Assert.Equal("이미 있음", item.Skip);
+        Assert.Equal("원본 위치를 적을 쿼리 1건", rig.Vm.Stage); // 다음에 바뀐 것을 알아보게 한다
+
+        await rig.Vm.StartCommand.ExecuteAsync(null);
+
         Assert.False(rig.Vm.StartCommand.CanExecute(null));
-
-        await rig.Vm.RunAsync(CancellationToken.None);
-
         Assert.DoesNotContain(rig.Git.Calls, c => c.StartsWith("commit:register: ", StringComparison.Ordinal));
         Assert.Empty(rig.Runner.Requests);
         Assert.Single(SavedFiles(rig));
@@ -1100,6 +1101,9 @@ public sealed class WikiAutoRegisterTests : IDisposable
 
         public bool BadAnswer { get; set; }
 
+        /// <summary>채우기의 답에 쓸 질문.</summary>
+        public string Question { get; set; } = "공장별 반품 건수";
+
         public bool FailIngest { get; set; }
 
         public int MaxConcurrentFills { get; private set; }
@@ -1134,7 +1138,7 @@ public sealed class WikiAutoRegisterTests : IDisposable
 
                 ct.ThrowIfCancellationRequested();
                 yield return new AiStarted(null);
-                yield return FailFillOn(n) ? new AiError("boom", null) : new AiFinal(BadAnswer ? "모르겠다" : FillAnswer, null, null);
+                yield return FailFillOn(n) ? new AiError("boom", null) : new AiFinal(BadAnswer ? "모르겠다" : FillAnswer.Replace("공장별 반품 건수", Question, StringComparison.Ordinal), null, null);
             }
             finally
             {

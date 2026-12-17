@@ -169,7 +169,7 @@ public sealed class WikiRegisterFlow
         var import = folder is null ? null : new ImportRequest(area, folder);
         var config = SqlWikiConfigFile.Read(area)
             ?? ConfigFor(area, source.Db);
-        var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
+        var author = await AuthorAsync(ct).ConfigureAwait(true);
         var model = new WikiRegisterViewModel(source, area, Current.Areas, config, author, DateOnly.FromDateTime(DateTime.Now))
         {
             AddArea = async addCt =>
@@ -178,6 +178,7 @@ public sealed class WikiRegisterFlow
                 import = added is not null && addedFolder is not null ? new ImportRequest(added, addedFolder) : import;
                 return added;
             },
+            Model = CreateModelChoice(),
         };
 
         // AI 를 쓸 때만 묻는다(창을 열기 전에 한 번, 넣기에도 같은 답을 쓴다).
@@ -192,6 +193,16 @@ public sealed class WikiRegisterFlow
         WikiRegisterResult? result;
         var fill = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var filling = consented ? StartFill(model, source, area, config, profile, known, fill.Token) : Task.CompletedTask;
+        if (consented && CanFill(profile))
+        {
+            model.Refill = async () =>
+            {
+                await model.Model.SaveAsync(CancellationToken.None).ConfigureAwait(true);
+                filling = StartFill(model, source, area, config, profile, known, fill.Token);
+                await filling.ConfigureAwait(true);
+            };
+        }
+
         try
         {
             result = await _dialogs.RegisterAsync(model, ct).ConfigureAwait(true);
@@ -211,6 +222,11 @@ public sealed class WikiRegisterFlow
         if (result is null)
         {
             return;
+        }
+
+        if (model.CanChooseModel)
+        {
+            await model.Model.SaveAsync(ct).ConfigureAwait(true); // 등록 뒤의 정리도 고른 모델로 한다
         }
 
         RegisterSaved saved;
@@ -333,13 +349,14 @@ public sealed class WikiRegisterFlow
         }
 
         var production = profile is null ? !known : profile.Environment == ConnectionEnvironment.Production;
-        var author = (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
+        var author = await AuthorAsync(ct).ConfigureAwait(true);
         var model = new WikiAutoRegisterViewModel(area, config, author, DateOnly.FromDateTime(DateTime.Now), production)
         {
             ConnectionId = connectionId,
             Db = db,
             Blocked = blocked,
             Work = CreateAutoWork(area, config, profile, known),
+            Model = CreateModelChoice(),
             TableReader = _tables, // ConnectionId 뒤에 둔다: 넣을 때 그 접속을 읽을 수 있는지 살핀다
             StartFolder = folder,
             PickFiles = pickCt => _dialogs.PickSqlFilesAsync(null, pickCt),
@@ -436,6 +453,122 @@ public sealed class WikiRegisterFlow
         return Report(progress, (outcome with { Left = left }).WithLeftText());
     }
 
+    /// <summary>
+    /// 「내 위키 쿼리」 의 다시 생성: 저장된 SQL 로 질문·설명·개념만 새로 쓰고(SQL·바인드·작성자·등록일·모듈은 그대로) 「검토 대기」 로 돌린 뒤 정리한다.
+    /// 다시 정리와 같은 엄격한 길이다: 접속을 모르므로 값을 늘 가리고, 가릴 수 없으면 보내지 않는다. 위키 사용 확인을 먼저 받는다.
+    /// <see cref="WikiAutoRegisterViewModel.ChunkSize"/>건씩 채우기·저장 → 정리 한 번. 올림·반영됨 쿼리는 건너뛴다(팀이 보는 글과 달라진다).
+    /// 채우기가 잇달아 실패하면 멈춘다. 취소하면 저장한 것까지 정리하고 멈춘다.
+    /// </summary>
+    public async Task<WikiRegenerateOutcome> RegenerateAsync(SqlWikiArea area, IReadOnlyList<string> relativePaths, IProgress<WikiRegenerateStep>? progress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(relativePaths);
+        var service = _service ?? throw new InvalidOperationException("WikiRegisterService 가 없습니다.");
+        if (!AiOn || _runner is null)
+        {
+            return new WikiRegenerateOutcome(0, 0, WikiText.L(RegisterText.NoAiRegenerate));
+        }
+
+        var queries = await Task.Run(
+            () => SqlWikiCatalog.Queries(area.SqlFolder).Where(q => relativePaths.Contains(q.RelativePath, StringComparer.Ordinal) && CanRegenerate(q.Document)).ToList(), ct).ConfigureAwait(true);
+        if (queries.Count == 0)
+        {
+            return new WikiRegenerateOutcome(0, 0, null);
+        }
+
+        var config = SqlWikiConfigFile.Read(area) ?? ConfigFor(area, queries[0].Document!.Db);
+        var work = new AutoWork(this, service, area, config, profile: null, known: false, pendingOnly: false);
+        if (await work.BeginAsync(ct).ConfigureAwait(true) is not null)
+        {
+            return new WikiRegenerateOutcome(0, 0, WikiText.L(RegisterText.ConsentRefused));
+        }
+
+        var (done, failed, streak, left) = (0, 0, 0, 0);
+        string? note = null;
+        foreach (var chunk in queries.Chunk(WikiAutoRegisterViewModel.ChunkSize))
+        {
+            if (ct.IsCancellationRequested || streak >= WikiAutoRegisterViewModel.MaxFillErrors)
+            {
+                break;
+            }
+
+            using var slots = new SemaphoreSlim(RegenerateParallel);
+            var fills = chunk.Select(q => FillOneAsync(q.Document!, slots)).ToList();
+            var saved = new List<string>();
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                progress?.Report(new WikiRegenerateStep(done + failed + 1, queries.Count, Ingesting: false));
+                if (await fills[i].ConfigureAwait(true) is not { } fill)
+                {
+                    break; // 멈췄다
+                }
+
+                var error = fill.Error ?? (string.IsNullOrWhiteSpace(fill.Result?.Question) ? WikiText.L(RegisterText.FillFailed) : null);
+                if (error is null)
+                {
+                    try
+                    {
+                        await work.UpdateAsync(chunk[i].RelativePath, current => CanRegenerate(current) ? WikiAutoRegisterViewModel.Rewrite(current, fill.Result!) : current, "regenerate", null, null, CancellationToken.None)
+                            .ConfigureAwait(true);
+                        saved.Add(chunk[i].RelativePath);
+                    }
+                    catch (Exception ex) when (ex is WikiRegisterException or IOException or UnauthorizedAccessException)
+                    {
+                        error = ex.Message;
+                    }
+                }
+
+                (done, failed) = error is null ? (done + 1, failed) : (done, failed + 1);
+                streak = fill.Error is null ? 0 : streak + 1;
+                note = error ?? note;
+            }
+
+            await Task.WhenAll(fills).ConfigureAwait(true); // 멈췄을 때: 시작한 채우기가 다 끝난 뒤에 자리를 치운다
+            if (saved.Count > 0)
+            {
+                progress?.Report(new WikiRegenerateStep(done + failed, queries.Count, Ingesting: true));
+                var ingest = await work.IngestAsync(saved, CancellationToken.None).ConfigureAwait(true); // 멈췄어도 저장한 것은 정리한다
+                left += ingest.Left;
+                note = ingest.State == WikiIngestState.Done || ingest.Message.Length == 0 ? note : WikiText.F(RegisterText.IngestFailed, ingest.Message);
+            }
+        }
+
+        return new WikiRegenerateOutcome(done, failed, note) { Left = left, Stopped = done + failed < queries.Count };
+
+        async Task<WikiFillOutcome?> FillOneAsync(QueryDocument doc, SemaphoreSlim slots)
+        {
+            try
+            {
+                await slots.WaitAsync(ct).ConfigureAwait(true);
+                try
+                {
+                    return await work.FillAsync(new WikiFillRequest(doc.Sql, doc.Db, doc.Tables), ct).ConfigureAwait(true);
+                }
+                finally
+                {
+                    slots.Release();
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>동시에 돌리는 다시 생성 수.</summary>
+    private const int RegenerateParallel = 3;
+
+    /// <summary>다시 생성할 수 있는 쿼리인가: 「개인」 이나 「검토 대기」.</summary>
+    internal static bool CanRegenerate(QueryDocument? doc) => doc?.Status is QueryStatus.Personal or QueryStatus.PendingReview;
+
+    /// <summary>작성자 이름: git 사용자, 없으면 OS 사용자.</summary>
+    private async Task<string> AuthorAsync(CancellationToken ct) => (_git is null ? null : await _git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
+
+    /// <summary>쿼리 등록에 쓸 모델 고르기(저장된 값으로 시작, 설정의 AI 설정에 저장).</summary>
+    public WikiModelChoice CreateModelChoice() =>
+        new(Current.RegisterModel, _settings.Current.Ai.Model, (model, ct) => UpdateWikiAsync(w => w with { RegisterModel = model }, ct));
+
     private SqlWikiConfig ConfigFor(SqlWikiArea area, string db) =>
         new(1, "karpathy", area.Name, [SqlWikiLayout.DefaultModule], db, null, Current.TimeoutSeconds);
 
@@ -471,14 +604,22 @@ public sealed class WikiRegisterFlow
                 : Task.FromResult(new WikiFillOutcome(null));
 
         /// <summary>AI 에 보낼 수 있는 파일이면 정리할 목록에도 올린다(정리하지 못하고 멈추면 다음에 이어 간다).</summary>
-        public Task<RegisterSaved> SaveAsync(QueryDocument document, Action<string>? waiting, CancellationToken ct) =>
-            service.SaveAsync(area, document, waiting, ct, pending: !flow.MaskApplies(profile, known) || HasNoValues(document.Sql));
+        public Task<RegisterSaved> SaveAsync(QueryDocument document, QueryOrigin? origin, Action<string>? waiting, CancellationToken ct) =>
+            service.SaveAsync(area, document, waiting, ct, IsIngestable(document), origin);
+
+        public async Task<RegisterSaved> UpdateAsync(string relativePath, Func<QueryDocument, QueryDocument> change, string verb, QueryOrigin? origin, Action<string>? waiting, CancellationToken ct) =>
+            await service.UpdateAsync(area, relativePath, change, verb, await flow.AuthorAsync(ct).ConfigureAwait(true), IsIngestable, origin, waiting, ct).ConfigureAwait(true);
+
+        public async Task<WikiFileOutcome> RecordSourcesAsync(IReadOnlyDictionary<string, QueryOrigin> origins, IReadOnlyCollection<string> folders, CancellationToken ct) =>
+            await service.RecordOriginsAsync(area, origins, folders, await flow.AuthorAsync(ct).ConfigureAwait(true), ct).ConfigureAwait(true);
+
+        private bool IsIngestable(QueryDocument document) => !flow.MaskApplies(profile, known) || HasNoValues(document.Sql);
 
         public IReadOnlyList<string> Leftovers() => UsesAi ? Ingestable(area, PendingIngest.Read(area.SqlFolder), flow.MaskApplies(profile, known)).Paths : [];
 
         public async Task<TableLayoutWrite> SaveLayoutsAsync(IReadOnlyList<TableInfo> tables, CancellationToken ct)
         {
-            var author = (flow._git is null ? null : await flow._git.UserNameAsync(ct).ConfigureAwait(true)) ?? Environment.UserName;
+            var author = await flow.AuthorAsync(ct).ConfigureAwait(true);
             var db = profile is null ? config.Db : profile.Dbms == Dbms.Tibero ? "tibero" : "oracle";
             return await service.SaveLayoutsAsync(area, tables, db, author, ct).ConfigureAwait(true);
         }
@@ -731,10 +872,11 @@ public sealed class WikiRegisterFlow
         }
 
         var main = MainWikiFolder(config.MainWikiFolder);
-        var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion, mask || from?.Title is null ? from?.Origin : from.Origin + " · " + from.Title, mask ? null : from?.Note));
+        var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion, mask || from?.Title is null ? from?.Origin : from.Origin + " · " + from.Title, mask ? null : from?.Note,
+            from?.Previous)); // 앞의 질문·설명은 정리할 때 어차피 AI 가 읽는 위키 글이다
         var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds > 0 ? config.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds);
         var request = new WikiRunRequest(area.SqlFolder, WikiMode.Index, prompt, null, timeout, WikiAgentKind.ClaudeCode,
-            Profile: WikiToolProfile.ReadOnly, ReadDirectories: main is null ? null : [main]);
+            Profile: WikiToolProfile.ReadOnly, ReadDirectories: main is null ? null : [main], Model: Current.RegisterModel);
         var (answer, error) = await AskAsync(runner, request, ct).ConfigureAwait(true);
         return error is null ? new WikiFillOutcome(SqlFillAnswer.Read(answer, config.Modules)) : new WikiFillOutcome(null, error);
     }

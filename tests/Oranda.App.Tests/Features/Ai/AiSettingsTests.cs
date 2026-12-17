@@ -104,6 +104,22 @@ public class AiSettingsTests
     }
 
     [Fact]
+    public void Model_can_be_typed_and_a_bad_name_is_not_saved()
+    {
+        var page = new AiModelSettingsPage(new AiSettings { Driver = AiDriverKind.ClaudeCode, Model = "claude-opus-5-5" });
+
+        page.Model = " claude-sonnet-5-5 ";
+        Assert.False(page.ShowModelError);
+        Assert.Equal("claude-sonnet-5-5", page.ToSettings().Model);
+
+        page.Model = "--print";
+        Assert.True(page.ShowModelError);
+        Assert.Equal("claude-opus-5-5", page.ToSettings().Model); // 쓰던 모델을 그대로 둔다
+        page.Model = "";
+        Assert.Equal("claude-opus-5-5", page.ToSettings().Model);
+    }
+
+    [Fact]
     public void Dev_connection_shows_the_environment_default_and_reaches_query_rows_without_confirmation()
     {
         var vm = new ConnectionAiAccessViewModel(Profile(ConnectionEnvironment.Development));
