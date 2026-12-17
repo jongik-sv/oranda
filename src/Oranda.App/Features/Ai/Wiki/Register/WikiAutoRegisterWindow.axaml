@@ -16,7 +16,7 @@
     </Grid>
 
     <TextBlock Grid.Row="1" TextWrapping="Wrap" Opacity="0.7" FontSize="{DynamicResource OrandaFontSizeSmall}"
-               Text="고른 파일·폴더(.sql · .sqd · sql 블록이 있는 .md)와 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 이미 있는 SQL 은 건너뛰고, 등록한 뒤 원본이 바뀐 쿼리는 그 자리에서 고칩니다. 쿼리를 DB 에 실행하지 않습니다." />
+               Text="고른 파일·폴더(.sql · .sqd · sql 블록이 있는 .md)와 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 이미 있는 SQL 과 코드 10줄 이하의 짧은 쿼리는 건너뛰고, 등록한 뒤 원본이 바뀐 쿼리는 그 자리에서 고칩니다. 쿼리를 DB 에 실행하지 않습니다." />
 
     <StackPanel Grid.Row="2" Spacing="4">
       <WrapPanel ItemSpacing="8" LineSpacing="4">

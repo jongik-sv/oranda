@@ -24,6 +24,7 @@ internal static class AutoRegisterText
     public const string Updated = "바뀐 내용으로 고침";
     public const string Regenerated = "다시 생성함";
     public const string SkipNotQuery = "쿼리 아님";
+    public const string SkipShort = "{0}줄 이하 · 분석 안 함";
     public const string OtherConnectionTabs = "다른 접속의 탭 {0}개는 뺐습니다";
     public const string Placeholder = "검토 필요: {0}";
     public const string Saved = "저장함";
@@ -403,6 +404,9 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
 
     /// <summary>동시에 돌리는 채우기 수.</summary>
     internal int MaxParallel { get; init; } = 3;
+
+    /// <summary>코드가 이 줄 수 이하인 쿼리는 분석하지 않는다(<see cref="SqlCodeLines.ShortMax"/>). 시험은 0 으로 끈다.</summary>
+    internal int ShortMax { get; set; } = SqlCodeLines.ShortMax;
 
     /// <summary>「DB 테이블 정보 포함」 의 사전 읽기. null 이면 체크가 꺼져 있다.</summary>
     public IWikiTableReader? TableReader
@@ -820,7 +824,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 할 일을 다시 가른다(<see cref="QuerySourceMatch"/>). 조회가 아니면 「쿼리 아님」, 업무 위키나 앞 문장에 같은 SQL 이 있으면 「이미 있음」
+    /// 할 일을 다시 가른다(<see cref="QuerySourceMatch"/>). 조회가 아니면 「쿼리 아님」, 코드가 10줄 이하면 「10줄 이하 · 분석 안 함」, 업무 위키나 앞 문장에 같은 SQL 이 있으면 「이미 있음」
     /// (「이미 있는 쿼리도 다시 생성」 을 켰고 「검토 대기」 면 다시 생성), 등록한 뒤 원본이 바뀐 문장은 「바뀜」. 원본에서 없어진 등록 쿼리는 목록 끝에 알리기만 한다.
     /// 이미 저장한 문장은 그대로 둔다.
     /// </summary>
@@ -871,6 +875,9 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
     {
         switch (match)
         {
+            case { State: SourceQueryState.Changed } when IsShort(item):
+                item.Skip = ShortText;
+                break;
             case { State: SourceQueryState.Changed, Registered: { } old }:
                 item.Assign(WikiAutoRegisterAction.Update, old, WikiText.L(AutoRegisterText.PlanChanged));
                 break;
@@ -881,7 +888,11 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
                     _origins[old.RelativePath] = origin;
                 }
 
-                if (Regenerate && old.Document.Status == QueryStatus.PendingReview)
+                if (Regenerate && old.Document.Status == QueryStatus.PendingReview && IsShort(item))
+                {
+                    item.Skip = ShortText;
+                }
+                else if (Regenerate && old.Document.Status == QueryStatus.PendingReview)
                 {
                     item.Assign(WikiAutoRegisterAction.Regenerate, old, WikiText.L(AutoRegisterText.PlanRegenerate));
                 }
@@ -894,11 +905,19 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
             case { State: SourceQueryState.Repeated }:
                 item.Skip = WikiText.L(AutoRegisterText.SkipExisting);
                 break;
+            case var _ when IsShort(item): // 새 쿼리
+                item.Skip = ShortText;
+                break;
             default:
                 item.Assign(WikiAutoRegisterAction.Register, null, "");
                 break;
         }
     }
+
+    /// <summary>코드가 <see cref="ShortMax"/> 줄 이하인 짧은 쿼리는 AI 로 분석하지 않는다(새로 등록·바뀜·다시 생성 모두). 원본 위치를 적는 일은 AI 를 쓰지 않으므로 그대로 한다.</summary>
+    private bool IsShort(WikiAutoRegisterItem item) => SqlCodeLines.Count(item.Sql) <= ShortMax;
+
+    private string ShortText => WikiText.F(AutoRegisterText.SkipShort, ShortMax);
 
     /// <summary>시작하기 전에 할 일을 보인다: 처리할 쿼리 수와 AI 실행 수, 이어서 정리할 쿼리 수. 아직 아무것도 없으면 무엇을 해야 하는지.</summary>
     private void ShowPlan()

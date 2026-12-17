@@ -267,4 +267,61 @@ public sealed partial class WikiAutoRegisterTests
         await next.Model.SaveAsync(CancellationToken.None);
         Assert.Null(rig.Settings.Current.Ai.Wiki.RegisterModel); // 비우면 설정의 모델
     }
+
+    // ---- 짧은 쿼리 ----
+
+    /// <summary>코드 11줄(빈 줄·주석 줄은 세지 않는다).</summary>
+    private const string LongSql = """
+        -- 부서별 급여
+        SELECT D.DEPTNO
+             , D.DNAME
+             , COUNT(*) AS CNT
+
+             , SUM(E.SAL) AS SAL
+             , MAX(E.SAL) AS TOP_SAL
+          FROM EMP E
+          JOIN DEPT D
+            ON D.DEPTNO = E.DEPTNO
+         WHERE E.SAL > 0
+         GROUP BY D.DEPTNO, D.DNAME
+         ORDER BY D.DEPTNO
+        """;
+
+    [Fact]
+    public async Task Queries_of_ten_code_lines_or_fewer_are_listed_but_never_sent_to_the_ai()
+    {
+        var rig = Make(shortMax: 10);
+        Source("조업/a.sql", EmpSql + ";\n" + LongSql + ";\n");
+
+        await rig.Vm.AddFolderAsync(SourceFolder);
+
+        Assert.Equal(["10줄 이하 · 분석 안 함", null], rig.Vm.Items.Select(i => i.Skip));
+        Assert.Contains("처리할 쿼리 1건", rig.Vm.Stage);
+
+        await rig.Vm.StartCommand.ExecuteAsync(null);
+
+        Assert.Contains("GROUP BY D.DEPTNO, D.DNAME", Doc(Assert.Single(SavedFiles(rig))).Sql, StringComparison.Ordinal);
+        Assert.Single(Fills(rig));
+        Assert.DoesNotContain(Fills(rig), prompt => prompt.Contains("ORDER BY ENAME", StringComparison.Ordinal));
+        Assert.Equal("10줄 이하 · 분석 안 함", rig.Vm.Items[0].State);
+    }
+
+    [Fact]
+    public async Task Short_changed_or_regenerated_queries_are_left_as_they_are()
+    {
+        var rig = await RegisteredAsync("조업/a.sql", EmpSql + ";"); // 규칙 없이 등록해 둔 짧은 쿼리
+        var file = Assert.Single(SavedFiles(rig));
+        rig.Vm.ShortMax = 10;
+        rig.Vm.Regenerate = true;
+
+        await rig.Vm.ReadAgainCommand.ExecuteAsync(null);
+        Assert.Equal("10줄 이하 · 분석 안 함", Assert.Single(rig.Vm.Items).Skip); // 검토 대기여도 다시 생성하지 않는다
+
+        Source("조업/a.sql", EmpSqlChanged + ";");
+        await rig.Vm.ReadAgainCommand.ExecuteAsync(null);
+        Assert.Equal("10줄 이하 · 분석 안 함", Assert.Single(rig.Vm.Items).Skip); // 바뀌었어도 고치지 않는다
+        Assert.False(rig.Vm.StartCommand.CanExecute(null));
+        Assert.Empty(rig.Runner.Requests);
+        Assert.Equal(EmpSql, Doc(file).Sql);
+    }
 }

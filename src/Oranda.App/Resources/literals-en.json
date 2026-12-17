@@ -3081,7 +3081,7 @@
   "값을 확인하세요": "Check the value",
   "AI가 화면을 그리게 하기 (대화 답에 입력 칸·고르기·단추를 넣음)": "Let the AI draw panels (inputs, choices and buttons in chat answers)",
   "끄면 글로만 답합니다. 화면의 단추는 고른 값을 AI에게 보내기만 하고 SQL이나 메뉴를 실행하지 않습니다.": "When off, the AI answers in text only. A panel button only sends the chosen values to the AI; it never runs SQL or a menu command.",
-  "고른 파일·폴더(.sql · .sqd · sql 블록이 있는 .md)와 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 이미 있는 SQL 은 건너뛰고, 등록한 뒤 원본이 바뀐 쿼리는 그 자리에서 고칩니다. 쿼리를 DB 에 실행하지 않습니다.": "Splits the chosen files and folders (.sql · .sqd · .md with sql blocks) and this connection's open editor tabs into statements, lets AI fill the question and description for each query (SELECT, WITH), and adds them to the personal wiki as Pending review. SQL that is already there is skipped, and a query whose source changed after it was added is updated in place. No query is run on the DB.",
+  "고른 파일·폴더(.sql · .sqd · sql 블록이 있는 .md)와 이 접속의 열린 편집기 탭을 문장으로 나눠 조회(SELECT·WITH)마다 AI 가 질문·설명을 채우고 「검토 대기」로 개인 위키에 넣습니다. 이미 있는 SQL 과 코드 10줄 이하의 짧은 쿼리는 건너뛰고, 등록한 뒤 원본이 바뀐 쿼리는 그 자리에서 고칩니다. 쿼리를 DB 에 실행하지 않습니다.": "Splits the chosen files and folders (.sql · .sqd · .md with sql blocks) and this connection's open editor tabs into statements, lets AI fill the question and description for each query (SELECT, WITH), and adds them to the personal wiki as Pending review. SQL that is already there and short queries of 10 code lines or fewer are skipped, and a query whose source changed after it was added is updated in place. No query is run on the DB.",
   "이미 있음 · 검토함": "Already added · reviewed",
   "원본에서 없어짐 · 위키에는 남아 있음": "Gone from the source · kept in the wiki",
   "바뀜": "Changed",
@@ -3112,5 +3112,6 @@
   "다시 생성하는 중… {0}/{1}": "Regenerating… {0}/{1}",
   "다시 생성한 쿼리를 정리하는 중… {0}/{1}": "Organizing the regenerated queries… {0}/{1}",
   "다시 생성 {0}건 · 실패 {1}건": "Regenerated {0} · Failed {1}",
-  "멈췄습니다": "Stopped"
+  "멈췄습니다": "Stopped",
+  "{0}줄 이하 · 분석 안 함": "{0} code lines or fewer · not analyzed"
 }

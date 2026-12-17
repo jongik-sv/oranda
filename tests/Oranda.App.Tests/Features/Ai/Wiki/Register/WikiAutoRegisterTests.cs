@@ -91,6 +91,7 @@ public sealed partial class WikiAutoRegisterTests : IDisposable
         var rig = Make();
         var vm = new WikiAutoRegisterViewModel(rig.Area, new SqlWikiConfig(1, "karpathy", "반품", ["m26"], "oracle", null, 600), "tester", new DateOnly(2026, 12, 15), false)
         {
+            ShortMax = 0,
             ReadTabs = () =>
             [
                 new WikiAutoRegisterTab(Guid.NewGuid(), "개발", "SELECT * FROM DEPT", Conn),
@@ -1030,6 +1031,7 @@ public sealed partial class WikiAutoRegisterTests : IDisposable
             ConnectionId = Conn,
             Work = rig.Vm.Work,
             TableReader = tables,
+            ShortMax = rig.Vm.ShortMax,
         };
 
     /// <summary>정해 둔 결과를 돌려주는 사전 읽기.</summary>
@@ -1051,7 +1053,7 @@ public sealed partial class WikiAutoRegisterTests : IDisposable
     }
 
     private Rig Make(bool claude = true, bool production = false, AiAccessLevel? access = null, bool consented = true, bool maskSetting = false,
-        int parallel = 3, IReadOnlyList<string>? modules = null, IWikiTableReader? tables = null)
+        int parallel = 3, IReadOnlyList<string>? modules = null, IWikiTableReader? tables = null, int shortMax = 0)
     {
         var home = Path.Combine(_root, "반품");
         SqlWikiScaffold.Create(new SqlWikiSetup("반품", home, WikiAgentKind.ClaudeCode, WikiMode.Skill, "oracle", ["m26"], null, 600, null), new DateOnly(2026, 12, 15));
@@ -1074,11 +1076,12 @@ public sealed partial class WikiAutoRegisterTests : IDisposable
         var service = new WikiRegisterService(settings, git, runner);
         var consent = new WikiRegisterCommandTests.ConsentDialogs();
         var gate = new WikiConsentGate(new WikiAttachFlow(new WikiFolderScanner(), settings, consent));
-        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, new PassMasker(), git, new FakeConnections([profile]), gate, tables: tables);
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), service, runner, new PassMasker(), git, new FakeConnections([profile]), gate, tables: tables) { AutoShortMax = shortMax };
         var config = new SqlWikiConfig(1, "karpathy", "반품", modules ?? ["m26"], "oracle", null, AiWikiSettings.DefaultTimeoutSeconds);
         var vm = new WikiAutoRegisterViewModel(area, config, "tester", new DateOnly(2026, 12, 15), production)
         {
             MaxParallel = parallel,
+            ShortMax = shortMax,
             ConnectionId = Conn,
             Work = flow.CreateAutoWork(area, config, profile, known: true),
         };

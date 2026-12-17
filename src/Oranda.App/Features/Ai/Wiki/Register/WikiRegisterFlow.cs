@@ -304,6 +304,9 @@ public sealed class WikiRegisterFlow
     /// </summary>
     public Task<WikiAutoRegisterViewModel?> CreateAutoRegisterAsync(Guid? connectionId, CancellationToken ct) => CreateAutoRegisterAsync(connectionId, null, null, ct);
 
+    /// <summary>자동 등록이 분석하지 않을 짧은 쿼리의 코드 줄 수(<see cref="SqlCodeLines.ShortMax"/>). 시험은 0 으로 끈다.</summary>
+    internal int AutoShortMax { get; set; } = SqlCodeLines.ShortMax;
+
     /// <summary>
     /// 같은 일을 정해 둔 업무(<paramref name="chosen"/>)와 처음 읽을 폴더(<paramref name="folder"/>)로 한다: 폴더로 새 위키를 만든 뒤 여는 창(설계 2026-12-16).
     /// <paramref name="chosen"/> 이 null 이면 접속으로 업무를 정하고, 그때 준비 창에서 폴더를 골랐으면 그 폴더를 읽는다. 폴더가 있으면 「DB 테이블 정보 포함」 을 켠 채 연다(읽을 수 있을 때).
@@ -352,6 +355,7 @@ public sealed class WikiRegisterFlow
         var author = await AuthorAsync(ct).ConfigureAwait(true);
         var model = new WikiAutoRegisterViewModel(area, config, author, DateOnly.FromDateTime(DateTime.Now), production)
         {
+            ShortMax = AutoShortMax,
             ConnectionId = connectionId,
             Db = db,
             Blocked = blocked,
