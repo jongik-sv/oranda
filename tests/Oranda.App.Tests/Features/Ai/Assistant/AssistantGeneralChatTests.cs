@@ -779,6 +779,20 @@ public class AssistantGeneralChatTests
         Assert.True(actions.IsOtherConnection);
     }
 
+    /// <summary>사용자 제보 2026-12-17: 위키를 켠 대화에서 이 말이 위키로 가서 「창을 열 수 없다」 는 답이 왔다.</summary>
+    [Theory]
+    [InlineData("폰트 설정창 실행")]
+    [InlineData("설정창 열어줘")]
+    public async Task With_the_wiki_on_asking_for_the_settings_window_goes_to_the_app(string text)
+    {
+        var h = new Harness(wiki: true);
+
+        await h.SendAsync(text);
+
+        Assert.Empty(h.Runner.Requests);
+        Assert.True(Assert.Single(h.Driver.Requests).Session!.Run.Assistant);
+    }
+
     // ── 프롬프트 ──
 
     public static TheoryData<string> StatesWithAppTools => [nameof(AiTuningFlow.GeneralToolState.Tools), nameof(AiTuningFlow.GeneralToolState.NoTools), nameof(AiTuningFlow.GeneralToolState.OtherDocument)];

@@ -24,7 +24,7 @@ public sealed partial class AppRequestRoute
     private const int MaxLength = 80;
 
     private const string Open = "열", Close = "닫", TurnOn = "켜", TurnOff = "끄", Show = "보", Hide = "숨기", Change = "바꾸", Set = "설정",
-        Grow = "키우", Shrink = "줄이", Raise = "늘리", Reset = "초기화", Make = "만들", Do = "하", Use = "쓰";
+        Grow = "키우", Shrink = "줄이", Raise = "늘리", Reset = "초기화", Make = "만들", Do = "하", Use = "쓰", Run = "실행";
 
     /// <summary>하는 일: 줄기 | 부탁하는 꼴(뒤에 「줘·주세요」 가 붙는다) | 그대로 쓰는 꼴.</summary>
     private static readonly string[] VerbForms =
@@ -69,7 +69,7 @@ public sealed partial class AppRequestRoute
     private static readonly Dictionary<string, string> DoVerbs = new(StringComparer.Ordinal)
     {
         ["변경"] = Change, ["확대"] = Grow, ["축소"] = Shrink, ["복원"] = Reset, ["초기화"] = Reset, ["삭제"] = "지우", ["종료"] = "끝내",
-        ["저장"] = "저장", ["확인"] = "확인", ["실행"] = "실행", ["취소"] = "취소", ["중지"] = "중지", ["복사"] = "복사", ["추가"] = "추가", ["수집"] = "수집",
+        ["저장"] = "저장", ["확인"] = "확인", ["실행"] = Run, ["오픈"] = Open, ["취소"] = "취소", ["중지"] = "중지", ["복사"] = "복사", ["추가"] = "추가", ["수집"] = "수집",
         ["검색"] = "검색", ["전환"] = "전환", ["적용"] = "적용", ["고정"] = "고정", ["이동"] = "이동", ["분할"] = "분할", ["정렬"] = "정렬", ["포맷"] = "포맷",
         ["편집"] = "편집", ["등록"] = "등록", ["해제"] = "해제", ["설치"] = "설치", ["비교"] = "비교", ["해설"] = "해설", ["설명"] = "설명", ["튜닝"] = "튜닝",
         ["사용"] = Use, ["컴파일"] = "컴파일", ["추출"] = "추출", ["토글"] = "토글", ["삽입"] = "삽입", ["지정"] = "지정", ["복제"] = "복제", ["새로고침"] = "새로고침",
@@ -182,7 +182,7 @@ public sealed partial class AppRequestRoute
     {
         ArgumentNullException.ThrowIfNull(text);
         var trimmed = text.Trim();
-        if (trimmed.Length is 0 or > MaxLength || Tokens(trimmed) is not { Count: > 0 } words || Read(words) is not { } sentence)
+        if (trimmed.Length is 0 or > MaxLength || Tokens(trimmed) is not { Count: > 0 } words || (Read(words) ?? ReadUnglued(words)) is not { } sentence)
         {
             return false;
         }
@@ -191,7 +191,7 @@ public sealed partial class AppRequestRoute
 
         // 앱 물건으로 못 본 이름과, 어느 일과도 맞지 않아 다른 이름을 꾸미기만 하는 이름(「접속 실행 이력 보여줘」)은 데이터 낱말이다.
         var hasData = sentence.HasDataWord || things.Count < sentence.Things.Count
-            || (sentence.Verbs.Count > 0 && things.Count > 1 && things.Any(t => !t.OnScreen && !t.Inside && !sentence.Verbs.Any(v => Fits(v, t, sentence))));
+            || (sentence.Verbs.Count > 0 && things.Count > 1 && things.Any(t => !t.OnScreen && !t.Inside && !t.NamesSettings && !sentence.Verbs.Any(v => Fits(v, t, sentence))));
         if (things.Count == 0 || (sentence.HasValue && !things.Any(t => t.Name.TakesValue)))
         {
             return false;
@@ -212,7 +212,12 @@ public sealed partial class AppRequestRoute
                 && sentence.Verbs.All(v => things.Any(t => Fits(v, t, sentence) || (v == Use && (t.Name.Window || t.Name.Setting)))); // 「AI 챗은 어떻게 써?」
         }
 
-        return !hasData && sentence.Verbs.Count > 0 && sentence.Verbs.All(v => things.Any(t => Fits(v, t, sentence)));
+        if (sentence.Verbs.Count == 0)
+        {
+            return !hasData && things[^1] is { OnScreen: true, Name.Window: true }; // 「폰트 설정창」: 창이라고까지 말했으면 여는 일을 줄인 말이다
+        }
+
+        return !hasData && sentence.Verbs.All(v => things.Any(t => Fits(v, t, sentence)));
     }
 
     /// <summary>이 일이 이 물건에 할 수 있는 일인가.</summary>
@@ -226,8 +231,9 @@ public sealed partial class AppRequestRoute
 
         return verb switch
         {
-            // 「설정 보여줘」 는 설정 값·설정 테이블 이야기일 수 있다: 창을 함께 말해야 한다.
-            Show when name.Key == "설정" => thing.OnScreen,
+            // 「설정 보여줘」「설정 실행해줘」 는 설정 값·설정 테이블 이야기일 수 있다: 창이나 무엇의 설정인지(「글꼴 설정 보여줘」)를 함께 말해야 한다.
+            Show or Run when name.Key == "설정" => thing.OnScreen || thing.OfSetting,
+            Run => name.Window && (thing.OnScreen || !name.EndsWithData), // 「락 모니터 실행해줘」: 창을 여는 말이다. 「매퍼 쿼리 실행해줘」 는 SQL 을 돌리라는 말일 수 있다
             Open or Close or Show or Hide => name.Window || sentence.Verbs.Any(name.Own.Contains), // 「객체 검색 열어줘」: 일 이름이 곧 창 이름이다
             TurnOn or TurnOff => name.Window || name.Setting || name.Automatic.Count > 0, // 「업데이트 확인 꺼줘」
             Change => name.Setting || (name.Window && thing.Toward) || (sentence.HasValue && name.TakesValue), // 「어두운 테마로 바꿔줘」
@@ -241,6 +247,27 @@ public sealed partial class AppRequestRoute
 
     // ---- 글 읽기 ----
 
+    /// <summary>창을 부르는 낱말을 이름에 붙여 쓴 글(「설정<u>창</u> 열어줘」「락 모니터<u>창</u>」)을 띄어 쓴 것처럼 다시 읽는다. 붙은 것이 없으면 null.</summary>
+    private Sentence? ReadUnglued(List<string> words)
+    {
+        var split = new List<string>(words.Count + 1);
+        foreach (var word in words)
+        {
+            var bare = Bare(word);
+            if (ScreenWords.Where(s => bare.Length > s.Length && bare.EndsWith(s, StringComparison.Ordinal)).MaxBy(s => s.Length) is { } screen)
+            {
+                split.Add(bare[..^screen.Length]);
+                split.Add(screen + word[bare.Length..]);
+            }
+            else
+            {
+                split.Add(word);
+            }
+        }
+
+        return split.Count > words.Count ? Read(split) : null;
+    }
+
     /// <summary>낱말을 앞에서부터 가른다. 모르는 낱말이 있으면 null.</summary>
     private Sentence? Read(List<string> words)
     {
@@ -250,10 +277,17 @@ public sealed partial class AppRequestRoute
         var valueEnd = -1;
         for (var i = 0; i < words.Count;)
         {
-            if (FindName(words, i) is { } name && !(i == nameEnd && name.Entry.Key == "화면")) // 「세션 모니터 화면」 의 화면은 창을 부르는 말이다
+            if (FindName(words, i) is { } name && !(i == nameEnd && name.Entry.Key == "화면") // 「세션 모니터 화면」 의 화면은 창을 부르는 말이다
+                && !IsOnlyWork(name, i + name.MatchedWords < words.Count ? words[i + name.MatchedWords] : null))
             {
                 var last = words[i + name.MatchedWords - 1];
                 var thing = new Thing(name) { Toward = last.EndsWith('로'), Inside = last.EndsWith("에서", StringComparison.Ordinal) };
+                if (i == nameEnd && name.Entry.Key is "설정" or "환경설정" && sentence.Things[^1] is { Name: { TakesValue: true, IsValue: false, DataOnly: false } } before)
+                {
+                    before.NamesSettings = true; // 「글꼴 설정 열어줘」: 앞의 이름은 어느 설정인지를 말한다
+                    thing.OfSetting = before.Name.Setting;
+                }
+
                 sentence.Things.Add(thing);
                 sentence.HasValue |= name.Entry.IsValue;
                 i += name.MatchedWords;
@@ -347,6 +381,11 @@ public sealed partial class AppRequestRoute
 
         return askOnly && !sentence.Asks ? null : sentence;
     }
+
+    /// <summary>제목에서 일을 떼고 남은 조각이 그 자체로 일인데(「실행 취소」 의 실행) 뗀 일이 뒤에 없다: 이름이 아니라 하는 일이다(「설정창 <u>실행</u>」).</summary>
+    private static bool IsOnlyWork(Match name, string? next) =>
+        name.Entry is { Words: 1, Window: false, Setting: false, Own.Count: > 0 } && DoVerbs.ContainsKey(name.Entry.Key)
+        && (next is null || VerbOf(next) is not { } verb || !name.Entry.Own.Contains(verb));
 
     /// <summary><paramref name="start"/> 에서 시작하는 가장 긴 앱 이름. 띄어쓰기는 달라도 되고 마지막 낱말의 조사는 뗀다.</summary>
     private Match? FindName(List<string> words, int start)
@@ -558,7 +597,8 @@ public sealed partial class AppRequestRoute
             _names[key] = entry = new AppName(
                 key,
                 words.Count,
-                EndsWithRow: words.Count > 1 && words[^1] == "행")
+                EndsWithRow: words.Count > 1 && words[^1] == "행",
+                EndsWithData: DataWords.Contains(words[^1]))
             {
                 DataOnly = words.All(w => DataWords.Contains(w) || DataWords.Contains(Bare(w))) || (words.Count == 1 && key != "화면" && ScreenWords.Contains(key)),
             };
@@ -568,7 +608,7 @@ public sealed partial class AppRequestRoute
     }
 
     /// <summary>앱 이름 하나.</summary>
-    private sealed record AppName(string Key, int Words, bool EndsWithRow)
+    private sealed record AppName(string Key, int Words, bool EndsWithRow, bool EndsWithData)
     {
         /// <summary>데이터 이야기에도 쓰는 낱말뿐이거나 흔히 쓰는 이름이다(「언어」).</summary>
         public bool DataOnly { get; set; }
@@ -606,6 +646,12 @@ public sealed partial class AppRequestRoute
 
         /// <summary>바로 뒤에 「창·화면·메뉴」 가 왔다.</summary>
         public bool OnScreen { get; set; }
+
+        /// <summary>바로 뒤의 「설정」 이 어느 설정인지를 말하는 이름이다(「<u>글꼴</u> 설정 열어줘」).</summary>
+        public bool NamesSettings { get; set; }
+
+        /// <summary>이 「설정」 앞에 설정 이름이 왔다(「글꼴 <u>설정</u> 보여줘」).</summary>
+        public bool OfSetting { get; set; }
 
         /// <summary>「~로」 가 붙었다(「어두운 테마로」).</summary>
         public bool Toward { get; init; }

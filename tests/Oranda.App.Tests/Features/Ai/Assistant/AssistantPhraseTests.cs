@@ -77,6 +77,7 @@ public sealed class AssistantPhraseTests(ITestOutputHelper output)
         { "편집기 화면 반으로 나눠줘", "oranda.window.splitRight, oranda.window.splitDown" },
         { "다른 DB 로 바꿔서 실행하고 싶어", "oranda.conn.switchSession" },
         { "환경설정 열어", "oranda.tools.settings" },
+        { "폰트 설정창 실행", "oranda.tools.settings" },
         { "테이블 DDL 보여줘", "oranda.schema.showDdl, oranda.db.ddlExtract" },
         { "open the lock monitor", "oranda.monitor.locks" },
         { "export to excel", "oranda.grid.exportExcel" },
@@ -86,6 +87,7 @@ public sealed class AssistantPhraseTests(ITestOutputHelper output)
     public static readonly TheoryData<string, string> Settings = new()
     {
         { "편집기 글꼴 바꿔줘", "editor.fontFamily" },
+        { "폰트 설정창 실행", "editor.fontFamily" },
         { "편집기 글자 16 으로 키워줘", "editor.fontSize" },
         { "탭 누르면 두 칸만 들어가게 해줘", "editor.tabSize" },
         { "한 번에 500건씩 가져오게 해줘", "grid.pageSize" },
@@ -148,7 +150,7 @@ public sealed class AssistantPhraseTests(ITestOutputHelper output)
     [Fact]
     public void Every_row_is_here_and_names_something_that_exists()
     {
-        Assert.Equal((46, 22, 15), (Commands.Count, Settings.Count, Manual.Count));
+        Assert.Equal((47, 23, 15), (Commands.Count, Settings.Count, Manual.Count));
         Assert.Empty(UpToEight.Except(new[] { Commands, Settings, Manual }.SelectMany(rows => rows.Select(r => (string)r[0]))));
         var commands = ShellTestHelpers.CreateCommandRegistry().Commands.Select(c => c.Id).Concat(ToolWindows.Select(p => p.Id)).ToHashSet(StringComparer.Ordinal);
         Assert.Empty(Expected(Commands).Where(id => !commands.Contains(id)));
