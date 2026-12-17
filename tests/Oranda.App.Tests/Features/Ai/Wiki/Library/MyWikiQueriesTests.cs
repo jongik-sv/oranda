@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia;
 using Oranda.App.Features.Ai.Chat;
 using Oranda.App.Features.Ai.Tuning;
 using Oranda.App.Features.Ai.Wiki;
@@ -895,6 +896,42 @@ public sealed class MyWikiQueriesTests : IDisposable
         Assert.Empty(rig.Vm.MoveTargets);
         Assert.False(window.FindControl<Button>("MoveButton")!.IsEffectivelyEnabled);
         window.Close();
+    });
+
+    private static readonly string[] TopBarControls = ["SearchBox", "RefreshButton", "RegenerateButton", "AutoRegisterButton", "ShareButton"];
+
+    [Fact]
+    public Task Regenerate_sits_in_the_top_bar_without_a_chosen_query_and_the_bar_fits_the_narrowest_window() => HeadlessHost.Run(async () =>
+    {
+        var rig = await ReadyAsync();
+        rig.Vm.Regenerate = (_, _, _, _) => Task.FromResult(new WikiRegenerateOutcome(0, 0, null));
+        var window = new MyWikiQueriesWindow { DataContext = rig.Vm };
+        window.Width = window.MinWidth;
+        window.Show();
+        await Task.Yield();
+        HeadlessHost.Settle(window);
+
+        Assert.Null(rig.Vm.SelectedQuery);
+        Assert.False(window.FindControl<Control>("QueryDetail")!.IsVisible);
+        var regenerate = window.FindControl<Button>("RegenerateButton")!;
+        Assert.True(regenerate.IsEffectivelyVisible); // 쿼리를 고르지 않아도 보이고
+        Assert.True(regenerate.IsEffectivelyEnabled); // 목록의 검토 대기를 다시 생성할 수 있다
+        foreach (var name in TopBarControls)
+        {
+            var control = window.FindControl<Control>(name)!;
+            var right = control.TranslatePoint(new Point(control.Bounds.Width, 0), window)!.Value.X;
+            Assert.True(right <= window.ClientSize.Width, $"{name} 이 창 밖으로 나간다: {right} > {window.ClientSize.Width}");
+        }
+
+        Assert.True(Top(regenerate) > Bottom(window.FindControl<Control>("SearchBox")!)); // 좁으면 단추 묶음이 다음 줄로 내려간다
+
+        window.Width = 1500; // 넓으면 한 줄이다(시험 글꼴은 앱 글꼴보다 넓다)
+        HeadlessHost.Settle(window);
+        Assert.True(Top(regenerate) < Bottom(window.FindControl<Control>("SearchBox")!));
+        window.Close();
+
+        double Top(Control c) => c.TranslatePoint(default, window)!.Value.Y;
+        double Bottom(Control c) => Top(c) + c.Bounds.Height;
     });
 }
 
