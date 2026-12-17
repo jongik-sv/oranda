@@ -34,6 +34,7 @@ internal static class AutoRegisterText
     public const string LeftUnreadable = "읽지 못한 파일 {0}개는 뺐습니다";
     public const string Plan = "처리할 쿼리 {0}건 · AI 실행 약 {1}번";
     public const string PlanNoAi = "처리할 쿼리 {0}건 · AI 를 쓰지 않아 질문은 「검토 필요」 로 남습니다";
+    public const string PlanNothing = "폴더나 파일을 더한 뒤 「시작」 을 누르세요";
     public const string PlanLeftover = "지난번에 정리하지 못한 쿼리 {0}건을 이어서 정리합니다";
     public const string Filling = "AI 가 채우는 중…";
     public const string FillFailed = "AI 실행 실패: {0} · 다음 「시작」 에서 다시 합니다";
@@ -684,7 +685,7 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         StartCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>시작하기 전에 할 일을 보인다: 처리할 쿼리 수와 AI 실행 수, 이어서 정리할 쿼리 수.</summary>
+    /// <summary>시작하기 전에 할 일을 보인다: 처리할 쿼리 수와 AI 실행 수, 이어서 정리할 쿼리 수. 아직 아무것도 없으면 무엇을 해야 하는지.</summary>
     private void ShowPlan()
     {
         if (IsBusy)
@@ -703,6 +704,11 @@ public sealed partial class WikiAutoRegisterViewModel : ObservableObject
         if (Leftover > 0)
         {
             parts.Add(WikiText.F(AutoRegisterText.PlanLeftover, Leftover));
+        }
+
+        if (parts.Count == 0 && Items.Count == 0)
+        {
+            parts.Add(WikiText.L(AutoRegisterText.PlanNothing));
         }
 
         Stage = _blocked ? "" : string.Join(" · ", parts);

@@ -76,10 +76,10 @@ public static class WikiAutoRegisterCommands
     }
 
     /// <summary>
-    /// 폴더로 새 위키를 만든 뒤: 그 업무의 창을 열고 폴더를 읽는다. 다른 일이 없는 창이 열려 있으면 닫고 새로 연다.
+    /// 새 위키를 만든 뒤: 그 업무의 창을 열고 <paramref name="folder"/> 를 읽는다(null 이면 빈 창). 다른 일이 없는 창이 열려 있으면 닫고 새로 연다.
     /// 등록이 돌고 있으면(읽는 중 포함) 그 창을 앞으로 가져오고, 끝난 뒤 「폴더 더하기…」 를 쓰라고 알린다.
     /// </summary>
-    internal static async Task ShowFolderAsync(IServiceProvider services, SqlWikiArea area, Guid? connectionId, string folder, CancellationToken ct = default)
+    internal static async Task ShowFolderAsync(IServiceProvider services, SqlWikiArea area, Guid? connectionId, string? folder, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (ShowBusy())

@@ -101,9 +101,9 @@ public sealed class SqlWikiSetupTests : IDisposable
 
         public bool IsOpen(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab) => false;
 
-        public void Message(string text, bool failure)
-        {
-        }
+        public List<(string Text, bool Failure)> Messages { get; } = [];
+
+        public void Message(string text, bool failure) => Messages.Add((text, failure));
 
         public void Notify(Oranda.App.Features.SqlEditor.SqlEditorViewModel tab, string text, bool failure)
         {
@@ -112,9 +112,9 @@ public sealed class SqlWikiSetupTests : IDisposable
         public Task<string?> PickSqlFolderAsync(TopLevel? owner, CancellationToken ct) => Task.FromResult<string?>(null);
 
         /// <summary>폴더로 만든 뒤 연 자동 등록 창(업무, 접속, 폴더).</summary>
-        public List<(SqlWikiArea Area, Guid? ConnectionId, string Folder)> Imports { get; } = [];
+        public List<(SqlWikiArea Area, Guid? ConnectionId, string? Folder)> Imports { get; } = [];
 
-        public void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder) => Imports.Add((area, connectionId, folder));
+        public void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string? folder) => Imports.Add((area, connectionId, folder));
 
         public Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 
@@ -663,6 +663,44 @@ public sealed class SqlWikiSetupTests : IDisposable
         rig.Dialogs.Drive = _ => Task.CompletedTask;
         Assert.Null(await rig.Flow.AddAreaAsync(Conn, source, CancellationToken.None)); // 취소하면 열지 않는다
         Assert.Single(rig.Dialogs.Imports);
+    }
+
+    [Fact]
+    public async Task Making_a_wiki_without_a_folder_still_goes_on_to_auto_register()
+    {
+        // 단추가 「만들고 등록 계속」 이다: 폴더를 고르지 않았어도 다음 창이 떠야 한다(아무것도 안 보이면 만들어졌는지도 모른다).
+        var rig = Make();
+        rig.Dialogs.Drive = async vm =>
+        {
+            vm.AreaName = "제품";
+            vm.Home = Path.Combine(_root, "wiki");
+            await vm.NextCommand.ExecuteAsync(null);
+            Assert.Equal("만들고 등록 계속", vm.FinishText);
+            await vm.FinishCommand.ExecuteAsync(null);
+        };
+
+        var area = await rig.Flow.AddAreaAsync(Conn, CancellationToken.None);
+
+        Assert.Equal((area!, Conn, (string?)null), Assert.Single(rig.Dialogs.Imports));
+        Assert.Empty(rig.Dialogs.Messages);
+    }
+
+    [Fact]
+    public async Task Connecting_a_ready_wiki_says_that_the_area_was_added()
+    {
+        var rig = Make();
+        rig.Folders.Folder = ReadyHome("설비");
+        rig.Dialogs.Drive = async vm =>
+        {
+            await vm.BrowseConnectCommand.ExecuteAsync(null);
+            await vm.NextCommand.ExecuteAsync(null);
+        };
+
+        var area = await rig.Flow.AddAreaAsync(Conn, CancellationToken.None);
+
+        Assert.NotNull(area);
+        Assert.Empty(rig.Dialogs.Imports); // 쿼리가 이미 있는 위키다
+        Assert.Equal(($"「{area.Name}」 업무를 더했습니다. 쿼리는 「SQL 파일로 자동 등록…」 으로 넣을 수 있습니다", false), Assert.Single(rig.Dialogs.Messages));
     }
 
     // ---- 주 위키에서 채우기(설계 2026-12-16) ----

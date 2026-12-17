@@ -777,6 +777,38 @@ public sealed class WikiAutoRegisterTests : IDisposable
     }
 
     [Fact]
+    public async Task Adding_a_new_area_with_access_off_says_why_no_window_follows()
+    {
+        var store = new InMemorySettingsStore { Current = new AppSettings { Ai = new AiSettings { Driver = AiDriverKind.ClaudeCode } } };
+        var settings = new SettingsService(store);
+        await settings.LoadAsync();
+        var added = new SqlWikiArea(Guid.NewGuid(), "설비", Path.Combine(_root, "설비"));
+        var dialogs = new WikiRegisterCommandTests.FakeDialogs { SetupResult = new SqlWikiSetupResult(added, true, []) { IsNew = true } };
+        var profile = new ConnectionProfile("DEV", "scott", "db.example.com:1521/DEV", Id: Conn, AiAccess: AiAccessLevel.Off);
+        var flow = new WikiRegisterFlow(settings, dialogs, new WikiFolderScanner(), null, null, null, null, new FakeConnections([profile]));
+
+        Assert.Equal(added, await flow.AddAreaAsync(Conn, CancellationToken.None));
+
+        Assert.Empty(dialogs.Imports); // 「시작」 할 수 없는 창은 열지 않는다
+        Assert.Equal([("「설비」 업무를 더했습니다. " + WikiText.L(RegisterText.AccessOffBlocked), false)], dialogs.Messages);
+    }
+
+    [Fact]
+    public async Task Empty_window_says_what_to_do_first()
+    {
+        var rig = Make();
+        var vm = (await rig.Flow.CreateAutoRegisterAsync(Conn, rig.Area, null, CancellationToken.None))!;
+        await vm.OpenAsync();
+        Assert.Equal("폴더나 파일을 더한 뒤 「시작」 을 누르세요", vm.Stage);
+        Assert.False(vm.IncludeTables);
+
+        var folder = Path.Combine(_root, "원본");
+        Put(folder, "a.sql", "SELECT * FROM EMP;");
+        await vm.AddFolderAsync(folder);
+        Assert.StartsWith("처리할 쿼리 1건", vm.Stage, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Blocked_window_for_another_connection_is_replaced()
     {
         var area = new SqlWikiArea(Guid.NewGuid(), "반품", Path.Combine(_root, "반품"));
@@ -898,6 +930,36 @@ public sealed class WikiAutoRegisterTests : IDisposable
         Assert.NotNull(vm.PickFiles);
         Assert.NotNull(vm.ReadTabs);
     }
+
+    private sealed class Services(WikiRegisterFlow flow, IWikiRegisterDialogs dialogs) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) =>
+            serviceType == typeof(WikiRegisterFlow) ? flow : serviceType == typeof(IWikiRegisterDialogs) ? dialogs : null;
+    }
+
+    [Fact]
+    public Task Window_after_making_a_wiki_without_a_folder_opens_empty_with_a_hint() => HeadlessHost.Run(async () =>
+    {
+        var rig = Make();
+        var services = new Services(rig.Flow, rig.Dialogs);
+
+        await WikiAutoRegisterCommands.ShowFolderAsync(services, rig.Area, Conn, null);
+        var window = (await WikiAutoRegisterCommands.ShowAsync(services))!; // 열린 그 창을 돌려준다
+        try
+        {
+            var vm = (WikiAutoRegisterViewModel)window.DataContext!;
+            await HeadlessHost.WaitUntil(() => !vm.IsBusy);
+            HeadlessHost.Settle(window);
+
+            Assert.Equal(rig.Area, vm.Area);
+            Assert.Equal("폴더나 파일을 더한 뒤 「시작」 을 누르세요", window.FindControl<TextBlock>("StageText")!.Text);
+            Assert.True(window.FindControl<Button>("AddFolderButton")!.IsEffectivelyEnabled);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
 
     [Fact]
     public Task Window_renders_headless() => HeadlessHost.Run(async () =>

@@ -54,6 +54,9 @@ public sealed record SqlWikiSetupResult(
 {
     /// <summary>새 위키에 넣을 SQL 파일이 있는 폴더(읽기만 한다). 받은 쪽이 그 폴더를 읽는 자동 등록 창을 연다. 없으면 null.</summary>
     public string? SourceFolder { get; init; }
+
+    /// <summary>「새로 만들기」 로 만든 위키다(아직 쿼리가 없다). 있던 위키를 연결했으면 빠진 설정만 만들었어도 false.</summary>
+    public bool IsNew { get; init; }
 }
 
 /// <summary>위키 등록 흐름이 사용자에게 묻는 창들. 앱은 <see cref="WikiRegisterDialogs"/> 를, 시험은 가짜를 쓴다.</summary>
@@ -77,8 +80,10 @@ public interface IWikiRegisterDialogs
     /// <summary>「SQL 파일로 자동 등록」 의 「폴더 더하기…」: 폴더 하나를 고른다. <paramref name="owner"/> 위에 띄운다(null 이면 주 창). 취소하면 null.</summary>
     Task<string?> PickSqlFolderAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct);
 
-    /// <summary>폴더로 새 위키를 만든 뒤: 그 업무의 자동 등록 창을 열고 폴더를 읽는다. 창을 연 뒤 바로 돌아온다.</summary>
-    void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder);
+    /// <summary>
+    /// 새 위키를 만든 뒤: 그 업무의 자동 등록 창을 열고 <paramref name="folder"/> 를 읽는다(null 이면 빈 창: 사용자가 폴더를 더한다). 창을 연 뒤 바로 돌아온다.
+    /// </summary>
+    void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string? folder);
 
     /// <summary>「SQL 파일로 자동 등록」 의 「파일 더하기…」: SQL 파일(<c>.sql</c>·<c>.sqd</c>·<c>.md</c>)을 여럿 고른다. <paramref name="owner"/> 위에 띄운다(null 이면 주 창). 취소하면 빈 목록.</summary>
     Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct);

@@ -51,6 +51,10 @@ internal static class RegisterText
 
     /// <summary>AI 허용이 「끔」 인 접속의 쿼리는 등록하지 않는다(한 건 등록·자동 등록).</summary>
     public const string AccessOffBlocked = "AI 허용이 꺼진 접속의 쿼리는 위키에 등록할 수 없습니다";
+
+    /// <summary>「업무 추가…」 뒤에 이어서 뜨는 창이 없을 때의 알림.</summary>
+    public const string AreaAdded = "「{0}」 업무를 더했습니다";
+    public const string AreaAddedNext = "쿼리는 「SQL 파일로 자동 등록…」 으로 넣을 수 있습니다";
     public const string ValuesSummary = "리터럴 {0}개 · 체크한 것을 바인드로 바꿉니다";
     public const string EditedRunSuggestion = "고친 쿼리를 위키에 등록하려면 「위키에 등록…」을 누르세요";
 }

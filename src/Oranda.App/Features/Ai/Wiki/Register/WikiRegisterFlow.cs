@@ -859,7 +859,7 @@ public sealed class WikiRegisterFlow
 
     /// <summary>
     /// 같은 일을 원본 SQL 폴더(<paramref name="sourceFolder"/>)를 채운 「새로 만들기」 로 한다(위키가 아닌 폴더를 「위키 붙이기…」 로 골랐을 때, 설계 2026-12-16).
-    /// 창에서 정한 원본 폴더가 있으면 저장한 뒤 그 폴더를 읽는 자동 등록 창을 연다. AI 허용이 「끔」 인 접속이면 폴더로 만들지 않고 까닭을 알린다(쓸 수 없는 위키를 만들지 않게).
+    /// 새로 만들었으면 저장한 뒤 자동 등록 창을 연다(창에서 정한 원본 폴더가 있으면 그 폴더를 읽고, 없으면 빈 창). 있던 위키를 연결했으면 더했다고만 알린다. AI 허용이 「끔」 인 접속이면 폴더로 만들지 않고 까닭을 알린다(쓸 수 없는 위키를 만들지 않게).
     /// </summary>
     public async Task<SqlWikiArea?> AddAreaAsync(Guid? connectionId, string? sourceFolder, CancellationToken ct)
     {
@@ -880,9 +880,15 @@ public sealed class WikiRegisterFlow
 
         await SaveAsync(result, connectionId, ct).ConfigureAwait(true);
         await UpdateWikiAsync(wiki => wiki.WithAreaOn(connectionId, result.Area.Id, true), ct).ConfigureAwait(true);
-        if (result.SourceFolder is { } folder)
+        var blocked = WikiAiGate.AccessOff(profile);
+        if (result.SourceFolder is not null || (result.IsNew && !blocked))
         {
-            _dialogs.OpenAutoRegister(result.Area, connectionId, folder);
+            _dialogs.OpenAutoRegister(result.Area, connectionId, result.SourceFolder);
+        }
+        else
+        {
+            // 이어서 뜨는 창이 없다: 준비 창이 닫힌 뒤 아무것도 안 보이면 더해졌는지 알 수 없다
+            _dialogs.Message(WikiText.F(RegisterText.AreaAdded, result.Area.Name) + ". " + WikiText.L(blocked ? RegisterText.AccessOffBlocked : RegisterText.AreaAddedNext), failure: false);
         }
 
         return result.Area;

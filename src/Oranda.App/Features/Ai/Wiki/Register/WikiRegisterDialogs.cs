@@ -71,7 +71,7 @@ public sealed class WikiRegisterDialogs(IServiceProvider services) : IWikiRegist
     }
 
     /// <summary>자동 등록 창을 연다. 실패는 알림으로 보인다(부른 쪽은 기다리지 않는다).</summary>
-    public async void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder)
+    public async void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string? folder)
     {
         try
         {

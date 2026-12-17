@@ -854,18 +854,20 @@ public sealed class WikiRegisterCommandTests : IDisposable
 
         public int SetupCalls { get; private set; }
 
+        public SqlWikiSetupResult? SetupResult { get; init; }
+
         public Task<SqlWikiSetupResult?> SetupAsync(SqlWikiSetupRequest request, CancellationToken ct)
         {
             SetupCalls++;
-            return Task.FromResult<SqlWikiSetupResult?>(null);
+            return Task.FromResult(SetupResult);
         }
 
         public Task<string?> PickSqlFolderAsync(TopLevel? owner, CancellationToken ct) => Task.FromResult<string?>(null);
 
         /// <summary>폴더로 만든 뒤 연 자동 등록 창(업무, 접속, 폴더).</summary>
-        public List<(SqlWikiArea Area, Guid? ConnectionId, string Folder)> Imports { get; } = [];
+        public List<(SqlWikiArea Area, Guid? ConnectionId, string? Folder)> Imports { get; } = [];
 
-        public void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string folder) => Imports.Add((area, connectionId, folder));
+        public void OpenAutoRegister(SqlWikiArea area, Guid? connectionId, string? folder) => Imports.Add((area, connectionId, folder));
 
         public Task<IReadOnlyList<string>> PickSqlFilesAsync(Avalonia.Controls.TopLevel? owner, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
 

@@ -794,6 +794,7 @@ public sealed partial class SqlWikiSetupViewModel : ObservableObject
             || (QuestionMode == WikiMode.Skill && created.Contains(".claude/skills/sql/SKILL.md", StringComparer.Ordinal));
         Result = new SqlWikiSetupResult(area, DefaultForConnection, created, QuestionMode, consented)
         {
+            IsNew = !connecting,
             SourceFolder = !connecting && _source is not { Files.Count: 0 } ? SourceFolder : null, // 아직 찾는 중이면 그대로 넘긴다(자동 등록 창이 다시 찾는다)
         };
         if (!HasWarning)
