@@ -1,0 +1,11 @@
+---
+// 그림 한 장과 그 아래 설명(안의 마크다운). 그림은 테마 색을 따르도록 SVG 를 쪽에 바로 넣는다.
+import AskFlow from './AskFlow.astro';
+import ShareFlow from './ShareFlow.astro';
+interface Props { name: 'ask' | 'share' }
+const { name } = Astro.props;
+---
+<figure class="wf-fig">
+  <div class="wf-scroll">{name === 'ask' ? <AskFlow /> : <ShareFlow />}</div>
+  <figcaption><slot /></figcaption>
+</figure>

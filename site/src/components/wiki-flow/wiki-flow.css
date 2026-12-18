@@ -1,0 +1,81 @@
+/* 「위키 흐름 한눈에 보기」 쪽 전용. 이 쪽에서만 읽힌다(WikiFlow.astro 가 가져온다). */
+:root { --sl-content-width: 66rem; }
+
+.wf {
+  --wf-bg: #ffe3dc; --wf-ink: #1a1817; --wf-card: #fff8f5; --wf-teal: #0d7680;
+  --wf-claret: #990f3d; --wf-mute: #5b4f4a; --wf-rule: #e8b9ad; --wf-on: #ffffff; --wf-on-mute: #e6f3f4;
+  color: var(--wf-ink);
+  font: 16px/1.6 'Libre Franklin', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  overflow: hidden;
+}
+:root[data-theme='dark'] .wf {
+  --wf-bg: #1c1512; --wf-ink: #f3e9e4; --wf-card: #2a201c; --wf-teal: #2a9aa4;
+  --wf-claret: #e0567f; --wf-mute: #bfb1aa; --wf-rule: #4a3a33;
+}
+.wf *, .wf *::before, .wf *::after { box-sizing: border-box; min-width: 0; }
+
+.wf-band { background: var(--wf-bg); padding: clamp(24px, 3.5vw, 48px) clamp(16px, 3.5vw, 44px); }
+.wf-band.alt { background: var(--wf-card); }
+.wf p { margin: 0 0 12px; max-width: 70ch; color: var(--wf-ink); }
+.wf a { color: var(--wf-teal); text-decoration: underline; text-underline-offset: 2px; }
+.wf code { font-size: .92em; overflow-wrap: anywhere; color: inherit; background: none; padding: 0; }
+.wf h2 { font-size: clamp(22px, 2.6vw, 30px); line-height: 1.15; font-weight: 800; margin: 0 0 6px; color: var(--wf-ink); }
+.wf h3 { margin: 0 0 6px; font-size: 19px; font-weight: 800; color: var(--wf-ink); }
+.wf .sl-heading-wrapper { margin: 0; }
+.wf .sl-heading-wrapper + * { margin-top: 0; }
+.wf .sl-anchor-link { display: none; }
+.wf * + .sl-heading-wrapper.level-h2, .wf * + h2 { margin-top: 36px; }
+
+.wf-band.hero > p:first-child {
+  font-size: clamp(28px, 4vw, 44px); line-height: 1.1; font-weight: 800; margin: 0 0 14px; max-width: 24ch;
+}
+.wf-band.hero > p:nth-child(2) { font-size: 17px; color: var(--wf-mute); }
+
+.wf-fig { margin: 18px 0 0; }
+.wf-fig figcaption { font-size: 14px; color: var(--wf-mute); margin-top: 8px; max-width: 80ch; }
+.wf-fig figcaption p { margin: 0; color: inherit; max-width: none; }
+.wf-scroll { overflow-x: auto; }
+.wf-scroll svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--wf-ink); }
+.wf svg text { fill: var(--wf-ink); font-family: 'Libre Franklin', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; font-size: 14px; }
+.wf svg .b { font-weight: 800; font-size: 15px; }
+.wf svg .s { font-size: 12.5px; fill: var(--wf-mute); }
+.wf svg .on { fill: var(--wf-on); }
+.wf svg .on.s { fill: var(--wf-on-mute); }
+.wf svg .bx { fill: var(--wf-card); stroke: var(--wf-ink); stroke-width: 1.3; }
+.wf svg .tm { fill: var(--wf-teal); stroke: none; }
+.wf svg .pv { fill: none; stroke: var(--wf-claret); stroke-width: 2.2; }
+.wf svg .run { fill: none; stroke: var(--wf-teal); stroke-width: 2.2; stroke-dasharray: 6 4; }
+.wf svg .ar { fill: none; stroke: var(--wf-ink); stroke-width: 1.6; }
+.wf svg .ad { fill: none; stroke: var(--wf-ink); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.wf svg .lb { font-size: 12.5px; font-weight: 700; }
+.wf svg .cl { fill: var(--wf-claret); }
+.wf svg .tt { fill: var(--wf-teal); }
+.wf svg .ec { stroke: var(--wf-claret); stroke-width: 2.2; }
+.wf svg .et { stroke: var(--wf-teal); stroke-width: 2.2; }
+.wf svg .dash { stroke-dasharray: 5 4; }
+
+.wf-steps ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
+.wf-steps li { border-top: 6px solid var(--wf-teal); padding-top: 10px; margin: 0; font-size: 14px; color: var(--wf-mute); }
+.wf-steps li:first-child { border-color: var(--wf-claret); }
+.wf-steps li strong { display: block; font-size: 20px; font-weight: 800; color: var(--wf-ink); }
+.wf-steps + p { margin-top: 14px; font-size: 15px; border-left: 4px solid var(--wf-claret); padding-left: 10px; }
+
+.wf-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18px; border-top: 2px solid var(--wf-ink); }
+.wf-col { padding: 14px 16px 4px 0; }
+.wf-col + .wf-col { padding-left: 16px; border-left: 1px solid var(--wf-rule); }
+.wf-col.teal h3 { color: var(--wf-teal); }
+.wf-col.claret h3 { color: var(--wf-claret); }
+.wf-col ul { margin: 0; padding-left: 18px; font-size: 15px; }
+.wf-col li { margin-bottom: 4px; }
+
+.wf-band > ul { margin: 10px 0 0; padding-left: 20px; }
+.wf-band > ul li { margin-bottom: 8px; max-width: 80ch; }
+
+@media (max-width: 760px) {
+  .wf-steps ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wf-three { grid-template-columns: minmax(0, 1fr); }
+  .wf-col + .wf-col { padding-left: 0; border-left: 0; border-top: 1px solid var(--wf-rule); }
+}

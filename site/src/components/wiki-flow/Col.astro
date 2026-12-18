@@ -1,0 +1,6 @@
+---
+// Three 안의 한 칸. tone 은 칸 제목(h3)의 색.
+interface Props { tone?: 'teal' | 'claret' }
+const { tone } = Astro.props;
+---
+<div class:list={['wf-col', tone]}><slot /></div>

@@ -1,0 +1,81 @@
+---
+// 그림 2 · 쿼리를 쌓아 팀에 올리기. 색은 wiki-flow.css 의 테마 변수를 따른다.
+---
+<svg viewBox="0 0 1000 430" role="img" aria-label="세 가지 등록 경로가 개인 업무 위키의 queries 로 들어가고, AI 가 concepts 와 tables 를 정리하며, 내 위키 쿼리에서 고른 개인 쿼리를 팀에 올리기로 contrib 브랜치에 push 하면 GitLab 머지 요청을 거쳐 팀 위키에 들어가고, 그 팀 위키가 다음 질문의 실행 기준이 된다">
+  <defs><marker id="wf-arrow-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" /></marker></defs>
+
+  <rect class="bx" x="10" y="20" width="200" height="62" rx="8" />
+  <text class="b" x="110" y="46" text-anchor="middle">편집기 「위키에 등록…」</text>
+  <text class="s" x="110" y="68" text-anchor="middle">한 건씩 · 상태 개인</text>
+
+  <rect class="bx" x="10" y="97" width="200" height="62" rx="8" />
+  <text class="b" x="110" y="123" text-anchor="middle">위키 답 카드에서 등록</text>
+  <text class="s" x="110" y="145" text-anchor="middle">source: wiki 가 적힘</text>
+
+  <rect class="bx" x="10" y="174" width="200" height="82" rx="8" />
+  <text class="b" x="110" y="200" text-anchor="middle">SQL 파일로 자동 등록</text>
+  <text class="s" x="110" y="222" text-anchor="middle">AI 가 질문·설명 채움</text>
+  <text class="s" x="110" y="242" text-anchor="middle">검토 대기 · 10줄 이하 건너뜀</text>
+
+  <line class="ar" x1="210" y1="51" x2="278" y2="68" marker-end="url(#wf-arrow-b)" />
+  <line class="ar" x1="210" y1="128" x2="278" y2="76" marker-end="url(#wf-arrow-b)" />
+  <line class="ar" x1="210" y1="215" x2="278" y2="84" marker-end="url(#wf-arrow-b)" />
+
+  <rect class="pv" x="260" y="10" width="300" height="275" rx="10" />
+  <text class="b cl" x="410" y="34" text-anchor="middle">개인 업무 위키 · &lt;업무 홈&gt;/SQL</text>
+
+  <rect class="bx" x="280" y="50" width="260" height="46" rx="6" />
+  <text class="b" x="410" y="79" text-anchor="middle">queries/ · 쿼리 파일</text>
+
+  <line class="ar" x1="410" y1="96" x2="410" y2="134" marker-end="url(#wf-arrow-b)" />
+  <text class="lb" x="420" y="120">AI 정리 (뒤에서)</text>
+
+  <rect class="bx" x="280" y="136" width="260" height="46" rx="6" />
+  <text class="b" x="410" y="165" text-anchor="middle">concepts/ · tables/ · index.md</text>
+
+  <rect class="bx" x="280" y="196" width="260" height="46" rx="6" />
+  <text class="b" x="410" y="217" text-anchor="middle">.oranda/origins.json</text>
+  <text class="s" x="410" y="235" text-anchor="middle">원본 파일 위치 · 팀에 안 올라감</text>
+
+  <text class="s" x="410" y="270" text-anchor="middle">저장마다 로컬 git 기록 · 정리 실패면 되돌림</text>
+
+  <line class="ar" x1="560" y1="80" x2="608" y2="80" marker-end="url(#wf-arrow-b)" />
+
+  <rect class="bx" x="610" y="30" width="165" height="120" rx="8" />
+  <text class="b" x="692" y="58" text-anchor="middle">내 위키 쿼리</text>
+  <text class="s" x="692" y="82" text-anchor="middle">검토 완료 → 개인</text>
+  <text class="s" x="692" y="102" text-anchor="middle">다시 생성 · 옮기기</text>
+  <text class="s" x="692" y="122" text-anchor="middle">개인 쿼리 체크</text>
+
+  <line class="ar" x1="775" y1="80" x2="818" y2="80" marker-end="url(#wf-arrow-b)" />
+
+  <rect class="bx" x="820" y="20" width="170" height="140" rx="8" />
+  <text class="b" x="905" y="48" text-anchor="middle">팀에 올리기</text>
+  <text class="s" x="905" y="72" text-anchor="middle">앱 전용 작업 사본</text>
+  <text class="s" x="905" y="92" text-anchor="middle">contrib/ 새 브랜치</text>
+  <text class="s" x="905" y="112" text-anchor="middle">팀 형식 맞춤 · 미리 보기</text>
+  <text class="s" x="905" y="132" text-anchor="middle">쿼리 파일만 · 강제 푸시 없음</text>
+
+  <line class="ar" x1="905" y1="160" x2="905" y2="218" marker-end="url(#wf-arrow-b)" />
+  <text class="lb" x="915" y="194">push</text>
+
+  <rect class="bx" x="820" y="220" width="170" height="72" rx="8" />
+  <text class="b" x="905" y="250" text-anchor="middle">GitLab 머지 요청</text>
+  <text class="s" x="905" y="272" text-anchor="middle">상태: 올림</text>
+
+  <polyline class="ar" points="905,292 905,372 862,372" marker-end="url(#wf-arrow-b)" />
+  <text class="lb" x="915" y="340">머지</text>
+
+  <rect class="tm" x="560" y="330" width="300" height="84" rx="8" />
+  <text class="b on" x="710" y="362" text-anchor="middle">팀 위키 (주 위키)</text>
+  <text class="s on" x="710" y="386" text-anchor="middle">그래프·위키 정리는 위키 관리자가 다시 만든다</text>
+
+  <polyline class="ad" points="640,330 640,240 692,240 692,152" marker-end="url(#wf-arrow-b)" />
+  <text class="lb" x="702" y="200">반영 확인</text>
+  <text class="s" x="702" y="218">→ 반영됨</text>
+
+  <line class="ar" x1="560" y1="372" x2="482" y2="372" marker-end="url(#wf-arrow-b)" />
+  <rect class="bx dash" x="240" y="342" width="240" height="60" rx="8" />
+  <text class="b" x="360" y="368" text-anchor="middle">다음 질문의 실행 기준</text>
+  <text class="s" x="360" y="389" text-anchor="middle">그림 1 로 돌아감</text>
+</svg>

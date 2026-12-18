@@ -161,6 +161,35 @@ public sealed class ManualLibraryTests
     }
 
     [Fact]
+    public void Wrapper_component_tags_are_dropped_and_the_markdown_they_wrap_is_kept()
+    {
+        var page = ManualLibrary.Parse("a", "---\ntitle: t\n---\n<WikiFlow>\n<Band hero>\n\n첫 글\n\n<Figure name=\"ask\">\n\n그림 설명\n\n</Figure>\n</Band>\n## 절\n<Three>\n<Col tone=\"teal\">\n\n- 항목\n\n</Col>\n</Three>\n<Card title=\"x\">글이 같은 줄에 있다</Card>\n<Ctrl> 를 누른다\n</WikiFlow>\n");
+
+        var all = string.Join("\n", page.Sections.Select(s => s.Text));
+        Assert.DoesNotContain("Band", all);
+        Assert.DoesNotContain("Figure", all);
+        Assert.DoesNotContain("Col", all);
+        Assert.DoesNotContain("WikiFlow", all);
+        Assert.Contains("첫 글", all);
+        Assert.Contains("그림 설명", all);
+        Assert.Contains("- 항목", all);
+        Assert.Contains("<Card title=\"x\">글이 같은 줄에 있다</Card>", all);
+        Assert.Contains("<Ctrl> 를 누른다", all);
+    }
+
+    [Fact]
+    public void No_published_page_leaves_a_component_tag_line_in_the_text_for_the_assistant()
+    {
+        var leaks = ManualLibrary.Pages
+            .SelectMany(p => p.Sections.SelectMany(s => s.Text.Split('\n').Select(line => (p.Page, line))))
+            .Where(x => System.Text.RegularExpressions.Regex.IsMatch(x.line, @"^\s*</?[A-Z][\w.]*(?:\s[^>]*)?/?>\s*$"))
+            .Select(x => $"{x.Page}: {x.line}")
+            .ToList();
+
+        Assert.True(leaks.Count == 0, string.Join(Environment.NewLine, leaks));
+    }
+
+    [Fact]
     public void A_relative_link_keeps_its_escapes_and_its_korean()
     {
         var page = ManualLibrary.Parse("settings/options", "---\ntitle: t\n---\n## 절\n[a](../my%20page/#배치-1) [b](../한글/쪽/) [c](x.png?a=1&b=2)\n");

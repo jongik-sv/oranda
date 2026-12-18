@@ -340,7 +340,8 @@ public static partial class ManualLibrary
     [GeneratedRegex(@"^(?:import\s+(?:[\w$*{][^'""]*?\s+from\s+)?['""][^'""]+['""]\s*;?|export\s+(?:const|let|var|function|default)\b.*)\s*$")]
     private static partial Regex ImportLineRegex();
 
-    [GeneratedRegex(@"^\s*<[A-Z][\w.]*[^>]*/>\s*$")]
+    /// <summary>mdx 부품만 있는 줄: <c>&lt;Card /&gt;</c>, 그리고 마크다운을 감싸는 <c>&lt;Band alt&gt;</c>·<c>&lt;/Band&gt;</c>. 감싼 마크다운은 남긴다.</summary>
+    [GeneratedRegex(@"^\s*</?[A-Z][\w.]*(?:\s[^>]*)?/?>\s*$")]
     private static partial Regex ComponentLineRegex();
 
     [GeneratedRegex(@"\]\(([^)\s]+)((?:\s+""[^""]*"")?)\)")]

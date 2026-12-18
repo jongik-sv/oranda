@@ -1,0 +1,6 @@
+---
+// 쪽을 가로로 나누는 띠. hero 는 첫 문단을 큰 제목으로, 둘째 문단을 머리글로 보인다. alt 는 밝은 바탕.
+interface Props { hero?: boolean; alt?: boolean }
+const { hero = false, alt = false } = Astro.props;
+---
+<section class:list={['wf-band', { hero, alt }]}><slot /></section>
