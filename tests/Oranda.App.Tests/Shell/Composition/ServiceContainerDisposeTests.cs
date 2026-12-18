@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Net.Sockets;
 using Avalonia.Threading;
 using Oranda.App.Shell.Composition;
@@ -23,7 +24,8 @@ public sealed class ServiceContainerDisposeTests
         using (var harness = new ShellHarness(dir))
         {
             name = harness.Get<IAgentBridgeHost>().Start();
-            Assert.True(File.Exists(name), name);
+            Assert.True(OperatingSystem.IsWindows() || File.Exists(name), name); // Windows 는 파일이 아닌 named pipe
+            Assert.True(CanConnect(name), name);
             harness.Get<AgentGrantStore>().Create(new AgentGrantRequest(
                 [new AgentGrantTarget(new ConnectionProfile("dev-erp", "scott", "h/s", Id: Guid.NewGuid(), AiAccess: AiAccessLevel.QueryRows), AiAccessLevel.QueryRows)],
                 AgentGrantPolicy.DefaultLifetime,
@@ -32,18 +34,7 @@ public sealed class ServiceContainerDisposeTests
             harness.Services.AsyncDisposeTimeout = TimeSpan.FromSeconds(60); // 부하로 풀 스레드가 늦어도 닫기가 끝나길 기다린다(제한 시간은 다른 시험이 본다)
         }
 
-        var accepted = false;
-        try
-        {
-            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            socket.Connect(new UnixDomainSocketEndPoint(name));
-            accepted = true;
-        }
-        catch (SocketException)
-        {
-        }
-
-        Assert.False(accepted);
+        Assert.False(CanConnect(name));
         Assert.False(File.Exists(name), name);
         Assert.False(File.Exists(endpointFile), endpointFile);
         try
@@ -54,6 +45,28 @@ public sealed class ServiceContainerDisposeTests
         {
         }
     });
+
+    /// <summary>다리에 붙어 본다: Windows 는 named pipe, 그 밖은 Unix 소켓.</summary>
+    private static bool CanConnect(string name)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut);
+                pipe.Connect(500);
+                return true;
+            }
+
+            using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            socket.Connect(new UnixDomainSocketEndPoint(name));
+            return true;
+        }
+        catch (Exception e) when (e is SocketException or TimeoutException or IOException)
+        {
+            return false;
+        }
+    }
 
     [Fact]
     public Task A_service_that_waits_for_the_ui_thread_does_not_hang_the_dispose() => HeadlessHost.Run(() =>
@@ -123,7 +136,7 @@ public sealed class ServiceContainerDisposeTests
     {
         var container = new ServiceContainer { AsyncDisposeTimeout = TimeSpan.FromMilliseconds(500) };
         container.Create(typeof(NeverFinishes));
-        container.Create(typeof(SlowAsync));
+        container.Create(typeof(SlowQuiet)); // SlowAsync 는 공용 기록에 적는다: 제한 시간 뒤 늦게 끝나면 다음 시험의 기록에 끼었다(CI 2026-12-18)
         container.Create(typeof(NeverFinishes2));
 
         var clock = Stopwatch.StartNew();
@@ -185,6 +198,11 @@ public sealed class ServiceContainerDisposeTests
                 Both.Log.Add("slow done");
             }
         }
+    }
+
+    private sealed class SlowQuiet : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(Task.Delay(200));
     }
 
     private sealed class WaitsForUi : IAsyncDisposable

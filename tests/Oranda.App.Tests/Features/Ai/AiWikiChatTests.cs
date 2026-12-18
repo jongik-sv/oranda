@@ -665,6 +665,10 @@ public class AiWikiChatTests
         Assert.Contains(h.Texts, t => t.Contains(answer, StringComparison.Ordinal)); // 답은 보인다
     }
 
+    /// <summary>Read 도구 부름. 경로는 JSON 글로 바르게 감싼다(Windows 경로의 \\ 가 그대로 들어가면 JSON 이 깨진다).</summary>
+    private static AiToolCall ReadCall(string id, string path) =>
+        new(id, "Read", System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { ["file_path"] = path }));
+
     /// <summary>사용자 결정 2026-12-18: 위키가 출처 주석을 적지 않으면 이 차례에 읽은 위키 파일로 Oranda 가 채운다(위키 폴더 기준 상대 경로만).</summary>
     [Fact]
     public async Task Missing_sources_are_filled_from_the_wiki_files_that_were_read()
@@ -676,11 +680,11 @@ public class AiWikiChatTests
         h.Runner.Events = _ =>
         [
             new AiStarted("wiki-sess"),
-            new AiToolCall("c1", "Read", "{\"file_path\":\"" + SkillWiki.Folder + "/tables/EMP.md\"}"),
+            ReadCall("c1", SkillWiki.Folder + "/tables/EMP.md"),
             new AiToolResult("c1", "Read", 10, AiToolJudgement.Allowed),
-            new AiToolCall("c2", "Read", "{\"file_path\":\"" + OrderArea.SqlFolder + "/queries/m26/부서별.md\"}"),
-            new AiToolCall("c3", "Read", "{\"file_path\":\"/Users/someone/private/notes.md\"}"),
-            new AiToolCall("c4", "Read", "{\"file_path\":\"" + SkillWiki.Folder + "/queries/broken.md\"}"),
+            ReadCall("c2", OrderArea.SqlFolder + "/queries/m26/부서별.md"), // Windows 에서는 폴더에 \\ 가 섞인다: JSON 으로 바르게 감싼다
+            ReadCall("c3", "/Users/someone/private/notes.md"),
+            ReadCall("c4", SkillWiki.Folder + "/queries/broken.md"),
             new AiToolResult("c4", "Read", 0, AiToolJudgement.Failed),
             new AiTextDelta(answer),
             new AiFinal(answer, null, "wiki-sess"),
