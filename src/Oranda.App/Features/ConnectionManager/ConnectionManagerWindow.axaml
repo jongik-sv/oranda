@@ -3,6 +3,8 @@
         xmlns:cm="using:Oranda.App.Features.ConnectionManager"
         xmlns:icons="using:Oranda.App.Shell.Icons"
         x:Class="Oranda.App.Features.ConnectionManager.ConnectionManagerWindow"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="cm:ConnectionManagerViewModel"
         Title="접속 관리자"
         Width="960" Height="640" MinWidth="640" MinHeight="420"

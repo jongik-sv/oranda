@@ -2,6 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Oranda.App.Features.Ai.Wiki"
         x:Class="Oranda.App.Features.Ai.Wiki.WikiConsentDialog"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="vm:WikiConsentViewModel"
         Title="위키 붙이기 확인"
         Width="460" SizeToContent="Height" CanResize="False"

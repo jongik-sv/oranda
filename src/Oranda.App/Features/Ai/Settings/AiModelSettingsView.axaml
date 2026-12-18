@@ -3,6 +3,8 @@
              xmlns:vm="using:Oranda.App.Features.Ai.Settings"
              xmlns:icons="using:Oranda.App.Shell.Icons"
              x:Class="Oranda.App.Features.Ai.Settings.AiModelSettingsView"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             ab:AssistantButtons.Hidden="True"
              x:DataType="vm:AiModelSettingsPage">
   <!-- 설정 「AI 모델」 쪽(승인 시안 1~3): 「선택 안 함 / 직접 선택」 카드 · 프로필 드롭다운(시스템 CLI · 내 프로필) · 아래 칸(Claude Code 의 CLI 모델·effort, 프로필의 읽기 전용 정보). -->
   <UserControl.Styles>

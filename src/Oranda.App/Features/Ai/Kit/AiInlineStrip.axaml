@@ -3,6 +3,8 @@
              xmlns:kit="using:Oranda.App.Features.Ai.Kit"
              xmlns:chat="using:Oranda.App.Features.Ai.Chat"
              x:Class="Oranda.App.Features.Ai.Kit.AiInlineStrip"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             ab:AssistantButtons.Hidden="True"
              x:DataType="kit:AiInlineStripViewModel"
              IsVisible="{Binding IsVisible}">
   <!-- AI 띠(바로 처리, 설계 §2.1): 머리 줄「✨ AI · 이름」+ 답한 모델 · 답(틀대로 읽은 칸 또는 받은 글 그대로) · 상태 줄 · 멈춤/다시/복사/채팅에서 이어 보기. -->

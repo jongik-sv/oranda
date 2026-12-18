@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Oranda.App.Features.Ai.Settings"
              x:Class="Oranda.App.Features.Ai.Settings.ConnectionAiAccessView"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             ab:AssistantButtons.Hidden="True"
              x:DataType="vm:ConnectionAiAccessViewModel">
   <!-- 접속 편집 「AI」 쪽(시안 5): 허용 수준 5칸 · 보내는 것/도구 · 운영 안내와 이름 확인 · EXPLAIN PLAN 허용. -->
   <StackPanel Spacing="8">

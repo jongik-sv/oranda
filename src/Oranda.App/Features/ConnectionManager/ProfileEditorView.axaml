@@ -4,6 +4,8 @@
              xmlns:cp="using:Avalonia.Controls.Primitives"
              xmlns:ai="using:Oranda.App.Features.Ai.Settings"
              x:Class="Oranda.App.Features.ConnectionManager.ProfileEditorView"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             ab:AssistantButtons.Hidden="True"
              x:DataType="cm:ProfileEditorViewModel">
   <UserControl.Styles>
     <!-- 라벨 열은 모든 묶음이 같은 폭(SharedSizeGroup)이고 오른쪽에 붙인다(Orange 로그온 창처럼 칸 시작이 한 줄로 맞는다). -->

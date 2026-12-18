@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.AiSetup.Contract;
 using Oranda.App.Shell.Appearance;
 
@@ -31,6 +32,7 @@ public sealed class AiSetupWindow : Window
     {
         _vm = vm ?? throw new ArgumentNullException(nameof(vm));
         DataContext = vm;
+        AssistantButtons.SetHidden(this, true); // 서버 키·허용 수준을 받는 창: AI 의 단추 도구가 보지도 누르지도 않는다
         var english = vm.IsEnglish;
         Name = AiSetupIds.WindowName;
         Title = AiSetupText.WindowTitle(english);

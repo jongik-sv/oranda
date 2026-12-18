@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 
 namespace Oranda.App.Features.Ai.External.Connect;
 
@@ -21,6 +22,7 @@ public sealed class ExternalAgentStatusView : UserControl
 
     public ExternalAgentStatusView()
     {
+        AssistantButtons.SetHidden(this, true); // 허가·동의 화면: AI 의 단추 도구가 보지도 누르지도 않는다
         _disconnect.Click += (_, e) =>
         {
             e.Handled = true;

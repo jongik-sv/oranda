@@ -8,11 +8,12 @@ using Oranda.Core.Sessions;
 
 namespace Oranda.Core.Tests.Ai;
 
-// 앱 안 일반 대화의 앱 도구 4개(설계 2026-12-16 ai-menu-help §3.1): 켠 실행에만 보이고, 허용 수준·DB 세션 없이 처리자로 간다.
+// 앱 안 일반 대화의 앱 도구 6개(설계 2026-12-16 ai-menu-help §3.1, 단추 둘은 2026-12-18 wiki-app-tools-and-buttons C): 켠 실행에만 보이고, 허용 수준·DB 세션 없이 처리자로 간다.
 public partial class AgentGateTests
 {
     private static readonly string[] AssistantNames =
-        [AssistantToolNames.SearchOranda, AssistantToolNames.ReadManual, AssistantToolNames.RunMenuCommand, AssistantToolNames.ChangeSetting];
+        [AssistantToolNames.SearchOranda, AssistantToolNames.ReadManual, AssistantToolNames.RunMenuCommand, AssistantToolNames.ChangeSetting,
+            AssistantToolNames.ListButtons, AssistantToolNames.PressButton];
 
     private const string SearchArgs = """{"query":"락 모니터"}""";
 
@@ -502,7 +503,7 @@ public partial class AgentGateTests
             Assert.False((bool)JsonNode.Parse(t.InputSchemaJson)!["additionalProperties"]!);
         });
         Assert.Equal(
-            [AgentToolSafety.Read, AgentToolSafety.Read, AgentToolSafety.Ui, AgentToolSafety.Confirm],
+            [AgentToolSafety.Read, AgentToolSafety.Read, AgentToolSafety.Ui, AgentToolSafety.Confirm, AgentToolSafety.Read, AgentToolSafety.Ui],
             AssistantTools.All.Select(t => t.Safety));
         Assert.Null(AssistantTools.Find(AgentToolNames.DescribeObject));
     }

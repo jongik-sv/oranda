@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ext="using:Oranda.App.Features.Ai.External.Editor"
              x:Class="Oranda.App.Features.Ai.External.Editor.AgentEditorBar"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             ab:AssistantButtons.Hidden="True"
              x:DataType="ext:AgentEditorBarViewModel"
              IsVisible="{Binding IsVisible}">
   <!-- 밖의 에이전트 띠(설계 agent-cli-control §6.1): 「Claude Code 가 편집을 제안했습니다 · 제목」 · 대기 N · [비교 보기] [받아들이기] [버리기]. 모달을 먼저 띄우지 않는다. -->

@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.Platform.Ai.Skills;
 
 namespace Oranda.App.Features.Ai.External.Connect;
@@ -24,6 +25,7 @@ public sealed class ExternalAgentConnectWindow : Window
         _vm = vm ?? throw new ArgumentNullException(nameof(vm));
         _skills = skills;
         DataContext = vm;
+        AssistantButtons.SetHidden(this, true); // 허가·동의 화면: AI 의 단추 도구가 보지도 누르지도 않는다
         Title = ExternalAgentText.T("외부 에이전트 연결", "External agent connection");
         Width = 560;
         SizeToContent = SizeToContent.Height;
