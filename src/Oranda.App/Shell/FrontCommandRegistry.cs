@@ -44,6 +44,9 @@ internal sealed class FrontCommandRegistry(ICommandRegistry inner, DockWorkspace
     /// <inheritdoc cref="WhyNot(string)"/>
     public string? WhyNot(CommandDefinition command) => AssistantVisibleDocument.WhyNotInFront(command, docking, named);
 
+    /// <summary>외부 연결의 거절에 실을 같은 까닭: 화면 언어와 상관없이 영어이고 탭 이름이 없다(<see cref="FrontRefusal"/>). 쓸 수 있거나 문서와 상관없는 명령이면 null.</summary>
+    public FrontRefusal? WhyNotForAgent(CommandDefinition command) => AssistantVisibleDocument.WhyNotInFrontForAgent(command, docking);
+
     public bool CanExecute(string idOrAlias, IContextKeys keys) =>
         inner.Find(idOrAlias) is { } command && WhyNot(command) is null && inner.CanExecute(command.Id, KeysFor(command, keys));
 

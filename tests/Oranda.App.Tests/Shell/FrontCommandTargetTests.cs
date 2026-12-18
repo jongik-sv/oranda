@@ -2,10 +2,12 @@ using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.External.Commands;
+using Oranda.App.Features.Navigation;
 using Oranda.App.Features.ObjectDetail;
 using Oranda.App.Features.PlsqlEditor;
 using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.SessionMonitor;
+using Oranda.App.Features.SqlEditor;
 using Oranda.App.Features.Tuning;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Menus;
@@ -308,6 +310,144 @@ public class FrontCommandTargetTests
         desk.OpenPlsql();
         Assert.False(Menu(desk).CanExecute(id, desk.Keys));
         Assert.False(await Menu(desk).ExecuteAsync(id, desk.Keys));
+    });
+
+    // ---- 뒤로·앞으로 ----
+
+    /// <summary>
+    /// 뒤로·앞으로는 SQL 탭 위치 기록을 오가며 지금 SQL 탭의 커서를 「여기」 로 남긴다. 앞에 PL/SQL 탭이 있으면 메뉴는 회색이고 외부 연결은 「앞에 없다」 로 거절한다:
+    /// 가려진 SQL 탭의 커서와 기록을 건드리지 않고 PL/SQL 탭이 앞에 남는다(앞으로 2026-12-18).
+    /// </summary>
+    [Theory]
+    [InlineData("oranda.nav.back")]
+    [InlineData("oranda.nav.forward")]
+    public Task Back_and_forward_do_not_move_the_hidden_sql_tab_behind_plsql(string id) => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var hidden = desk.OpenTab("A");
+        using var history = NavHistory.Use(desk);
+        history.Prepare(hidden, id);
+        hidden.Select(3, 0);
+        Assert.True(Menu(desk).CanExecute(id, desk.Keys)); // 앞에 SQL 탭이 있으면 쓴다
+
+        var plsql = desk.OpenPlsql();
+        Assert.False(Menu(desk).CanExecute(id, desk.Keys));
+        Assert.False(await Menu(desk).ExecuteAsync(id, desk.Keys));
+        var output = await RunExternal(desk, id);
+        HeadlessHost.Pump(4);
+
+        Assert.Equal(AgentErrorCodes.CommandDisabled, output.ErrorCode);
+        Assert.Contains("in front", output.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(3, hidden.CaretOffset);
+        Assert.Equal((id == "oranda.nav.back", id == "oranda.nav.forward"), (history.Value.CanGoBack, history.Value.CanGoForward));
+        Assert.Same(plsql, desk.Docking.ActiveDocument);
+    });
+
+    /// <summary>앞에 SQL 탭이 있으면 뒤로·앞으로는 그 탭에서 움직이고, 기록의 위치가 다른 작업 공간의 탭이면 그 탭을 앞으로 가져온다(탭을 바꾸는 것이 이 명령이 하는 일이다).</summary>
+    [Fact]
+    public Task Back_and_forward_from_the_sql_tab_in_front_move_and_bring_the_target_tab_forward() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var other = desk.OpenTab("B");
+        await desk.Shell.Get<ICommandRegistry>().ExecuteAsync("oranda.file.newWorkspace", desk.Keys);
+        HeadlessHost.Pump(6);
+        var front = desk.OpenTab("A");
+        Assert.NotSame(desk.DocumentOf(other), desk.DocumentOf(front));
+        using var history = NavHistory.Use(desk);
+        history.Value.Push(new EditorLocation(other, 10));
+        front.Select(3, 0);
+
+        Assert.True(await Menu(desk).ExecuteAsync("oranda.nav.back", desk.Keys));
+        HeadlessHost.Pump(6);
+        Assert.Same(other, ResultDesk.Host.Active);
+        Assert.Same(desk.DocumentOf(other), desk.Docking.ActiveDocument);
+        Assert.Equal(10, other.CaretOffset);
+
+        var output = await RunExternal(desk, "oranda.nav.forward");
+        HeadlessHost.Pump(6);
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Same(front, ResultDesk.Host.Active);
+        Assert.Same(desk.DocumentOf(front), desk.Docking.ActiveDocument);
+        Assert.Equal(3, front.CaretOffset);
+    });
+
+    /// <summary>뒤로·앞으로 기록과 서비스를 이 시험의 것으로 바꾸고 끝나면 되돌린다. 기록이 있다고 알리는 문맥 키도 켠다(앱에서 그 키를 켜는 곳은 없다).</summary>
+    private sealed class NavHistory : IDisposable
+    {
+        private readonly NavigationService _service = NavigationService.Current;
+        private readonly NavigationHistory _history = NavigationHistory.Current;
+
+        private NavHistory(ResultDesk desk)
+        {
+            NavigationHistory.Current = Value;
+            NavigationService.Current = new NavigationService(desk.Shell.Services) { History = Value }; // 서비스는 만들 때의 SQL 편집기 호스트를 쥔다
+            desk.Keys.Set("canNavigateBack", true);
+            desk.Keys.Set("canNavigateForward", true);
+        }
+
+        public NavigationHistory Value { get; } = new();
+
+        public static NavHistory Use(ResultDesk desk) => new(desk);
+
+        /// <summary>뒤로면 돌아갈 위치, 앞으로면 다시 갈 위치 하나를 <paramref name="tab"/> 의 10 자리에 둔다.</summary>
+        public void Prepare(SqlEditorViewModel tab, string id)
+        {
+            if (id == "oranda.nav.back")
+            {
+                Value.Push(new EditorLocation(tab, 10));
+                return;
+            }
+
+            Value.Push(new EditorLocation(tab, 5));
+            Assert.NotNull(Value.GoBack(new EditorLocation(tab, 10)));
+        }
+
+        public void Dispose()
+        {
+            NavigationService.Current = _service;
+            NavigationHistory.Current = _history;
+        }
+    }
+
+    // ---- 외부 연결의 거절 글 ----
+
+    /// <summary>
+    /// 앞에 없어 거절한 외부 연결의 글은 화면 언어가 한국어여도 모두 영어다: 까닭 키와 영어 문장(탭 이름 없이). 메뉴의 까닭(툴팁·회색)은 지금처럼 화면 언어다.
+    /// 관문이 오류 글을 300자에서 자르므로 가장 긴 까닭(필요한 종류 셋)도 그 안에 든다.
+    /// </summary>
+    [Fact]
+    public Task External_refusals_for_what_is_not_in_front_are_english_while_the_menu_reason_stays_korean() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        Assert.False(Oranda.App.Features.Localization.LiteralTranslator.IsEnglish);
+        var sql = desk.OpenTab("B");
+
+        // 앞에 있는 SQL 탭에 보이는 결과가 없다.
+        Assert.Equal("「B」 탭에 보이는 조회 결과가 없습니다. 먼저 조회를 실행하거나 결과 탭을 고르세요.", Menu(desk).WhyNot("oranda.grid.find"));
+        AssertEnglish(await RunExternal(desk, "oranda.grid.find"), "no_visible_result", "the SQL editor in front shows no query result");
+
+        // 그 종류의 탭이 하나도 없다.
+        Assert.Equal("Lock 모니터 탭에서 쓰는 명령인데, 열린 탭이 없습니다.", Menu(desk).WhyNot("oranda.monitor.locks.refresh"));
+        AssertEnglish(await RunExternal(desk, "oranda.monitor.locks.refresh"), "not_open", "no lock monitor is open");
+
+        // 앞에 PL/SQL 탭이 있고 SQL 탭은 그 뒤에 있다. 필요한 종류가 셋인 명령이 가장 길다.
+        desk.OpenPlsql();
+        var behind = ResultDesk.NameOf(desk.DocumentOf(sql));
+        Assert.Equal($"SQL 편집기·SQL 모니터·튜닝 도우미 탭에서 쓰는 명령입니다. 「{behind}」 탭을 앞으로 가져온 뒤 다시 하세요.", Menu(desk).WhyNot("oranda.tuning.report"));
+        AssertEnglish(await RunExternal(desk, "oranda.tuning.report"), "not_in_front", "the SQL editor, SQL monitor or tuning assistant is not in front (the PL/SQL editor is)");
+        Assert.Equal($"SQL 편집기 탭에서 쓰는 명령입니다. 「{behind}」 탭을 앞으로 가져온 뒤 다시 하세요.", Menu(desk).WhyNot("oranda.nav.goToDefinition"));
+        AssertEnglish(await RunExternal(desk, "oranda.nav.goToDefinition"), "not_in_front", "the SQL editor is not in front (the PL/SQL editor is)");
+
+        static void AssertEnglish(AgentToolOutput output, string key, string why)
+        {
+            Assert.Equal(AgentErrorCodes.CommandDisabled, output.ErrorCode);
+            var text = output.ErrorMessage!;
+            Assert.Contains("in front", text, StringComparison.Ordinal);
+            Assert.Contains(why, text, StringComparison.Ordinal);
+            Assert.Contains("reason: " + key, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(text, c => c is (>= '가' and <= '힣') or (>= 'ᄀ' and <= 'ᇿ') or (>= '㄰' and <= '㆏') or '「' or '」');
+            Assert.True(text.Length <= 300, $"{text.Length}자: {text}");
+        }
     });
 
     // ---- 실행 취소 ----

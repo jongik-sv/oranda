@@ -151,6 +151,12 @@ internal static partial class AssistantVisibleDocument
         ["oranda.nav.goToDefinition"] = new Rule(Kinds.HostTab),
         ["oranda.nav.describeObject"] = new Rule(Kinds.HostTab),
         ["oranda.nav.findReferences"] = new Rule(Kinds.HostTab),
+
+        // 뒤로·앞으로는 SQL 탭 위치 기록(편집기 호스트의 탭만 든다)을 오가며 활성 SQL 탭의 커서를 「여기」 로 남긴다: 앞에 다른 문서가 있으면 가려진 탭의 커서를 기록에 넣고
+        // 그 탭 안에서 커서를 옮길 수 있다. 앞에 있는 SQL 탭에서 다른 탭으로 가는 것은 이 명령이 하는 일이고, 호스트가 그 탭의 작업 공간을 앞으로 가져온다.
+        ["oranda.nav.back"] = new Rule(Kinds.HostTab),
+        ["oranda.nav.forward"] = new Rule(Kinds.HostTab),
+
         // 실행 명령은 활성 SQL 탭의 문장을 돌린다: 앞에 PL/SQL 탭이 있으면 가려진 SQL 탭을 돌리지 않는다(모든 탭 실행은 탭을 가리지 않는다).
         ["oranda.exec.runStatement"] = new Rule(Kinds.HostTab),
         ["oranda.exec.runSubquery"] = new Rule(Kinds.HostTab),
@@ -213,7 +219,39 @@ internal static partial class AssistantVisibleDocument
     /// <param name="named">탭을 제목으로 부른다(메뉴의 툴팁). 아니면 종류로 부른다(외부 연결로 나가는 글).</param>
     public static string? WhyNotInFront(CommandDefinition command, DockWorkspace docking, bool named = false) => WhyNot(command, docking, named, frontOnly: true);
 
-    private static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named, bool frontOnly)
+    /// <summary>
+    /// 외부 연결: <see cref="WhyNotInFront"/> 와 같은 판정을 에이전트가 읽는 꼴로(<see cref="FrontRefusal"/>). 화면 언어와 상관없이 영어이고 탭·문서 이름 없이 종류로 부른다.
+    /// 쓸 수 있거나 문서와 상관없는 명령이면 null.
+    /// </summary>
+    public static FrontRefusal? WhyNotInFrontForAgent(CommandDefinition command, DockWorkspace docking) =>
+        RefusalOf(command, docking, frontOnly: true) is { } refusal
+            ? new FrontRefusal(
+                refusal.Why switch
+                {
+                    Why.NoResult => FrontRefusal.NoVisibleResultKey,
+                    Why.NotOpen => FrontRefusal.NotOpenKey,
+                    _ => FrontRefusal.NotInFrontKey, // 실행 취소의 컴파일 까닭은 앞에 있는 것만 볼 때 나오지 않는다
+                },
+                English(refusal.Need),
+                KindOf(refusal.Front?.Panel) is not Kinds.None and var front ? English(front) : null,
+                (refusal.Need & Kinds.HostTab) != Kinds.None)
+            : null;
+
+    private static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named, bool frontOnly) =>
+        RefusalOf(command, docking, frontOnly) is { } refusal ? Screen(refusal, named) : null;
+
+    /// <summary>쓸 수 없는 까닭의 화면 언어 글. <paramref name="named"/> 면 탭을 제목으로 부른다.</summary>
+    private static string Screen(Refusal refusal, bool named) => refusal.Why switch
+    {
+        Why.NoResult => AssistantCommandText.F(
+            AssistantCommandText.NoVisibleResult,
+            named ? Short((refusal.Front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? TitleOf(refusal.Front)) : Name(KindOf(refusal.Front!.Panel))),
+        Why.CompileRunning => AssistantCommandText.L(AssistantCommandText.CompileRunning),
+        Why.NotOpen => AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(refusal.Need)),
+        _ => AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(refusal.Need), named ? TitleOf(refusal.Bring!) : Name(KindOf(refusal.Bring!.Panel))),
+    };
+
+    private static Refusal? RefusalOf(CommandDefinition command, DockWorkspace docking, bool frontOnly)
     {
         if (RuleOf(command) is not { Front: not Kinds.None } rule)
         {
@@ -228,23 +266,40 @@ internal static partial class AssistantVisibleDocument
 
         if ((rule.Front & KindOf(front?.Panel)) != Kinds.None)
         {
-            return rule.Result && VisibleResult(docking) is null
-                ? AssistantCommandText.F(AssistantCommandText.NoVisibleResult, named ? Short((front!.Panel as SqlWorkspaceViewModel)?.ActiveTab?.Title ?? TitleOf(front)) : Name(KindOf(front!.Panel)))
-                : null;
+            return rule.Result && VisibleResult(docking) is null ? new Refusal(Why.NoResult, rule.Front, front, null) : null;
         }
 
         if (command.Id == Cancel && PlsqlTab(front?.Panel) is { IsCompiling: true })
         {
-            return frontOnly ? null : AssistantCommandText.L(AssistantCommandText.CompileRunning);
+            return frontOnly ? null : new Refusal(Why.CompileRunning, rule.Front, front, null);
         }
 
         // 여러 개면 마지막에 쓰던 SQL 작업 공간, 없으면 첫 탭.
         var candidates = FrontFirst(docking).Where(d => (rule.Front & KindOf(d.Panel)) != Kinds.None).ToList();
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
-        return bring is null ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(rule.Front))
+        return bring is null ? new Refusal(Why.NotOpen, rule.Front, front, null)
             : rule.BringsForward && !frontOnly ? null
-            : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), named ? TitleOf(bring) : Name(KindOf(bring.Panel)));
+            : new Refusal(Why.Behind, rule.Front, front, bring);
     }
+
+    /// <summary>쓸 수 없는 까닭의 갈래.</summary>
+    private enum Why
+    {
+        /// <summary>쓰는 문서가 열려 있지만 앞에 없다.</summary>
+        Behind,
+
+        /// <summary>쓰는 문서가 하나도 열려 있지 않다.</summary>
+        NotOpen,
+
+        /// <summary>쓰는 문서가 앞에 있지만 보이는 조회 결과가 없다.</summary>
+        NoResult,
+
+        /// <summary>실행 취소인데 앞에 있는 PL/SQL 탭이 컴파일 중이다(앱 안 대화만).</summary>
+        CompileRunning,
+    }
+
+    /// <summary>쓸 수 없는 까닭과 그 재료: 명령이 쓰는 것, 앞에 있는 문서, 앞으로 가져올 문서(<see cref="Why.Behind"/> 일 때).</summary>
+    private sealed record Refusal(Why Why, Kinds Need, PanelDocument? Front, PanelDocument? Bring);
 
     /// <summary>
     /// 명령의 모니터는 열려 있는데 접속이 없으면 그렇다고 하는 까닭. 아니면 null. 메뉴의 이유는 이때도 「탭을 열어야 쓸 수 있습니다」 이고, 세션 모니터와
@@ -445,6 +500,29 @@ internal static partial class AssistantVisibleDocument
         (Kinds.TableStats, AssistantCommandText.TableStats),
     ];
 
+    /// <summary>에이전트가 읽는 탭 종류(영어, 화면 언어와 상관없다). 둘 이상이면 「, 」 와 「 or 」 로 잇는다.</summary>
+    private static string English(Kinds kinds)
+    {
+        if (kinds is Kinds.AnyEditor or Kinds.MyBatis)
+        {
+            return kinds == Kinds.MyBatis ? "MyBatis editor" : "SQL or PL/SQL editor";
+        }
+
+        var names = EnglishNames.Where(n => (kinds & n.Kinds) != Kinds.None).Select(n => n.Text).ToList();
+        return names.Count <= 1 ? string.Concat(names) : string.Join(", ", names[..^1]) + " or " + names[^1];
+    }
+
+    private static readonly (Kinds Kinds, string Text)[] EnglishNames =
+    [
+        (Kinds.HostTab, "SQL editor"),
+        (Kinds.Plsql, "PL/SQL editor"),
+        (Kinds.SessionMonitor, "session monitor"),
+        (Kinds.LockMonitor, "lock monitor"),
+        (Kinds.SqlMonitor, "SQL monitor"),
+        (Kinds.TuningAssistant, "tuning assistant"),
+        (Kinds.TableStats, "table statistics"),
+    ];
+
     private static PlsqlEditorViewModel? PlsqlTab(object? panel) => panel switch
     {
         PlsqlEditorViewModel tab => tab,
@@ -503,4 +581,24 @@ internal static partial class AssistantVisibleDocument
             _ => GridContextKeys.Read(name, pane()) ?? inner.Evaluate(name),
         };
     }
+}
+
+/// <summary>
+/// 외부 연결에 돌려줄 「앞에 없다」 까닭(<see cref="AssistantVisibleDocument.WhyNotInFrontForAgent"/>). 모델이 읽는 글이라 화면 언어와 상관없이 영어이고, 탭·문서·작업 공간의 이름은 없다.
+/// 문장은 <c>CommandsText.NotInFront</c> 가 만든다. 사람이 보는 메뉴의 까닭(<see cref="AssistantVisibleDocument.WhyNotInFront"/>)은 화면 언어 그대로다.
+/// </summary>
+/// <param name="Key">기계가 읽는 까닭: <see cref="NotInFrontKey"/>·<see cref="NotOpenKey"/>·<see cref="NoVisibleResultKey"/>.</param>
+/// <param name="Need">명령이 쓰는 것(예: <c>SQL editor</c>, 여럿이면 <c>or</c> 로 잇는다).</param>
+/// <param name="Front">앞에 있는 것. 명령표가 모르는 문서(객체 상세 등)이거나 문서가 없으면 null.</param>
+/// <param name="SqlTab">명령이 SQL 탭에 쓴다: <c>run_command</c> 에 <c>tab</c> 을 주면 그 탭을 앞으로 가져와 쓴다.</param>
+internal sealed record FrontRefusal(string Key, string Need, string? Front, bool SqlTab)
+{
+    /// <summary>쓰는 것이 열려 있지만 다른 것 뒤에 있다.</summary>
+    public const string NotInFrontKey = "not_in_front";
+
+    /// <summary>쓰는 것이 하나도 열려 있지 않다.</summary>
+    public const string NotOpenKey = "not_open";
+
+    /// <summary>쓰는 것이 앞에 있지만 보이는 조회 결과가 없다(결과 그리드 명령).</summary>
+    public const string NoVisibleResultKey = "no_visible_result";
 }
