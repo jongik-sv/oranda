@@ -80,9 +80,34 @@ public class FrontCommandTargetTests
         }
     }
 
-    private static Task<AgentToolOutput> RunExternal(ResultDesk desk, string id) =>
-        new RunCommandToolHandler(desk.Shell.Services) { OnUiThread = body => body(), Settle = () => Task.CompletedTask, StartWait = TimeSpan.FromSeconds(5) }
-            .ExecuteAsync(new AppToolInvocation(Grant, "Claude Code", new JsonObject { ["id"] = id }), CancellationToken.None).AsTask();
+    private static Task<AgentToolOutput> RunExternal(ResultDesk desk, string id, string? tab = null)
+    {
+        var args = new JsonObject { ["id"] = id };
+        if (tab is not null)
+        {
+            args["tab"] = tab;
+        }
+
+        var handler = new RunCommandToolHandler(desk.Shell.Services)
+        {
+            OnUiThread = body => body(),
+            Settle = () =>
+            {
+                HeadlessHost.Pump(4);
+                return Task.CompletedTask;
+            },
+            StartWait = TimeSpan.FromSeconds(5),
+        };
+        return handler.ExecuteAsync(new AppToolInvocation(Grant, "Claude Code", args), CancellationToken.None).AsTask();
+    }
+
+    private static async Task<bool> ListedEnabled(ResultDesk desk, string id)
+    {
+        var output = await new ListCommandsToolHandler(desk.Shell.Services) { OnUiThread = body => body() }
+            .ExecuteAsync(new AppToolInvocation(Grant, "Claude Code", []), CancellationToken.None);
+        Assert.False(output.IsError, output.ErrorMessage);
+        return (bool)output.Result!["commands"]!.AsArray().Single(c => (string?)c!["id"] == id)!["enabled"]!;
+    }
 
     // ---- 결과 그리드 ----
 
@@ -166,6 +191,40 @@ public class FrontCommandTargetTests
         }
 
         Assert.Empty(wrong);
+
+        // list_commands 의 enabled 도 같은 기준이다.
+        AllowAll(desk, commands);
+        Assert.False(await ListedEnabled(desk, "oranda.monitor.refresh"));
+        Assert.True(await ListedEnabled(desk, "oranda.monitor.sessions"));
+    });
+
+    /// <summary>
+    /// 외부 연결이 <c>tab</c> 으로 고른 탭은 다른 작업 공간에 있거나 PL/SQL 문서 뒤에 가려져 있어도 앞으로 가져와 그 탭에 쓴다.
+    /// 앞에 있던 다른 탭(허가를 보지 않은 탭)에 쓰지 않는다.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task External_command_with_a_tab_runs_on_that_tab_brought_forward(bool plsqlInFront) => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var named = desk.OpenTab("B");
+        await desk.Shell.Get<ICommandRegistry>().ExecuteAsync("oranda.file.newWorkspace", desk.Keys);
+        HeadlessHost.Pump(6);
+        var other = desk.OpenTab("A");
+        Assert.NotSame(desk.DocumentOf(named), desk.DocumentOf(other));
+        if (plsqlInFront)
+        {
+            ResultDesk.Host.Active = named; // 이름으로 고른 탭이 활성인 채 PL/SQL 문서 뒤에 가려져 있다
+            HeadlessHost.Pump(4);
+            desk.OpenPlsql();
+        }
+
+        var output = await RunExternal(desk, "oranda.edit.fold", named.TabId.ToString());
+
+        Assert.False(output.IsError, output.ErrorMessage);
+        Assert.Same(named, ResultDesk.Host.Active);
+        Assert.Same(desk.DocumentOf(named), desk.Docking.ActiveDocument);
     });
 
     /// <summary>뒤에 있는 세션 모니터의 명령은 메뉴에서 회색이고 까닭을 말한다. 모니터를 앞으로 가져오면 메뉴가 다시 켜진다(문맥 키는 그대로여도).</summary>
