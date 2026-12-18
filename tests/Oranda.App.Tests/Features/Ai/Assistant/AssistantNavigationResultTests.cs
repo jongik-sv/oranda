@@ -164,12 +164,36 @@ public class AssistantNavigationResultTests
         names.Meta.Gate = new TaskCompletionSource();
         names.CaretOnEmp();
         var menu = AssistantMenuCommands.From(names.Desk.Shell.Services)!;
+        menu.LookupWait = TimeSpan.FromMilliseconds(50); // 찾기를 기다리는 시간을 넘긴 실행
         var run = await menu.RunAsync(menu.Find(GoToDefinition)!, null, confirmed: false, default);
         Assert.Equal((AssistantRunStatus.Done, true), (run.Status, run.Running));
 
         names.Meta.Gate.SetResult();
         var reason = await Assert.ThrowsAsync<AssistantNotDoneException>(() => run.Pending!);
         Assert.Equal(NavigationCommandHandler.NoObject, reason.Message);
+    });
+
+    /// <summary>
+    /// 2초 넘게 걸린 찾기가 실패해도 대화에 나온다: 객체를 찾는 명령은 찾기를 기다리는 시간(<see cref="AssistantMenuCommands.LookupWait"/>)까지 기다린다.
+    /// 다른 명령은 2초 뒤 「시작했다」 고 답한다.
+    /// </summary>
+    [Theory]
+    [InlineData(GoToDefinition)]
+    [InlineData(Describe)]
+    public Task A_lookup_that_fails_after_two_seconds_is_still_reported(string id) => HeadlessHost.Run(async () =>
+    {
+        using var names = await Names.OpenAsync();
+        var gate = names.Meta.Gate = new TaskCompletionSource();
+        names.CaretOnEmp();
+
+        var call = names.Desk.Call(id);
+        await Task.Delay(TimeSpan.FromSeconds(2.5));
+        Assert.False(call.IsCompleted);
+        gate.SetResult(); // 객체가 없다
+
+        var output = await call;
+        AssertRefused(output, AgentErrorCodes.CommandDisabled);
+        Assert.Contains(NavigationCommandHandler.NoObject, output.ErrorMessage, StringComparison.Ordinal);
     });
 
     // ---- 스키마 브라우저에서 찾기 ----

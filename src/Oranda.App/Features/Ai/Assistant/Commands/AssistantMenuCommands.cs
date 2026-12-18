@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -63,6 +64,18 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     internal const string ResetLayout = "oranda.view.resetLayout";
 
     private const string ChatPanel = "oranda.panel.aiChat";
+
+    /// <summary>
+    /// 커서 자리의 이름으로 DB 객체를 찾는 명령. 찾기는 DB 를 읽어 2초를 넘길 수 있고 대화상자를 열지 않으므로 <see cref="LookupWait"/> 까지 기다린다:
+    /// 늦게 「찾지 못했다」·「오류」 로 끝나도 대화가 듣는다(ai-menu-help 후속).
+    /// </summary>
+    private static readonly FrozenSet<string> LooksUpObjects = new[]
+    {
+        "oranda.nav.goToDefinition", "oranda.nav.describeObject", "oranda.schema.reveal",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>객체를 찾는 명령(<see cref="LooksUpObjects"/>)을 기다리는 시간. 넘기면 「시작했다」 로 답한다(시험이 바꾼다).</summary>
+    internal TimeSpan LookupWait { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>늦게 바뀌는 상태(결과 열 필터처럼 처리기가 기다리지 않는 것)를 기다리는 시간.</summary>
     private static readonly TimeSpan StateWait = TimeSpan.FromSeconds(1);
@@ -311,7 +324,10 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     private async Task<(bool Ran, Task? Pending)> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
     {
         var keys = Keys;
-        var run = await new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner).RunAsync(
+        var runner = LooksUpObjects.Contains(id)
+            ? new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner) { StartWait = LookupWait }
+            : new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner);
+        var run = await runner.RunAsync(
             id,
             (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),
             ct).ConfigureAwait(true);
