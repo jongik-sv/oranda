@@ -145,6 +145,7 @@ public sealed class WikiPromptScopeTests
         Assert.Contains("list_buttons", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal); // 단추 누르기를 앱 부탁이라 했으면 그 도구도 알린다
         Assert.Contains("press_button", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
         Assert.Contains("확인 창", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal); // 대화상자가 열려 있으면 needs_user 는 카드가 아니라 확인 창
+        Assert.InRange(WikiPrompt.AppToolsInstruction.Length, 1, 420); // 대화 위키 차례마다 붙는다: 도구 설명과 겹치는 말은 빼고 짧게(2026-12-18 처음 글은 약 700자)
         Assert.StartsWith("/wiki-sql ", WikiPrompt.Build(app with { Mode = WikiMode.Skill }), StringComparison.Ordinal); // 스킬 호출은 여전히 첫머리
     }
 }
