@@ -184,6 +184,7 @@ public class AssistantButtonListTests
     [InlineData(typeof(Oranda.App.Features.Ai.Settings.AiProfileManagerWindow))]
     [InlineData(typeof(Oranda.App.Features.Ai.External.Connect.ExternalAgentStatusView))]
     [InlineData(typeof(ConnectionManagerWindow))]
+    [InlineData(typeof(ProfileEditorView))] // 비밀번호 저장·읽기 전용 접속 확인란(접속 관리자 밖에 놓여도 숨김)
     [InlineData(typeof(Oranda.App.Shell.Settings.SettingsWindow))]
     [InlineData(typeof(Oranda.App.Features.Ai.Kit.AiInlineStrip))] // AI 띠의 「받아들이기」 는 AI 제안의 승인
     [InlineData(typeof(Oranda.App.Features.TableEdit.Advisor.PartitionAdvisorStartWindow))] // AI 에 보내기 동의
