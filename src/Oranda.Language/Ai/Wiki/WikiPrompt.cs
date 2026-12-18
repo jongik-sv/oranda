@@ -26,6 +26,11 @@ namespace Oranda.Language.Ai.Wiki;
 /// 직전 위키 탭의 바인드 값은 이름만 적는다. 가리지 않으면 null.
 /// </param>
 /// <param name="ImageCount">이 메시지에 함께 붙인 이미지 장수(사용자 요청 2026-12-11). 0 보다 크면 「[첨부 이미지]」 절을 싣는다.</param>
+/// <param name="Personal">프롬프트에 싣는 개인 SQL 위키(켠 업무). 없으면 null.</param>
+/// <param name="References">프롬프트에 싣는 참고 위키. 없으면 null.</param>
+/// <param name="PersonalOnly">
+/// 「내 SQL 위키만」: 실행 폴더가 기본 업무의 개인 SQL 위키라 팀 위키가 없다. 거짓이면 실행 폴더가 팀 위키이고, 팀 위키와 개인 SQL 위키의 뜻이 다를 때 팀 위키를 따르게 적는다(사용자 결정 2026-12-18).
+/// </param>
 public sealed record WikiPromptInput(
     WikiMode Mode,
     string? SkillName,
@@ -40,7 +45,8 @@ public sealed record WikiPromptInput(
     WikiPromptMask? Masked = null,
     int ImageCount = 0,
     IReadOnlyList<WikiPromptWiki>? Personal = null,
-    IReadOnlyList<WikiPromptWiki>? References = null);
+    IReadOnlyList<WikiPromptWiki>? References = null,
+    bool PersonalOnly = false);
 
 /// <summary>프롬프트에 싣는 개인·참고 위키 한 곳(이름과 폴더).</summary>
 /// <param name="Name">업무 이름 또는 참고 위키 이름.</param>
@@ -209,6 +215,18 @@ public static class WikiPrompt
         return text.ToString();
     }
 
+    /// <summary>
+    /// 팀 위키와 개인 SQL 위키가 다를 때의 우선순위(사용자 결정 2026-12-18): 테이블·컬럼·코드값·용어의 뜻은 팀 위키를 따르고, 다른 뜻은 가정과 출처 주석의 해석 줄에 남긴다.
+    /// nl2sql 스킬의 Step P 도 같은 규칙이다(llm-wiki).
+    /// </summary>
+    public const string TeamPriority =
+        "팀 위키(이 폴더)와 개인 SQL 위키의 뜻이 다르면 테이블·컬럼·코드값·용어의 뜻은 팀 위키를 따른다. 개인 SQL 위키의 다른 뜻은 답의 가정에 "
+        + "「용어: 팀 위키 = …, 개인 위키(업무) = … → 팀 위키를 따름」 꼴로 적고, 출처 주석의 해석 줄에 따른 쪽을 적는다.\n";
+
+    /// <summary>「내 SQL 위키만」 의 우선순위: 팀 위키가 없으니 기본 업무의 위키가 기준이다.</summary>
+    public const string PersonalOnlyPriority =
+        "이 폴더가 기본 업무의 개인 SQL 위키다(팀 위키 없이 돈다). 테이블·컬럼·코드값·용어의 뜻은 기본 업무의 위키를 따르고, 다른 업무 위키와 뜻이 다르면 답의 가정에 차이를 적는다.\n";
+
     /// <summary>개인·참고 위키 블록. 두 목록이 비면 아무것도 쓰지 않는다(지금과 같은 글).</summary>
     private static void AppendScope(StringBuilder text, WikiPromptInput input)
     {
@@ -223,7 +241,8 @@ public static class WikiPrompt
             }
 
             text.Append("개인 SQL 위키는 index.md → concepts/ → tables/ → queries/ 순으로 읽는다. queries/ 의 SQL 은 사람이 실제로 쓰는 쿼리다.\n");
-            text.Append("앞머리가 status: pending-review 인 쿼리를 근거로 쓰면 근거에 「검토 전」을 붙인다.\n");
+            text.Append(input.PersonalOnly ? PersonalOnlyPriority : TeamPriority);
+            text.Append("본보기 쿼리는 검토한 쿼리(앞머리에 status: pending-review 가 없는 것)를 먼저 쓰고 pending-review 쿼리는 마지막에 쓴다. pending-review 쿼리를 근거로 쓰면 근거에 「검토 전」을 붙인다.\n");
             text.Append(personal.Count == 1
                 ? "업무를 되묻지 않는다. 이 업무로 답한다.\n"
                 : "질문이 어느 업무인지 모호하면 SQL 을 만들기 전에 어느 업무인지 되묻는다. 업무마다 뜻이 어떻게 다른지 한 줄씩 보이고 SQL 블록은 쓰지 않는다. 업무가 정해지면 답에 업무 이름을 적는다.\n");
@@ -237,7 +256,7 @@ public static class WikiPrompt
                 text.Append("- ").Append(wiki.Name).Append(": ").Append(wiki.Folder).Append('\n');
             }
 
-            text.Append("참고 위키는 용어·업무 설명을 찾을 때만 읽는다. 어떤 위키의 파일도 고치지 않는다.\n");
+            text.Append("참고 위키는 용어·업무 설명을 찾을 때만 읽는다. 뜻이 다르면 ").Append(personal.Count == 0 ? "팀 위키" : input.PersonalOnly ? "개인 SQL 위키" : "팀 위키·개인 SQL 위키").Append("를 따른다. 어떤 위키의 파일도 고치지 않는다.\n");
         }
     }
 

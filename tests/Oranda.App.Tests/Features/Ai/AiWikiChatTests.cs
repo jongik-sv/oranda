@@ -665,6 +665,57 @@ public class AiWikiChatTests
         Assert.Contains(h.Texts, t => t.Contains(answer, StringComparison.Ordinal)); // 답은 보인다
     }
 
+    /// <summary>사용자 결정 2026-12-18: 위키가 출처 주석을 적지 않으면 이 차례에 읽은 위키 파일로 Oranda 가 채운다(위키 폴더 기준 상대 경로만).</summary>
+    [Fact]
+    public async Task Missing_sources_are_filled_from_the_wiki_files_that_were_read()
+    {
+        var h = new Harness();
+        var wiki = WithAreas(h.Settings.Wiki);
+        h.Settings = h.Settings with { Wiki = wiki };
+        const string answer = "```sql oranda\nSELECT DEPTNO, COUNT(*) FROM EMP GROUP BY DEPTNO\n```";
+        h.Runner.Events = _ =>
+        [
+            new AiStarted("wiki-sess"),
+            new AiToolCall("c1", "Read", "{\"file_path\":\"" + SkillWiki.Folder + "/tables/EMP.md\"}"),
+            new AiToolResult("c1", "Read", 10, AiToolJudgement.Allowed),
+            new AiToolCall("c2", "Read", "{\"file_path\":\"" + OrderArea.SqlFolder + "/queries/m26/부서별.md\"}"),
+            new AiToolCall("c3", "Read", "{\"file_path\":\"/Users/someone/private/notes.md\"}"),
+            new AiToolCall("c4", "Read", "{\"file_path\":\"" + SkillWiki.Folder + "/queries/broken.md\"}"),
+            new AiToolResult("c4", "Read", 0, AiToolJudgement.Failed),
+            new AiTextDelta(answer),
+            new AiFinal(answer, null, "wiki-sess"),
+        ];
+
+        await h.SendAsync("부서별 사원 수");
+
+        var sql = Assert.Single(h.Tabs.Opened).Sql;
+        Assert.StartsWith(
+            "/* 출처 (위키가 읽은 파일 · Oranda 가 채움)\n - 원본 쿼리: 주문:queries/m26/부서별.md\n - 테이블 설명: tables/EMP.md\n*/\nSELECT DEPTNO",
+            sql,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("/Users/", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("broken", sql, StringComparison.Ordinal); // 읽지 못한 파일은 근거가 아니다
+    }
+
+    /// <summary>위키가 출처 주석을 적었으면 그대로 둔다. 읽은 위키 파일이 없으면 붙이지 않는다.</summary>
+    [Fact]
+    public async Task Sources_written_by_the_wiki_are_kept_and_nothing_is_added_without_wiki_files()
+    {
+        var h = new Harness();
+        const string own = "```sql oranda\n/* 출처\n - 원본 쿼리: queries/a.md\n*/\nSELECT 1 FROM dual\n```";
+        h.Runner.Events = _ =>
+        [
+            new AiToolCall("c1", "Read", "{\"file_path\":\"" + SkillWiki.Folder + "/tables/EMP.md\"}"),
+            new AiFinal(own, null, "wiki-sess"),
+        ];
+        await h.SendAsync("하나 조회");
+        Assert.Equal("/* 출처\n - 원본 쿼리: queries/a.md\n*/\nSELECT 1 FROM dual", Assert.Single(h.Tabs.Opened).Sql);
+
+        var plain = new Harness();
+        await plain.SendAsync("하나 조회"); // 기본 가짜 답: Read 인자가 JSON 이 아니다(위키 파일을 모른다)
+        Assert.Equal("SELECT 1 FROM dual", Assert.Single(plain.Tabs.Opened).Sql);
+    }
+
     [Fact]
     public async Task No_editor_keeps_the_sql_in_the_answer_and_says_so()
     {
@@ -2057,6 +2108,7 @@ public class AiWikiChatTests
         Assert.Contains("- 주문 (기본): " + OrderArea.SqlFolder + "\n", request.Prompt, StringComparison.Ordinal);
         Assert.Contains("- 재고: " + StockArea.SqlFolder + "\n", request.Prompt, StringComparison.Ordinal);
         Assert.Contains("참고 위키 (읽기만, 업무 메모):\n- 업무 메모: " + MemoWiki.Folder + "\n", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains(WikiPrompt.TeamPriority, request.Prompt, StringComparison.Ordinal); // 팀 위키에서 돈다: 뜻은 팀 위키를 따른다(사용자 결정 2026-12-18)
         Assert.Equal([SkillWiki], h.Consent.Asked);
 
         // 이어 묻기: 같은 세션을 잇고, 범위는 차례마다 다시 계산한다(그사이 끈 업무는 빠진다).
@@ -2122,6 +2174,8 @@ public class AiWikiChatTests
         Assert.Null(request.ReadDirectories); // 실행 폴더는 더하지 않는다
         Assert.Equal("/sql 지난달 주문 건수", request.Prompt.Split('\n')[0]);
         Assert.Contains("- 주문 (기본): " + OrderArea.SqlFolder + "\n", request.Prompt, StringComparison.Ordinal);
+        Assert.Contains(WikiPrompt.PersonalOnlyPriority, request.Prompt, StringComparison.Ordinal); // 팀 위키가 없다: 기본 업무의 위키가 기준이다
+        Assert.DoesNotContain(WikiPrompt.TeamPriority, request.Prompt, StringComparison.Ordinal);
         Assert.Equal([OrderAreaEntry, OrderAreaEntry], h.Consent.Asked);
     }
 }

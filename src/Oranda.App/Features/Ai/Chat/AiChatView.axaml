@@ -284,6 +284,20 @@
         </StackPanel>
       </Border>
     </DataTemplate>
+    <DataTemplate x:DataType="vm:WikiAppResendCard">
+      <!-- 위키가 SQL 없이 답했을 때(사용자 결정 2026-12-18): 같은 글을 앱 명령(앱 도구를 연 일반 대화)으로 다시 보낸다. 한 번만. -->
+      <Border Padding="12,8" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock x:Name="WikiAppResendTitle" Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button x:Name="WikiAppResendButton" Grid.Column="1" Content="{Binding ButtonText}" Command="{Binding ResendCommand}"
+                    ToolTip.Tip="위키에 보내지 않고 같은 글을 앱에 대한 부탁으로 다시 보냅니다" AutomationProperties.Name="{Binding ButtonText}" />
+          </Grid>
+          <TextBlock x:Name="WikiAppResendStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap"
+                     Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
     <DataTemplate x:DataType="setting:AssistantSettingCard">
       <!-- 설정 카드(change_setting): 항목 · 전 값 → 새 값 · 언제 적용되나 · 지워지는 기록 경고 · 누른 뒤 알림 · 「바꾸기」·「그만두기」 또는 「되돌리기」.
            글은 카드가 화면 언어로 만든다(단추도 바인딩: 문구 표의 「바꾸기」는 찾아 바꾸기다). -->

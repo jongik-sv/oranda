@@ -93,4 +93,31 @@ public sealed class WikiPromptScopeTests
         Assert.Contains("참고 위키", prompt, StringComparison.Ordinal);
         Assert.True(prompt.IndexOf("참고 위키", StringComparison.Ordinal) < prompt.IndexOf("[답 형식]", StringComparison.Ordinal));
     }
+
+    /// <summary>사용자 결정 2026-12-18: 뜻은 팀 위키를 따르고, 다른 뜻은 가정과 출처 주석에 남긴다. 본보기 쿼리는 검토한 것부터.</summary>
+    [Theory]
+    [InlineData(WikiMode.Skill)]
+    [InlineData(WikiMode.Index)]
+    public void Team_wiki_wins_on_meanings_and_reviewed_queries_come_first(WikiMode mode)
+    {
+        var prompt = WikiPrompt.Build(Input(mode, [Raw, Product], [new WikiPromptWiki("메모", "/w/notes")]));
+        Assert.Contains(WikiPrompt.TeamPriority, prompt, StringComparison.Ordinal);
+        Assert.Contains("뜻은 팀 위키를 따른다", prompt, StringComparison.Ordinal);
+        Assert.Contains("답의 가정에", prompt, StringComparison.Ordinal);
+        Assert.Contains("출처 주석의 해석 줄", prompt, StringComparison.Ordinal);
+        Assert.True(prompt.IndexOf("검토한 쿼리", StringComparison.Ordinal) < prompt.IndexOf("pending-review 쿼리는 마지막", StringComparison.Ordinal));
+        Assert.Contains("뜻이 다르면 팀 위키·개인 SQL 위키를 따른다", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(WikiPrompt.PersonalOnlyPriority, prompt, StringComparison.Ordinal);
+    }
+
+    /// <summary>「내 SQL 위키만」 에는 따를 팀 위키가 없다: 기본 업무의 위키가 기준이다.</summary>
+    [Fact]
+    public void Personal_only_follows_the_default_area()
+    {
+        var prompt = WikiPrompt.Build(Input(WikiMode.Index, [Raw, Product], [new WikiPromptWiki("메모", "/w/notes")]) with { PersonalOnly = true });
+        Assert.Contains(WikiPrompt.PersonalOnlyPriority, prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("팀 위키를 따른다", prompt, StringComparison.Ordinal);
+        Assert.Contains("뜻이 다르면 개인 SQL 위키를 따른다", prompt, StringComparison.Ordinal);
+        Assert.Contains("검토한 쿼리", prompt, StringComparison.Ordinal);
+    }
 }

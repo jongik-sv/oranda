@@ -769,7 +769,8 @@ public class AssistantGeneralChatTests
         Assert.Single(runner.Requests);
         Assert.True(Assert.Single(driver.Requests).Session!.Run.Assistant);
         Assert.True(added);
-        Assert.Single(chat.Entries.OfType<ChatCardEntry>());
+        Assert.Single(chat.Entries.OfType<ChatCardEntry>(), e => e.Card is not WikiAppResendCard); // 앱 차례의 카드 하나
+        Assert.Single(chat.Entries.OfType<ChatCardEntry>(), e => e.Card is WikiAppResendCard); // 앞 위키 차례는 SQL 없이 답했다
 
         // 답의 단추도 앱의 「지금 접속」 을 본다: 묶이지 않은 탭은 그 접속에서 실행된다.
         var actions = chat.Entries.OfType<ChatAssistantEntry>().Select(e => e.SqlActions).OfType<IChatSqlActions>().Single();
@@ -777,6 +778,47 @@ public class AssistantGeneralChatTests
         Assert.True(actions.CanApplyToEditor);
         ExecutionState.For(bus).FocusPending(new ConnectionProfile("TEST-APP", "u", "h/s", Id: ConnectionB, AiAccess: AiAccessLevel.Query));
         Assert.True(actions.IsOtherConnection);
+    }
+
+    /// <summary>사용자 결정 2026-12-18: 위키가 SQL 없이 답하면 같은 글을 앱 명령으로 다시 보낼 수 있다(낱말 규칙이 놓친 말의 대비책). 한 번만.</summary>
+    [Fact]
+    public async Task A_wiki_answer_without_sql_offers_to_send_the_same_text_to_the_app_once()
+    {
+        var h = new Harness(wiki: true);
+
+        await h.SendAsync("그 화면 좀 띄워 볼래");
+
+        Assert.Single(h.Runner.Requests);
+        Assert.Empty(h.Driver.Requests);
+        var card = Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
+        Assert.Equal(WikiChatText.AppResendButton, card.ButtonText);
+
+        card.ResendCommand.Execute(null);
+        await h.IdleAsync();
+
+        Assert.Single(h.Runner.Requests); // 위키에 다시 보내지 않는다
+        var request = Assert.Single(h.Driver.Requests);
+        Assert.True(request.Session!.Run.Assistant);
+        Assert.Contains("그 화면 좀 띄워 볼래", request.Prompt, StringComparison.Ordinal);
+        Assert.False(card.ResendCommand.CanExecute(null));
+        Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>()); // 앱 차례는 카드를 다시 남기지 않는다
+    }
+
+    /// <summary>새 대화로 바뀐 뒤에는 앞 대화의 글을 다시 보내지 않는다.</summary>
+    [Fact]
+    public async Task The_resend_card_of_an_old_conversation_does_not_send()
+    {
+        var h = new Harness(wiki: true);
+        await h.SendAsync("그 화면 좀 띄워 볼래");
+        var card = Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
+
+        h.Chat.NewConversationCommand.Execute(null);
+        card.ResendCommand.Execute(null);
+        await h.IdleAsync();
+
+        Assert.Empty(h.Driver.Requests);
+        Assert.Equal(WikiChatText.AppResendStale, card.Status);
+        Assert.False(card.ResendCommand.CanExecute(null));
     }
 
     /// <summary>사용자 제보 2026-12-17: 위키를 켠 대화에서 이 말이 위키로 가서 「창을 열 수 없다」 는 답이 왔다.</summary>

@@ -131,12 +131,24 @@ public static class WikiChatText
     /// <summary>가린 대화: 답의 SQL 의 자리표시를 되돌리지 못해 받은 그대로 넣었다.</summary>
     public const string RestoreFailed = "답의 SQL 의 자리표시를 원래 값으로 되돌리지 못해 받은 그대로 넣었습니다. 탭에서 값을 확인하세요.";
 
+    /// <summary>「앱 명령으로 다시 보내기」 카드 머리(사용자 결정 2026-12-18).</summary>
+    public const string AppResendTitle = "창 열기·설정 바꾸기 같은 앱에 대한 부탁이었다면 앱 명령으로 다시 보낼 수 있습니다.";
+
+    /// <summary>「앱 명령으로 다시 보내기」 단추.</summary>
+    public const string AppResendButton = "앱 명령으로 다시 보내기";
+
+    /// <summary>다른 답을 기다리는 중에 눌렀다.</summary>
+    public const string AppResendBusy = "다른 답을 기다리는 중입니다. 끝난 뒤 다시 누르세요.";
+
+    /// <summary>새 대화로 바뀐 뒤에 눌렀다.</summary>
+    public const string AppResendStale = "대화가 바뀌어 다시 보낼 수 없습니다. 입력칸에 다시 적어 보내세요.";
+
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         CardTitle, CardRan, CardNotRun, CardTabClosed, CardRegisterTabClosed, CardRegisterFailed, BindsUsed, BindsMissing,
         LastTabBindsChanged, LastTabNoMatchingBinds, LastTabClosed, NoLastTab, LastTabRan, LastTabRunStopped, LastTabSameSql, BasedOn,
-        UnknownPlaceholders, RestoreFailed,
+        UnknownPlaceholders, RestoreFailed, AppResendTitle, AppResendButton, AppResendBusy, AppResendStale,
     ];
 
     /// <summary>영어 화면이면 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>

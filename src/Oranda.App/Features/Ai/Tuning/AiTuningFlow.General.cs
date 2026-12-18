@@ -119,8 +119,9 @@ public sealed partial class AiTuningFlow
 
         // AI 가 만든 화면에서 누른 것도 일반 대화가 받는다: 그 화면을 그린 것이 일반 대화이고, 위키는 규격의 JSON 을 모른다.
         // 위키를 켠 대화라도 앱에 대한 부탁(「락 모니터 열어줘」)은 일반 대화로 보낸다(설계 2026-12-16 ai-menu-help §3.5). 첨부가 있으면 앱 요청으로 보지 않는다.
+        // 「앱 명령으로 다시 보내기」(사용자 결정 2026-12-18)는 글로 가르지 않고 앱 요청이다: 낱말 규칙이 놓친 말의 대비책.
         var wikiOn = settings?.Invoke()?.Wiki.Entries.Count > 0;
-        var appRequest = wikiOn && (followUp.IsFromSurface || (followUp.Images.Count == 0 && followUp.Files.Count == 0 && IsAppRequest(followUp.Text)));
+        var appRequest = wikiOn && (followUp.IsFromSurface || followUp.ForceApp || (followUp.Images.Count == 0 && followUp.Files.Count == 0 && IsAppRequest(followUp.Text)));
         if (!appRequest)
         {
             // 이 접속에 위키가 켜져 있고 보낼 곳이 Claude Code 면 이 글은 위키로 간다(설계 결정 3). 그 밖에는 아래 일반 대화 그대로.

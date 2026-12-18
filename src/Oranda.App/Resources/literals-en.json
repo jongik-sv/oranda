@@ -3114,5 +3114,10 @@
   "다시 생성 {0}건 · 실패 {1}건": "Regenerated {0} · Failed {1}",
   "멈췄습니다": "Stopped",
   "{0}줄 이하 · 분석 안 함": "{0} code lines or fewer · not analyzed",
+  "창 열기·설정 바꾸기 같은 앱에 대한 부탁이었다면 앱 명령으로 다시 보낼 수 있습니다.": "If this was a request to the app, such as opening a window or changing a setting, you can send it again as an app command.",
+  "앱 명령으로 다시 보내기": "Send again as an app command",
+  "다른 답을 기다리는 중입니다. 끝난 뒤 다시 누르세요.": "Another answer is still on its way. Press again when it is done.",
+  "대화가 바뀌어 다시 보낼 수 없습니다. 입력칸에 다시 적어 보내세요.": "The conversation has changed, so this cannot be sent again. Type it in the message box and send it.",
+  "위키에 보내지 않고 같은 글을 앱에 대한 부탁으로 다시 보냅니다": "Sends the same text again as a request to the app, not to the wiki",
   "검토 대기 중 코드 {0}줄 이하인 {1}건은 빼고 다시 생성합니다. 그 쿼리는 하나씩 골라 다시 생성할 수 있습니다.": "{1} pending queries of {0} code lines or fewer are left out. Pick them one at a time to regenerate them."
 }

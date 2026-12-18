@@ -121,6 +121,9 @@ public sealed partial class AiTuningFlow
         /// <summary>되물음에 답하는 차례면 되물음 전까지의 질문. 아니면 null.</summary>
         public string? AskedQuestion { get; init; }
 
+        /// <summary>이 차례에 읽기로 연 개인 SQL 위키·참고 위키(출처 주석을 채울 때 「이름:경로」 로 적는다). 실행 폴더는 <see cref="AiWikiEntry.Folder"/>.</summary>
+        public IReadOnlyList<WikiPromptWiki> OtherWikis { get; init; } = [];
+
         /// <summary>이 차례에 쓸 수 있는 직전 위키 탭(같은 대화·접속). 없으면 null.</summary>
         public WikiLastTab? LastTab { get; init; }
 
@@ -392,10 +395,12 @@ public sealed partial class AiTuningFlow
         }
 
         var question = WikiQuestionOf(followUp);
+        var personalOnly = plan.DefaultArea is { } area && WikiNames.SameFolder(area.SqlFolder, plan.Run.Folder); // 「내 SQL 위키만」: 따를 팀 위키가 없다
         var input = new WikiPromptInput(
             wiki.Mode, wiki.SkillName, question, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
             Masked: mask, ImageCount: followUp.Images.Count,
-            Personal: plan.Personal.Count == 0 ? null : plan.Personal, References: plan.References.Count == 0 ? null : plan.References);
+            Personal: plan.Personal.Count == 0 ? null : plan.Personal, References: plan.References.Count == 0 ? null : plan.References,
+            PersonalOnly: personalOnly);
         var prompt = session is null ? WikiPrompt.Build(input) : WikiPrompt.BuildFollowUp(input);
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
@@ -408,6 +413,7 @@ public sealed partial class AiTuningFlow
         {
             ConnectionId = scope.ConnectionId,
             AskedQuestion = session?.AskedQuestion,
+            OtherWikis = [.. plan.Personal, .. plan.References],
             LastTab = lastTab,
             BasedOn = sent.BasedOn,
             Vault = vault,
@@ -630,12 +636,18 @@ public sealed partial class AiTuningFlow
 
         // 가린 대화: SQL 블록의 자리표시를 나누기 전에 되돌린다(자리표시는 바인드처럼 읽힌다). 바인드 블록의 값은 질문에서 온 값이라 그대로 둔다.
         var restore = new WikiRestore();
-        var result = WikiAnswer.Read(answer, turn.Vault is { } vault ? sql => RestoreWikiSql(sql, vault, restore) : null);
+        var result = WithFilledSources(WikiAnswer.Read(answer, turn.Vault is { } vault ? sql => RestoreWikiSql(sql, vault, restore) : null), capture, turn);
         _wikiSession = capture.SessionId is { Length: > 0 } session
             ? new WikiSession(turn.Wiki, session, turn.Generation, turn.Signature, result.Kind == WikiAnswerKind.Question ? question : null, turn.Vault)
             : null;
         var diagnosis = result.Kind is WikiAnswerKind.NoSql or WikiAnswerKind.Question ? WikiDiagnosisFor(capture, answer, null, turn) : null;
         await ApplyWikiAnswerAsync(result, turn, question, ct, diagnosis).ConfigureAwait(true);
+        if (result.Kind == WikiAnswerKind.NoSql && diagnosis is null && turn.AskedQuestion is null && !followUp.IsFromSurface && !followUp.ForceApp
+            && followUp.Images.Count == 0 && followUp.Files.Count == 0 && !string.IsNullOrWhiteSpace(followUp.Text))
+        {
+            chat.AddCard(AppResendCard(followUp, turn.Generation)); // SQL 없는 답: 앱에 대한 부탁이었다면 앱 명령으로 다시 보낸다(사용자 결정 2026-12-18)
+        }
+
         chat.ProblemLog.FinishWiki(result.Kind.ToString()); // 문제 보고서 기록: 답 종류와 Oranda 가 한 일
         if (restore.Unknown.Count > 0)
         {
@@ -654,6 +666,46 @@ public sealed partial class AiTuningFlow
 
         public bool Failed { get; set; }
     }
+
+    /// <summary>
+    /// 위키가 출처 주석을 적지 않은 한 문장 SQL 에 이 차례에 Read 도구로 읽은 위키 파일로 출처 주석을 붙인다(사용자 결정 2026-12-18, <see cref="WikiSourceComment"/>).
+    /// 위키가 적었거나(맨 앞 <c>/* 출처</c>) 읽은 위키 파일이 없거나 여러 문장이면 그대로. 경로는 위키 폴더 기준 상대 경로만 쓴다.
+    /// </summary>
+    private static WikiAnswerResult WithFilledSources(WikiAnswerResult result, WikiCapture capture, WikiTurn turn)
+    {
+        if (result is not { Kind: WikiAnswerKind.Query or WikiAnswerKind.Write, Sql: { } sql } || WikiSourceComment.HasSources(sql))
+        {
+            return result;
+        }
+
+        var read = capture.Tools
+            .Where(t => t.Result is null or AiToolJudgement.Allowed or AiToolJudgement.Masked)
+            .Select(t => WikiSourceComment.ReadPath(t.Name, t.Arguments))
+            .OfType<string>();
+        return WikiSourceComment.Build(read, turn.Wiki.Folder, turn.OtherWikis) is { } comment
+            ? result with { Sql = WikiSourceComment.Prepend(sql, comment) }
+            : result;
+    }
+
+    /// <summary>
+    /// 「앱 명령으로 다시 보내기」 카드(사용자 결정 2026-12-18): 누르면 같은 글을 앱 요청(<see cref="ChatFollowUp.ForceApp"/>)으로 다시 보낸다.
+    /// 그사이 대화가 바뀌었으면 보내지 않고(null), 다른 답을 기다리는 중이면 기다리게 한다(false).
+    /// </summary>
+    private WikiAppResendCard AppResendCard(ChatFollowUp followUp, int generation) => new(() =>
+    {
+        if (generation != chat.ConversationGeneration)
+        {
+            return null;
+        }
+
+        if (IsRunning || _preparing || chat.IsBusy || chat.IsRunning)
+        {
+            return false;
+        }
+
+        chat.SubmitFollowUp(new ChatFollowUp(followUp.Text, []) { ForceApp = true });
+        return true;
+    });
 
     /// <summary>되돌리지 못한 자리표시를 잠시 바꿔 둘 바인드 이름의 머리(끝에 번호와 <c>_</c> 가 붙어 사전의 자리표시 모양이 아니다).</summary>
     private const string UnknownSentinel = ":oranda_unknown_";

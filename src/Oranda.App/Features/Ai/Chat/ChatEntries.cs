@@ -137,6 +137,11 @@ public sealed record ChatFollowUp(string Text, IReadOnlyList<ChatImage> Images)
     /// <summary>AI 가 만든 화면의 단추를 눌러 보낸 것이다: 친 글이 아니므로 입력칸으로 되돌리지 않고, 글로 뜻을 헤아리지도 않는다.</summary>
     public bool IsFromSurface => Shown is not null;
 
+    /// <summary>
+    /// 「앱 명령으로 다시 보내기」(사용자 결정 2026-12-18): 위키가 SQL 없이 답한 글을 다시 보낸 것이다. 위키를 켠 대화라도 글로 가르지 않고 앱에 대한 부탁(앱 도구를 연 일반 대화)으로 보낸다.
+    /// </summary>
+    public bool ForceApp { get; init; }
+
     /// <summary>붙인 파일(사용자 요청 2026-12-11). 없으면 비어 있다.</summary>
     public IReadOnlyList<ChatFile> Files { get; init; } = [];
 
