@@ -39,7 +39,7 @@ public static class AssistantCommandGrades
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// 바깥에서는 바로이지만 앱 안 대화에서는 묻는 명령: 정렬은 행을 많이 가져오거나 쿼리를 다시 돌릴 수 있고, 기본 배치는 사용자가 맞춘 창 자리를 바꾼다.
+    /// 앱 안 대화에서는 묻는 명령: 정렬은 행을 많이 가져오거나 쿼리를 다시 돌릴 수 있고, 기본 배치는 사용자가 맞춘 창 자리를 바꾼다(이 넷은 바깥에서도 띠 한 번이다).
     /// 실행 방식(<see cref="ChangesHowSqlRuns"/>)은 나중에 사람이 실행할 문장을 바꾸는데 켜진 표시가 없어, 사람이 모르는 사이 바뀌면 안 된다.
     /// </summary>
     private static readonly FrozenSet<string> AsksFirst = new[]
