@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Oranda.App.Shell;
 using Oranda.Core.Shell;
 
 namespace Oranda.App.Features.SchemaBrowser;
@@ -50,6 +51,7 @@ public sealed class SchemaBrowserCommandHandler : ICommandHandler
         if (vm is null)
         {
             Trace.TraceWarning("스키마 브라우저 명령 {0} 을 건너뜀: 스키마 브라우저 도구 창이 아직 만들어지지 않았다.", context.CommandId);
+            context.NotDone(SchemaBrowserCommands.BrowserClosed);
             return;
         }
 
@@ -59,10 +61,18 @@ public sealed class SchemaBrowserCommandHandler : ICommandHandler
         {
             case "oranda.schema.refresh":
                 // 유형 범주 노드(함수 등)면 그 유형만 서버에서 다시 받고, 그 밖에는 트리를 다시 만든다.
-                await vm.RefreshAsync(node, cancellationToken);
+                if (!await vm.RefreshAsync(node, cancellationToken))
+                {
+                    ReportNotRefreshed(context, vm);
+                }
+
                 break;
             case "oranda.schema.resetMetadataCache":
-                await vm.ResetMetadataCacheAsync(cancellationToken);
+                if (!await vm.ResetMetadataCacheAsync(cancellationToken))
+                {
+                    ReportNotRefreshed(context, vm);
+                }
+
                 break;
             case "oranda.schema.filter":
                 vm.RequestFilterFocus();
@@ -71,10 +81,26 @@ public sealed class SchemaBrowserCommandHandler : ICommandHandler
                 vm.RequestFilterEditor();
                 break;
             case "oranda.schema.toggleFavorite":
-                await vm.ToggleFavoriteAsync(node, cancellationToken);
+                if ((node ?? vm.SelectedNode)?.Ref is null)
+                {
+                    context.NotDone(SchemaBrowserCommands.NoObjectSelected);
+                }
+                else if (!vm.HasSession)
+                {
+                    context.NotDone(SchemaBrowserCommands.NotConnected);
+                }
+                else
+                {
+                    await vm.ToggleFavoriteAsync(node, cancellationToken);
+                }
+
                 break;
             case "oranda.schema.newSqlWithSelect":
-                await vm.NewSqlWithSelectAsync(node, cancellationToken);
+                if (!await vm.NewSqlWithSelectAsync(node, cancellationToken))
+                {
+                    context.NotDone(SchemaBrowserCommands.NoTableSelected);
+                }
+
                 break;
             case "oranda.schema.insertName":
                 await vm.InsertAsync(node, SchemaInsertMode.Name, cancellationToken);
@@ -87,9 +113,39 @@ public sealed class SchemaBrowserCommandHandler : ICommandHandler
                 break;
         }
     }
+
+    /// <summary>다시 받지 못했다: 접속이 있었으면 서버 오류(상태 줄에 보인다), 없었으면 할 수 없었다.</summary>
+    private static void ReportNotRefreshed(CommandContext context, SchemaBrowserViewModel vm)
+    {
+        if (vm.HasSession)
+        {
+            context.Failed(NotDoneContext.RefreshFailed);
+        }
+        else
+        {
+            context.NotDone(SchemaBrowserCommands.NotConnected);
+        }
+    }
 }
 
 /// <summary>자리 표시 클래스(ui-contract 소유 파일 규약). 실제 처리기는 <see cref="SchemaBrowserCommandHandler"/>.</summary>
 public static class SchemaBrowserCommands
 {
+    /// <summary>스키마 브라우저를 쓰는 명령인데 그 창이 닫혀 있다(처리기가 찾지 못한다). 되지 않은 까닭(<see cref="NotDoneContext"/>).</summary>
+    internal const string BrowserClosed = "스키마 브라우저 창이 열려 있지 않습니다. 보기 > 도구 창 > 스키마 브라우저로 연 뒤 다시 하세요.";
+
+    /// <summary>스키마 브라우저에 접속이 없어 다시 받을 것이 없다.</summary>
+    internal const string NotConnected = "스키마 브라우저에 열린 접속이 없습니다. 접속한 뒤 다시 하세요.";
+
+    /// <summary>스키마 브라우저에서 고른 객체에 쓰는 명령인데 고른 것이 없다.</summary>
+    internal const string NoObjectSelected = "스키마 브라우저에서 객체를 고른 뒤 다시 하세요.";
+
+    /// <summary>스키마 브라우저에서 고른 테이블에 쓰는 명령인데 테이블을 고르지 않았다.</summary>
+    internal const string NoTableSelected = "스키마 브라우저에서 테이블을 고른 뒤 다시 하세요.";
+
+    /// <summary>스키마 브라우저에서 고른 소유자에 새 테이블을 만드는 명령인데 소유자를 고르지 않았다.</summary>
+    internal const string NoOwnerSelected = "스키마 브라우저에서 소유자나 「테이블」 폴더를 고른 뒤 다시 하세요.";
+
+    /// <summary>고른 것이 없을 때의 까닭: 창이 닫혀 있으면 여는 법, 열려 있으면 <paramref name="whenOpen"/>.</summary>
+    internal static string WhyNoTarget(SchemaBrowserViewModel? browser, string whenOpen) => browser is null ? BrowserClosed : whenOpen;
 }

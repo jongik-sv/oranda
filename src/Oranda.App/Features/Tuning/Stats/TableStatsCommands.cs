@@ -79,6 +79,7 @@ public sealed class TableStatsCommandHandler : ICommandHandler
                     return Open(_container, session, new TableStatsTarget(table.Owner, table.Name), cancellationToken);
                 }
 
+                context.NotDone(SchemaBrowserCommands.WhyNoTarget(browser, SchemaBrowserCommands.NoTableSelected));
                 return Task.CompletedTask;
             }
 

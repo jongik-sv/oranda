@@ -26,6 +26,9 @@ namespace Oranda.App.Features.PointCompare;
 [OrandaCommand(RollbackCommandIds.ComparePoint, CommandCategory.Database, Title = "이 실행 전과 비교…")]
 public sealed class PointCompareCommandHandler : ICommandHandler
 {
+    /// <summary>인자 없이 부르면(명령 팔레트·AI) 하는 일이 없다: 비교할 묶음은 변경 일지가 넘긴다. 되지 않은 까닭(<see cref="NotDoneContext"/>).</summary>
+    internal const string NeedsJournalEntry = "변경 일지에서 커밋 묶음의 테이블을 고른 뒤 「이 실행 전과 비교…」를 누르세요.";
+
     private readonly IServiceProvider? _services;
 
     public PointCompareCommandHandler()
@@ -39,6 +42,7 @@ public sealed class PointCompareCommandHandler : ICommandHandler
         ArgumentNullException.ThrowIfNull(context);
         if (_services is null || context.Parameter is not PointCompareArgs args)
         {
+            context.NotDone(NeedsJournalEntry);
             return;
         }
 

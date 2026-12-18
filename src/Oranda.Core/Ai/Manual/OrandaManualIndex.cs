@@ -48,7 +48,7 @@ public static partial class OrandaManual
         },
         new("작업 공간", "여러 SQL 탭을 작업 공간으로 묶어 저장하고 여는 방법을 안내합니다.", "https://jongik-sv.github.io/oranda/editor/workspaces/", "editor")
         {
-            Headings = ["작업 공간이 보존되는 방법", "파일 메뉴의 작업 공간 명령", "작업 공간 문서 탭", "작업 공간 이름 바꾸기 창", "작업 공간 파일", "작업 공간 저장과 열기", "닫기, 끝내기, 복구", "숨은 명령", "자주 하는 작업", "문제가 생길 때"],
+            Headings = ["작업 공간이 보존되는 방법", "파일 메뉴의 작업 공간 명령", "작업 공간 문서 탭", "작업 공간 이름 바꾸기 창", "작업 공간 파일", "작업 공간 저장과 열기", "닫기, 끝내기, 복구", "자주 하는 작업", "문제가 생길 때"],
         },
         new("MyBatis 매퍼", "MyBatis 매퍼 xml을 열어 쿼리를 고치고, 값으로 펼쳐 실행하고, 조합을 검사하고, xml에 저장하는 방법을 안내합니다.", "https://jongik-sv.github.io/oranda/editor/mybatis/", "editor")
         {

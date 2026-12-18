@@ -64,7 +64,6 @@ public class CommandGradeTableTests
     [InlineData("oranda.file.newSqlEditor", CommandGrade.Now)]
     [InlineData("oranda.file.newPlsqlEditor", CommandGrade.Now)]
     [InlineData("oranda.file.open", CommandGrade.Now)]
-    [InlineData("oranda.grid.sortAscending", CommandGrade.Now)]
     [InlineData("oranda.grid.filterByValue", CommandGrade.Now)]
     [InlineData("oranda.grid.toggleTextMode", CommandGrade.Now)]
     [InlineData("oranda.grid.hideColumn", CommandGrade.Now)]
@@ -181,7 +180,7 @@ public class CommandGradeTableTests
 
         // 바뀌면: 어떤 명령의 등급이 옮겨 갔는지 확인하고 이 수를 고친다.
         Assert.Equal(
-            "now=167 confirm=16 deny=138", // + oranda.ai.wikiMyQueries(「oranda.ai.」 규칙 거부, 내 위키 쿼리 창) + oranda.ai.wikiAreas(「oranda.ai.」 규칙 거부, 업무 관리 창) // + oranda.ai.wikiAutoRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 자동 등록) + oranda.ai.wikiRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 등록), + oranda.tools.dataCompare(창만 연다), + oranda.ai.settings.open(「oranda.ai.」 규칙 거부, ai-settings-one-place), + oranda.help.installVersion(창만 연다)
+            "now=163 confirm=20 deny=137", // - oranda.grid.edit.chooseTargetTable(켜질 수 없어 뺌) + 정렬 셋·레이아웃 초기화가 바로에서 확인으로(ai-menu-help 후속) + oranda.ai.wikiMyQueries(「oranda.ai.」 규칙 거부, 내 위키 쿼리 창) + oranda.ai.wikiAreas(「oranda.ai.」 규칙 거부, 업무 관리 창) // + oranda.ai.wikiAutoRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 자동 등록) + oranda.ai.wikiRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 등록), + oranda.tools.dataCompare(창만 연다), + oranda.ai.settings.open(「oranda.ai.」 규칙 거부, ai-settings-one-place), + oranda.help.installVersion(창만 연다)
             $"now={counts.GetValueOrDefault(CommandGrade.Now)} confirm={counts.GetValueOrDefault(CommandGrade.Confirm)} deny={counts.GetValueOrDefault(CommandGrade.Deny)}");
     }
 
@@ -215,4 +214,15 @@ public class CommandGradeTableTests
         Assert.Null(CommandGradeNames.FromWire("maybe"));
         Assert.Null(CommandGradeNames.FromWire(null));
     }
+
+    /// <summary>
+    /// 정렬은 행을 모두 가져오거나 쿼리를 다시 돌릴 수 있고, 기본 배치는 사람이 맞춘 창 자리를 바꾼다: 바깥에서도 띠에서 사람이 받아들여야 한다
+    /// (앱 안 대화의 확인 카드와 같다, ai-menu-help 후속).
+    /// </summary>
+    [Theory]
+    [InlineData("oranda.grid.sortAscending")]
+    [InlineData("oranda.grid.sortDescending")]
+    [InlineData("oranda.grid.clearSort")]
+    [InlineData("oranda.view.resetLayout")]
+    public void Sort_and_reset_layout_ask_on_the_band(string id) => Assert.Equal(CommandGrade.Confirm, CommandGradeTable.Grade(id));
 }

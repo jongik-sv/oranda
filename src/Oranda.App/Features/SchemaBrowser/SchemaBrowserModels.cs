@@ -121,6 +121,9 @@ public sealed partial class SchemaNode : ObservableObject
     /// <summary>제약 노드: 그 제약(뱃지: PK·UK·FK·CHECK·NOT NULL·NOVALIDATE, 꺼짐은 흐림). 다른 노드는 null.</summary>
     internal ConstraintInfo? ConstraintDef { get; init; }
 
+    /// <summary>표의 「Recycle Bin」 폴더 항목: 그 휴지통 항목(휴지통 비우기·되살리기의 대상, <c>recyclebinNodeSelected</c>). 다른 노드는 null.</summary>
+    internal RecycleBinItem? RecycleItem { get; init; }
+
     private SchemaLook? _look;
 
     /// <summary>줄 모양(기본 아이콘 + 이름 오른쪽 글자 표식 + 흐림, <see cref="SchemaLooks"/>). 줄 앞 아이콘과 표식 줄이 이것을 그린다.</summary>

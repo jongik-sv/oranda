@@ -48,21 +48,22 @@ public sealed class TableSpecCommandHandler : ICommandHandler
         }
 
         var schemaVm = FindSchemaBrowser();
-        var session = SessionProvider?.Invoke() ?? schemaVm?.CurrentSession
-            ?? ConnectionManager.SessionRouter.CurrentOf(_services);
-        if (session is null)
-        {
-            return Task.CompletedTask;
-        }
-
         DbObjectRef? table = null;
         if (context.CommandId == "oranda.schema.tableSpec")
         {
             table = TableOf(context.Parameter as SchemaNode ?? schemaVm?.SelectedNode);
             if (table is null)
             {
+                context.NotDone(SchemaBrowserCommands.WhyNoTarget(schemaVm, SchemaBrowserCommands.NoTableSelected));
                 return Task.CompletedTask;
             }
+        }
+
+        var session = SessionProvider?.Invoke() ?? schemaVm?.CurrentSession
+            ?? ConnectionManager.SessionRouter.CurrentOf(_services);
+        if (session is null)
+        {
+            return Task.CompletedTask;
         }
 
         var vm = _services is null ? new TableSpecViewModel() : new TableSpecViewModel(_services);

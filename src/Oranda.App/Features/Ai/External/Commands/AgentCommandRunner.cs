@@ -137,7 +137,7 @@ public sealed class AgentCommandRunner(ICommandRegistry registry, IContextKeys k
 
         ct.ThrowIfCancellationRequested();
         var run = _registry.ExecuteAsync(command.Id, _keys, parameter: null, CancellationToken.None);
-        if (await Task.WhenAny(run, Task.Delay(StartWait, CancellationToken.None)).ConfigureAwait(true) == run)
+        if (await Task.WhenAny(run, Task.Delay(StartWait, ct)).ConfigureAwait(true) == run) // 그만두면 기다리지 않고 「실행 중」 으로 답한다
         {
             return check with { Status = await run.ConfigureAwait(true) ? status : CommandRunStatus.Disabled };
         }

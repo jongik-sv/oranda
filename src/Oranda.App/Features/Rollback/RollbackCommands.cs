@@ -47,6 +47,7 @@ public sealed class RollbackCommandHandler : ICommandHandler
                 break;
             case RollbackCommandIds.OpenScript:
                 Tell(NeedsGroup, failure: true);
+                context.NotDone(NeedsGroup);
                 break;
             case RollbackCommandIds.RunScript:
                 if ((ActiveScript?.Invoke() ?? ActiveFromDocking()) is { } vm)

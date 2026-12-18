@@ -86,7 +86,7 @@
 | `dedicatedSession` | 활성 SQL 탭이 전용 세션 탭이고 그 세션이 끊기지 않음(D-017). 공유 접속이 없어도 실행 명령을 켠다 |
 | `hasSelection`, `canUndo`, `canRedo`, `hasFindText`, `hasBookmark`, `readOnlyDoc`, `canNavigateBack`, `canNavigateForward` | 편집기 상태 |
 | `hasExecError`, `hasLastSqlId` | 마지막 실행 결과 |
-| `gridHasResult`, `gridHasSelection`, `gridHasMoreRows`, `gridQueryResult`, `gridEditing`, `gridRowsEditable`, `gridDirty`, `gridNotEditable`, `singleTable`, `joinResult` | 그리드 상태(`gridRowsEditable` = 편집 모드이거나 편집 모드로 바로 켤 수 있는 결과(거른 결과·외래키로 연 결과 제외) — 행 삭제·행 복제, `gridQueryResult` = 질의 문장이 만든 결과, PL/SQL REF CURSOR 결과 제외 — 전체 행 수 세기·결과 거르기가 쓴다) |
+| `gridHasResult`, `gridHasSelection`, `gridHasMoreRows`, `gridQueryResult`, `gridEditing`, `gridRowsEditable`, `gridDirty`, `gridNotEditable`, `singleTable` | 그리드 상태(`gridRowsEditable` = 편집 모드이거나 편집 모드로 바로 켤 수 있는 결과(거른 결과·외래키로 연 결과 제외) — 행 삭제·행 복제, `gridQueryResult` = 질의 문장이 만든 결과, PL/SQL REF CURSOR 결과 제외 — 전체 행 수 세기·결과 거르기가 쓴다) |
 | `schemaNodeSelected`, `plsqlNodeSelected`, `recyclebinNodeSelected` | 스키마 트리 선택 |
 | `isPackageDoc`, `serverSourceChanged`, `plsqlRunnable`, `plsqlHasSelection`, `plsqlCanUndo`, `plsqlCanRedo` | PL/SQL 편집기(뒤 셋은 활성 PL/SQL 편집기의 고른 글·되돌리기 상태. 포커스가 PL/SQL 편집기에 있으면 `oranda.edit.copy`·`cut`·`undo`·`redo` 가 SQL 탭 기준인 `hasSelection`·`canUndo`·`canRedo` 대신 이 키를 본다) |
 | `monitorSessionOpen`, `monitorSessionSelected`, `monitorSqlOpen`, `monitorSqlSelected` | 모니터 |
@@ -317,8 +317,8 @@
 | `oranda.file.closeAll` | 모든 탭 닫기 | - | 전역 | `hasDocument` | TSK-03-01 |
 | `oranda.file.reopenClosed` | 닫은 탭 다시 열기 | `Ctrl+Shift+T` | 전역 | 항상 | TSK-04-02 |
 | `oranda.file.duplicateTab` | 탭 복사(새 탭에) | - | 전역 | `sqlDocActive` | TSK-04-02 |
-| `oranda.file.saveWorkspace` | 작업 공간 저장(저장소) | - | 전역 | `hasDocument` | TSK-04-02 |
-| `oranda.file.openWorkspace` | 작업 공간 열기(저장소) | - | 전역 | 항상 | TSK-04-02 |
+| `oranda.file.saveWorkspace` | 작업 공간 저장(앱 저장 폴더)… | - | 전역 | `hasDocument` | TSK-04-02 |
+| `oranda.file.openWorkspace` | 작업 공간 열기(앱 저장 폴더)… | - | 전역 | 항상 | TSK-04-02 |
 | `oranda.file.renameTab` | 탭 이름 바꾸기 | - | 전역 | `sqlDocActive && !mybatisDocActive` | TSK-04-02 |
 | `oranda.file.saveWorkspaceFile` | 작업 공간 저장(묶인 파일에 바로 씀, 없으면 다른 이름으로 저장) | - | 전역 | `hasDocument && !mybatisDocActive` | TSK-04-02 |
 | `oranda.file.saveWorkspaceFileAs` | 작업 공간 다른 이름으로 저장… | - | 전역 | `hasDocument && !mybatisDocActive` | TSK-13-19 |
@@ -498,7 +498,6 @@
 | `oranda.grid.edit.resetRow` | 행 되돌리기 | - | `gridFocus` | `gridDirty` | TSK-06-04 |
 | `oranda.grid.edit.resetAll` | 모두 되돌리기 | - | `gridFocus` | `gridDirty` | TSK-06-04 |
 | `oranda.grid.edit.addRowidAndRerun` | ROWID 추가 후 다시 실행 | - | `gridFocus` | `gridNotEditable && singleTable` | TSK-06-04 |
-| `oranda.grid.edit.chooseTargetTable` | 편집 대상 테이블 고르기 | - | `gridFocus` | `gridEditing && joinResult` | TSK-06-04 |
 | `oranda.grid.edit.toggleOptimisticLock` | 낙관적 잠금 켜기/끄기 | - | `gridFocus` | `gridEditing` | TSK-06-04 |
 
 ### 보기

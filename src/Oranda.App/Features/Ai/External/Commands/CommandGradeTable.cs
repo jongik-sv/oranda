@@ -25,7 +25,6 @@ public static class CommandGradeTable
         ("oranda.window.", CommandGrade.Now),
         ("oranda.nav.", CommandGrade.Now),
         ("oranda.help.", CommandGrade.Now),
-        ("oranda.grid.sort", CommandGrade.Now),
         ("oranda.grid.filter", CommandGrade.Now),
         ("oranda.grid.toggle", CommandGrade.Now),
         ("oranda.edit.fold", CommandGrade.Now),
@@ -33,6 +32,9 @@ public static class CommandGradeTable
 
         // 띠 한 번: 디스크에 씀 (file.save*·saveWorkspace*)
         ("oranda.file.save", CommandGrade.Confirm),
+
+        // 띠 한 번: 정렬은 행을 모두 가져오거나 쿼리를 다시 돌릴 수 있다(앱 안 대화도 묻는다, ai-menu-help 후속)
+        ("oranda.grid.sort", CommandGrade.Confirm),
 
         // 거부 (§3.3)
         ("oranda.edit.", CommandGrade.Deny), // 글 바꿈 → propose_edit
@@ -89,7 +91,8 @@ public static class CommandGradeTable
         ["oranda.grid.export"] = CommandGrade.Now,
         ["oranda.grid.exportExcel"] = CommandGrade.Now, // 대화상자를 Excel 로 골라 연다(저장은 사람이)
         ["oranda.grid.clearLocalFilters"] = CommandGrade.Now,
-        ["oranda.grid.clearSort"] = CommandGrade.Now,
+        ["oranda.grid.clearSort"] = CommandGrade.Confirm, // 정렬과 같다: 쿼리를 다시 돌릴 수 있다
+        ["oranda.view.resetLayout"] = CommandGrade.Confirm, // 사람이 맞춘 창 자리를 바꾼다(앱 안 대화도 묻는다)
         ["oranda.grid.pinResultTab"] = CommandGrade.Now,
         ["oranda.grid.followForeignKey"] = CommandGrade.Now,
         ["oranda.grid.showReferencingRows"] = CommandGrade.Now,
@@ -483,7 +486,6 @@ public static class CommandGradeTable
         "oranda.grid.edit.addRowidAndRerun",
         "oranda.grid.edit.apply",
         "oranda.grid.edit.applyAndCommit",
-        "oranda.grid.edit.chooseTargetTable",
         "oranda.grid.edit.deleteRow",
         "oranda.grid.edit.duplicateRow",
         "oranda.grid.edit.pasteRows",

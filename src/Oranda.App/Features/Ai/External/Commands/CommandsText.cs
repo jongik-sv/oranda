@@ -16,7 +16,10 @@ internal static class CommandsText
 
     public static string ConfirmHeadline(string client) => T($"{client} 가 명령 실행을 요청했습니다", $"{client} asks to run a command");
 
-    public static string ConfirmDetail(string title, string id) => T($"「{title}」 ({id}) — 받아들이면 바로 실행합니다", $"\"{title}\" ({id}) — accepting runs it now");
+    /// <param name="target">명령이 쓰일 대상(끊을 접속 등). 대상이 하나뿐인 명령이면 null.</param>
+    public static string ConfirmDetail(string title, string id, string? target = null) => target is null
+        ? T($"「{title}」 ({id}) — 받아들이면 바로 실행합니다", $"\"{title}\" ({id}) — accepting runs it now")
+        : T($"「{title}」 ({id}) · 대상: {target} — 받아들이면 바로 실행합니다", $"\"{title}\" ({id}) · target: {target} — accepting runs it now");
 
     public const string NotFound = "No such command. Use list_commands for ids.";
 
@@ -35,4 +38,16 @@ internal static class CommandsText
     public const string NoTabForConfirm = "This command needs the user's confirmation on a SQL tab's agent bar. Open a SQL tab or give tab.";
 
     public const string NotAvailable = "Commands are not available (the app shell is not ready).";
+
+    /// <summary>앱이 하지 않았다. <paramref name="reason"/> 은 영어로 바꾼 까닭.</summary>
+    public static string NotRunBecause(string reason) => "Not run: " + reason + " Do not say it was done.";
+
+    /// <summary>실행했지만 실패했다. 오류 글은 화면에만 있다.</summary>
+    public static string FailedBecause(string? reason) =>
+        "The command ran but failed: " + (reason ?? "the Oranda window shows the error.") + " Do not say it was done.";
+
+    /// <summary>앱이 남긴 까닭이 문구 표에 없다(객체 이름·DB 오류가 섞였을 수 있어 그대로 보내지 않는다).</summary>
+    public const string UnlistedReason = "The app did not do it. The Oranda window shows why.";
+
+    public const string TargetChanged = "Not run: the connection named on the confirmation bar changed before the user accepted. Nothing was disconnected; run the command again.";
 }

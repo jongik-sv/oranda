@@ -29,7 +29,7 @@ public class MenuGroupingTests
     private static readonly string[] MyBatisAlways = ["oranda.mybatis.openFolder", "oranda.mybatis.findStatement", "oranda.mybatis.convertWorkspace"];
 
     /// <summary>팔레트에서도 숨긴 저장소 작업 공간 명령(UX-05). 명령 ID 는 남는다.</summary>
-    private static readonly string[] HiddenStoreCommands = ["oranda.file.saveWorkspace", "oranda.file.openWorkspace"];
+    private static readonly string[] StoreCommands = ["oranda.file.saveWorkspace", "oranda.file.openWorkspace"];
 
     private static IReadOnlyList<MenuNode> Bar(string lang = "ko") =>
         MenuModelBuilder.BuildMenuBar(AppCommands, new ShellText(language: lang), _ => null, AppPanels);
@@ -232,13 +232,13 @@ public class MenuGroupingTests
     }
 
     [Fact]
-    public void Store_workspace_commands_stay_registered_but_leave_the_palette_too()
+    public void Store_workspace_commands_sit_in_the_workspace_menu_and_the_palette()
     {
-        foreach (var id in HiddenStoreCommands)
+        foreach (var id in StoreCommands)
         {
             var def = AppCommands.Single(c => c.Id == id);
-            Assert.False(def.ShowInPalette);
-            Assert.Empty(def.Placements);
+            Assert.True(def.ShowInPalette);
+            Assert.StartsWith("menu:file/workspace/", Assert.Single(def.Placements), StringComparison.Ordinal);
         }
     }
 
@@ -247,7 +247,6 @@ public class MenuGroupingTests
     {
         var bound = KeymapLoader.PresetIds.SelectMany(id => KeymapLoader.LoadPreset(id).Bindings).Select(b => b.Command).ToHashSet(StringComparer.Ordinal);
         var lost = AppCommands
-            .Where(c => !HiddenStoreCommands.Contains(c.Id))
             .Where(c => c.Placements.Count == 0 && !c.ShowInPalette && !bound.Contains(c.Id))
             .Select(c => c.Id)
             .ToList();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -63,6 +64,18 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     internal const string ResetLayout = "oranda.view.resetLayout";
 
     private const string ChatPanel = "oranda.panel.aiChat";
+
+    /// <summary>
+    /// 커서 자리의 이름으로 DB 객체를 찾는 명령. 찾기는 DB 를 읽어 2초를 넘길 수 있고 대화상자를 열지 않으므로 <see cref="LookupWait"/> 까지 기다린다:
+    /// 늦게 「찾지 못했다」·「오류」 로 끝나도 대화가 듣는다(ai-menu-help 후속).
+    /// </summary>
+    private static readonly FrozenSet<string> LooksUpObjects = new[]
+    {
+        "oranda.nav.goToDefinition", "oranda.nav.describeObject", "oranda.schema.reveal",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>객체를 찾는 명령(<see cref="LooksUpObjects"/>)을 기다리는 시간. 넘기면 「시작했다」 로 답한다(시험이 바꾼다).</summary>
+    internal TimeSpan LookupWait { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>늦게 바뀌는 상태(결과 열 필터처럼 처리기가 기다리지 않는 것)를 기다리는 시간.</summary>
     private static readonly TimeSpan StateWait = TimeSpan.FromSeconds(1);
@@ -292,6 +305,10 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
         {
             return NotUsable(ex.Message);
         }
+        catch (AssistantFailedException)
+        {
+            return new AssistantRunResult(AssistantRunStatus.Failed); // 오류는 화면에 보였다
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Trace.TraceError("AI 대화가 부른 명령 '{0}' 실행 중 예외: {1}", item.Id, ex);
@@ -301,12 +318,16 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>
     /// 메뉴와 같은 길로 한 번 실행한다. <c>Ran</c> = 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓, <c>Pending</c> = 아직 끝나지 않은 실행.
-    /// 처리기가 되지 않았다고 하면(<see cref="INotDoneListener"/>) <see cref="AssistantNotDoneException"/> 이다. 늦게 그러면 <c>Pending</c> 이 그 예외로 끝난다.
+    /// 처리기가 되지 않았다고 하면(<see cref="INotDoneListener"/>) <see cref="AssistantNotDoneException"/>, 서버 오류로 실패했다고 하면 <see cref="AssistantFailedException"/> 이다.
+    /// 늦게 그러면 <c>Pending</c> 이 그 예외로 끝난다.
     /// </summary>
     private async Task<(bool Ran, Task? Pending)> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
     {
         var keys = Keys;
-        var run = await new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner).RunAsync(
+        var runner = LooksUpObjects.Contains(id)
+            ? new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner) { StartWait = LookupWait }
+            : new AgentCommandRunner(shell.Registry, keys, AssistantCommandGrades.ForRunner);
+        var run = await runner.RunAsync(
             id,
             (_, _) => Task.FromResult(confirmed ? CommandConfirmAnswer.Accepted : CommandConfirmAnswer.Rejected),
             ct).ConfigureAwait(true);
@@ -328,7 +349,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     {
         if (AssistantVisibleDocument.NotDoneReason(keys) is { } reason)
         {
-            throw new AssistantNotDoneException(reason);
+            throw AssistantVisibleDocument.HasFailed(keys) ? new AssistantFailedException(reason) : new AssistantNotDoneException(reason);
         }
     }
 

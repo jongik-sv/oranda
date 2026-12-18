@@ -56,7 +56,8 @@ public sealed partial class SchemaBrowserViewModel
     }
 
     /// <summary>스키마 목록을 다시 읽어 트리를 처음부터 만든다(새로 고침 · 접속 바뀜).</summary>
-    public async Task LoadAsync(CancellationToken ct = default)
+    /// <returns>트리를 지었거나 더 새 짓기에 넘겼으면 true. 접속·구현이 없거나 서버 오류(상태 줄에 보인다)면 false.</returns>
+    public async Task<bool> LoadAsync(CancellationToken ct = default)
     {
         ResolveServices();
         FollowConnections(); // 첫 접속 뒤에 만든 창도 지금 접속을 따라간다
@@ -77,14 +78,14 @@ public sealed partial class SchemaBrowserViewModel
         if (session is null || _meta is null)
         {
             StatusText = "접속하면 객체 트리가 나타난다";
-            return;
+            return false;
         }
 
         // 이 DBMS 에 스키마 트리·메타데이터 구현이 없으면(Tibero 등) 읽지 않고 이유만 패널 아래 안내줄에 보인다.
         if (NotImplementedReason(session) is { } notImplemented)
         {
             StatusText = notImplemented;
-            return;
+            return false;
         }
 
         IsBusy = true;
@@ -97,7 +98,7 @@ public sealed partial class SchemaBrowserViewModel
             var matcher = await BuildMatcherAsync(session, ct);
             if (gen != _buildGeneration)
             {
-                return;
+                return true; // 더 새 짓기가 이어 한다
             }
 
             _favorites = favs;
@@ -134,6 +135,7 @@ public sealed partial class SchemaBrowserViewModel
         catch (Exception ex)
         {
             StatusText = LoadFailureText("스키마 목록을 읽지 못했다: ", ex);
+            return false;
         }
         finally
         {
@@ -142,6 +144,8 @@ public sealed partial class SchemaBrowserViewModel
                 IsBusy = false;
             }
         }
+
+        return true;
     }
 
     /// <summary>
@@ -149,29 +153,29 @@ public sealed partial class SchemaBrowserViewModel
     /// (사용자가 기다린다, 세션이 바쁘면 차례를 기다린다). 그 밖의 노드면 트리를 처음부터 다시 만든다(<see cref="LoadAsync"/>: 캐시로 그리고 뒤에서 전체 목록을 맞춘다).
     /// </summary>
     /// <param name="node">대상 노드. null 이면 고른 노드.</param>
-    public async Task RefreshAsync(SchemaNode? node, CancellationToken ct = default)
+    /// <returns>서버에서 다시 받지 못했으면(오류는 상태 줄에 보인다) false.</returns>
+    public async Task<bool> RefreshAsync(SchemaNode? node, CancellationToken ct = default)
     {
         node ??= SelectedNode;
         if (node is { Kind: SchemaNodeKind.Category, CategoryType: { } type, Owner: { } owner })
         {
-            await RefreshCategoryAsync(owner, type, ct);
-            return;
+            return await RefreshCategoryAsync(owner, type, ct);
         }
 
-        await LoadAsync(ct);
+        return await LoadAsync(ct);
     }
 
     /// <summary>다른 화면이 객체를 만든 뒤(새 테이블 탭 실행, 테이블 편집기 설계 7.5): 그 소유자·유형 목록을 서버에서 다시 받아 트리에 보인다.</summary>
     internal Task RefreshObjectTypeAsync(string owner, string type, CancellationToken ct) => RefreshCategoryAsync(owner, type, ct);
 
     /// <summary>범주 하나(소유자·유형)를 서버에서 다시 받는다. 끝나면 펼쳐 둔 범주와 고른 노드를 그대로 두고 다시 그린다.</summary>
-    private async Task RefreshCategoryAsync(string owner, string type, CancellationToken ct)
+    private async Task<bool> RefreshCategoryAsync(string owner, string type, CancellationToken ct)
     {
         ResolveServices();
         var session = CurrentSession;
         if (session is null || _meta is null)
         {
-            return;
+            return false;
         }
 
         string status;
@@ -186,12 +190,12 @@ public sealed partial class SchemaBrowserViewModel
         }
         catch (OperationCanceledException)
         {
-            return;
+            return true; // 접속이 바뀌었거나 창을 닫았다: 실패가 아니다
         }
         catch (Exception ex)
         {
             StatusText = UiText.Format("Shell.schemaBrowser.typeRefreshFailed", "목록을 서버에서 다시 받지 못했다: {0}", ex.Message);
-            return;
+            return false;
         }
         finally
         {
@@ -219,6 +223,7 @@ public sealed partial class SchemaBrowserViewModel
         }
 
         StatusText = status;
+        return true;
     }
 
     private static bool IsJavaType(string type) => type is "JAVA SOURCE" or "JAVA CLASS" or "JAVA RESOURCE";
@@ -227,13 +232,13 @@ public sealed partial class SchemaBrowserViewModel
     /// 「메타데이터 캐시 초기화」(<c>oranda.schema.resetMetadataCache</c>): 이 접속의 객체 목록 캐시를 비우고 서버의 전체 목록을 다시 받은 뒤 트리를 다시 만든다.
     /// 전체 목록 읽기는 계정·서버에 따라 분 단위다(그동안 진행 막대).
     /// </summary>
-    public async Task ResetMetadataCacheAsync(CancellationToken ct = default)
+    public async Task<bool> ResetMetadataCacheAsync(CancellationToken ct = default)
     {
         ResolveServices();
         var session = CurrentSession;
         if (session is null || _meta is null || NotImplementedReason(session) is not null)
         {
-            return;
+            return false;
         }
 
         StatusText = UiText.Get("Shell.schemaBrowser.cacheResetting", "메타데이터 캐시를 비우고 객체 목록을 서버에서 다시 받는 중…");
@@ -246,12 +251,12 @@ public sealed partial class SchemaBrowserViewModel
         }
         catch (OperationCanceledException)
         {
-            return;
+            return true; // 접속이 바뀌었거나 창을 닫았다: 실패가 아니다
         }
         catch (Exception ex)
         {
             StatusText = UiText.Format("Shell.schemaBrowser.cacheResetFailed", "메타데이터 캐시를 초기화하지 못했다: {0}", ex.Message);
-            return;
+            return false;
         }
         finally
         {
@@ -259,8 +264,13 @@ public sealed partial class SchemaBrowserViewModel
             EndLoad();
         }
 
-        await LoadAsync(ct);
+        if (!await LoadAsync(ct))
+        {
+            return false;
+        }
+
         StatusText = UiText.Format("Shell.schemaBrowser.cacheReset", "메타데이터 캐시를 초기화했다: 객체 {0}개를 서버에서 다시 받았다", change.Added + change.Changed);
+        return true;
     }
 
     /// <summary>캐시의 목록 기준 시각을 읽어 상태 줄에 보인다. 읽지 못하면 비운다(트리는 그대로).</summary>

@@ -210,7 +210,11 @@ public sealed class SessionMonitorCommandHandler : ICommandHandler
         {
             case "oranda.monitor.refresh":
             case "oranda.monitor.blockingTree":
-                await vm.RefreshAsync(cancellationToken).ConfigureAwait(true);
+                if (!await vm.RefreshAsync(cancellationToken).ConfigureAwait(true))
+                {
+                    context.Failed(NotDoneContext.RefreshFailed); // 오류는 모니터의 상태 줄에 보인다
+                }
+
                 break;
             case "oranda.monitor.toggleAutoRefresh":
                 vm.AutoRefresh = !vm.AutoRefresh;

@@ -446,10 +446,9 @@ public sealed class UxFlowTests(ITestOutputHelper output)
                 Assert.Contains(id, paletteIds);
             }
 
-            Assert.DoesNotContain("oranda.file.saveWorkspace", paletteIds);
-            Assert.DoesNotContain("oranda.file.openWorkspace", paletteIds);
-            Assert.NotNull(registry.Find("oranda.file.saveWorkspace")); // 명령 id 는 남는다
-            Assert.Equal(registry.Commands.Count - 2, paletteIds.Count);
+            Assert.Contains("oranda.file.saveWorkspace", paletteIds); // 앱 저장 폴더의 작업 공간 명령도 팔레트에 있다
+            Assert.Contains("oranda.file.openWorkspace", paletteIds);
+            Assert.Equal(registry.Commands.Count, paletteIds.Count);
 
             // 하위 메뉴 안 명령의 단축키가 그대로 그 명령을 찾는다.
             var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;

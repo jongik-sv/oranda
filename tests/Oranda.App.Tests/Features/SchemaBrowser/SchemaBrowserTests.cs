@@ -586,6 +586,9 @@ public class SchemaBrowserTests
         public Oranda.App.Shell.Settings.SettingsService Settings { get; } = new(new Oranda.App.Tests.Features.Update.MemorySettingsStore());
 
         public SchemaBrowserViewModel Vm { get; }
+
+        /// <summary>트리 선택이 정하는 문맥 키(오른쪽 클릭 메뉴의 활성 조건).</summary>
+        public Oranda.App.Shell.ContextKeyService Keys { get; } = new();
     }
 
     internal sealed class Services(Harness h) : IServiceProvider
@@ -601,6 +604,7 @@ public class SchemaBrowserTests
             : serviceType == typeof(Oranda.Core.Tuning.ITuningService) ? h.Tuning
             : serviceType == typeof(Oranda.App.Shell.Settings.SettingsService) ? h.Settings
             : serviceType == typeof(Oranda.App.Features.ConnectionManager.IConnectionService) ? h.Connections
+            : serviceType == typeof(Oranda.App.Shell.ContextKeyService) ? h.Keys
             : null;
     }
 
