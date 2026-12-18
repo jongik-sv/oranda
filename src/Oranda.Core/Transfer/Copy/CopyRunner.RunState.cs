@@ -102,7 +102,7 @@ public partial class CopyRunner
 
         public List<DisabledObject> Disabled { get; } = [];
 
-        /// <summary>이번 실행이 표보다 먼저 만들려 한 시퀀스(대상 소유자·이름 → 상태, CopyRunner.Create.cs).</summary>
+        /// <summary>이번 실행이 표보다 먼저 만들려 한 시퀀스(대상 소유자·이름 → 상태, CopyRunner.CreateSequences.cs).</summary>
         public Dictionary<(string Owner, string Name), CreatedSequence> Sequences { get; } = [];
 
         /// <summary>끈 객체의 진행을 보인 규칙 키(다시 켤 때도 같은 줄에 보인다).</summary>

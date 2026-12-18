@@ -1,7 +1,7 @@
 namespace Oranda.Core.Transfer.Copy.ExternalLoad;
 
 /// <summary>
-/// 도구 종류별 갈래를 한곳에 모은 것(XL1 SQL*Loader·XL2 tbLoader). 실행기(<c>CopyRunner.External.cs</c>)와 사전 점검 미리 보기가 이것만 부른다.
+/// 도구 종류별 갈래를 한곳에 모은 것(XL1 SQL*Loader·XL2 tbLoader). 실행기(<c>CopyRunner.External.cs</c>·<c>CopyRunner.ExternalChunks.cs</c>)와 사전 점검 미리 보기가 이것만 부른다.
 /// </summary>
 public static class ExternalLoadControl
 {
