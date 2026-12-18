@@ -108,8 +108,11 @@ public sealed class AiLauncherRouterTests
         }
     }
 
-    private sealed class NoPipeHost : Oranda.Core.Ai.Bridge.IAgentBridgeHost
+    /// <summary>파이프를 열지 않는 다리. 위키 실행기도 이 다리를 끝점으로 받는다(다리 없음 = 앱 도구 없이 돈다).</summary>
+    private sealed class NoPipeHost : Oranda.Core.Ai.Bridge.IAgentBridgeHost, Oranda.Platform.Ai.Bridge.IAgentBridgeEndpoint
     {
+        public string? PipeName => null;
+
         public string Start() => "pipe-example";
     }
 
