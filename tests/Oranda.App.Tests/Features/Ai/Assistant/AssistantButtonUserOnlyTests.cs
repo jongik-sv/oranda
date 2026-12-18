@@ -103,6 +103,12 @@ public class AssistantButtonUserOnlyTests
     [InlineData("src/Oranda.App/Features/FormatterProfiles/FormatterProfilesView.axaml", "x:Name=\"DefaultButton\"")]
     [InlineData("src/Oranda.App/Features/Templates/SnippetEditWindow.axaml", "x:Name=\"SaveButton\"")]
     [InlineData("src/Oranda.App/Features/Templates/KeymapEditorWindow.axaml", "Click=\"OnSave\"")]
+    [InlineData("src/Oranda.App/Features/FormatterProfiles/FormatterProfilesView.axaml", "x:Name=\"NewButton\"")] // 이름을 묻지 않고 바로 프로필 파일을 쓴다
+    // 사람만 쓰는 명령(등급 Deny)을 RegistryCommand 가 아니라 클릭·VM 명령으로 부르는 단추: 이름 등급(확인 뒤)으로 떨어지지 않게 표시한다.
+    [InlineData("src/Oranda.App/Features/ExecutionPlan/PlanView.axaml", "x:Name=\"ExplainButton\"")]
+    [InlineData("src/Oranda.App/Features/ExecutionPlan/PlanView.axaml", "x:Name=\"ActualButton\"")]
+    [InlineData("src/Oranda.App/Features/ExecutionPlan/PlanView.axaml", "x:Name=\"RunActualButton\"")]
+    [InlineData("src/Oranda.App/Features/Execution/BindVariablesView.axaml", "Content=\"편집기에 값 붙여 넣기\"")]
     public void Buttons_that_write_files_or_the_wiki_are_marked_user_only_in_source(string file, string anchor)
     {
         var text = File.ReadAllText(Path.Combine(Oranda.App.Tests.Features.TableEdit.PartitionAdvisorTests.FindRepoRoot(), file));
@@ -112,6 +118,26 @@ public class AssistantButtonUserOnlyTests
         var element = text[start..text.IndexOf('>', at)];
         Assert.Contains("ab:AssistantButtons.UserOnly=\"True\"", element, StringComparison.Ordinal);
         Assert.Contains("xmlns:ab=\"using:Oranda.App.Features.Ai.Assistant.Buttons\"", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 결과 그리드 편집 막대(행 추가·복제·붙여넣기·삭제·반영·되돌리기)는 Tag 의 grid.edit.* 명령(사람만)을 클릭으로 부른다:
+    /// 단추마다 RegistryCommand 가 아니므로 막대 판 전체에 표시가 있어야 「행 추가」 같은 이름이 확인 카드로 눌리지 않는다.
+    /// </summary>
+    [Fact]
+    public void The_result_grid_edit_toolbar_is_marked_user_only_in_source()
+    {
+        var text = File.ReadAllText(Path.Combine(Oranda.App.Tests.Features.TableEdit.PartitionAdvisorTests.FindRepoRoot(), "src/Oranda.App/Features/ResultGrid/SqlResultPaneView.axaml"));
+        Assert.Contains("xmlns:ab=\"using:Oranda.App.Features.Ai.Assistant.Buttons\"", text, StringComparison.Ordinal);
+        var tags = Regex.Matches(text, "Tag=\"oranda\\.grid\\.edit\\.");
+        Assert.Equal(9, tags.Count);
+        foreach (Match tag in tags)
+        {
+            var panel = text.LastIndexOf("<StackPanel", tag.Index, StringComparison.Ordinal);
+            Assert.True(panel >= 0);
+            Assert.DoesNotContain("</StackPanel>", text[panel..tag.Index], StringComparison.Ordinal);
+            Assert.Contains("ab:AssistantButtons.UserOnly=\"True\"", text[panel..text.IndexOf('>', panel)], StringComparison.Ordinal);
+        }
     }
 
     /// <summary>MyBatis 문서 막대의 「저장」(메뉴 명령은 확인 등급)은 매퍼 파일에 바로 쓴다: 단추는 사람 몫이다.</summary>

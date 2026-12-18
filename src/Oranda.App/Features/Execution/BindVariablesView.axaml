@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
              xmlns:icons="using:Oranda.App.Shell.Icons"
              xmlns:ctl="using:Oranda.App.Shell.Controls"
              xmlns:vm="using:Oranda.App.Features.Execution"
@@ -50,7 +51,7 @@
         <Button Classes="toolbar" Content="목록 비우기" Command="{Binding ClearCommand}" icons:ButtonIcon.Key="eraser" icons:ButtonIcon.IconOnly="True" />
         <Button Classes="toolbar" Content="값 비우기" Command="{Binding ClearValuesCommand}" icons:ButtonIcon.Key="reset" icons:ButtonIcon.IconOnly="True" />
         <Separator Classes="toolbar" />
-        <Button Classes="toolbar" Content="편집기에 값 붙여 넣기" Command="{Binding PasteIntoEditorCommand}" icons:ButtonIcon.Key="docEdit" icons:ButtonIcon.IconOnly="True" />
+        <Button ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="편집기에 값 붙여 넣기" Command="{Binding PasteIntoEditorCommand}" icons:ButtonIcon.Key="docEdit" icons:ButtonIcon.IconOnly="True" />
       </StackPanel>
     </Border>
     <Border DockPanel.Dock="Bottom" Classes="panel-status">

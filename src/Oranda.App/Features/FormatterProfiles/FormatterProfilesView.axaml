@@ -111,7 +111,7 @@
     <!-- 도구 막대: 새로·복사·이름 바꾸기·삭제 | 기본으로 지정 | 가져오기·내보내기 | 저장·되돌리기 (Orange Sub Toolbar). -->
     <Border DockPanel.Dock="Top" Classes="panel-toolbar">
       <StackPanel Orientation="Horizontal" Spacing="1">
-        <Button x:Name="NewButton" Classes="toolbar" Content="새 프로필" ToolTip.Tip="새 프로필 (Oranda 기본 값에서)"
+        <Button x:Name="NewButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="새 프로필" ToolTip.Tip="새 프로필 (Oranda 기본 값에서)"
                 icons:ButtonIcon.Key="add" icons:ButtonIcon.IconOnly="True" />
         <Button x:Name="CopyButton" Classes="toolbar" Content="복사" ToolTip.Tip="복사해서 새 프로필"
                 icons:ButtonIcon.Key="copy" icons:ButtonIcon.IconOnly="True" IsEnabled="{Binding CanCopy}" />
