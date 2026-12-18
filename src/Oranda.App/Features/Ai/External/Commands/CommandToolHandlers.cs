@@ -9,6 +9,7 @@ using Oranda.App.Features.Ai.External.Editor;
 using Oranda.App.Features.Ai.External.Results;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Docking;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Schemas;
@@ -27,6 +28,10 @@ internal sealed record CommandShell(ICommandRegistry Registry, IShellText Text, 
         && services.GetService(typeof(IContextKeys)) is IContextKeys keys
             ? new CommandShell(registry, text, keys)
             : null;
+
+    /// <summary>밖의 에이전트가 부르는 명령도 메뉴처럼 앞에 보이는 것에만 쓴다(<see cref="FrontCommandRegistry"/>). 도킹이 없으면(시험·시작 중) 그대로.</summary>
+    public CommandShell InFront(IServiceProvider services) =>
+        services.GetService(typeof(DockWorkspace)) is DockWorkspace docking ? this with { Registry = new FrontCommandRegistry(Registry, docking, named: false) } : this;
 }
 
 /// <summary>두 명령 도구의 공통: 본문을 UI 스레드에서 돌린다(문맥 키·메뉴 명령은 UI 상태다).</summary>
@@ -35,7 +40,10 @@ internal abstract class CommandToolHandler(IServiceProvider services) : IAppTool
     public abstract string ToolName { get; }
 
     /// <summary>셸 조각(시험이 바꾼다).</summary>
-    internal Func<CommandShell?> Shell { get; init; } = () => CommandShell.From(services);
+    internal Func<CommandShell?> Shell { get; init; } = () => CommandShell.From(services)?.InFront(services);
+
+    /// <summary>앞에 있는 문서를 아는 도킹(셸이 안 붙었으면 null).</summary>
+    internal Func<DockWorkspace?> Docking { get; init; } = () => services?.GetService(typeof(DockWorkspace)) as DockWorkspace;
 
     /// <summary>본문을 UI 스레드로 넘긴다(시험 = 바로).</summary>
     internal Func<Func<Task<AgentToolOutput>>, Task<AgentToolOutput>> OnUiThread { get; init; } = DefaultOnUiThread;
@@ -167,9 +175,17 @@ internal sealed class RunCommandToolHandler(IServiceProvider services) : Command
             return scopeRefusal;
         }
 
-        if (tab is not null && !ReferenceEquals(host.Active, tab))
+        // 이름으로 고른 탭은 활성이어도 다른 문서 뒤에 가려져 있을 수 있다: 그 작업 공간 문서도 앞으로 가져온다(명령은 앞에 있는 것에만 쓴다).
+        if (tab is not null && (!ReferenceEquals(host.Active, tab) || tabText is not null))
         {
             host.Active = tab;
+            if (Docking() is { } docking
+                && docking.Documents.FirstOrDefault(d => ReferenceEquals(d.Panel, host.WorkspaceOf(tab))) is { } document
+                && !ReferenceEquals(docking.ActiveDocument, document))
+            {
+                docking.Activate(document);
+            }
+
             await Settle().ConfigureAwait(true);
         }
         if (check.Grade == CommandGrade.Confirm && tab is null)
@@ -184,7 +200,9 @@ internal sealed class RunCommandToolHandler(IServiceProvider services) : Command
             ct).ConfigureAwait(true);
         if (result.Refusal != CommandRefusal.None)
         {
-            return Refused(result);
+            return result.Refusal == CommandRefusal.Disabled && (shell.Registry as FrontCommandRegistry)?.WhyNot(result.Command!) is { } why
+                ? AppToolOutputs.Deny(AgentErrorCodes.CommandDisabled, CommandsText.NotInFront(why))
+                : Refused(result);
         }
 
         // 성공 호출의 등급·결과는 감사 사유에도 남긴다(G5: rows=N 과 같은 통로, 감사 스키마 그대로).

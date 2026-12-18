@@ -231,6 +231,8 @@ public partial class MainWindow : Window
         };
         _shell.Docking.LayoutChanged += (_, _) => ScheduleLayoutSave();
         _keys.Changed += (_, _) => Dispatcher.UIThread.Post(() => _controls?.RefreshEnablement());
+        // 메뉴 명령은 앞에 있는 문서에만 쓴다: 문맥 키가 그대로여도 앞에 있는 문서가 바뀌면 활성 상태를 다시 본다(FrontCommandRegistry).
+        _shell.Docking.ActiveDocumentChanged += (_, _) => Dispatcher.UIThread.Post(() => _controls?.RefreshEnablement());
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         services.GetRequiredService<IEventBus>().Subscribe<SettingsChanged>(this, e =>
         {

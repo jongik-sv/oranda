@@ -79,25 +79,29 @@ public static class MenuVisibility
     }
 
     /// <summary>최상위 메뉴 하나(<see cref="MenuNodeKind.Submenu"/>)의 지금 상태. 최상위 메뉴 자체는 늘 보인다.</summary>
-    public static MenuState Evaluate(MenuNode top, IContextKeys keys)
+    /// <param name="top">최상위 메뉴.</param>
+    /// <param name="keys">숨김을 정하는 문맥 키.</param>
+    /// <param name="whyNot">활성 조건보다 먼저 보는 명령의 회색 까닭(앞에 있는 것에 쓸 수 없는 명령, <see cref="FrontCommandRegistry.WhyNot(string)"/>). null 이면 활성 조건만 본다.</param>
+    /// <param name="reasonKeys">명령의 활성 조건 까닭을 볼 문맥 키(<see cref="FrontCommandRegistry.KeysFor"/>). null 이면 <paramref name="keys"/>.</param>
+    public static MenuState Evaluate(MenuNode top, IContextKeys keys, Func<MenuNode, string?>? whyNot = null, Func<MenuNode, IContextKeys>? reasonKeys = null)
     {
         ArgumentNullException.ThrowIfNull(top);
         ArgumentNullException.ThrowIfNull(keys);
         var phrase = top.ReasonText ?? (_ => null);
-        var children = Level(top.Children, keys, phrase);
+        var children = Level(top.Children, keys, phrase, whyNot, reasonKeys);
         return new MenuState(true, null, children, ShowEmpty: !children.Any(c => c.Visible));
     }
 
-    private static List<MenuState> Level(IReadOnlyList<MenuNode> nodes, IContextKeys keys, Func<string, string?> phrase)
+    private static List<MenuState> Level(IReadOnlyList<MenuNode> nodes, IContextKeys keys, Func<string, string?> phrase, Func<MenuNode, string?>? whyNot, Func<MenuNode, IContextKeys>? reasonKeys)
     {
         var states = new List<MenuState>(nodes.Count);
         foreach (var n in nodes)
         {
             states.Add(n.Kind switch
             {
-                MenuNodeKind.Command when InScope(n.When, keys) => new MenuState(true, Reason(n.Enablement, keys, phrase), []),
+                MenuNodeKind.Command when InScope(n.When, keys) => new MenuState(true, whyNot?.Invoke(n) ?? Reason(n.Enablement, reasonKeys?.Invoke(n) ?? keys, phrase), []),
                 MenuNodeKind.Command => new MenuState(false, null, []),
-                MenuNodeKind.Submenu => Sub(Level(n.Children, keys, phrase)),
+                MenuNodeKind.Submenu => Sub(Level(n.Children, keys, phrase, whyNot, reasonKeys)),
                 MenuNodeKind.Separator => new MenuState(false, null, []), // 아래에서 정한다
                 _ => new MenuState(true, null, []),
             });

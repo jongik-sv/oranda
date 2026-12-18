@@ -15,11 +15,11 @@ namespace Oranda.App.Features.Navigation;
 /// 「객체 정보 보기」는 커서 아래가 테이블·뷰면 테이블 레이아웃 창(<see cref="TableLayoutWindow"/>, TSK-13-32), 아니면 요약 팝업을 연다.
 /// 서비스는 실행할 때 꺼낸다(시작 경로에서 Oracle·ANTLR 어셈블리를 올리지 않기 위해). 편집기 생성자는 건드리지 않는다.
 /// </summary>
-[OrandaCommand("oranda.nav.goToDefinition", CommandCategory.Navigate, When = "editorFocus", Enablement = "hasSession",
+[OrandaCommand("oranda.nav.goToDefinition", CommandCategory.Navigate, When = "editorFocus", Enablement = "hasSession && !plsqlDocActive",
     Placements = ["menu:edit/go/goToDefinition@310", "context:editor/goToDefinition@300"])]
-[OrandaCommand("oranda.nav.describeObject", CommandCategory.Navigate, When = "editorFocus", Enablement = "hasSession",
+[OrandaCommand("oranda.nav.describeObject", CommandCategory.Navigate, When = "editorFocus", Enablement = "hasSession && !plsqlDocActive",
     Placements = ["menu:edit/go/describeObject@320", "context:editor/describeObject@310"])]
-[OrandaCommand("oranda.nav.findReferences", CommandCategory.Navigate, When = "editorFocus",
+[OrandaCommand("oranda.nav.findReferences", CommandCategory.Navigate, When = "editorFocus", Enablement = "!plsqlDocActive",
     Placements = ["menu:edit/go/findReferences@330", "context:editor/findReferences@320"])]
 [OrandaCommand("oranda.nav.back", CommandCategory.Navigate, When = "editorFocus", Enablement = "canNavigateBack",
     Placements = ["menu:edit/go/back@400"])]

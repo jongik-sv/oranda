@@ -32,7 +32,12 @@ namespace Oranda.App.Features.Ai.Assistant.Commands;
 /// 마지막으로 포커스를 받은 그리드(<see cref="ResultGridCommands.Active"/>)다. 그런데 대화 입력 칸은 이름 붙은 포커스 자리가 아니라서 그 값은 마지막 화면의 것으로
 /// 남고, SQL 탭은 다른 문서 뒤에 가려져도 활성이다.
 /// </para>
-/// 단축키·메뉴·외부 연결은 이 규칙을 쓰지 않는다. UI 스레드에서 부른다.
+/// <para>
+/// 메뉴(막대·시스템 메뉴·툴바·오른쪽 클릭)와 외부 연결(orandactl·MCP)도 같은 표를 쓰되 앞에 있는 것만 본다(<see cref="FrontCommandRegistry"/>):
+/// 뒤에 있는 화면을 앞으로 가져오거나 도구 창을 열지 않고 쓸 수 없다고 한다(<see cref="WhyNotInFront"/>·<see cref="FrontKeys"/>·<see cref="AlignInFront"/>).
+/// 단축키는 포커스가 있는 화면에 쓰므로 이 규칙을 쓰지 않는다.
+/// </para>
+/// UI 스레드에서 부른다.
 /// </summary>
 internal static partial class AssistantVisibleDocument
 {
@@ -167,14 +172,40 @@ internal static partial class AssistantVisibleDocument
     /// <summary>보이는 조회 결과에 쓰는 명령인가.</summary>
     public static bool WorksOnResult(CommandDefinition command) => RuleOf(command) is { Result: true };
 
+    /// <summary>앞에 있어야 하는 문서가 정해진 명령인가(문서와 상관없는 명령·스키마 브라우저 명령·스스로 화면을 여는 명령은 아니다).</summary>
+    public static bool TargetsDocument(CommandDefinition command) => RuleOf(command) is { Front: not Kinds.None };
+
     /// <summary>앞에 있는 SQL 탭. 앞에 있는 문서가 SQL 편집기가 아니면 null.</summary>
     public static SqlEditorViewModel? FrontTab(DockWorkspace? docking) => (docking?.ActiveDocument?.Panel as SqlWorkspaceViewModel)?.ActiveTab;
+
+    /// <summary>
+    /// 메뉴·외부 연결의 결과 그리드 명령이 쓰는 결과 영역: 앞에 있는 SQL 탭에서 골라져 있는 조회 결과, 또는 앞에 있는 객체 상세의 「데이터」 탭(그 그리드도 앞에 있는 문서의 것이다).
+    /// 보이는 결과가 없으면 null. 대화는 결과 탭의 이름을 카드에 적으므로 <see cref="VisibleResult"/> 만 쓴다.
+    /// </summary>
+    public static SqlResultPaneViewModel? FrontPane(DockWorkspace? docking) => docking?.ActiveDocument?.Panel switch
+    {
+        SqlWorkspaceViewModel => VisibleResult(docking)?.Pane,
+        ObjectDetailViewModel { IsDataSelected: true } detail when detail.Data.Pane is { Model.HasResult: true } data => data,
+        _ => null,
+    };
 
     /// <summary>앞에 있는 것에 이 명령을 쓸 수 없는 까닭과, 앞으로 가져올 탭이나 먼저 할 일(화면 언어). 쓸 수 있거나 문서와 상관없는 명령이면 null.</summary>
     /// <param name="command">볼 명령.</param>
     /// <param name="docking">앞에 있는 것을 아는 도킹.</param>
     /// <param name="named">탭을 제목으로 부른다(사람만 보는 카드). 아니면 종류로 부른다: AI 로 나가는 글에는 탭·문서·작업 공간의 이름을 싣지 않는다.</param>
-    public static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named = false)
+    public static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named = false) => WhyNot(command, docking, named, frontOnly: false);
+
+    /// <summary>
+    /// 메뉴·외부 연결: 앞에 있는 것에 이 명령을 쓸 수 없는 까닭(화면 언어). <see cref="WhyNot(CommandDefinition, DockWorkspace, bool)"/> 와 같되 뒤에 있는 화면
+    /// (모니터·튜닝 도우미)도 쓸 수 없다고 하고, 결과 그리드 명령은 앞에 있는 객체 상세의 「데이터」 탭(<see cref="FrontPane"/>)에도 쓴다. 실행 취소는 앞에 있는 PL/SQL 탭의
+    /// 컴파일을 끊을 수 있다(그 처리기가 그 탭의 컴파일을 끊는다). 쓸 수 있거나 문서와 상관없는 명령이면 null.
+    /// </summary>
+    /// <param name="command">볼 명령.</param>
+    /// <param name="docking">앞에 있는 것을 아는 도킹.</param>
+    /// <param name="named">탭을 제목으로 부른다(메뉴의 툴팁). 아니면 종류로 부른다(외부 연결로 나가는 글).</param>
+    public static string? WhyNotInFront(CommandDefinition command, DockWorkspace docking, bool named = false) => WhyNot(command, docking, named, frontOnly: true);
+
+    private static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named, bool frontOnly)
     {
         if (RuleOf(command) is not { Front: not Kinds.None } rule)
         {
@@ -182,6 +213,11 @@ internal static partial class AssistantVisibleDocument
         }
 
         var front = docking.ActiveDocument;
+        if (frontOnly && rule.Result && FrontPane(docking) is not null)
+        {
+            return null;
+        }
+
         if ((rule.Front & KindOf(front?.Panel)) != Kinds.None)
         {
             return rule.Result && VisibleResult(docking) is null
@@ -191,14 +227,14 @@ internal static partial class AssistantVisibleDocument
 
         if (command.Id == Cancel && PlsqlTab(front?.Panel) is { IsCompiling: true })
         {
-            return AssistantCommandText.L(AssistantCommandText.CompileRunning);
+            return frontOnly ? null : AssistantCommandText.L(AssistantCommandText.CompileRunning);
         }
 
         // 여러 개면 마지막에 쓰던 SQL 작업 공간, 없으면 첫 탭.
         var candidates = FrontFirst(docking).Where(d => (rule.Front & KindOf(d.Panel)) != Kinds.None).ToList();
         var bring = candidates.Find(d => ReferenceEquals(d.Panel, SqlEditorHost.Current.ActiveWorkspace)) ?? candidates.FirstOrDefault();
         return bring is null ? AssistantCommandText.F(AssistantCommandText.EditorNotOpen, Name(rule.Front))
-            : rule.BringsForward ? null
+            : rule.BringsForward && !frontOnly ? null
             : AssistantCommandText.F(AssistantCommandText.EditorBehind, Name(rule.Front), named ? TitleOf(bring) : Name(KindOf(bring.Panel)));
     }
 
@@ -241,7 +277,10 @@ internal static partial class AssistantVisibleDocument
     }
 
     /// <summary>앞에 있는 문서와 그 결과에 포커스가 있는 것처럼 답하는 문맥 키. 문서의 포커스 키와 결과 그리드의 키만 바꾸고 나머지는 <paramref name="inner"/> 그대로다.</summary>
-    public static IContextKeys Keys(IContextKeys inner, DockWorkspace docking) => new DocumentKeys(inner, docking);
+    public static IContextKeys Keys(IContextKeys inner, DockWorkspace docking) => new DocumentKeys(inner, docking, () => VisibleResult(docking)?.Pane);
+
+    /// <summary>메뉴·외부 연결의 <see cref="Keys"/>: 결과 그리드의 키는 <see cref="FrontPane"/> 의 것이다.</summary>
+    public static IContextKeys FrontKeys(IContextKeys inner, DockWorkspace docking) => new DocumentKeys(inner, docking, () => FrontPane(docking));
 
     /// <summary>처리기가 <see cref="Keys"/> 로 받은 키에 남긴 되지 않은 까닭(화면 언어). 없으면 null.</summary>
     public static string? NotDoneReason(IContextKeys keys) => keys is DocumentKeys { NotDoneReason: { } reason } ? AssistantCommandText.L(reason) : null;
@@ -271,16 +310,45 @@ internal static partial class AssistantVisibleDocument
             docking.ShowTool(tool);
         }
 
-        if (rule is { Result: true } && VisibleResult(docking)?.Pane is { Model: { } grid } pane)
+        if (rule is { Result: true } && VisibleResult(docking)?.Pane is { } pane)
         {
-            ResultGridCommands.Active = grid;
-            GridEditCommands.Active = GridEditBinding.Of(grid); // 값 보기가 이 세션의 접속으로 읽는다
+            AimAt(pane);
+        }
+    }
 
-            // 사용자가 그 그리드를 누른 것과 같다: 뒤이어 메뉴를 열어도 조건과 대상이 같은 결과를 가리킨다.
-            foreach (var (key, value) in GridContextKeys.Of(grid, pane))
-            {
-                ContextKeyService.Shared?.Set(key, value);
-            }
+    /// <summary>
+    /// 메뉴·외부 연결: 실행하기 바로 전에 처리기가 볼 대상을 앞에 있는 것으로 맞춘다(활성 SQL 작업 공간·활성 PL/SQL 탭, 결과 그리드 명령이면 <see cref="FrontPane"/> 의 그리드).
+    /// <see cref="Align"/> 과 달리 화면을 앞으로 가져오거나 도구 창을 열지 않는다. <see cref="WhyNotInFront"/> 이 null 일 때 부른다.
+    /// </summary>
+    public static void AlignInFront(CommandDefinition command, DockWorkspace docking)
+    {
+        MenuControls.AlignEditorTarget(docking);
+        if (PlsqlTab(docking.ActiveDocument?.Panel) is { } tab && !ReferenceEquals(PlsqlEditorViewModel.Active, tab))
+        {
+            PlsqlEditorViewModel.Active = tab;
+        }
+
+        if (RuleOf(command) is { Result: true } && FrontPane(docking) is { } pane)
+        {
+            AimAt(pane);
+        }
+    }
+
+    /// <summary>결과 그리드 명령의 대상을 이 결과로 둔다.</summary>
+    private static void AimAt(SqlResultPaneViewModel pane)
+    {
+        if (pane.Model is not { } grid)
+        {
+            return;
+        }
+
+        ResultGridCommands.Active = grid;
+        GridEditCommands.Active = GridEditBinding.Of(grid); // 값 보기가 이 세션의 접속으로 읽는다
+
+        // 사용자가 그 그리드를 누른 것과 같다: 뒤이어 메뉴를 열어도 조건과 대상이 같은 결과를 가리킨다.
+        foreach (var (key, value) in GridContextKeys.Of(grid, pane))
+        {
+            ContextKeyService.Shared?.Set(key, value);
         }
     }
 
@@ -379,7 +447,7 @@ internal static partial class AssistantVisibleDocument
     // 거절 글은 관문이 300자에서 자른다.
     private static string Short(string title) => title.Length <= 60 ? title : title[..59] + "…";
 
-    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking) : IContextKeys, IFocusSlotSource, INotDoneListener
+    private sealed class DocumentKeys(IContextKeys inner, DockWorkspace docking, Func<SqlResultPaneViewModel?> pane) : IContextKeys, IFocusSlotSource, INotDoneListener
     {
         public string? NotDoneReason { get; private set; }
 
@@ -408,7 +476,7 @@ internal static partial class AssistantVisibleDocument
             "sqlEditorFocus" or "sqlDocFocus" => Front == Kinds.Sql,
             "mybatisDocFocus" => Front == Kinds.MyBatis,
             "editorFocus" => (Front & Kinds.AnyEditor) != Kinds.None,
-            _ => GridContextKeys.Read(name, VisibleResult(docking)?.Pane) ?? inner.Evaluate(name),
+            _ => GridContextKeys.Read(name, pane()) ?? inner.Evaluate(name),
         };
     }
 }

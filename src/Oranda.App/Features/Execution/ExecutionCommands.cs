@@ -340,7 +340,16 @@ public sealed class ExecutionCommandHandler(ServiceContainer container) : IComma
                 await c.RunAllTabsAsync(cancellationToken).ConfigureAwait(true);
                 break;
             case "oranda.exec.cancel":
-                c.Cancel();
+                // 앞에 있는 PL/SQL 탭이 컴파일 중이면 그 컴파일을 끊는다(메뉴·외부 연결은 앞에 있는 것에만 쓴다, FrontCommandRegistry). 아니면 활성 SQL 탭 세션의 실행.
+                if (context.Keys.Evaluate("plsqlDocActive") && PlsqlEditor.PlsqlEditorViewModel.Active is { IsCompiling: true } compiling)
+                {
+                    compiling.CancelCompile();
+                }
+                else
+                {
+                    c.Cancel();
+                }
+
                 break;
             case "oranda.exec.bindVariables":
                 await c.EditBindsAsync(ct: cancellationToken).ConfigureAwait(true);
