@@ -24,6 +24,9 @@ namespace Oranda.App.Features.Ai.Assistant.Buttons;
 [OrandaService(typeof(IAssistantToolHandler))]
 internal sealed class PressButtonHandler(IServiceProvider services) : IAssistantToolHandler
 {
+    /// <summary>사람 몫인 단추를 거절하는 까닭. 단추가 하는 일은 말하지 않는 고정 문장이다(이름 말고는 모델에 더 알리지 않는다).</summary>
+    internal const string UserOnlyReason = "Not pressed: the user must press this button themselves.";
+
     public string ToolName => AssistantToolNames.PressButton;
 
     /// <summary>훑을 창들(시험이 바꾼다).</summary>
@@ -70,7 +73,7 @@ internal sealed class PressButtonHandler(IServiceProvider services) : IAssistant
         var grade = ButtonPresser.Grade(found, services);
         return grade switch
         {
-            ButtonGrade.UserOnly => AppToolOutputs.Deny(AgentErrorCodes.CommandDenied, "Not pressed: this button runs a menu command that only the user may run. Tell them which button to press."),
+            ButtonGrade.UserOnly => AppToolOutputs.Deny(AgentErrorCodes.CommandDenied, UserOnlyReason),
             ButtonGrade.Now => await PressNowAsync(found, grade).ConfigureAwait(true),
             _ => Ask(snapshot, found, runId),
         };

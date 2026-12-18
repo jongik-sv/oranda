@@ -2,6 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Team"
         x:Class="Oranda.App.Features.Ai.Wiki.Team.TeamShareWindow"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="vm:TeamShareViewModel"
         Title="팀에 올리기"
         Width="780" Height="760" MinWidth="600" MinHeight="480"

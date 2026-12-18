@@ -1,5 +1,7 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -19,7 +21,7 @@ internal enum ButtonGrade
     /// <summary>사람이 카드나 확인 창에서 「누르기」(명령 카드면 「실행」)를 눌러야 누른다.</summary>
     Confirm,
 
-    /// <summary>누르지 않는다(사람만 실행하는 메뉴 명령).</summary>
+    /// <summary>누르지 않는다(사람만 실행하는 메뉴 명령, 또는 이름이 DB·파일에 쓰거나 돌리는 일을 말하는 단추).</summary>
     UserOnly,
 }
 
@@ -27,8 +29,34 @@ internal enum ButtonGrade
 /// 단추의 등급, 자동화 피어로 누르기, 확인 뒤 다시 보고 누르기. 도구(<see cref="PressButtonHandler"/>)·카드(<see cref="AssistantButtonCard"/>)·확인 창(<see cref="ButtonConfirmWindow"/>)이 같이 쓴다.
 /// UI 스레드에서 부른다.
 /// </summary>
-internal static class ButtonPresser
+internal static partial class ButtonPresser
 {
+    /// <summary>
+    /// 메뉴 명령이 아닌 단추를 사람 몫으로 만드는 한국어 낱말(이름 어디에 있어도). 같은 일의 메뉴 명령이 사람 몫이라(실행·트랜잭션·세션 끝내기·컴파일·휴지통·복사)
+    /// 카드 한 번으로 비켜 가지 못하게 한다. 「지우기」 는 넣지 않는다(출력·거르기·검색 지우기는 앱 안의 글만 지운다).
+    /// </summary>
+    private static readonly string[] UserOnlyKorean =
+    [
+        "실행", "커밋", "롤백", "반영", "원복", "컴파일", "비우기", "끊기", "끝내기", "세션 종료", "삭제", "복사", "적용", "생성", "수집", "권한",
+        "내보내기", "가져오기", "덮어쓰기", "트레이스", "다시 넣기",
+    ];
+
+    /// <summary>한국어 단추와 그 영어가 짝으로 사람 몫인 이름들(한쪽만 걸려도 둘 다). 영어 화면의 「Clear all」(=전체 비우기)도 막는다.</summary>
+    private static readonly Lazy<FrozenSet<string>> UserOnlyPairs = new(() =>
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (korean, english) in LiteralTranslator.Table)
+        {
+            if (UserOnlyWords(korean) || UserOnlyWords(english))
+            {
+                names.Add(UiLiterals.Normalize(korean));
+                names.Add(UiLiterals.Normalize(english));
+            }
+        }
+
+        return names.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+    });
+
     /// <summary>메뉴 명령이 아닌 단추 가운데 바로 누르는 이름(한국어와 그 영어). 보기만 바꾼다.</summary>
     private static readonly string[] ExpandCollapse = ["펼치기", "접기", "모두 펼치기", "모두 접기"];
 
@@ -47,6 +75,38 @@ internal static class ButtonPresser
         return names;
     });
 
+    /// <summary>메뉴 명령이 아닌 단추의 이름(한국어나 영어)이 DB·파일에 쓰거나 돌리는 일을 말하면 사람 몫이다. 짝의 다른 말도 본다.</summary>
+    internal static bool IsUserOnlyName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var normalized = UiLiterals.Normalize(name);
+        return UserOnlyWords(normalized) || UserOnlyPairs.Value.Contains(normalized);
+    }
+
+    private static bool UserOnlyWords(string text)
+    {
+        foreach (var word in UserOnlyKorean)
+        {
+            if (text.Contains(word, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return UserOnlyEnglish().IsMatch(text) || (SaveWord().IsMatch(text) && DatabaseWord().IsMatch(text));
+    }
+
+    /// <summary>영어 낱말은 낱말 첫머리에서만 본다(「skill」 의 kill, 「truncate」 의 run 을 잡지 않게).</summary>
+    [GeneratedRegex(@"\b(?:run|rerun|execute|commit|roll ?back|apply|revert|restore|compile|recompile|purge|disconnect|kill|end session|delete|copy|create|drop|truncate|gather|grant|revoke|export|import|overwrite|trace)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UserOnlyEnglish();
+
+    /// <summary>「저장」 은 DB 에 저장할 때만 사람 몫이다(파일 저장은 저장 대화상자에서 사람이 마친다).</summary>
+    [GeneratedRegex(@"저장|\bsave", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SaveWord();
+
+    [GeneratedRegex(@"\bdb|database|데이터베이스", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DatabaseWord();
+
     /// <summary>
     /// 메뉴 명령에 묶인 단추는 그 명령의 앱 안 등급(<see cref="AssistantCommandGrades.Grade"/>)을 그대로 쓰고, 바로 실행해도 열린 튜닝 도우미의 벤치마크를 지우면 묻는다.
     /// 메뉴 명령이 아닌 단추는 펼치기·접기·모두 펼치기·모두 접기만 바로, 그 밖은 확인(새로고침·찾기도 DB 에 쿼리를 보낼 수 있고 다음은 마법사를 넘긴다).
@@ -56,7 +116,9 @@ internal static class ButtonPresser
         ArgumentNullException.ThrowIfNull(button);
         if (button.CommandId is not { } id)
         {
-            return NowNames.Value.Contains(button.Name) ? ButtonGrade.Now : ButtonGrade.Confirm;
+            return IsUserOnlyName(button.Name) ? ButtonGrade.UserOnly
+                : NowNames.Value.Contains(button.Name) ? ButtonGrade.Now
+                : ButtonGrade.Confirm;
         }
 
         return AssistantCommandGrades.Grade(id) switch
@@ -122,7 +184,7 @@ internal static class ButtonPresser
             return AssistantButtonText.L(AssistantButtonText.Blocked);
         }
 
-        return commandId is not null && AssistantCommandGrades.Grade(commandId) == AssistantCommandGrade.UserOnly
+        return (commandId is null ? IsUserOnlyName(found.Name) : AssistantCommandGrades.Grade(commandId) == AssistantCommandGrade.UserOnly)
             ? AssistantButtonText.L(AssistantButtonText.UserOnlyNow)
             : null;
     }

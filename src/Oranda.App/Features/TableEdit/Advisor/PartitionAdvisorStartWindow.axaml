@@ -2,6 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ad="using:Oranda.App.Features.TableEdit.Advisor"
         x:Class="Oranda.App.Features.TableEdit.Advisor.PartitionAdvisorStartWindow"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="ad:PartitionAdvisorStartViewModel"
         Title="{Binding Title}" Width="720" Height="620" MinWidth="560" MinHeight="420" WindowStartupLocation="CenterOwner">
   <!-- AI 파티션 추천 확인 창(설계 3장 ②, 시안 ②): 받는 곳 · 목적 · 보낼 정보 · 실제 값(PA-3 잠금) · 건너뛴 항목 · 보낼 내용 보기 · 진행 단계와 취소. -->

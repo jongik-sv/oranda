@@ -90,8 +90,12 @@ public class AssistantButtonListTests
 
         foreach (var name in BehindModal)
         {
-            Assert.NotNull((await rig.Press(name)).ErrorCode);
-            Assert.NotNull((await rig.Press(name, WindowNames(await rig.List())[^1])).ErrorCode);
+            // 사람 몫이라 거절된 것이 아니라 아예 찾지 못해야 한다(「실행」 은 이름만으로도 사람 몫이다).
+            foreach (var output in new[] { await rig.Press(name), await rig.Press(name, WindowNames(await rig.List())[^1]) })
+            {
+                Assert.NotNull(output.ErrorCode);
+                Assert.NotEqual(PressButtonHandler.UserOnlyReason, output.ErrorMessage);
+            }
         }
 
         Assert.Equal(0, ran);
@@ -181,6 +185,9 @@ public class AssistantButtonListTests
     [InlineData(typeof(Oranda.App.Features.Ai.External.Connect.ExternalAgentStatusView))]
     [InlineData(typeof(ConnectionManagerWindow))]
     [InlineData(typeof(Oranda.App.Shell.Settings.SettingsWindow))]
+    [InlineData(typeof(Oranda.App.Features.Ai.Kit.AiInlineStrip))] // AI 띠의 「받아들이기」 는 AI 제안의 승인
+    [InlineData(typeof(Oranda.App.Features.TableEdit.Advisor.PartitionAdvisorStartWindow))] // AI 에 보내기 동의
+    [InlineData(typeof(Oranda.App.Features.Ai.Wiki.Team.TeamShareWindow))] // 팀 원격에 올리기
     public Task Permission_consent_and_secret_screens_are_marked_hidden(Type type) => HeadlessHost.Run(() =>
     {
         var control = (Control)Activator.CreateInstance(type)!;

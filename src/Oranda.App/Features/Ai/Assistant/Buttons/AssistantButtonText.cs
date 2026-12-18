@@ -43,7 +43,7 @@ public static class AssistantButtonText
     public const string Gone = "그 단추가 사라졌거나 꺼졌습니다. 필요하면 AI 에게 다시 부탁하세요.";
     public const string WindowClosed = "그 단추의 창이 닫혔습니다. 필요하면 AI 에게 다시 부탁하세요.";
     public const string Blocked = "그 창 위에 다른 창이 열려 있습니다. 그 창을 먼저 닫은 뒤 누르세요.";
-    public const string UserOnlyNow = "이 단추가 실행하는 명령은 이제 사람만 실행할 수 있습니다.";
+    public const string UserOnlyNow = "이 단추는 이제 사람만 누를 수 있습니다.";
 
     /// <summary>시험이 영어 표를 확인하는 글 전부.</summary>
     public static IReadOnlyList<string> All { get; } =

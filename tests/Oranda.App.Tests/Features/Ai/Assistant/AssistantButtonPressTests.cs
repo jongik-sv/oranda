@@ -110,6 +110,84 @@ public class AssistantButtonPressTests
         Assert.False(card.PressCommand.CanExecute(null));
     });
 
+    /// <summary>
+    /// 메뉴 명령에 묶이지 않은 단추라도 커밋·실행·컴파일·세션 끝내기·복사·DB 저장·적용처럼 DB·파일에 쓰거나 돌리는 단추는 이름만으로 사람 몫이다.
+    /// 같은 일의 메뉴 명령이 사람 몫이라 카드로 비켜 가지 못하게 카드도 띄우지 않고, 까닭은 단추가 하는 일을 말하지 않는 고정 문장 하나다.
+    /// </summary>
+    [Theory]
+    [InlineData("반영 후 커밋")] // 커밋
+    [InlineData("실행하고 실제 계획(A-Rows)")] // 실행
+    [InlineData("INVALID 객체 일괄 컴파일")] // 컴파일
+    [InlineData("세션 종료")] // Kill
+    [InlineData("DDL 복사")] // 복사(클립보드)
+    [InlineData("DB 에 저장")] // DB 저장
+    [InlineData("적용")] // 적용(테이블 편집 DDL)
+    public Task A_button_that_writes_or_runs_is_for_the_user_even_without_a_menu_command(string name) => HeadlessHost.Run(async () =>
+    {
+        using var rig = new ButtonRig();
+        var button = rig.Add(name);
+
+        var output = await rig.Press(name);
+
+        Assert.Equal(AgentErrorCodes.CommandDenied, output.ErrorCode);
+        Assert.Equal(PressButtonHandler.UserOnlyReason, output.ErrorMessage);
+        Assert.Equal("Not pressed: the user must press this button themselves.", PressButtonHandler.UserOnlyReason);
+        Assert.Equal(0, rig.ClicksOf(button));
+        Assert.Empty(rig.Cards);
+    });
+
+    /// <summary>지우기는 막는 낱말이 아니다: 「출력 지우기」 는 앱 안의 글만 지우므로 여전히 카드로 묻고, 「누르기」 를 눌러야 눌린다.</summary>
+    [Fact]
+    public Task Clearing_the_output_still_asks_with_a_card() => HeadlessHost.Run(async () =>
+    {
+        using var rig = new ButtonRig();
+        var clear = rig.Add("출력 지우기");
+
+        var output = await rig.Press("출력 지우기");
+
+        Assert.Equal((AssistantStatus.NeedsUser, "card"), (Field(output, "status"), Field(output, "ask")));
+        Assert.Equal(0, rig.ClicksOf(clear));
+        var card = Assert.IsType<AssistantButtonCard>(Assert.Single(rig.Cards));
+        card.PressCommand.Execute(null);
+        Assert.Equal(1, rig.ClicksOf(clear));
+    });
+
+    /// <summary>
+    /// 영어 화면에서도 같은 단추가 막힌다. 한국어와 영어 짝 가운데 한쪽만 걸려도 막는다:
+    /// 「Clear all」 은 휴지통을 비우는 「전체 비우기」 의 영어라 막히고, 「Clear output」 은 카드로 묻는다.
+    /// </summary>
+    [Fact]
+    public Task In_english_a_button_is_for_the_user_when_either_side_of_its_name_says_so() => HeadlessHost.Run(async () =>
+    {
+        using var rig = new ButtonRig();
+        LiteralTranslator.Install(new Oranda.App.Shell.ShellText(language: "en"));
+        var commit = rig.Add("Apply and commit");
+        var purge = rig.Add("Clear all");
+        var clear = rig.Add("Clear output");
+
+        Assert.Equal(PressButtonHandler.UserOnlyReason, (await rig.Press("apply and commit")).ErrorMessage);
+        Assert.Equal(PressButtonHandler.UserOnlyReason, (await rig.Press("Clear all")).ErrorMessage);
+        Assert.Equal(AssistantStatus.NeedsUser, Field(await rig.Press("Clear output"), "status"));
+        Assert.Equal(0, rig.ClicksOf(commit) + rig.ClicksOf(purge) + rig.ClicksOf(clear));
+    });
+
+    /// <summary>카드를 띄운 뒤 단추 글이 사람 몫인 이름으로 바뀌었으면 「누르기」 에도 누르지 않는다.</summary>
+    [Fact]
+    public Task A_card_whose_button_turned_into_a_user_only_name_refuses() => HeadlessHost.Run(async () =>
+    {
+        using var rig = new ButtonRig();
+        var next = rig.Add("다음");
+        await rig.Press("다음");
+        var card = Assert.IsType<AssistantButtonCard>(Assert.Single(rig.Cards));
+
+        next.Content = "실행";
+        HeadlessHost.Settle(rig.Main);
+        card.PressCommand.Execute(null);
+
+        Assert.Equal(0, rig.ClicksOf(next));
+        Assert.Contains(AssistantButtonText.UserOnlyNow, card.Status, StringComparison.Ordinal);
+    });
+
     [Fact]
     public Task Dismissing_the_card_presses_nothing() => HeadlessHost.Run(async () =>
     {
