@@ -713,6 +713,7 @@ public sealed partial class AppRequestRoute
         (new Regex("글꼴 크기", RegexOptions.CultureInvariant), "글자 크기"),
         (new Regex("워크스페이스", RegexOptions.CultureInvariant), "작업 공간"),
         (new Regex("히스토리", RegexOptions.CultureInvariant), "이력"),
+        (new Regex("모니터링", RegexOptions.CultureInvariant), "모니터"), // 「세션 모니터링 열어줘」(사용자 제보 2026-12-18)
         (new Regex("다크모드", RegexOptions.CultureInvariant), "다크 모드"),
         (new Regex("새로 고침", RegexOptions.CultureInvariant), "새로고침"),
         (new Regex(@"(줄|주실) 수 있(어요?|나요?|니|을까요?|습니까)(?![가-힣])", RegexOptions.CultureInvariant), "줘"),

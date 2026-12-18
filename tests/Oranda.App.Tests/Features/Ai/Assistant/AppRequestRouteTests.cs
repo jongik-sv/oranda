@@ -145,6 +145,22 @@ public class AppRequestRouteTests
     [InlineData("실행 취소해줘")]
     public void Glued_window_names_and_other_words_for_opening_also_work(string text) => Assert.True(Route.IsAppRequest(text), text);
 
+    /// <summary>「모니터링」 은 「모니터」 와 같다(사용자 제보 2026-12-18: 「세션 모니터링 열어줘」 가 위키로 갔다).</summary>
+    [Theory]
+    [InlineData("세션 모니터링 열어줘")]
+    [InlineData("세션 모니터링 띄워줘")]
+    [InlineData("락 모니터링 열어줘")]
+    [InlineData("세션 모니터링 창 열어줘")]
+    [InlineData("세션 모니터링을 보여줘")]
+    public void Monitoring_means_the_monitor_window(string text) => Assert.True(Route.IsAppRequest(text), text);
+
+    /// <summary>모니터링이 들어간 데이터 이야기는 그대로 위키로 간다.</summary>
+    [Theory]
+    [InlineData("세션 모니터링 쿼리 만들어줘")]
+    [InlineData("설비 모니터링 현황 조회해줘")]
+    [InlineData("모니터링 테이블 컬럼 설명해줘")]
+    public void Monitoring_data_questions_still_go_to_the_wiki(string text) => Assert.False(Route.IsAppRequest(text), text);
+
     /// <summary>위와 비슷하지만 데이터 이야기이거나 애매한 말.</summary>
     [Theory]
     [InlineData("주문창 열어줘")]
