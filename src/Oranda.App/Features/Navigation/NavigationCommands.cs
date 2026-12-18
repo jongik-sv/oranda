@@ -21,9 +21,9 @@ namespace Oranda.App.Features.Navigation;
     Placements = ["menu:edit/go/describeObject@320", "context:editor/describeObject@310"])]
 [OrandaCommand("oranda.nav.findReferences", CommandCategory.Navigate, When = "editorFocus", Enablement = "!plsqlDocActive",
     Placements = ["menu:edit/go/findReferences@330", "context:editor/findReferences@320"])]
-[OrandaCommand("oranda.nav.back", CommandCategory.Navigate, When = "editorFocus", Enablement = "canNavigateBack",
+[OrandaCommand("oranda.nav.back", CommandCategory.Navigate, When = "editorFocus", Enablement = "canNavigateBack && !plsqlDocActive",
     Placements = ["menu:edit/go/back@400"])]
-[OrandaCommand("oranda.nav.forward", CommandCategory.Navigate, When = "editorFocus", Enablement = "canNavigateForward",
+[OrandaCommand("oranda.nav.forward", CommandCategory.Navigate, When = "editorFocus", Enablement = "canNavigateForward && !plsqlDocActive",
     Placements = ["menu:edit/go/forward@410"])]
 public sealed class NavigationCommandHandler : ICommandHandler
 {

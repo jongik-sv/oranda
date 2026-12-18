@@ -331,6 +331,7 @@ public class FrontCommandTargetTests
         Assert.True(Menu(desk).CanExecute(id, desk.Keys)); // 앞에 SQL 탭이 있으면 쓴다
 
         var plsql = desk.OpenPlsql();
+        Assert.False(desk.Shell.Get<ICommandRegistry>().CanExecute(id, desk.Keys)); // 단축키도(PL/SQL 편집기도 editorFocus 다)
         Assert.False(Menu(desk).CanExecute(id, desk.Keys));
         Assert.False(await Menu(desk).ExecuteAsync(id, desk.Keys));
         var output = await RunExternal(desk, id);
