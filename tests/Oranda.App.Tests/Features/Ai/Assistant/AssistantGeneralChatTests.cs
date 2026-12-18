@@ -884,6 +884,46 @@ public class AssistantGeneralChatTests
         Assert.Empty(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
     }
 
+    /// <summary>게이트가 거부한 앱 도구(사용자만 하는 명령 등)도 앱 부탁을 다룬 것이다: 「SQL 블록이 없어」 줄과 다시 보내기 카드를 붙이지 않는다(리드 결정 2026-12-18).</summary>
+    [Fact]
+    public async Task A_wiki_turn_whose_app_tool_was_refused_still_counts_as_handled()
+    {
+        var h = new Harness(wiki: true);
+        h.Runner.ToolName = AssistantToolNames.RunMenuCommand;
+        h.Runner.ToolJudgement = AiToolJudgement.Denied;
+        h.Runner.Answer = "이 명령은 직접 메뉴에서 실행하세요: 도구 > 옵션.";
+
+        await h.SendAsync("그 화면 좀 띄워 볼래");
+
+        Assert.DoesNotContain(AiTuningFlow.WikiNoSqlText, h.Texts);
+        Assert.Empty(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
+        Assert.Empty(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiDiagnosisCard>());
+    }
+
+    /// <summary>
+    /// 앱 도구가 모두 실패했다(이어 실행인데 서버가 없어 「없는 도구」): 앱 부탁을 처리하지 못했으니 다시 보내기 카드를 남겨 도구가 있는 일반 대화로 보낼 수 있게 하고,
+    /// 실패한 앱 도구로 「위키 실행 문제」 카드를 내지 않는다(리드 결정 2026-12-18).
+    /// </summary>
+    [Fact]
+    public async Task A_wiki_turn_whose_app_tools_all_failed_keeps_the_resend_card_and_shows_no_wiki_problem()
+    {
+        var h = new Harness(wiki: true);
+        h.Runner.ToolName = AssistantToolNames.RunMenuCommand;
+        h.Runner.ToolJudgement = AiToolJudgement.Failed;
+        h.Runner.ToolOutput = "No such tool available: mcp__orandactl__run_menu_command";
+        h.Runner.Answer = "메뉴 보기 > 세션 모니터에서 여세요.";
+
+        await h.SendAsync("그 화면 좀 띄워 볼래");
+
+        Assert.Empty(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiDiagnosisCard>());
+        Assert.Contains(AiTuningFlow.WikiNoSqlText, h.Texts);
+        var card = Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
+
+        card.ResendCommand.Execute(null);
+        await h.IdleAsync();
+        Assert.True(Assert.Single(h.Driver.Requests).Session!.Run.Assistant); // 앱 도구가 있는 일반 대화로 간다
+    }
+
     /// <summary>위키 내장 도구만 쓰고 SQL 없이 답한 차례는 그대로 「SQL 블록이 없어」 줄과 다시 보내기 카드를 붙인다.</summary>
     [Fact]
     public async Task A_wiki_turn_that_only_read_the_wiki_still_offers_the_resend_card()
@@ -1281,6 +1321,12 @@ public class AssistantGeneralChatTests
         /// <summary>답 전에 부르는 도구. 앱 도구는 실제 실행기처럼 <c>mcp__orandactl__</c> 접두사를 뗀 이름이다. null 이면 부르지 않는다.</summary>
         public string? ToolName { get; set; }
 
+        /// <summary><see cref="ToolName"/> 결과의 판단.</summary>
+        public AiToolJudgement ToolJudgement { get; set; } = AiToolJudgement.Allowed;
+
+        /// <summary><see cref="ToolName"/> 결과의 발췌(실패한 결과에만 싣는다). null 이면 없다.</summary>
+        public string? ToolOutput { get; set; }
+
         public string Answer { get; set; } = "위키 답";
 
         public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
@@ -1292,7 +1338,7 @@ public class AssistantGeneralChatTests
             if (ToolName is { } tool)
             {
                 yield return new AiToolCall("t1", tool, "{}");
-                yield return new AiToolResult("t1", tool, 10, AiToolJudgement.Allowed);
+                yield return new AiToolResult("t1", tool, 10, ToolJudgement) { Output = ToolOutput };
             }
 
             yield return new AiFinal(Answer, null, "wiki-sess");

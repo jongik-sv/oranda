@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Ai.Setup;
 
 namespace Oranda.App.Features.Ai.Chat;
@@ -54,16 +55,25 @@ public static partial class WikiRunDiagnosis
     /// <summary>카드 하나에 보이는 문제 수.</summary>
     public const int MaxProblems = 3;
 
+    /// <summary>
+    /// 이 이름이 앱 도구(orandactl)인가(설계 2026-12-18 wiki-app-tools §B). 위키 실행기는 일반 대화처럼 <c>mcp__orandactl__</c> 접두사를 뗀 이름을 넘기므로
+    /// 앱 도구 목록(<see cref="AssistantTools"/>)과 견주고, 접두사가 붙은 채 온 이름도 앱 도구로 본다.
+    /// </summary>
+    public static bool IsAppTool(string name) =>
+        name is not null && (AssistantTools.Find(name) is not null || name.StartsWith("mcp__orandactl__", StringComparison.Ordinal));
+
     /// <summary>어디서 줄에 넣는 명령의 최대 길이.</summary>
     public const int MaxCommandLength = 160;
 
     /// <summary>
     /// 문제를 찾는다. 도구 발췌(실패한 도구 전부, 실패로 표시되지 않은 Bash 결과)를 먼저, 그다음 답 글, 그다음 실행 오류(시간 초과·로그인)를 본다.
-    /// 같은 갈래·같은 대상은 한 번만, 많아야 <see cref="MaxProblems"/> 개.
+    /// 같은 갈래·같은 대상은 한 번만, 많아야 <see cref="MaxProblems"/> 개. 앱 도구(<see cref="IsAppTool"/>)의 결과는 보지 않는다: 앱 도구의 실패는 위키 문제가 아니다
+    /// (이어 실행에 서버가 없어 「없는 도구」 를 받은 것 등, 리드 결정 2026-12-18).
     /// </summary>
     public static IReadOnlyList<WikiProblem> Diagnose(IReadOnlyList<WikiToolTrace> tools, string? answer, AiError? error)
     {
         ArgumentNullException.ThrowIfNull(tools);
+        tools = [.. tools.Where(t => !IsAppTool(t.Name))];
         var problems = new List<WikiProblem>();
         foreach (var tool in tools)
         {

@@ -119,6 +119,30 @@ public class AiWikiDiagnosisTests
         Assert.Contains("2번째 단계 · Bash · tools/check EMP", problem.Where, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 앱 도구(orandactl) 호출의 실패는 위키 문제가 아니다(리드 결정 2026-12-18, 설계 wiki-app-tools §B): 이어 실행에 서버가 없어 「없는 도구」 를 받거나 앱 도구가 실패해도
+    /// 「위키 실행 문제」 를 내지 않는다. 같은 차례의 위키 도구 실패는 그대로 본다.
+    /// </summary>
+    [Fact]
+    public void Failed_app_tool_calls_are_not_wiki_problems()
+    {
+        List<WikiToolTrace> appOnly =
+        [
+            new(1, "run_menu_command", "{}", AiToolJudgement.Failed, "No such tool available: mcp__orandactl__run_menu_command"),
+            new(2, "mcp__orandactl__change_setting", "{}", AiToolJudgement.Failed, "Exit code 127\nzsh: command not found: python3"),
+        ];
+        Assert.Empty(WikiRunDiagnosis.Diagnose(appOnly, "메뉴 보기 > 세션 모니터에서 여세요.", null));
+
+        var mixed = new List<WikiToolTrace>(appOnly) { new(3, "Bash", "tools/check EMP", AiToolJudgement.Failed, "Error: wiki index is broken") };
+        var problem = Assert.Single(WikiRunDiagnosis.Diagnose(mixed, null, null));
+        Assert.Contains("Bash", problem.Where, StringComparison.Ordinal);
+
+        Assert.True(WikiRunDiagnosis.IsAppTool("search_oranda"));
+        Assert.True(WikiRunDiagnosis.IsAppTool("mcp__orandactl__list_buttons"));
+        Assert.False(WikiRunDiagnosis.IsAppTool("Bash"));
+        Assert.False(WikiRunDiagnosis.IsAppTool("mcp__other__search_oranda"));
+    }
+
     [Fact]
     public void No_failure_means_no_problem()
     {
