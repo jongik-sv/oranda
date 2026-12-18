@@ -14,7 +14,7 @@ sidebar:
 | Claude Code | 위키는 Claude Code로만 실행합니다. 주 모델이 Claude Code가 아니면 위키 칩이 꺼지고, 마우스를 올리면 「위키는 Claude Code 에서만 쓸 수 있습니다 (지금 대상: …)」가 나옵니다. [AI 모델 설정](../models/)을 보세요. |
 | 위키 폴더 | 아래 두 방식 중 하나를 쓸 수 있는 폴더입니다. 둘 다 없으면 붙이지 않고 까닭을 알립니다. |
 
-Oranda는 위키의 구조를 해석하지 않습니다. 위키 폴더를 작업 폴더로 Claude Code를 띄워 위키 쪽 방식으로 풀게 하고, 답에서 SQL만 받습니다. 위키의 `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`이 그대로 적용됩니다. DB 비밀번호와 연결 문자열은 넘기지 않고, Oranda의 DB 도구(orandactl)도 붙이지 않습니다.
+Oranda는 위키의 구조를 해석하지 않습니다. 위키 폴더를 작업 폴더로 Claude Code를 띄워 위키 쪽 방식으로 풀게 하고, 답에서 SQL만 받습니다. 위키의 `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`이 그대로 적용됩니다. DB 비밀번호와 연결 문자열은 넘기지 않고, Oranda의 DB 도구도 붙이지 않습니다. 대화에서 보낸 질문에만 창·메뉴·설정을 다루는 앱 도구(orandactl)를 붙입니다.
 
 ### 두 가지 방식
 
