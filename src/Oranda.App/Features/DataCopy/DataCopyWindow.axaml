@@ -3,6 +3,7 @@
         xmlns:dc="using:Oranda.App.Features.DataCopy"
         xmlns:core="using:Oranda.Core.Transfer.Copy"
         xmlns:icons="using:Oranda.App.Shell.Icons"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
         xmlns:sm="using:Oranda.App.Features.SessionMonitor"
         xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         x:Class="Oranda.App.Features.DataCopy.DataCopyWindow"
@@ -905,7 +906,9 @@
                 <Separator Classes="toolbar" />
                 <Button x:Name="PauseButton" Classes="toolbar" Focusable="False" Content="일시 정지" icons:ButtonIcon.Key="timer" icons:ButtonIcon.IconOnly="True"
                         ToolTip.Tip="일시 정지(지금 배치가 끝난 뒤 멈춥니다)" IsEnabled="{Binding CanPause}" />
+                <!-- 계속 = 멈춘 복사를 다시 써 넣는다(대상 DB 에 쓴다): AI 가 이름으로 누르지 못하게 한다(복사 실행과 같다). -->
                 <Button x:Name="ResumeButton" Classes="toolbar" Focusable="False" Content="계속" icons:ButtonIcon.Key="run" icons:ButtonIcon.IconOnly="True"
+                        ab:AssistantButtons.Hidden="True"
                         ToolTip.Tip="계속" IsEnabled="{Binding CanResume}" />
                 <Button x:Name="StopButton" Classes="toolbar" Focusable="False" Content="중지" icons:ButtonIcon.Key="cancel" icons:ButtonIcon.IconOnly="True"
                         ToolTip.Tip="중지(현재 배치를 되돌리고 끈 트리거·FK 를 다시 켠 뒤 끝냅니다)" IsEnabled="{Binding CanStop}" />

@@ -208,6 +208,17 @@ public class AssistantButtonListTests
         Assert.Equal(count, System.Text.RegularExpressions.Regex.Count(text, @"AssistantButtons\.SetHidden\((this|window), true\)"));
     }
 
+    /// <summary>데이터 복사의 「계속」 은 멈춘 복사를 대상 DB 에 다시 써 넣는다: 이름에 「실행」 이 없어도 AI 가 누르지 못한다.</summary>
+    [Fact]
+    public void Data_copy_resume_is_marked_hidden_in_source()
+    {
+        var text = File.ReadAllText(Path.Combine(Oranda.App.Tests.Features.TableEdit.PartitionAdvisorTests.FindRepoRoot(), "src/Oranda.App/Features/DataCopy/DataCopyWindow.axaml"));
+        var start = text.IndexOf("x:Name=\"ResumeButton\"", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var element = text[start..text.IndexOf("/>", start, StringComparison.Ordinal)];
+        Assert.Contains("ab:AssistantButtons.Hidden=\"True\"", element, StringComparison.Ordinal);
+    }
+
     // ---- 누출 ----
 
     /// <summary>모든 결과와 오류(없는 이름·없는 창·데이터 이름 그대로)에 데이터 글이 없다. 오류의 가까운 이름·후보도 거른 이름에서만 나온다.</summary>
