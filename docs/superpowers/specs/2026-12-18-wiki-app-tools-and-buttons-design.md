@@ -58,3 +58,13 @@
 - 위키 실행 인자에 앱 도구가 있을 때만 `mcp__orandactl` 이 `--allowedTools` 에 있다. `ValidateInit` 이 orandactl(connected)만 받고 다른 서버·끊긴 서버는 거부한다. 앱 세션 없거나 조건이 안 되면 빈 mcp-config.
 - 대화 위키 차례가 `AppSession` 을 넘기고 같은 RunId 로 카드 자리를 단다. 앱 도구를 부른 차례는 새 탭 줄·다시 보내기 카드가 없다.
 - 단추: 대화 패널·`Hidden` 아래 단추는 목록에 없다. 시작 화면 최근 항목처럼 데이터에서 온 이름은 목록에 없다. 접속 이름이 든 창 제목은 고정 이름으로 나간다. 메뉴 명령에 묶인 단추는 그 명령의 등급(사용자만이면 거부). 펼치기·접기는 바로, 다른 이름은 확인. 모달이 열리면 모달 단추만, 확인은 모달이 주인인 확인 창. 이름이 겹치면 후보 오류.
+
+## 앞 화면 규칙 후속(2026-12-18)
+
+메뉴와 외부 연결(orandactl·MCP)의 명령은 앞에 있는 문서에만 쓴다(`FrontCommandRegistry`, 표는 `AssistantVisibleDocument`). 그때 남은 세 가지를 맞췄다.
+
+- **뒤로·앞으로 이동**(`oranda.nav.back`·`oranda.nav.forward`): SQL 탭이 앞에 있어야 한다(`Kinds.HostTab`). 기록은 SQL 탭(MyBatis 문장 탭 포함)의 위치만 담고, 처리기는 활성 SQL 탭의 커서를 「여기」로 남긴다. 앞에 PL/SQL 탭 같은 다른 문서가 있으면 가려진 SQL 탭의 커서가 기록에 들어가고 그 탭 안에서 커서가 움직일 수 있었다. 앞에 있는 SQL 탭에서 다른 탭(다른 작업 공간 포함)으로 가는 것은 이 명령이 하는 일이고, 호스트가 그 작업 공간을 앞으로 가져온다. 메뉴는 회색, 외부 연결은 `command_disabled` 로 거절한다.
+- **명령 설명표의 `when`**: 앞에 있는 문서에만 쓰는 명령은 「…탭이 열려 있을 때」가 아니라 「…탭이 앞에 있을 때」로 쓴다(`edit.*` 35개, 뒤로·앞으로, 스키마 브라우저의 이름·SELECT·열 넣기 3개, 코드 완성·인자 힌트는 SQL·MyBatis 만). `CommandHelpFrontRuleTests` 가 지킨다. 「명령 전체 목록」 쪽은 다시 만들었다.
+- **외부 연결의 거절 글은 영어 하나**: 앞에 없어 거절할 때 영어 문장 뒤에 한국어 까닭을 붙이던 것을, 같은 판정에서 영어 꼴을 따로 만든다(`FrontRefusal`, 글은 `CommandsText.NotInFront`). 글 끝에 기계가 읽는 키 `reason: not_in_front`·`not_open`·`no_visible_result` 를 단다. 탭 이름은 싣지 않고 종류(SQL editor 등)로 부른다. 관문이 오류 글을 300자에서 자르므로 필요한 종류가 셋인 명령도 그 안에 든다. 메뉴 툴팁·회색 까닭은 화면 언어 그대로다.
+- 하지 않은 것: 앱 안 대화(`run_menu_command`)의 거절 글에 섞이는 화면 언어 까닭, `tune_start` 결과의 창 이름 `chat`(사람이 보는 이름), 「…탭이 활성일 때」로 적은 설명(exec·format·plan·mybatis 등, 따로 볼 일).
+- 알려진 문제(고치지 않음): 문맥 키 `canNavigateBack`·`canNavigateForward` 를 켜는 곳이 앱에 없어, 뒤로·앞으로 이동은 메뉴·단축키·외부 연결 어디서나 늘 꺼져 있다. 시험은 키를 직접 켠다.
