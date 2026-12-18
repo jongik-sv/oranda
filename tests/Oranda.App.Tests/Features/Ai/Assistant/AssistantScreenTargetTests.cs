@@ -271,30 +271,32 @@ public class AssistantScreenTargetTests
         Assert.All(refused, c => Assert.False(commands.CanExecute(c.Id, desk.Keys), c.Id));
     });
 
-    /// <summary>거절은 그 명령의 화면을 말한다: 열려 있지 않으면 그 화면이, 열려 있는데 접속이 없으면 그 화면의 접속이 없다고.</summary>
+    /// <summary>
+    /// 거절은 그 명령의 화면을 말한다: 열려 있지 않으면 그 화면이(앞 화면 규칙의 까닭이라 모델에게는 영어로), 열려 있는데 접속이 없으면 그 화면의 접속이 없다고.
+    /// </summary>
     [Fact]
     public Task A_refusal_names_the_screen_of_the_command() => HeadlessHost.Run(async () =>
     {
         const string search = "oranda.monitor.sqlSearch";
         using var desk = await ResultDesk.OpenAsync();
         desk.OpenTab("A");
-        async Task SaysAsync(string id, string template, string screen)
+        async Task SaysAsync(string id, string end)
         {
             var refused = await desk.Call(id);
             AssertRefused(refused, AgentErrorCodes.CommandDisabled);
-            Assert.EndsWith(AssistantCommandText.F(template, screen), refused.ErrorMessage, StringComparison.Ordinal);
+            Assert.EndsWith(end, refused.ErrorMessage, StringComparison.Ordinal);
         }
 
-        await SaysAsync(search, AssistantCommandText.EditorNotOpen, AssistantCommandText.SqlMonitor);
+        await SaysAsync(search, "no SQL monitor is open. Ask the user to open one. (reason: not_open)");
         desk.Show(desk.Docking.OpenDocument(SqlMonitorCommands.PanelId)!);
-        await SaysAsync(search, AssistantCommandText.ScreenNotConnected, AssistantCommandText.SqlMonitor);
+        await SaysAsync(search, AssistantCommandText.F(AssistantCommandText.ScreenNotConnected, AssistantCommandText.SqlMonitor));
         desk.Keys.Set("monitorSessionOpen", true); // 세션 모니터는 접속해 있다
-        await SaysAsync(search, AssistantCommandText.ScreenNotConnected, AssistantCommandText.SqlMonitor);
+        await SaysAsync(search, AssistantCommandText.F(AssistantCommandText.ScreenNotConnected, AssistantCommandText.SqlMonitor));
 
         desk.Keys.Set("monitorSessionOpen", false);
-        await SaysAsync("oranda.monitor.refresh", AssistantCommandText.EditorNotOpen, AssistantCommandText.SessionMonitor);
+        await SaysAsync("oranda.monitor.refresh", "no session monitor is open. Ask the user to open one. (reason: not_open)");
         desk.Docking.OpenDocument(LockMonitorCommands.PanelId);
-        await SaysAsync(LockMonitorCommands.Refresh, AssistantCommandText.ScreenNotConnected, AssistantCommandText.LockMonitor);
+        await SaysAsync(LockMonitorCommands.Refresh, AssistantCommandText.F(AssistantCommandText.ScreenNotConnected, AssistantCommandText.LockMonitor));
     });
 
     /// <summary>실행 취소는 앞에 있는 탭의 실행에만. 처리기는 SQL 문서가 앞이 아니면 지금 접속의 실행을 끊는데, 그것은 가려진 탭의 것일 수 있다.</summary>
@@ -310,7 +312,7 @@ public class AssistantScreenTargetTests
         desk.Keys.Set("sessionBusy", true);
         var refused = await desk.Call("oranda.exec.cancel");
         AssertRefused(refused, AgentErrorCodes.CommandDisabled);
-        Assert.Contains("「", refused.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("the SQL editor is not in front (the PL/SQL editor is)", refused.ErrorMessage, StringComparison.Ordinal);
     });
 
     /// <summary>컴파일 중인 PL/SQL 탭이 앞이면 다른 탭을 가져오라고 하지 않고 그 탭에서 멈추는 법을 말한다.</summary>
@@ -327,7 +329,7 @@ public class AssistantScreenTargetTests
         {
             var refused = await desk.Call("oranda.exec.cancel");
             AssertRefused(refused, AgentErrorCodes.CommandDisabled);
-            Assert.Contains("컴파일 취소", refused.ErrorMessage, StringComparison.Ordinal);
+            Assert.Contains("Cancel Compile on that tab. (reason: compile_running)", refused.ErrorMessage, StringComparison.Ordinal);
         }
         finally
         {

@@ -132,13 +132,13 @@ public class AssistantResultTargetTests
         foreach (var command in commands)
         {
             var output = await desk.Call(command.Id);
-            if (output.ErrorCode != AgentErrorCodes.CommandDisabled || !output.ErrorMessage!.Contains('「'))
+            if (output.ErrorCode != AgentErrorCodes.CommandDisabled || !output.ErrorMessage!.Contains("in front in the app", StringComparison.Ordinal))
             {
                 wrong.Add(command.Id + ": " + (output.ErrorMessage ?? output.Result!.ToJsonString()));
             }
         }
 
-        Assert.Empty(wrong); // 어느 탭인지도 함께 말한다
+        Assert.Empty(wrong); // 앞 화면 규칙의 까닭(reason: 키)으로 말한다
         Assert.Empty(desk.Cards);
         Assert.Equal(before, Look());
     });

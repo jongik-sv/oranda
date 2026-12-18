@@ -223,19 +223,26 @@ internal static partial class AssistantVisibleDocument
     /// 외부 연결: <see cref="WhyNotInFront"/> 와 같은 판정을 에이전트가 읽는 꼴로(<see cref="FrontRefusal"/>). 화면 언어와 상관없이 영어이고 탭·문서 이름 없이 종류로 부른다.
     /// 쓸 수 있거나 문서와 상관없는 명령이면 null.
     /// </summary>
-    public static FrontRefusal? WhyNotInFrontForAgent(CommandDefinition command, DockWorkspace docking) =>
-        RefusalOf(command, docking, frontOnly: true) is { } refusal
-            ? new FrontRefusal(
-                refusal.Why switch
-                {
-                    Why.NoResult => FrontRefusal.NoVisibleResultKey,
-                    Why.NotOpen => FrontRefusal.NotOpenKey,
-                    _ => FrontRefusal.NotInFrontKey, // 실행 취소의 컴파일 까닭은 앞에 있는 것만 볼 때 나오지 않는다
-                },
-                English(refusal.Need),
-                KindOf(refusal.Front?.Panel) is not Kinds.None and var front ? English(front) : null,
-                (refusal.Need & Kinds.HostTab) != Kinds.None)
-            : null;
+    public static FrontRefusal? WhyNotInFrontForAgent(CommandDefinition command, DockWorkspace docking) => ForAgent(RefusalOf(command, docking, frontOnly: true));
+
+    /// <summary>
+    /// 앱 안 대화: <see cref="WhyNot(CommandDefinition, DockWorkspace, bool)"/> 와 같은 판정(뒤의 화면은 앞으로 가져온다)을 모델이 읽는 꼴로(<see cref="FrontRefusal"/>).
+    /// 화면 언어와 상관없이 영어이고 탭·문서 이름 없이 종류로 부른다. 확인 카드는 화면 언어의 <see cref="WhyNot(CommandDefinition, DockWorkspace, bool)"/> 를 그대로 쓴다.
+    /// 쓸 수 있거나 문서와 상관없는 명령이면 null.
+    /// </summary>
+    public static FrontRefusal? WhyNotForAgent(CommandDefinition command, DockWorkspace docking) => ForAgent(RefusalOf(command, docking, frontOnly: false));
+
+    private static FrontRefusal? ForAgent(Refusal? refusal) => refusal is null ? null : new FrontRefusal(
+        refusal.Why switch
+        {
+            Why.NoResult => FrontRefusal.NoVisibleResultKey,
+            Why.NotOpen => FrontRefusal.NotOpenKey,
+            Why.CompileRunning => FrontRefusal.CompileRunningKey, // 앞에 있는 것만 볼 때(메뉴·외부 연결)는 나오지 않는다
+            _ => FrontRefusal.NotInFrontKey,
+        },
+        English(refusal.Need),
+        KindOf(refusal.Front?.Panel) is not Kinds.None and var front ? English(front) : null,
+        (refusal.Need & Kinds.HostTab) != Kinds.None);
 
     private static string? WhyNot(CommandDefinition command, DockWorkspace docking, bool named, bool frontOnly) =>
         RefusalOf(command, docking, frontOnly) is { } refusal ? Screen(refusal, named) : null;
@@ -584,13 +591,13 @@ internal static partial class AssistantVisibleDocument
 }
 
 /// <summary>
-/// 외부 연결에 돌려줄 「앞에 없다」 까닭(<see cref="AssistantVisibleDocument.WhyNotInFrontForAgent"/>). 모델이 읽는 글이라 화면 언어와 상관없이 영어이고, 탭·문서·작업 공간의 이름은 없다.
-/// 문장은 <c>CommandsText.NotInFront</c> 가 만든다. 사람이 보는 메뉴의 까닭(<see cref="AssistantVisibleDocument.WhyNotInFront"/>)은 화면 언어 그대로다.
+/// 에이전트에게 돌려줄 「앞에 없다」 까닭: 외부 연결(<see cref="AssistantVisibleDocument.WhyNotInFrontForAgent"/>)과 앱 안 대화(<see cref="AssistantVisibleDocument.WhyNotForAgent"/>).
+/// 모델이 읽는 글이라 화면 언어와 상관없이 영어이고, 탭·문서·작업 공간의 이름은 없다. 사람이 보는 메뉴의 까닭과 확인 카드의 알림은 화면 언어 그대로다.
 /// </summary>
-/// <param name="Key">기계가 읽는 까닭: <see cref="NotInFrontKey"/>·<see cref="NotOpenKey"/>·<see cref="NoVisibleResultKey"/>.</param>
+/// <param name="Key">기계가 읽는 까닭: <see cref="NotInFrontKey"/>·<see cref="NotOpenKey"/>·<see cref="NoVisibleResultKey"/>·<see cref="CompileRunningKey"/>.</param>
 /// <param name="Need">명령이 쓰는 것(예: <c>SQL editor</c>, 여럿이면 <c>or</c> 로 잇는다).</param>
 /// <param name="Front">앞에 있는 것. 명령표가 모르는 문서(객체 상세 등)이거나 문서가 없으면 null.</param>
-/// <param name="SqlTab">명령이 SQL 탭에 쓴다: <c>run_command</c> 에 <c>tab</c> 을 주면 그 탭을 앞으로 가져와 쓴다.</param>
+/// <param name="SqlTab">명령이 SQL 탭에 쓴다: 외부 연결의 <c>run_command</c> 에 <c>tab</c> 을 주면 그 탭을 앞으로 가져와 쓴다.</param>
 internal sealed record FrontRefusal(string Key, string Need, string? Front, bool SqlTab)
 {
     /// <summary>쓰는 것이 열려 있지만 다른 것 뒤에 있다.</summary>
@@ -601,4 +608,29 @@ internal sealed record FrontRefusal(string Key, string Need, string? Front, bool
 
     /// <summary>쓰는 것이 앞에 있지만 보이는 조회 결과가 없다(결과 그리드 명령).</summary>
     public const string NoVisibleResultKey = "no_visible_result";
+
+    /// <summary>실행 취소인데 앞에 있는 PL/SQL 탭이 컴파일 중이다(앱 안 대화만: 메뉴·외부 연결의 실행 취소는 그 컴파일을 끊는다).</summary>
+    public const string CompileRunningKey = "compile_running";
+
+    /// <summary>
+    /// 에이전트가 읽는 한 문장(영어, 게이트가 자르는 300자 안). 끝에 <c>(reason: 키)</c> 를 붙인다.
+    /// </summary>
+    /// <param name="tabArgument">도구에 SQL 탭을 고르는 <c>tab</c> 인자가 있다(외부 연결의 <c>run_command</c>). 앱 안 대화의 도구에는 없다.</param>
+    public string Explain(bool tabArgument)
+    {
+        if (Key == CompileRunningKey)
+        {
+            return "Not run: the " + (Front ?? "PL/SQL editor") + " in front is compiling, and this command does not stop it."
+                + " Ask the user to press Cancel Compile on that tab. (reason: " + Key + ")";
+        }
+
+        var what = Key switch
+        {
+            NotOpenKey => $"no {Need} is open. Ask the user to open one.",
+            NoVisibleResultKey => $"the {Front ?? Need} in front shows no query result. Run a query or select a result tab first.",
+            _ => $"the {Need} is not in front ({(Front is { } front ? "the " + front : "something else")} is)."
+                + (SqlTab && tabArgument ? " Pass tab to bring a SQL tab forward first, or ask the user to bring the right screen forward." : " Ask the user to bring it forward."),
+        };
+        return "Not run: the command works only on what is in front in the app, and " + what + " (reason: " + Key + ")";
+    }
 }

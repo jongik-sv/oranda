@@ -487,18 +487,69 @@ public class FrontCommandTargetTests
         AssertEnglish(await RunExternal(desk, "oranda.tuning.report"), "not_in_front", "the SQL editor, SQL monitor or tuning assistant is not in front (the PL/SQL editor is)");
         Assert.Equal($"SQL 편집기 탭에서 쓰는 명령입니다. 「{behind}」 탭을 앞으로 가져온 뒤 다시 하세요.", Menu(desk).WhyNot("oranda.nav.goToDefinition"));
         AssertEnglish(await RunExternal(desk, "oranda.nav.goToDefinition"), "not_in_front", "the SQL editor is not in front (the PL/SQL editor is)");
-
-        static void AssertEnglish(AgentToolOutput output, string key, string why)
-        {
-            Assert.Equal(AgentErrorCodes.CommandDisabled, output.ErrorCode);
-            var text = output.ErrorMessage!;
-            Assert.Contains("in front", text, StringComparison.Ordinal);
-            Assert.Contains(why, text, StringComparison.Ordinal);
-            Assert.Contains("reason: " + key, text, StringComparison.Ordinal);
-            Assert.DoesNotContain(text, c => c is (>= '가' and <= '힣') or (>= 'ᄀ' and <= 'ᇿ') or (>= '㄰' and <= '㆏') or '「' or '」');
-            Assert.True(text.Length <= 300, $"{text.Length}자: {text}");
-        }
     });
+
+    /// <summary>
+    /// 앱 안 대화(<c>run_menu_command</c>)도 앞 화면 규칙으로 거절하면 모델에게는 영어로 종류를 말하고 <c>reason:</c> 키를 붙인다. 이 도구에는 SQL 탭을 고르는 인자가 없어
+    /// 사람에게 앞으로 가져와 달라고 하라고 한다. 사람만 하는 명령의 메뉴 자리는 화면에 보이는 이름 그대로다. 사람이 보는 확인 카드의 알림은 한국어 그대로다.
+    /// </summary>
+    [Fact]
+    public Task In_app_chat_refusals_for_what_is_not_in_front_are_english_while_the_card_stays_korean() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        Assert.False(Oranda.App.Features.Localization.LiteralTranslator.IsEnglish);
+        var sql = desk.OpenTab("B");
+
+        AssertEnglish(await desk.Call("oranda.grid.find"), "no_visible_result", "the SQL editor in front shows no query result");
+        AssertEnglish(await desk.Call("oranda.monitor.locks.refresh"), "not_open", "no lock monitor is open");
+
+        await ResultDesk.AddResultAsync(sql);
+        var card = await desk.AskAsync("oranda.grid.closeResultTab");
+        var document = desk.OpenPlsql();
+
+        var behind = await desk.Call("oranda.nav.goToDefinition");
+        AssertEnglish(behind, "not_in_front", "the SQL editor is not in front (the PL/SQL editor is). Ask the user to bring it forward.");
+        Assert.DoesNotContain("Pass tab", behind.ErrorMessage, StringComparison.Ordinal);
+
+        // 사람만 하는 명령: 까닭은 영어, 메뉴 자리는 화면의 이름.
+        Assert.Equal(AssistantCommandGrade.UserOnly, AssistantCommandGrades.Grade("oranda.format.document"));
+        var userOnly = await desk.Call("oranda.format.document");
+        Assert.Equal(AgentErrorCodes.CommandDisabled, userOnly.ErrorCode);
+        Assert.Contains("the SQL editor is not in front (the PL/SQL editor is)", userOnly.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("(reason: not_in_front) Even then only the user may run it: menu ", userOnly.ErrorMessage, StringComparison.Ordinal);
+        Assert.True(userOnly.ErrorMessage!.Length <= 300, $"{userOnly.ErrorMessage.Length}자: {userOnly.ErrorMessage}");
+
+        // 앞에 있는 PL/SQL 탭이 컴파일 중이면 다른 탭을 가져오라고 하지 않고 그 탭의 컴파일 취소를 말한다.
+        var plsql = document.Panel as PlsqlEditorViewModel ?? Assert.IsType<Oranda.App.Features.PlsqlWorkspace.PlsqlWorkspaceViewModel>(document.Panel).ActiveTab!;
+        desk.Keys.Set("sessionBusy", true);
+        plsql.IsCompiling = true;
+        try
+        {
+            AssertEnglish(await desk.Call("oranda.exec.cancel"), "compile_running", "the PL/SQL editor in front is compiling");
+        }
+        finally
+        {
+            plsql.IsCompiling = false;
+        }
+
+        // 사람이 누른 카드의 알림은 화면 언어다.
+        await card.RunCommand.ExecuteAsync(null);
+        Assert.StartsWith("실행하지 않았습니다.", card.Status, StringComparison.Ordinal);
+        Assert.Contains("앞으로", card.Status, StringComparison.Ordinal);
+        Assert.False(card.IsFinished);
+    });
+
+    /// <summary>앞 화면 규칙의 거절이 에이전트가 읽는 영어 꼴이다: 그 까닭, <c>reason:</c> 키, 한글·낫표 없음, 게이트가 자르는 300자 안.</summary>
+    private static void AssertEnglish(AgentToolOutput output, string key, string why)
+    {
+        Assert.Equal(AgentErrorCodes.CommandDisabled, output.ErrorCode);
+        var text = output.ErrorMessage!;
+        Assert.Contains("in front", text, StringComparison.Ordinal);
+        Assert.Contains(why, text, StringComparison.Ordinal);
+        Assert.Contains("reason: " + key, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(text, c => c is (>= '가' and <= '힣') or (>= 'ᄀ' and <= 'ᇿ') or (>= '㄰' and <= '㆏') or '「' or '」');
+        Assert.True(text.Length <= 300, $"{text.Length}자: {text}");
+    }
 
     // ---- 실행 취소 ----
 

@@ -35,14 +35,7 @@ internal static class CommandsText
     public static string NotInFront(FrontRefusal why)
     {
         ArgumentNullException.ThrowIfNull(why);
-        var what = why.Key switch
-        {
-            FrontRefusal.NotOpenKey => $"no {why.Need} is open. Ask the user to open one.",
-            FrontRefusal.NoVisibleResultKey => $"the {why.Front ?? why.Need} in front shows no query result. Run a query or select a result tab first.",
-            _ => $"the {why.Need} is not in front ({(why.Front is { } front ? "the " + front : "something else")} is)."
-                + (why.SqlTab ? " Pass tab to bring a SQL tab forward first, or ask the user to bring the right screen forward." : " Ask the user to bring it forward."),
-        };
-        return "Not run: the command works only on what is in front in the app, and " + what + " (reason: " + why.Key + ")";
+        return why.Explain(tabArgument: true);
     }
 
     public const string OutsideGrant = "The tab's connection is not in this external connection's grant. Use a tab on an allowed connection (list_connections).";
