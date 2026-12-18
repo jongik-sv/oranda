@@ -513,11 +513,13 @@ public sealed class ManualPlanSchemaScreens
             [
                 new Mark(tabs, 1),
                 new Mark(ManualCapture.Find<Button>(view, b => AutomationProperties.GetName(b) == "새 PL/SQL 탭" || b.Content as string == "새 PL/SQL 탭"), 2),
-                new Mark(Named<Button>(editor, "CompileButton"), 3),
+                // 패키지 탭이라 「컴파일(저장)」 대신 「이 쪽만 컴파일」·「명세+본문 컴파일」이 보인다(PKG1). 번호는 schema/plsql.md 의 1~8 과 같다.
+                new Mark(Named<Button>(editor, "CompileSideButton"), 3),
                 new Mark(Named<Button>(editor, "DiffButton"), 4),
-                new Mark(Named<Button>(editor, "SiblingButton"), 5),
-                new Mark(Named<SqlEditorView>(editor, "EditorView"), 6, 0, 10),
-                new Mark(status, 7, 420),
+                new Mark(Named<ListBox>(editor, "SideSwitch"), 5),
+                new Mark(Named<ListBox>(editor, "MembersList"), 6, 0, 10),
+                new Mark(Named<SqlEditorView>(editor, "EditorView"), 7, 0, 10),
+                new Mark(status, 8, 420),
             ]);
         }
     });
