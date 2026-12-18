@@ -56,7 +56,8 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             case AssistantCommandGrade.UserOnly when menu.WhyNotOnFrontDocument(item) is { } reason:
                 return AppToolOutputs.Deny(
                     AgentErrorCodes.CommandDisabled,
-                    "Not run: it cannot be used on the tab in front. Reason: " + reason + " Even then only the user may run it: " + Where(menu, item) + ".");
+                    (menu.ForAgent(item, reason)?.Explain(tabArgument: false) ?? "Not run: it cannot be used on the tab in front. Reason: " + reason)
+                    + " Even then only the user may run it: " + Where(menu, item) + ".");
             case AssistantCommandGrade.UserOnly:
                 return AppToolOutputs.Deny(AgentErrorCodes.CommandDenied, "Not run: only the user may run this. Tell them where it is: " + Where(menu, item) + ".");
         }
@@ -85,7 +86,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
         {
             AssistantRunStatus.Done => Ok(item, AssistantStatus.Done, run.State, wanted, run.Running),
             AssistantRunStatus.AlreadyThere => Ok(item, AssistantStatus.Unchanged, run.State, wanted),
-            AssistantRunStatus.NotUsable => Disabled(run.Reason),
+            AssistantRunStatus.NotUsable => Disabled(run.Reason, run.Front),
             AssistantRunStatus.Unchanged => AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "The command was started, but nothing changed: it is still " + run.State + "."),
             _ => AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "The command failed with an error. Do not say it was done; ask the user to look at the Oranda window."),
         };
@@ -95,7 +96,7 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
     {
         if (menu.WhyNotUsable(item) is { } reason)
         {
-            return Disabled(reason);
+            return Disabled(reason, menu.ForAgent(item, reason));
         }
 
         // 말하지 않았어도 카드는 한쪽으로만 바꾼다: 누르기 전에 사람이 메뉴에서 바꿨으면 도로 뒤집지 않는다(카드의 알림도 이 방향을 말한다).
@@ -125,8 +126,9 @@ internal sealed class RunMenuCommandHandler(IServiceProvider services) : IAssist
             : AppToolOutputs.Deny(AgentErrorCodes.ToolFailed, "Not run: this command needs the user's confirmation, and there is no open chat to ask in.");
     }
 
-    private static AgentToolOutput Disabled(string? reason) =>
-        AppToolOutputs.Deny(AgentErrorCodes.CommandDisabled, "Not run: it cannot be used right now. Reason: " + reason);
+    /// <summary>쓸 수 없어 실행하지 않았다. 앞 화면 규칙의 까닭(<paramref name="front"/>)은 영어로, 다른 까닭은 화면 언어 그대로 붙인다. 카드·메뉴의 글은 바꾸지 않는다.</summary>
+    private static AgentToolOutput Disabled(string? reason, FrontRefusal? front) =>
+        AppToolOutputs.Deny(AgentErrorCodes.CommandDisabled, front?.Explain(tabArgument: false) ?? "Not run: it cannot be used right now. Reason: " + reason);
 
     /// <summary>메뉴 자리와 단축키. 메뉴에 없으면 명령 팔레트에서 찾을 이름, 팔레트에도 없으면 이름만.</summary>
     private static string Where(AssistantMenuCommands menu, AssistantMenuItem item)

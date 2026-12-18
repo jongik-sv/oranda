@@ -216,7 +216,7 @@ internal sealed class RunCommandToolHandler(IServiceProvider services) : Command
 
         if (result.Refusal != CommandRefusal.None)
         {
-            return result.Refusal == CommandRefusal.Disabled && (shell.Registry as FrontCommandRegistry)?.WhyNot(result.Command!) is { } why
+            return result.Refusal == CommandRefusal.Disabled && (shell.Registry as FrontCommandRegistry)?.WhyNotForAgent(result.Command!) is { } why
                 ? AppToolOutputs.Deny(AgentErrorCodes.CommandDisabled, CommandsText.NotInFront(why))
                 : Refused(result);
         }

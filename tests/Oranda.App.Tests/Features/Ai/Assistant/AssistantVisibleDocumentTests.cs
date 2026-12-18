@@ -178,7 +178,9 @@ public class AssistantVisibleDocumentTests
         var output = await CallOn(desk.Shell.Services, id);
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains("「SQL 편집기」 탭을 앞으로", output.ErrorMessage, StringComparison.Ordinal); // 제목이 아니라 종류로 말한다
+        // 모델에게는 영어로, 탭 제목이 아니라 종류로 말한다(사람이 보는 메뉴·카드의 까닭은 화면 언어).
+        Assert.Contains("is not in front (the session monitor is). Ask the user to bring it forward. (reason: not_in_front)", output.ErrorMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("a.sql", output.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(desk.Cards);
         Assert.False(desk.Sql.IsFindPanelOpen);
         Assert.Equal(SqlText, desk.Sql.Text);
@@ -220,7 +222,7 @@ public class AssistantVisibleDocumentTests
         var output = await CallOn(desk.Shell.Services, id);
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains("「SQL 편집기」 탭을 앞으로", output.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("the SQL editor is not in front (the PL/SQL editor is). Ask the user to bring it forward. (reason: not_in_front)", output.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(desk.Cards);
         Assert.Equal(SqlText, desk.Sql.Text);
         Assert.Contains(desk.SqlDocument, desk.Docking.Documents);

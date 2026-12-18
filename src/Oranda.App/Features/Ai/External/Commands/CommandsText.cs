@@ -1,3 +1,4 @@
+using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Localization;
 
 namespace Oranda.App.Features.Ai.External.Commands;
@@ -27,9 +28,15 @@ internal static class CommandsText
 
     public const string Disabled = "The command is not available right now (its menu item is greyed out). Check enabled in list_commands.";
 
-    /// <summary>앞에 보이는 것에 쓸 수 없는 명령. <paramref name="why"/> 는 앱의 까닭(화면 언어, 탭 이름 없이 종류로).</summary>
-    public static string NotInFront(string why) =>
-        "The command works only on what is in front in the app window, and the screen in front is not one it works on. Nothing ran. Ask the user to bring the right screen forward. App says: " + why;
+    /// <summary>
+    /// 앞에 보이는 것에 쓸 수 없는 명령. 화면 언어와 상관없이 영어다: 까닭 키(<c>reason: …</c>)와 영어 문장, 탭 이름 없이 종류로.
+    /// 관문이 오류 글을 300자에서 자르므로 필요한 종류가 셋인 명령도 그 안에 들게 짧게 쓴다.
+    /// </summary>
+    public static string NotInFront(FrontRefusal why)
+    {
+        ArgumentNullException.ThrowIfNull(why);
+        return why.Explain(tabArgument: true);
+    }
 
     public const string OutsideGrant = "The tab's connection is not in this external connection's grant. Use a tab on an allowed connection (list_connections).";
 

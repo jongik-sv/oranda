@@ -51,6 +51,9 @@ internal sealed record AssistantRunResult(AssistantRunStatus Status, string? Rea
 {
     /// <summary>아직 끝나지 않은 실행. 나중에 실패하면 예외로 끝난다. 지켜볼 것이 없으면 null.</summary>
     public Task? Pending { get; init; }
+
+    /// <summary><see cref="Reason"/> 이 앞 화면 규칙의 까닭이면 모델에게 줄 영어 꼴(<see cref="AssistantMenuCommands.ForAgent"/>). 아니면 null.</summary>
+    public FrontRefusal? Front { get; init; }
 }
 
 /// <summary>
@@ -159,6 +162,15 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     public string? WhyNotOnFrontDocument(AssistantMenuItem item) =>
         item.Command is { } command && Docking is { } docking ? AssistantVisibleDocument.WhyNot(command, docking, named) : null;
 
+    /// <summary>
+    /// 쓸 수 없는 까닭(<paramref name="reason"/>, 화면 언어)이 지금 앞 화면 규칙의 것(<see cref="WhyNotOnFrontDocument"/>)이면 모델에게 줄 영어 꼴(<see cref="FrontRefusal"/>).
+    /// 모달 창·접속·메뉴 조건 같은 다른 까닭이면 null. 까닭을 구한 바로 그때 부른다(맞추기·실행이 앞에 있는 것을 바꾼다).
+    /// </summary>
+    public FrontRefusal? ForAgent(AssistantMenuItem item, string? reason) =>
+        reason is not null && item.Command is { } command && Docking is { } docking && reason == AssistantVisibleDocument.WhyNot(command, docking, named)
+            ? AssistantVisibleDocument.WhyNotForAgent(command, docking)
+            : null;
+
     /// <summary>켜고 끄는 명령의 지금 상태(<see cref="AssistantToggleStates"/>). 아니면 null.</summary>
     public string? State(AssistantMenuItem item) => AssistantToggleStates.Read(item.Id, services);
 
@@ -221,7 +233,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
             if (WhyNotUsable(item) is { } reason)
             {
-                return NotUsable(reason);
+                return NotUsable(reason) with { Front = ForAgent(item, reason) };
             }
 
             var docking = Docking;
@@ -251,7 +263,8 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
             if (!run.Ran)
             {
                 work?.Dispose();
-                return NotUsable(WhyNotUsable(item));
+                var after = WhyNotUsable(item);
+                return NotUsable(after) with { Front = ForAgent(item, after) };
             }
 
             if (command.Id == ResetLayout)

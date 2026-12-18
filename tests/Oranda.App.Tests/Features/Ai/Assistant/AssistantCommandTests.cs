@@ -809,7 +809,7 @@ public class AssistantCommandTests
         var output = await CallOn(h.Services, "oranda.edit.find");
 
         AssertRefused(output, AgentErrorCodes.CommandDisabled);
-        Assert.Contains(AssistantCommandText.F(AssistantCommandText.EditorNotOpen, AssistantCommandText.AnyEditor), output.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains("no SQL or PL/SQL editor is open. Ask the user to open one. (reason: not_open)", output.ErrorMessage, StringComparison.Ordinal);
     });
 
     [Fact]

@@ -138,10 +138,10 @@ internal sealed class SearchOrandaHandler : IAssistantToolHandler
         Put(line, "when", help?.When);
         line["grade"] = AssistantCommandGrades.ToWire(item.Grade);
 
-        // run_menu_command 가 실행 직전에 보는 것과 같은 판단이다.
+        // run_menu_command 가 실행 직전에 보는 것과 같은 판단이고 같은 말이다: 앞 화면 규칙의 까닭은 영어(reason: 키), 다른 까닭은 화면 언어.
         var reason = menu.WhyNotUsable(item);
         line["enabled"] = reason is null;
-        Put(line, "disabled_reason", reason);
+        Put(line, "disabled_reason", menu.ForAgent(item, reason)?.Explain(tabArgument: false) ?? reason);
         Put(line, AssistantFields.State, menu.State(item));
         if (help is not null && ManualLibrary.FindSection(help.Page, help.Section) is { } section)
         {
