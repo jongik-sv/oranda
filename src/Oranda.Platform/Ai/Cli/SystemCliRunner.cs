@@ -56,12 +56,20 @@ internal sealed class SystemCliRunner
     public (AiError? Error, string? PipeName) CheckPreconditions(AiRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Session is null)
+        return CheckPreconditions(request.Session);
+    }
+
+    /// <summary>
+    /// <see cref="CheckPreconditions(AiRequest)"/> 와 같은 확인을 실행 범위 하나로 한다. 위키 실행기가 대화 위키 차례에 앱 도구를 붙일 수 있는지 볼 때 쓴다.
+    /// </summary>
+    public (AiError? Error, string? PipeName) CheckPreconditions(AgentSession? session)
+    {
+        if (session is null)
         {
             return (new AiError("AI 요청에 실행 범위(Session)가 없습니다.", "session_required"), null);
         }
 
-        if (request.Session.IsRevoked)
+        if (session.IsRevoked)
         {
             return (new AiError("이 AI 요청의 실행 범위가 이미 폐기되었습니다. 새 요청으로 다시 시작하세요.", "session_revoked"), null);
         }

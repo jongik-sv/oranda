@@ -821,6 +821,82 @@ public class AssistantGeneralChatTests
         Assert.False(card.ResendCommand.CanExecute(null));
     }
 
+    /// <summary>
+    /// 설계 2026-12-18 wiki-app-tools §B: 대화 위키 차례는 허용 수준 「끔」 에 앱 도구만 연 실행 범위를 넘기고, 앱 도구가 만든 카드를 그 실행 동안만 이 대화에 받는다.
+    /// 프롬프트에는 앱 부탁을 앱 도구로 처리하라는 줄이 들어 있고, 실행이 끝나면 실행 범위를 폐기한다.
+    /// </summary>
+    [Fact]
+    public async Task A_chat_wiki_turn_runs_with_an_app_session_that_receives_cards_only_while_it_runs()
+    {
+        var h = new Harness(wiki: true);
+        var card = new object();
+        bool? added = null;
+        h.Runner.OnRun = request => added = h.Cards.TryAdd(request.AppSession!.RunId, card); // 앱 도구 처리자가 확인 카드를 넣는다
+
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+
+        var request = Assert.Single(h.Runner.Requests);
+        Assert.Empty(h.Driver.Requests);
+        var session = Assert.IsType<AgentSession>(request.AppSession);
+        Assert.True(session.Run.Assistant);
+        Assert.Equal(AiAccessLevel.Off, session.Level); // DB 도구는 없다
+        Assert.Equal(AiAccessLevel.Off, session.Run.Context.AccessLevel);
+        Assert.Null(session.Run.Context.StatementText);
+        Assert.True(added);
+        Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>(), e => ReferenceEquals(e.Card, card));
+        Assert.True(session.IsRevoked); // 실행이 끝나면 폐기한다
+        Assert.False(h.Cards.TryAdd(session.RunId, new object())); // 카드 자리도 뗐다
+        Assert.Contains(Oranda.Language.Ai.Wiki.WikiPrompt.AppToolsInstruction, request.Prompt, StringComparison.Ordinal);
+    }
+
+    /// <summary>차례마다 새 실행 범위를 만든다(앞 차례의 폐기한 범위를 다시 쓰지 않는다).</summary>
+    [Fact]
+    public async Task Each_chat_wiki_turn_gets_its_own_app_session()
+    {
+        var h = new Harness(wiki: true);
+
+        await h.SendAsync("지난달 반품 건수를 공장별로");
+        await h.SendAsync("이번 달 건수도");
+
+        Assert.Equal(2, h.Runner.Requests.Count);
+        Assert.NotEqual(h.Runner.Requests[0].AppSession!.RunId, h.Runner.Requests[1].AppSession!.RunId);
+        Assert.All(h.Runner.Requests, r => Assert.True(r.AppSession!.IsRevoked));
+        Assert.Contains(Oranda.Language.Ai.Wiki.WikiPrompt.AppToolsInstruction, h.Runner.Requests[1].Prompt, StringComparison.Ordinal); // 이어 묻기도
+    }
+
+    /// <summary>위키가 앱 도구로 처리한 차례: SQL 이 없는 것이 맞는 답이라 「SQL 블록이 없어」 줄과 「앱 명령으로 다시 보내기」 카드를 붙이지 않는다.</summary>
+    [Theory]
+    [InlineData(AssistantToolNames.RunMenuCommand)]
+    [InlineData(AssistantToolNames.SearchOranda)]
+    [InlineData("mcp__orandactl__change_setting")]
+    public async Task A_wiki_turn_that_used_an_app_tool_adds_no_no_sql_line_and_no_resend_card(string tool)
+    {
+        var h = new Harness(wiki: true);
+        h.Runner.ToolName = tool;
+        h.Runner.Answer = "세션 모니터를 열었습니다.";
+
+        await h.SendAsync("그 화면 좀 띄워 볼래");
+
+        Assert.Single(h.Runner.Requests);
+        Assert.Empty(h.Driver.Requests);
+        Assert.Contains("세션 모니터를 열었습니다.", h.Texts);
+        Assert.DoesNotContain(AiTuningFlow.WikiNoSqlText, h.Texts);
+        Assert.Empty(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
+    }
+
+    /// <summary>위키 내장 도구만 쓰고 SQL 없이 답한 차례는 그대로 「SQL 블록이 없어」 줄과 다시 보내기 카드를 붙인다.</summary>
+    [Fact]
+    public async Task A_wiki_turn_that_only_read_the_wiki_still_offers_the_resend_card()
+    {
+        var h = new Harness(wiki: true);
+        h.Runner.ToolName = "Read";
+
+        await h.SendAsync("그 화면 좀 띄워 볼래");
+
+        Assert.Contains(AiTuningFlow.WikiNoSqlText, h.Texts);
+        Assert.Single(h.Chat.Entries.OfType<ChatCardEntry>().Select(e => e.Card).OfType<WikiAppResendCard>());
+    }
+
     /// <summary>사용자 제보 2026-12-17: 위키를 켠 대화에서 이 말이 위키로 가서 「창을 열 수 없다」 는 답이 왔다.</summary>
     [Theory]
     [InlineData("폰트 설정창 실행")]
@@ -1199,12 +1275,27 @@ public class AssistantGeneralChatTests
     {
         public List<WikiRunRequest> Requests { get; } = [];
 
+        /// <summary>실행 중에 하는 일(앱 도구 처리자가 카드를 넣는 것 등).</summary>
+        public Action<WikiRunRequest>? OnRun { get; set; }
+
+        /// <summary>답 전에 부르는 도구. 앱 도구는 실제 실행기처럼 <c>mcp__orandactl__</c> 접두사를 뗀 이름이다. null 이면 부르지 않는다.</summary>
+        public string? ToolName { get; set; }
+
+        public string Answer { get; set; } = "위키 답";
+
         public async IAsyncEnumerable<AiEvent> RunAsync(WikiRunRequest request, [EnumeratorCancellation] CancellationToken ct)
         {
             Requests.Add(request);
             await Task.Yield();
             yield return new AiStarted("wiki-sess");
-            yield return new AiFinal("위키 답", null, "wiki-sess");
+            OnRun?.Invoke(request);
+            if (ToolName is { } tool)
+            {
+                yield return new AiToolCall("t1", tool, "{}");
+                yield return new AiToolResult("t1", tool, 10, AiToolJudgement.Allowed);
+            }
+
+            yield return new AiFinal(Answer, null, "wiki-sess");
         }
     }
 

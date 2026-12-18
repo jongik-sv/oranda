@@ -12,12 +12,17 @@ namespace Oranda.Platform.Ai.Wiki;
 /// <param name="AddDirectory">첨부 파일을 쓴 이 실행 전용 폴더(<c>--add-dir</c>, 사용자 요청 2026-12-11). 첨부가 없으면 null.</param>
 /// <param name="Profile">도구 묶음. <see cref="WikiToolProfile.FromMode"/> 면 방식이 정한다.</param>
 /// <param name="ReadDirectories">읽기용으로 더 여는 폴더들(폴더마다 <c>--add-dir</c> 한 쌍). 없으면 null.</param>
-internal sealed record WikiCliInvocation(string McpConfigPath, WikiMode Mode, string? Model = null, string? Effort = null, string? ResumeId = null, string? AddDirectory = null, WikiToolProfile Profile = WikiToolProfile.FromMode, IReadOnlyList<string>? ReadDirectories = null);
+/// <param name="AppTools">
+/// mcp-config 에 orandactl 을 넣은 대화 위키 차례(설계 2026-12-18 wiki-app-tools §B): <c>--allowedTools</c> 에 <c>mcp__orandactl</c> 을 더한다.
+/// <c>--tools</c> 는 내장 도구만 정하므로 그대로다.
+/// </param>
+internal sealed record WikiCliInvocation(string McpConfigPath, WikiMode Mode, string? Model = null, string? Effort = null, string? ResumeId = null, string? AddDirectory = null, WikiToolProfile Profile = WikiToolProfile.FromMode, IReadOnlyList<string>? ReadDirectories = null, bool AppTools = false);
 
 /// <summary>
 /// 위키 실행의 claude -p 인자 목록(설계 2026-12-10-llm-wiki-connection §3·§6·§8, 2026-12-10 실측 탐침으로 확인한 조합).
 /// 일반 대화의 <c>ClaudeCliArguments</c> 와 다른 길이다: 위키 폴더의 프로젝트 설정(스킬·CLAUDE.md)을 읽고, 방식에 따라 파일 도구를 켠다.
-/// 빈 mcp-config + <c>--strict-mcp-config</c> 로 orandactl 도 위키의 MCP 서버도 붙지 않는다. 프롬프트는 인자로 싣지 않고 표준 입력으로 넘긴다.
+/// 빈 mcp-config + <c>--strict-mcp-config</c> 로 위키의 MCP 서버가 붙지 않는다. 대화 위키 차례만 orandactl 하나를 붙인다(<see cref="WikiCliInvocation.AppTools"/>).
+/// 프롬프트는 인자로 싣지 않고 표준 입력으로 넘긴다.
 /// </summary>
 internal static class WikiCliArguments
 {
@@ -67,11 +72,11 @@ internal static class WikiCliArguments
             "-p",
             "--setting-sources", "project",
 
-            // 빈 mcp-config + strict: 사용자·위키의 MCP 서버와 claude.ai 커넥터가 붙지 않는다(이어 실행 때도 다시 준다).
+            // strict: 사용자·위키의 MCP 서버와 claude.ai 커넥터가 붙지 않는다(이어 실행 때도 다시 준다). 설정은 빈 것이거나 orandactl 하나다.
             "--mcp-config", invocation.McpConfigPath,
             "--strict-mcp-config",
             "--tools", tools,
-            "--allowedTools", tools,
+            "--allowedTools", invocation.AppTools ? tools + ",mcp__" + Cli.ClaudeCliArguments.McpServerName : tools,
             "--output-format", "stream-json",
             "--input-format", "stream-json",
             "--verbose",

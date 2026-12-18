@@ -1,11 +1,15 @@
 using System.Text.Json;
+using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Wiki;
+using Oranda.Core.Connection;
 using Oranda.Core.Settings;
 using Oranda.Platform.Ai.Cli;
 using Oranda.Platform.Ai.Wiki;
 using Oranda.Platform.Storage;
+using Oranda.Platform.Tests.Ai;
 using Oranda.Platform.Tests.Ai.Cli;
 using Oranda.Testing;
 
@@ -15,8 +19,13 @@ public sealed class WikiClaudeRunnerTests : IDisposable
 {
     private const string SessionId = "11111111-2222-3333-4444-555555555555";
 
+    /// <summary>대화 위키 차례의 실행 범위 id(카드 자리·게이트 판단이 이 id 로 묶인다).</summary>
+    private const string AppRunId = "wiki-run-1";
+
     private readonly TempDirectory _dir = new("oranda-wikirunner-");
     private readonly FakeLauncher _launcher = new();
+    private readonly FakeRunTokens _tokens = new();
+    private readonly FakeGate _gate = new();
     private readonly string _data;
     private readonly string _wiki;
 
@@ -411,6 +420,250 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.Empty(_launcher.Launches);
     }
 
+    /// <summary>대화 위키 차례(설계 2026-12-18 §B): 실행 토큰은 orandactl 만 든 mcp-config 의 env 에만 있고, 인자·자식 환경·표준 입력에는 없다. 끝나면 폐기한다.</summary>
+    [Fact]
+    public async Task A_chat_wiki_run_with_an_app_session_attaches_only_orandactl_with_the_token_in_its_config()
+    {
+        string? configPath = null;
+        string? config = null;
+        _launcher.Lines =
+        [
+            InitApp("connected", "Read", "Grep", "Glob", "Bash", "Write", "mcp__orandactl__search_oranda", "mcp__orandactl__run_menu_command"),
+            Assistant("""{"type":"tool_use","id":"call-1","name":"mcp__orandactl__run_menu_command","input":{"id":"view.sessions"}}"""),
+            """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"{\"status\":\"done\"}"}]}}""",
+            Result("세션 모니터를 열었습니다."),
+        ];
+        _launcher.OnStart = launch =>
+        {
+            configPath = launch.Arguments[launch.Arguments.ToList().IndexOf("--mcp-config") + 1];
+            config = File.ReadAllText(configPath);
+            _gate.Raise(new AgentToolActivityEventArgs(AppRunId, 1, "run_menu_command", AiToolJudgement.Allowed, 17, null)); // 게이트가 이 실행의 호출을 끝냈다
+        };
+        var session = AppSession();
+
+        var events = await RunAsync(NewRunner(appTools: AppTools()), Request(WikiMode.Skill) with { AppSession = session });
+
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.Equal("run_menu_command", Assert.Single(events.OfType<AiToolCall>()).ToolName);
+        var result = Assert.Single(events.OfType<AiToolResult>());
+        Assert.Equal(("run_menu_command", AiToolJudgement.Allowed, 17), (result.ToolName, result.Judgement, result.Size)); // 게이트 판단을 도구 카드에 옮긴다
+        Assert.IsType<AiFinal>(events[^1]);
+
+        var token = Assert.Single(_tokens.Issued);
+        using (var json = JsonDocument.Parse(config!))
+        {
+            var server = Assert.Single(json.RootElement.GetProperty("mcpServers").EnumerateObject());
+            Assert.Equal("orandactl", server.Name);
+            Assert.Equal(token, server.Value.GetProperty("env").GetProperty(AgentRunToken.EnvironmentVariable).GetString());
+            Assert.Equal(["mcp", "--pipe", "bridge-pipe"], server.Value.GetProperty("args").EnumerateArray().Select(a => a.GetString()));
+        }
+
+        Assert.StartsWith(_data, configPath, StringComparison.Ordinal);
+        var launch = _launcher.Launches.Single();
+        AssertPair(launch.Arguments, "--tools", "Read,Grep,Glob,Bash,Write");
+        AssertPair(launch.Arguments, "--allowedTools", "Read,Grep,Glob,Bash,Write,mcp__orandactl");
+        Assert.Contains("--strict-mcp-config", launch.Arguments);
+        Assert.DoesNotContain(launch.Arguments, a => a.Contains(token, StringComparison.Ordinal));
+        Assert.DoesNotContain(token, launch.StandardInput, StringComparison.Ordinal);
+        Assert.True(launch.Environment!.TryGetValue(AgentRunToken.EnvironmentVariable, out var inherited));
+        Assert.Null(inherited); // 자식 환경의 토큰 변수는 여전히 지운다(토큰은 orandactl 만 받는다)
+
+        Assert.Equal([token], _tokens.Revoked);
+        Assert.True(session.IsRevoked);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(configPath)));
+        Assert.False(_gate.HasSubscribers);
+    }
+
+    /// <summary>Claude Code 가 MCP 도구를 ToolSearch 로 늦게 실으면 시작 정보에 orandactl 도구가 없다. 서버가 붙었으면 받아들인다.</summary>
+    [Fact]
+    public async Task App_tools_deferred_to_tool_search_are_accepted()
+    {
+        _launcher.Lines = [InitApp("connected", "Read", "Grep", "Glob", "ToolSearch"), Result("ok")];
+
+        var events = await RunAsync(NewRunner(appTools: AppTools()), Request(WikiMode.Index) with { AppSession = AppSession() });
+
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.IsType<AiFinal>(events[^1]);
+    }
+
+    public static TheoryData<string?, bool, bool> NoAppToolCases() => new()
+    {
+        { null, true, false }, // 다리가 닫혀 있다
+        { "bridge-pipe", false, false }, // orandactl 이 없다
+        { "bridge-pipe", true, true }, // 실행 범위가 이미 폐기됐다
+    };
+
+    /// <summary>조건이 안 되면 오류 없이 오늘처럼 빈 mcp-config 로 돈다(앱 도구 없이 답한다).</summary>
+    [Theory]
+    [MemberData(nameof(NoAppToolCases))]
+    public async Task Without_the_bridge_or_orandactl_a_chat_wiki_run_goes_on_with_the_empty_config(string? pipeName, bool orandactlExists, bool revoked)
+    {
+        string? config = null;
+        _launcher.Lines = [Init("Read", "Grep", "Glob", "Bash", "Write"), Result("ok")];
+        _launcher.OnStart = launch => config = File.ReadAllText(launch.Arguments[launch.Arguments.ToList().IndexOf("--mcp-config") + 1]);
+        var session = AppSession();
+        if (revoked)
+        {
+            session.Revoke();
+        }
+
+        var events = await RunAsync(NewRunner(appTools: AppTools(pipeName, orandactlExists)), Request(WikiMode.Skill) with { AppSession = session });
+
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.IsType<AiFinal>(events[^1]);
+        Assert.Equal(WikiClaudeRunner.EmptyMcpConfig, config);
+        Assert.Empty(_tokens.Issued);
+        AssertPair(_launcher.Launches.Single().Arguments, "--allowedTools", "Read,Grep,Glob,Bash,Write");
+    }
+
+    /// <summary>위키 등록·점검·팀 공유처럼 실행 범위 없이 부르는 실행은 앱 도구 조건이 다 갖춰져도 붙이지 않는다.</summary>
+    [Fact]
+    public async Task A_run_without_an_app_session_never_attaches_orandactl()
+    {
+        string? config = null;
+        _launcher.Lines = [Init("Read", "Grep", "Glob"), Result("ok")];
+        _launcher.OnStart = launch => config = File.ReadAllText(launch.Arguments[launch.Arguments.ToList().IndexOf("--mcp-config") + 1]);
+
+        var events = await RunAsync(NewRunner(appTools: AppTools()), Request(WikiMode.Index));
+
+        Assert.IsType<AiFinal>(events[^1]);
+        Assert.Equal(WikiClaudeRunner.EmptyMcpConfig, config);
+        Assert.Empty(_tokens.Issued);
+        Assert.DoesNotContain(_launcher.Launches.Single().Arguments, a => a.Contains("orandactl", StringComparison.Ordinal));
+    }
+
+    /// <summary>이어 실행인데 이번엔 앱 도구가 없다: 앞 차례에서 본 orandactl 도구를 불러도 끊지 않는다(서버가 없으니 CLI 가 「없는 도구」 로 답한다).</summary>
+    [Fact]
+    public async Task Without_app_tools_a_call_to_an_orandactl_tool_does_not_stop_the_run()
+    {
+        _launcher.Lines =
+        [
+            Init("Read", "Grep", "Glob"),
+            Assistant("""{"type":"tool_use","id":"call-1","name":"mcp__orandactl__run_menu_command","input":{"id":"view.sessions"}}"""),
+            """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-1","content":"No such tool available: mcp__orandactl__run_menu_command","is_error":true}]}}""",
+            Result("메뉴에서 여세요."),
+        ];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Index, resumeId: "sid-prev"));
+
+        Assert.DoesNotContain(events, e => e is AiError);
+        Assert.Equal("run_menu_command", Assert.Single(events.OfType<AiToolCall>()).ToolName);
+        Assert.Equal(AiToolJudgement.Failed, Assert.Single(events.OfType<AiToolResult>()).Judgement);
+        Assert.IsType<AiFinal>(events[^1]);
+    }
+
+    [Fact]
+    public async Task With_app_tools_a_built_in_tool_outside_the_mode_mid_stream_still_closes_the_run()
+    {
+        _launcher.Lines =
+        [
+            InitApp("connected", "Read", "Grep", "Glob"),
+            Assistant("""{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"ls"}}"""),
+            Result("should not arrive"),
+        ];
+
+        var events = await RunAsync(NewRunner(appTools: AppTools()), Request(WikiMode.Index) with { AppSession = AppSession() });
+
+        Assert.Equal("wiki_tools_mismatch", Assert.IsType<AiError>(events[^1]).Code);
+        Assert.DoesNotContain(events, e => e is AiFinal);
+        Assert.Equal(_tokens.Issued, _tokens.Revoked);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_data, "ai", "runs")));
+    }
+
+    [Fact]
+    public async Task With_app_tools_an_orandactl_that_did_not_connect_closes_the_run_and_cleans_up()
+    {
+        _launcher.Lines = [InitApp("failed", "Read", "Grep", "Glob"), Result("should not arrive")];
+
+        var events = await RunAsync(NewRunner(appTools: AppTools()), Request(WikiMode.Index) with { AppSession = AppSession() });
+
+        Assert.Equal("wiki_tools_mismatch", Assert.IsType<AiError>(Assert.Single(events)).Code);
+        Assert.Single(_tokens.Issued);
+        Assert.Equal(_tokens.Issued, _tokens.Revoked);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_data, "ai", "runs")));
+    }
+
+    [Fact]
+    public async Task With_app_tools_timeout_revokes_the_token_and_deletes_the_run_folder()
+    {
+        _launcher.Blocking = true;
+
+        var events = await RunAsync(NewRunner(appTools: AppTools()), Request(WikiMode.Skill, timeout: TimeSpan.FromMilliseconds(100)) with { AppSession = AppSession() });
+
+        Assert.Equal("wiki_timeout", Assert.IsType<AiError>(Assert.Single(events)).Code);
+        Assert.Single(_tokens.Issued);
+        Assert.Equal(_tokens.Issued, _tokens.Revoked);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_data, "ai", "runs")));
+        Assert.False(_gate.HasSubscribers);
+    }
+
+    [Fact]
+    public async Task With_app_tools_cancel_revokes_the_token_and_deletes_the_run_folder()
+    {
+        _launcher.Blocking = true;
+        using var cts = new CancellationTokenSource();
+        var runner = NewRunner(appTools: AppTools());
+        var request = Request(WikiMode.Skill) with { AppSession = AppSession() };
+
+        var run = Task.Run(async () =>
+        {
+            await foreach (var _ in runner.RunAsync(request, cts.Token))
+            {
+            }
+        });
+        await _launcher.Started.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.Single(_tokens.Issued);
+        Assert.Equal(_tokens.Issued, _tokens.Revoked);
+        Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_data, "ai", "runs")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Init_with_a_connected_orandactl_is_accepted_with_or_without_its_tools_listed(bool listed)
+    {
+        string[] tools = listed ? ["Read", "Grep", "Glob", "ToolSearch", "mcp__orandactl__search_oranda"] : ["Read", "Grep", "Glob", "ToolSearch"];
+        var init = new ClaudeSessionStarted(SessionId, null, [new ClaudeMcpServer("orandactl", "connected")], tools);
+
+        Assert.Null(WikiClaudeRunner.ValidateInit(init, WikiCliArguments.IndexTools, appTools: true));
+    }
+
+    public static TheoryData<string[], string[]> RejectedAppInits() => new()
+    {
+        { ["orandactl:connected", "wiki-search:connected"], ["Read"] }, // 다른 서버가 함께 붙었다
+        { ["wiki-search:connected"], ["Read"] }, // orandactl 이 아닌 서버 하나
+        { ["orandactl:failed"], ["Read"] }, // 연결 실패
+        { ["orandactl:pending"], ["Read"] }, // 아직 연결되지 않았다
+        { [], ["Read"] }, // 서버가 없다
+        { ["orandactl:connected"], ["Read", "Bash"] }, // 방식이 켜지 않은 내장 도구
+        { ["orandactl:connected"], ["Read", "mcp__wiki-search__find"] }, // 다른 서버의 도구
+    };
+
+    [Theory]
+    [MemberData(nameof(RejectedAppInits))]
+    public void Init_with_app_tools_rejects_anything_but_one_connected_orandactl(string[] servers, string[] tools)
+    {
+        var init = new ClaudeSessionStarted(
+            SessionId, null, [.. servers.Select(s => s.Split(':')).Select(p => new ClaudeMcpServer(p[0], p[1]))], tools);
+
+        Assert.Equal("wiki_tools_mismatch", WikiClaudeRunner.ValidateInit(init, WikiCliArguments.IndexTools, appTools: true)?.Code);
+    }
+
+    /// <summary>앱 도구를 붙이지 않은 실행은 오늘과 같다: 어떤 MCP 서버도, orandactl 도구도 받지 않는다.</summary>
+    [Fact]
+    public void Init_without_app_tools_still_rejects_any_server_and_orandactl_tools()
+    {
+        var connected = new ClaudeSessionStarted(SessionId, null, [new ClaudeMcpServer("orandactl", "connected")], ["Read"]);
+        var tool = new ClaudeSessionStarted(SessionId, null, [], ["Read", "mcp__orandactl__search_oranda"]);
+
+        Assert.Equal("wiki_tools_mismatch", WikiClaudeRunner.ValidateInit(connected, WikiCliArguments.IndexTools)?.Code);
+        Assert.Equal("wiki_tools_mismatch", WikiClaudeRunner.ValidateInit(tool, WikiCliArguments.IndexTools)?.Code);
+        Assert.Null(WikiClaudeRunner.ValidateInit(new ClaudeSessionStarted(SessionId, null, [], ["Read", "ToolSearch"]), WikiCliArguments.IndexTools));
+    }
+
     [Fact]
     public void Registered_as_the_wiki_agent_runner()
     {
@@ -423,7 +676,7 @@ public sealed class WikiClaudeRunnerTests : IDisposable
     private WikiRunRequest Request(WikiMode mode, string? resumeId = null, TimeSpan? timeout = null)
         => new(_wiki, mode, "/sample-sql 반품 건수", resumeId, timeout ?? TimeSpan.FromSeconds(30));
 
-    private WikiClaudeRunner NewRunner(string? model = null, string? effort = null, bool cliExists = true, FakeLauncher? launcher = null, string? pathVariable = null)
+    private WikiClaudeRunner NewRunner(string? model = null, string? effort = null, bool cliExists = true, FakeLauncher? launcher = null, string? pathVariable = null, SystemCliRunner? appTools = null)
     {
         var cli = Path.Combine(_dir, "claude");
         return new WikiClaudeRunner(
@@ -431,8 +684,20 @@ public sealed class WikiClaudeRunnerTests : IDisposable
             new AppDataPaths(_data),
             launcher ?? _launcher,
             () => pathVariable,
-            path => path == cli && cliExists);
+            path => path == cli && cliExists,
+            appTools);
     }
+
+    /// <summary>앱 도구 골격(실행 토큰·다리·orandactl). <paramref name="pipeName"/> 이 null 이면 다리가 닫혀 있다.</summary>
+    private SystemCliRunner AppTools(string? pipeName = "bridge-pipe", bool orandactlExists = true)
+    {
+        var orandactl = Path.Combine(_dir, "orandactl");
+        return new SystemCliRunner(_tokens, _gate, new FixedEndpoint(pipeName), new AppDataPaths(_data), orandactl, path => orandactlExists && path == orandactl);
+    }
+
+    /// <summary>대화 위키 차례가 넘기는 실행 범위: 허용 수준 「끔」 의 빈 접속에 앱 도구만 연다(AiTuningFlow.OffSession 과 같은 모양).</summary>
+    private static AgentSession AppSession() =>
+        new(new AgentRunScope(AppRunId, new ConnectionProfile(string.Empty, string.Empty, string.Empty, AiAccess: AiAccessLevel.Off), new AiContext(null, null, AiAccessLevel.Off)) { Assistant = true });
 
     private static async Task<List<AiEvent>> RunAsync(WikiClaudeRunner runner, WikiRunRequest request)
     {
@@ -450,6 +715,10 @@ public sealed class WikiClaudeRunnerTests : IDisposable
 
     private static string Init(params string[] tools)
         => $$$"""{"type":"system","subtype":"init","session_id":"{{{SessionId}}}","model":"claude-test","mcp_servers":[],"tools":{{{JsonSerializer.Serialize(tools)}}}}""";
+
+    /// <summary>orandactl 서버 하나(상태 <paramref name="status"/>)가 붙은 시작 정보.</summary>
+    private static string InitApp(string status, params string[] tools)
+        => $$$"""{"type":"system","subtype":"init","session_id":"{{{SessionId}}}","model":"claude-test","mcp_servers":[{"name":"orandactl","status":"{{{status}}}"}],"tools":{{{JsonSerializer.Serialize(tools)}}}}""";
 
     private static string Assistant(string block)
         => $$"""{"type":"assistant","message":{"role":"assistant","content":[{{block}}]},"session_id":"{{SessionId}}"}""";

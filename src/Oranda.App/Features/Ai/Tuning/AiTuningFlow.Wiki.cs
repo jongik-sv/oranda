@@ -12,6 +12,7 @@ using Oranda.Core.Ai.Access;
 using Oranda.Core.Ai.Contracts;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Profiles;
+using Oranda.Core.Ai.Schemas;
 using Oranda.Core.Ai.Wiki;
 using Oranda.Core.Extensibility;
 using Oranda.Core.Execution;
@@ -144,6 +145,9 @@ public sealed partial class AiTuningFlow
         /// 고친 SQL 을 새 탭에 열 때 이 탭의 지금 바인드 값을 먼저 이어받는다. 편집기 SQL 을 싣지 않았으면 null.
         /// </summary>
         public Guid? SourceTabId { get; init; }
+
+        /// <summary>이 차례의 대화 문맥(앱 도구 실행 범위를 만든다: 허용 수준은 늘 「끔」 으로 바꾼다). 모르면 null.</summary>
+        public AiContext? Context { get; init; }
     }
 
     /// <summary>프롬프트에 실을 편집기 SQL(<see cref="WikiEditorSqlFor"/>).</summary>
@@ -400,7 +404,8 @@ public sealed partial class AiTuningFlow
             wiki.Mode, wiki.SkillName, question, scope.Dbms?.ToString(), scope.Schema, sent.EditorSql, IndexPath: wiki.IndexPath, EditorWholeDocument: sent.Whole, LastWikiTab: sent.LastTab,
             Masked: mask, ImageCount: followUp.Images.Count,
             Personal: plan.Personal.Count == 0 ? null : plan.Personal, References: plan.References.Count == 0 ? null : plan.References,
-            PersonalOnly: personalOnly);
+            PersonalOnly: personalOnly,
+            AppTools: true); // 대화 차례는 앱 도구를 붙여 보낸다(설계 2026-12-18 wiki-app-tools §B, 실행기가 다리·orandactl 이 없으면 붙이지 않는다)
         var prompt = session is null ? WikiPrompt.Build(input) : WikiPrompt.BuildFollowUp(input);
 
         var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
@@ -418,6 +423,7 @@ public sealed partial class AiTuningFlow
             BasedOn = sent.BasedOn,
             Vault = vault,
             SourceTabId = sent.SourceTabId,
+            Context = context,
         };
     }
 
@@ -599,9 +605,15 @@ public sealed partial class AiTuningFlow
         var capture = new WikiCapture();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _running = cts;
+        AgentSession? appSession = null;
         try
         {
-            var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(turn.Request, cts.Token), question, turn.Wiki, turn.Request, turn.Vault is not null || turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록(가린 차례: 값 가림)
+            // 앱 도구(설계 2026-12-18 wiki-app-tools §B): 일반 대화의 「끔」 범위와 같은 실행 범위를 이 차례에만 만든다(DB 도구 없음, 앱 도구만).
+            // 실행기는 다리·orandactl 이 있을 때만 붙인다. 앱 도구가 만든 카드는 이 실행 동안만 이 대화에 받는다(대화가 바뀌었으면 늦은 카드를 받지 않는다).
+            appSession = OffSession(turn.Context ?? new AiContext(null, null, AiAccessLevel.Off), assistant: true);
+            using var cards = assistantCards?.Attach(appSession.RunId, chat.AddCard, () => turn.Generation == chat.ConversationGeneration);
+            var request = turn.Request with { AppSession = appSession };
+            var events = chat.ProblemLog.Watch(wikiRunner!.RunAsync(request, cts.Token), question, turn.Wiki, request, turn.Vault is not null || turn.Signature.EndsWith("|mask", StringComparison.Ordinal), cts.Token); // 문제 보고서 기록(가린 차례: 값 가림)
             chat.DisplayVault = turn.Vault; // 위키 답 글도 이 세션의 사전이 발급한 자리표시만 되돌려 보인다(화면·복사 전용)
             await chat.RunAsync(Relay(events, capture, turn.Request.Timeout, cts.Token), cts.Token).ConfigureAwait(true);
         }
@@ -610,6 +622,7 @@ public sealed partial class AiTuningFlow
             _running = null;
             chat.DisplayVault = null;
             chat.ProblemLog.LastChildPath = (wikiRunner as IWikiRunEnvironment)?.LastChildPath ?? chat.ProblemLog.LastChildPath; // 문제 보고서 「실행 환경」 용
+            appSession?.Revoke();
         }
 
         if (capture.Final is not { } answer || turn.Generation != chat.ConversationGeneration)
@@ -641,8 +654,9 @@ public sealed partial class AiTuningFlow
             ? new WikiSession(turn.Wiki, session, turn.Generation, turn.Signature, result.Kind == WikiAnswerKind.Question ? question : null, turn.Vault)
             : null;
         var diagnosis = result.Kind is WikiAnswerKind.NoSql or WikiAnswerKind.Question ? WikiDiagnosisFor(capture, answer, null, turn) : null;
-        await ApplyWikiAnswerAsync(result, turn, question, ct, diagnosis).ConfigureAwait(true);
-        if (result.Kind == WikiAnswerKind.NoSql && diagnosis is null && turn.AskedQuestion is null && !followUp.IsFromSurface && !followUp.ForceApp
+        var appToolsCalled = capture.Tools.Any(t => IsAppTool(t.Name)); // 앱 부탁을 앱 도구로 처리했다: SQL 이 없는 것이 맞는 답이다
+        await ApplyWikiAnswerAsync(result, turn, question, ct, diagnosis, appToolsCalled).ConfigureAwait(true);
+        if (result.Kind == WikiAnswerKind.NoSql && diagnosis is null && !appToolsCalled && turn.AskedQuestion is null && !followUp.IsFromSurface && !followUp.ForceApp
             && followUp.Images.Count == 0 && followUp.Files.Count == 0 && !string.IsNullOrWhiteSpace(followUp.Text))
         {
             chat.AddCard(AppResendCard(followUp, turn.Generation)); // SQL 없는 답: 앱에 대한 부탁이었다면 앱 명령으로 다시 보낸다(사용자 결정 2026-12-18)
@@ -686,6 +700,13 @@ public sealed partial class AiTuningFlow
             ? result with { Sql = WikiSourceComment.Prepend(sql, comment) }
             : result;
     }
+
+    /// <summary>
+    /// 이 이름이 앱 도구(orandactl)인가. 실행기는 일반 대화처럼 <c>mcp__orandactl__</c> 접두사를 뗀 이름을 넘기므로 앱 도구 목록(<see cref="AssistantTools"/>)과 견주고,
+    /// 접두사가 붙은 채 온 이름도 앱 도구로 본다.
+    /// </summary>
+    private static bool IsAppTool(string name) =>
+        AssistantTools.Find(name) is not null || name.StartsWith("mcp__orandactl__", StringComparison.Ordinal);
 
     /// <summary>
     /// 「앱 명령으로 다시 보내기」 카드(사용자 결정 2026-12-18): 누르면 같은 글을 앱 요청(<see cref="ChatFollowUp.ForceApp"/>)으로 다시 보낸다.
@@ -838,7 +859,8 @@ public sealed partial class AiTuningFlow
     /// 조회 한 문장이고 질문이 실행을 바랐으면 그 탭에서 실행하고, 그 밖의 조회는 「실행」 카드를 남긴다. 쓰기·여러 문장은 열기만 한다(실행하지 않는다).
     /// </summary>
     /// <param name="diagnosis">SQL 없이 끝난 차례(NoSql·Question)에서 찾은 실행 문제 카드. 있으면 NoSql 의 「SQL 블록이 없어」 안내 대신, Question 이면 되물음 안내 뒤에 남긴다.</param>
-    private async Task ApplyWikiAnswerAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct, WikiDiagnosisCard? diagnosis = null)
+    /// <param name="appToolsCalled">이 차례에 앱 도구를 불렀다(설계 2026-12-18 wiki-app-tools §B). NoSql 이어도 「SQL 블록이 없어」 안내를 붙이지 않는다.</param>
+    private async Task ApplyWikiAnswerAsync(WikiAnswerResult result, WikiTurn turn, string question, CancellationToken ct, WikiDiagnosisCard? diagnosis = null, bool appToolsCalled = false)
     {
         switch (result.Kind)
         {
@@ -867,7 +889,7 @@ public sealed partial class AiTuningFlow
                 AddWikiDiagnosis(diagnosis);
                 break;
             default:
-                if (diagnosis is null)
+                if (diagnosis is null && !appToolsCalled)
                 {
                     chat.AddAssistantText(WikiNoSqlText);
                 }

@@ -25,6 +25,23 @@ public class ClaudeStreamParserTests
         Assert.Empty(result.PermissionDenials);
     }
 
+    /// <summary>이름에서 orandactl 접두사를 떼도 그 도구가 orandactl 의 것이었는지는 남긴다(위키 실행의 도중 감시가 내장 도구와 가른다).</summary>
+    [Fact]
+    public void A_tool_call_remembers_whether_it_came_from_orandactl()
+    {
+        var parser = new ClaudeStreamParser();
+        var line = """{"type":"assistant","message":{"role":"assistant","content":[""" +
+            """{"type":"tool_use","id":"c1","name":"mcp__orandactl__run_menu_command","input":{}},""" +
+            """{"type":"tool_use","id":"c2","name":"Read","input":{}},""" +
+            """{"type":"tool_use","id":"c3","name":"mcp__other__run_menu_command","input":{}}]}}""";
+
+        var calls = parser.Parse(line).OfType<ClaudeToolUse>().ToList();
+
+        Assert.Equal(
+            [("run_menu_command", true), ("Read", false), ("mcp__other__run_menu_command", false)],
+            calls.Select(c => (c.ToolName, c.Orandactl)));
+    }
+
     [Fact]
     public void Denied_tool_shows_permission_denial_in_stream_and_result()
     {

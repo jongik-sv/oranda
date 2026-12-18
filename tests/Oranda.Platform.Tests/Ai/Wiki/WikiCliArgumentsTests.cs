@@ -152,6 +152,23 @@ public class WikiCliArgumentsTests
         Assert.Contains("Bash", disallowed);
     }
 
+    /// <summary>앱 도구를 붙인 대화 위키 차례(설계 2026-12-18 §B): 허락 목록에만 orandactl 을 더한다. --tools 는 내장 도구만이라 그대로다.</summary>
+    [Theory]
+    [InlineData(WikiMode.Skill, "Read,Grep,Glob,Bash,Write")]
+    [InlineData(WikiMode.Index, "Read,Grep,Glob")]
+    public void App_tools_add_orandactl_to_the_allowed_list_only(WikiMode mode, string tools)
+    {
+        var withApp = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", mode, AppTools: true)).ToList();
+        var without = WikiCliArguments.Build(new WikiCliInvocation("run/mcp.json", mode)).ToList();
+
+        Assert.Equal(tools, withApp[withApp.IndexOf("--tools") + 1]);
+        Assert.Equal(tools + ",mcp__orandactl", withApp[withApp.IndexOf("--allowedTools") + 1]);
+        Assert.Equal(tools, without[without.IndexOf("--allowedTools") + 1]);
+        Assert.DoesNotContain(without, a => a.Contains("orandactl", StringComparison.Ordinal));
+        Assert.Equal(without.SkipWhile(a => a != "--disallowedTools"), withApp.SkipWhile(a => a != "--disallowedTools"));
+        Assert.Contains("--strict-mcp-config", withApp);
+    }
+
     [Fact]
     public void Read_directories_add_dirs_before_disallowed()
     {

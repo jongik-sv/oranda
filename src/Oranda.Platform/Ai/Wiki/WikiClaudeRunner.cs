@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Oranda.Core.Ai;
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
 using Oranda.Core.Ai.Setup;
 using Oranda.Core.Ai.Wiki;
@@ -16,7 +17,8 @@ namespace Oranda.Platform.Ai.Wiki;
 
 /// <summary>
 /// 위키 폴더에서 Claude Code(<c>claude -p</c>)를 띄워 위키 쪽 방식(스킬 또는 index.md)으로 SQL 을 만들게 한다(설계 2026-12-10-llm-wiki-connection §6).
-/// 일반 대화의 <see cref="CliDriver"/> 와 달리 orandactl MCP·실행 토큰·파이프를 쓰지 않는다: 위키 실행에는 Oranda DB 도구가 없다.
+/// 위키 실행에는 Oranda DB 도구가 없다. 대화에서 보낸 위키 차례(<see cref="WikiRunRequest.AppSession"/>)만 일반 대화와 같은 앱 도구를 붙인다(설계 2026-12-18 wiki-app-tools §B):
+/// 다리가 열려 있고 orandactl 이 있으면 실행 토큰을 발급해 orandactl 하나만 든 mcp-config 를 쓰고, 끝나면 토큰을 폐기하고 그 실행 폴더를 지운다. 조건이 안 되면 빈 mcp-config 로 돈다.
 /// 작업 폴더는 위키 폴더이고, 환경은 시스템 CLI 구독 경로(부모 환경 그대로)이며, 모델·노력은 설정의 시스템 CLI 값을 쓴다.
 /// 시작 직후 <c>system/init</c> 의 도구가 방식이 켜는 도구 안에 있는지 확인하고, 어긋나면 곧바로 끝낸다(닫는 쪽으로 실패).
 /// </summary>
@@ -30,25 +32,35 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
     private readonly string _runsDirectory;
     private readonly Func<string?> _pathVariable;
     private readonly Func<string, bool> _fileExists;
+    private readonly SystemCliRunner? _appTools;
 
-    public WikiClaudeRunner(ISettingsStore settings, IAppDataPaths paths)
-        : this(settings, paths, new SystemClaudeProcessLauncher(), LoginShellPath.Current, File.Exists)
+    public WikiClaudeRunner(ISettingsStore settings, IAppDataPaths paths, IAgentRunTokens tokens, IAgentGate gate, IAgentBridgeEndpoint bridge)
+        : this(
+            settings,
+            paths,
+            new SystemClaudeProcessLauncher(),
+            LoginShellPath.Current,
+            File.Exists,
+            new SystemCliRunner(tokens, gate, bridge, paths, CliDriver.OrandactlPath(AppContext.BaseDirectory, File.Exists), File.Exists))
     {
     }
 
     /// <summary>시험용: 프로세스 실행·경로 찾기를 바꿔 넣는다.</summary>
+    /// <param name="appTools">대화 위키 차례에 앱 도구를 붙이는 골격(실행 토큰·다리·orandactl). null 이면 앱 도구를 붙이지 않는다.</param>
     internal WikiClaudeRunner(
         ISettingsStore settings,
         IAppDataPaths paths,
         IClaudeProcessLauncher launcher,
         Func<string?> pathVariable,
-        Func<string, bool> fileExists)
+        Func<string, bool> fileExists,
+        SystemCliRunner? appTools = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         ArgumentNullException.ThrowIfNull(paths);
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _pathVariable = pathVariable ?? throw new ArgumentNullException(nameof(pathVariable));
         _fileExists = fileExists ?? throw new ArgumentNullException(nameof(fileExists));
+        _appTools = appTools;
         _runsDirectory = Path.Combine(paths.DataDirectory, "ai", "wiki-runs");
     }
 
@@ -88,13 +100,23 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
 
         var runDirectory = Path.Combine(_runsDirectory, Guid.NewGuid().ToString("N"));
         IClaudeProcess? process = null;
+        SystemCliRun? appRun = null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         CancellationTokenRegistration killOnCancel = default;
         try
         {
+            // 앱 도구: 대화 위키 차례이고 일반 대화와 같은 조건(실행 범위·다리·orandactl)이 될 때만 붙인다. 안 되면 오류 없이 빈 mcp-config 로 돈다.
+            if (request.AppSession is { } appSession && _appTools?.CheckPreconditions(appSession) is { Error: null, PipeName: { } pipeName })
+            {
+                appRun = _appTools.Begin(appSession, pipeName, ct);
+            }
+
             var (prepared, prepareError) = SystemCliRun.Prepare(() =>
             {
-                var config = WriteEmptyMcpConfig(runDirectory);
+                PrepareRunDirectory(runDirectory);
+
+                // 토큰이 든 mcp-config 는 앱 도구 실행 폴더(소유자 전용, 파일 0600)에 쓴다. 토큰은 인자·자식 환경에 넣지 않는다.
+                var config = appRun is null ? WriteEmptyMcpConfig(runDirectory) : McpConfigWriter.Write(appRun.RunDirectory, appRun.OrandactlPath, appRun.PipeName, appRun.Token);
                 return (config, WriteFiles(runDirectory, request.Files));
             });
             if (prepareError is not null)
@@ -106,7 +128,9 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
             var (configPath, attached) = prepared;
             // 이 실행에만 고른 모델이면 설정의 노력은 쓰지 않는다(그 모델이 모르는 값일 수 있다).
             var ownModel = AiModelName.Clean(request.Model) is { } chosen && !string.Equals(chosen, settings!.Model, StringComparison.OrdinalIgnoreCase) ? chosen : null;
-            var invocation = new WikiCliInvocation(configPath, request.Mode, ownModel ?? settings!.Model, ownModel is null ? settings!.Effort : null, request.ResumeId, attached?.Directory, request.Profile, request.ReadDirectories);
+            var invocation = new WikiCliInvocation(
+                configPath, request.Mode, ownModel ?? settings!.Model, ownModel is null ? settings!.Effort : null, request.ResumeId, attached?.Directory, request.Profile, request.ReadDirectories,
+                AppTools: appRun is not null);
             var prompt = attached is null ? request.Prompt : request.Prompt.TrimEnd() + "\n\n" + FilesSection(request.Files!, attached.Paths);
             var launch = new ClaudeLaunch(
                 executable!,
@@ -120,6 +144,13 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                 Secret: null,
                 IsolateEnvironment: false,
                 PathVariable: _pathVariable()); // 로그인 셸 PATH: 위키 스킬이 부르는 python3·graphify 를 터미널과 같은 순서로 찾는다
+
+            if (appRun is not null && launch.Arguments.Any(a => a.Contains(appRun.Token, StringComparison.Ordinal)))
+            {
+                // 토큰은 프로세스 목록에 보이는 인자에 들어가면 안 된다(일반 대화의 SystemCliRun.Start 와 같은 막이다).
+                yield return new AiError("claude 의 명령줄 인자에 실행 토큰이 들어 있어 시작하지 않았습니다.", "cli_start_failed");
+                yield break;
+            }
 
             AiError? startError = null;
             try
@@ -150,6 +181,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
 
             var allowed = WikiCliArguments.ToolsFor(request.Mode, request.Profile);
             var toolNames = new Dictionary<string, string>(StringComparer.Ordinal); // 도구 결과에 이름을 붙이려고 부른 도구를 기억한다
+            var appCalls = new HashSet<string>(StringComparer.Ordinal); // orandactl 도구 호출(결과에 게이트 판단을 옮긴다)
             var parser = new ClaudeStreamParser();
             var finished = false;
             var validated = false;
@@ -177,7 +209,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                     {
                         if (streamEvent is ClaudeSessionStarted init)
                         {
-                            if (ValidateInit(init, allowed) is { } problem)
+                            if (ValidateInit(init, allowed, appTools: appRun is not null) is { } problem)
                             {
                                 started.Kill();
                                 yield return problem;
@@ -193,9 +225,10 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                             yield return new AiError("claude 가 시작 정보를 보내기 전에 도구를 부르거나 결과를 냈습니다.", "init_missing");
                             yield break;
                         }
-                        else if (streamEvent is ClaudeToolUse use && !allowed.Contains(use.ToolName, StringComparer.Ordinal))
+                        else if (streamEvent is ClaudeToolUse use && !use.Orandactl && !allowed.Contains(use.ToolName, StringComparer.Ordinal))
                         {
-                            // 시작 검증을 지났어도 켜지 않은 도구가 불리면 곧바로 끝낸다.
+                            // 시작 검증을 지났어도 켜지 않은 도구가 불리면 곧바로 끝낸다. orandactl 도구는 끊지 않는다: 붙인 실행이면 게이트가 판단하고,
+                            // 붙이지 않은 실행(앞 차례엔 있던 이어 실행)이면 서버가 없어 CLI 가 「없는 도구」 로 답한다.
                             started.Kill();
                             yield return ToolsMismatch(request.Mode, use.ToolName);
                             yield break;
@@ -204,10 +237,22 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                         if (streamEvent is ClaudeToolUse named)
                         {
                             toolNames[named.CallId] = named.ToolName;
+                            if (named.Orandactl)
+                            {
+                                appCalls.Add(named.CallId);
+                            }
                         }
 
-                        if (Translate(streamEvent, toolNames) is { } aiEvent)
+                        if (Translate(streamEvent, toolNames) is { } translated)
                         {
+                            var aiEvent = translated;
+                            if (aiEvent is AiToolResult toolResult && appRun is not null && appCalls.Contains(toolResult.CallId)
+                                && appRun.Judgements.TryTake(toolResult.ToolName, out var judged))
+                            {
+                                // 게이트를 거친 앱 도구: 일반 대화와 같이 게이트의 판단(허용·거부·확인 대기)을 도구 카드에 옮긴다.
+                                aiEvent = toolResult with { Size = judged.Size, Judgement = judged.Judgement, Note = judged.Note };
+                            }
+
                             finished |= aiEvent is AiFinal or AiError;
                             if (aiEvent is AiFinal && Usage(streamEvent) is { } usage)
                             {
@@ -285,23 +330,43 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
                 }
             }
 
-            SystemCliRun.DeleteQuietly(runDirectory);
+            try
+            {
+                // 앱 도구 실행: 판단 구독 해제·토큰 폐기·토큰이 든 실행 폴더 삭제(프로세스는 위에서 끝냈다, 실행은 프로세스를 들고 있지 않다).
+                if (appRun is not null)
+                {
+                    await appRun.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                SystemCliRun.DeleteQuietly(runDirectory);
+            }
         }
     }
 
     /// <summary>
-    /// claude 가 실제로 붙인 것을 확인한다. MCP 서버는 하나도 없어야 하고(빈 mcp-config + strict), 도구는 방식이 켜는 도구나 Claude Code 자체 도구(<see cref="ClaudeStreamParser.HarnessTools"/>) 안에 있어야 한다.
+    /// claude 가 실제로 붙인 것을 확인한다. 도구는 방식이 켜는 도구나 Claude Code 자체 도구(<see cref="ClaudeStreamParser.HarnessTools"/>) 안에 있어야 한다.
+    /// 앱 도구를 붙이지 않은 실행은 MCP 서버가 하나도 없어야 하고(빈 mcp-config + strict), 붙인 실행은 MCP 서버가 연결된 orandactl 하나뿐이어야 하며 <c>mcp__orandactl__*</c> 도구를 더 받는다.
+    /// Claude Code 가 MCP 도구를 ToolSearch 로 늦게 실을 수 있어 orandactl 도구가 시작 정보에 없어도 받아들인다.
     /// 어긋나면(CLI 업데이트로 도구가 늘었거나 설정이 무시됐다) 위키 쪽 코드가 의도보다 넓은 권한으로 돌게 되므로 닫는다.
     /// </summary>
-    internal static AiError? ValidateInit(ClaudeSessionStarted init, IReadOnlyList<string> allowed)
+    /// <param name="appTools">이 실행에 앱 도구(orandactl)를 붙였다.</param>
+    internal static AiError? ValidateInit(ClaudeSessionStarted init, IReadOnlyList<string> allowed, bool appTools = false)
     {
         ArgumentNullException.ThrowIfNull(init);
-        if (init.McpServers.Count > 0 && init.McpServers[0] is { } server)
+        if (init.McpServers.FirstOrDefault(s => !appTools || s.Name != ClaudeCliArguments.McpServerName) is { } server)
         {
             return new AiError($"위키 실행에 예상하지 못한 MCP 서버가 붙었습니다: {server.Name}", "wiki_tools_mismatch");
         }
 
-        var unexpected = init.Tools.Where(t => !allowed.Contains(t, StringComparer.Ordinal) && !ClaudeStreamParser.HarnessTools.Contains(t)).ToList();
+        if (appTools && (init.McpServers.Count != 1 || init.McpServers[0].Status != "connected"))
+        {
+            return new AiError("위키 실행의 Oranda 앱 도구 연결(orandactl)이 시작되지 않았습니다.", "wiki_tools_mismatch");
+        }
+
+        var unexpected = init.Tools.Where(t => !allowed.Contains(t, StringComparer.Ordinal) && !ClaudeStreamParser.HarnessTools.Contains(t)
+            && !(appTools && t.StartsWith(ClaudeCliArguments.McpToolPrefix, StringComparison.Ordinal))).ToList();
         return unexpected.Count == 0
             ? null
             : new AiError($"위키 실행에 켜지 않은 도구가 열렸습니다: {string.Join(", ", unexpected)}", "wiki_tools_mismatch");
@@ -315,7 +380,8 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
 
     /// <summary>
     /// 자식 환경에 덧씌울 값(null = 지움). 부모 환경은 그대로 물려주되 둘은 지운다:
-    /// 실행 토큰(위키 실행에는 Oranda 도구 통로가 없다)과 <see cref="AdditionalDirectoriesClaudeMd"/>(읽기로 더한 폴더의 CLAUDE.md 를 지시로 읽지 않게).
+    /// 실행 토큰(앱 도구를 붙인 차례도 토큰은 mcp-config 의 orandactl 환경으로만 간다. 스킬의 Bash 가 환경에서 읽지 못하게)과
+    /// <see cref="AdditionalDirectoriesClaudeMd"/>(읽기로 더한 폴더의 CLAUDE.md 를 지시로 읽지 않게).
     /// </summary>
     internal static IReadOnlyDictionary<string, string?> ChildEnvironment() => new Dictionary<string, string?>
     {
@@ -371,12 +437,17 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
     private static string Summarize(string inputJson)
         => inputJson.Length <= MaxArgumentSummaryChars ? inputJson : inputJson[..MaxArgumentSummaryChars] + "…";
 
-    /// <summary>이 실행 전용 폴더(소유자 전용)에 빈 mcp-config 를 쓴다. 위키 폴더에는 아무것도 쓰지 않는다.</summary>
-    private string WriteEmptyMcpConfig(string runDirectory)
+    /// <summary>이 실행 전용 폴더(소유자 전용)를 만들고 오래된 실행 폴더를 정리한다. 위키 폴더에는 아무것도 쓰지 않는다.</summary>
+    private void PrepareRunDirectory(string runDirectory)
     {
         PrivateDirectory.Ensure(_runsDirectory);
         SystemCliRun.DeleteStaleRuns(_runsDirectory, SystemCliRunner.StaleRunAge);
         PrivateDirectory.Ensure(runDirectory);
+    }
+
+    /// <summary>이 실행 전용 폴더(<see cref="PrepareRunDirectory"/>)에 빈 mcp-config 를 쓴다.</summary>
+    private static string WriteEmptyMcpConfig(string runDirectory)
+    {
         var path = Path.Combine(runDirectory, "mcp.json");
         File.WriteAllText(path, EmptyMcpConfig, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         return path;

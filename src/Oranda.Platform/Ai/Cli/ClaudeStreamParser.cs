@@ -15,7 +15,11 @@ internal sealed record ClaudeSessionStarted(string SessionId, string? Model, IRe
 internal sealed record ClaudeText(string Text) : ClaudeStreamEvent;
 
 /// <summary>모델이 도구를 불렀다. <paramref name="ToolName"/> 은 <c>mcp__orandactl__</c> 접두사를 뗀 이름이다.</summary>
-internal sealed record ClaudeToolUse(string CallId, string ToolName, string InputJson) : ClaudeStreamEvent;
+internal sealed record ClaudeToolUse(string CallId, string ToolName, string InputJson) : ClaudeStreamEvent
+{
+    /// <summary>원래 이름이 <c>mcp__orandactl__</c> 로 시작했다(떼기 전). 위키 실행의 도중 감시가 내장 도구와 가르는 데 쓴다.</summary>
+    public bool Orandactl { get; init; }
+}
 
 /// <summary><paramref name="Size"/> 는 모델에게 돌려준 글자 수, <paramref name="Output"/> 은 그 글의 끝부분 발췌(<see cref="AiToolOutput.Tail"/>, 글이 없으면 null).</summary>
 internal sealed record ClaudeToolResult(string CallId, int Size, bool IsError, string? Output = null) : ClaudeStreamEvent;
@@ -128,7 +132,7 @@ internal sealed class ClaudeStreamParser
                     }
 
                     var input = block.TryGetProperty("input", out var inputElement) ? inputElement.GetRawText() : "{}";
-                    events.Add(new ClaudeToolUse(callId, StripPrefix(name), input));
+                    events.Add(new ClaudeToolUse(callId, StripPrefix(name), input) { Orandactl = name.StartsWith(ClaudeCliArguments.McpToolPrefix, StringComparison.Ordinal) });
                     break;
             }
         }

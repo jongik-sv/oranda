@@ -120,4 +120,28 @@ public sealed class WikiPromptScopeTests
         Assert.Contains("뜻이 다르면 개인 SQL 위키를 따른다", prompt, StringComparison.Ordinal);
         Assert.Contains("검토한 쿼리", prompt, StringComparison.Ordinal);
     }
+
+    /// <summary>앱 도구를 붙인 대화 위키 차례(설계 2026-12-18 wiki-app-tools §B): 앱에 대한 부탁이면 SQL 대신 앱 도구로 처리하라는 줄을 [답 형식] 앞에 싣는다. 이어 묻기도 같다.</summary>
+    [Theory]
+    [InlineData(WikiMode.Skill)]
+    [InlineData(WikiMode.Index)]
+    public void App_tools_line_is_only_in_chat_turns_with_app_tools(WikiMode mode)
+    {
+        var plain = new WikiPromptInput(mode, "wiki-sql", "세션 모니터 열어줘", "Oracle", "SCOTT", null);
+        var app = plain with { AppTools = true };
+
+        foreach (var (with, without) in new[] { (WikiPrompt.Build(app), WikiPrompt.Build(plain)), (WikiPrompt.BuildFollowUp(app), WikiPrompt.BuildFollowUp(plain)) })
+        {
+            Assert.DoesNotContain(WikiPrompt.AppToolsInstruction, without, StringComparison.Ordinal);
+            Assert.DoesNotContain("mcp__orandactl__", without, StringComparison.Ordinal);
+            var line = with.IndexOf(WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
+            Assert.True(line > 0);
+            Assert.True(line < with.IndexOf("[답 형식]", StringComparison.Ordinal));
+            Assert.Equal(without, with.Remove(line, WikiPrompt.AppToolsInstruction.Length)); // 다른 글은 그대로
+        }
+
+        Assert.Contains("mcp__orandactl__", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
+        Assert.Contains("카드", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
+        Assert.StartsWith("/wiki-sql ", WikiPrompt.Build(app with { Mode = WikiMode.Skill }), StringComparison.Ordinal); // 스킬 호출은 여전히 첫머리
+    }
 }

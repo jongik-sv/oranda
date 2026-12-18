@@ -1,4 +1,5 @@
 using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Wiki.Register;
 
 namespace Oranda.Core.Ai.Wiki;
@@ -122,6 +123,11 @@ public interface IWikiFolderScanner
 /// <param name="Profile">도구 묶음. 기본은 방식이 정한 도구.</param>
 /// <param name="ReadDirectories">읽기만 더 여는 폴더(<c>--add-dir</c>, 다른 위키 등). 없으면 null.</param>
 /// <param name="Model">이 실행에만 쓸 모델 이름. null 이면 설정의 모델과 노력. 설정과 다른 모델이면 노력은 그 모델의 기본값이다(가벼운 일 모델과 같다).</param>
+/// <param name="AppSession">
+/// 앱 도구(orandactl)를 붙일 실행 범위(설계 2026-12-18 wiki-app-tools §B). 대화에서 보낸 위키 차례만 채운다: 허용 수준 「끔」 이라 DB 도구는 없고 앱 도구만 있다.
+/// 실행기는 다리가 열려 있고 orandactl 이 있을 때만 실행 토큰을 발급해 붙이고, 아니면 앱 도구 없이 돈다. null(위키 등록·점검·팀 공유)이면 붙이지 않는다.
+/// 실행 범위를 만든 쪽이 실행이 끝나면 폐기한다.
+/// </param>
 public sealed record WikiRunRequest(
     string Folder,
     WikiMode Mode,
@@ -133,7 +139,8 @@ public sealed record WikiRunRequest(
     IReadOnlyList<AiFileAttachment>? Files = null,
     WikiToolProfile Profile = WikiToolProfile.FromMode,
     IReadOnlyList<string>? ReadDirectories = null,
-    string? Model = null);
+    string? Model = null,
+    AgentSession? AppSession = null);
 
 /// <summary>위키 실행이 켜는 도구 묶음. <see cref="FromMode"/> 는 방식(<see cref="WikiMode"/>)이 정한 기존 묶음.</summary>
 public enum WikiToolProfile
@@ -149,7 +156,7 @@ public enum WikiToolProfile
 }
 
 /// <summary>
-/// 위키 폴더에서 에이전트를 띄워 실행한다. 일반 대화의 드라이버(<c>IAiDriver</c>)와 다른 길이다: Oranda MCP(orandactl)를 붙이지 않고,
+/// 위키 폴더에서 에이전트를 띄워 실행한다. 일반 대화의 드라이버(<c>IAiDriver</c>)와 다른 길이다: Oranda MCP(orandactl)는 대화 위키 차례(<see cref="WikiRunRequest.AppSession"/>)에만 앱 도구로 붙이고,
 /// 작업 폴더가 위키 폴더이며, 위키의 프로젝트 설정을 읽는다. 일반 대화의 실행 인자는 바꾸지 않는다.
 /// 사건: <see cref="AiStarted"/>(세션 id) · <see cref="AiTextDelta"/> · <see cref="AiToolCall"/> · <see cref="AiUsage"/> · 끝에 <see cref="AiFinal"/>(답 전체 글, 세션 id) 또는 <see cref="AiError"/>.
 /// 취소하면 프로세스 트리를 끝내고 <see cref="OperationCanceledException"/> 으로 끝난다.
