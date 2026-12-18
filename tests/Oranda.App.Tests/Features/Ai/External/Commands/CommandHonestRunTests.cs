@@ -104,6 +104,9 @@ public class CommandHonestRunTests
     [InlineData("oranda.schema.openDetail", SchemaBrowserCommands.BrowserClosed)]
     [InlineData("oranda.schema.tableSpec", SchemaBrowserCommands.BrowserClosed)]
     [InlineData("oranda.schema.newTableLike", SchemaBrowserCommands.BrowserClosed)]
+    [InlineData("oranda.schema.toggleFavorite", SchemaBrowserCommands.BrowserClosed)]
+    [InlineData("oranda.schema.newSqlWithSelect", SchemaBrowserCommands.BrowserClosed)]
+    [InlineData("oranda.schema.reorderColumns", SchemaBrowserCommands.BrowserClosed)]
     public Task Schema_commands_say_how_to_open_a_closed_browser(string id, string reason) => HeadlessHost.Run(async () =>
     {
         using var desk = await ResultDesk.OpenAsync();
@@ -118,8 +121,13 @@ public class CommandHonestRunTests
         Assert.Contains("Schema Browser", English(reason), StringComparison.Ordinal);
     });
 
-    [Fact]
-    public Task Schema_commands_on_an_open_browser_without_a_selection_say_what_to_select() => HeadlessHost.Run(async () =>
+    [Theory]
+    [InlineData("oranda.schema.tableSpec", SchemaBrowserCommands.NoTableSelected)]
+    [InlineData("oranda.schema.newSqlWithSelect", SchemaBrowserCommands.NoTableSelected)]
+    [InlineData("oranda.schema.reorderColumns", SchemaBrowserCommands.NoTableSelected)]
+    [InlineData("oranda.schema.toggleFavorite", SchemaBrowserCommands.NoObjectSelected)]
+    [InlineData("oranda.schema.openDetail", SchemaBrowserCommands.NoObjectSelected)]
+    public Task Schema_commands_on_an_open_browser_without_a_selection_say_what_to_select(string id, string reason) => HeadlessHost.Run(async () =>
     {
         using var desk = await ResultDesk.OpenAsync();
         desk.Docking.ShowTool(Browser);
@@ -127,8 +135,8 @@ public class CommandHonestRunTests
         Assert.NotNull(Oranda.App.Features.ObjectDetail.ObjectDetailCommandHandler.FindSchemaBrowser(desk.Shell.Services));
 
         var keys = new CommandOutcomeKeys(FakeContextKeys.AllTrue);
-        Assert.True(await desk.Shell.Get<ICommandRegistry>().ExecuteAsync("oranda.schema.tableSpec", keys));
-        Assert.Equal(SchemaBrowserCommands.NoTableSelected, keys.Reason);
+        Assert.True(await desk.Shell.Get<ICommandRegistry>().ExecuteAsync(id, keys));
+        Assert.Equal(reason, keys.Reason);
     });
 
     // ---- 모달 창 ----
@@ -218,6 +226,24 @@ public class CommandHonestRunTests
 
         Refused(await Run(desk, id), AgentErrorCodes.CommandDisabled, English(ResultGridModel.FilterBlockedNotice));
         Assert.True(pane.ColumnFilterEnabled);
+    });
+
+    /// <summary>정렬은 띠에서 받아들인 뒤에 실행한다. 앱이 거절하면(반영하지 않은 편집) 그 말로 답하고 정렬하지 않는다.</summary>
+    [Fact]
+    public Task A_sort_the_app_refused_after_the_band_is_reported_in_its_words() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var tab = desk.OpenTab("A");
+        var item = await ResultDesk.AddResultAsync(tab);
+        await ResultDesk.EditAsync(item, changed: true);
+        desk.ClickCell(item);
+
+        var pending = Run(desk, "oranda.grid.sortAscending");
+        Assert.True(tab.AgentBar?.IsVisible); // 바로 정렬하지 않고 띠로 묻는다
+        await tab.AgentBar!.AcceptCommand.ExecuteAsync(null);
+
+        Refused(await pending, AgentErrorCodes.CommandDisabled, English(ResultGridModel.SortBlockedNotice));
+        Assert.Equal(-1, item.Pane!.Model!.SortColumn);
     });
 
     // ---- 서버 오류로 끝난 새로 고침 ----

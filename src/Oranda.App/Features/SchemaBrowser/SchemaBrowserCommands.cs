@@ -81,10 +81,26 @@ public sealed class SchemaBrowserCommandHandler : ICommandHandler
                 vm.RequestFilterEditor();
                 break;
             case "oranda.schema.toggleFavorite":
-                await vm.ToggleFavoriteAsync(node, cancellationToken);
+                if ((node ?? vm.SelectedNode)?.Ref is null)
+                {
+                    context.NotDone(SchemaBrowserCommands.NoObjectSelected);
+                }
+                else if (!vm.HasSession)
+                {
+                    context.NotDone(SchemaBrowserCommands.NotConnected);
+                }
+                else
+                {
+                    await vm.ToggleFavoriteAsync(node, cancellationToken);
+                }
+
                 break;
             case "oranda.schema.newSqlWithSelect":
-                await vm.NewSqlWithSelectAsync(node, cancellationToken);
+                if (!await vm.NewSqlWithSelectAsync(node, cancellationToken))
+                {
+                    context.NotDone(SchemaBrowserCommands.NoTableSelected);
+                }
+
                 break;
             case "oranda.schema.insertName":
                 await vm.InsertAsync(node, SchemaInsertMode.Name, cancellationToken);
