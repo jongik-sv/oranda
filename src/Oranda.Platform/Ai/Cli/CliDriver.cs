@@ -252,7 +252,7 @@ internal sealed class CliDriver : IAiDriver
 
     /// <summary>
     /// claude 가 실제로 붙인 것을 확인한다. MCP 서버는 orandactl 하나뿐이고 연결돼 있어야 하며, 도구는 orandactl 도구 1개 이상과
-    /// 합성 도구(StructuredOutput·ToolSearch)뿐이어야 한다. 어긋나면 AI 가 도구 없이 지어낸 결과를 내거나 게이트를 건너뛰는 통로가 생긴다.
+    /// Claude Code 자체 도구(<see cref="ClaudeStreamParser.HarnessTools"/>: StructuredOutput·ToolSearch·Yield)뿐이어야 한다. 어긋나면 AI 가 도구 없이 지어낸 결과를 내거나 게이트를 건너뛰는 통로가 생긴다.
     /// </summary>
     /// <param name="init">claude 가 보낸 시작 정보.</param>
     /// <param name="allowNoTools">
@@ -273,7 +273,7 @@ internal sealed class CliDriver : IAiDriver
         }
 
         var unexpectedTool = init.Tools.FirstOrDefault(t =>
-            !t.StartsWith(ClaudeCliArguments.McpToolPrefix, StringComparison.Ordinal) && t is not ("StructuredOutput" or "ToolSearch"));
+            !t.StartsWith(ClaudeCliArguments.McpToolPrefix, StringComparison.Ordinal) && !ClaudeStreamParser.HarnessTools.Contains(t));
         if (unexpectedTool is not null)
         {
             return new AiError($"예상하지 못한 도구가 열렸습니다: {unexpectedTool}", "unexpected_tool");

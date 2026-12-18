@@ -35,12 +35,18 @@ internal sealed record ClaudeResult(
     bool NotLoggedIn = false) : ClaudeStreamEvent;
 
 /// <summary>
-/// stream-json 줄을 한 줄씩 읽는다. 사용자에게 보일 도구 호출이 아닌 ToolSearch·StructuredOutput(합성 도구)과
+/// stream-json 줄을 한 줄씩 읽는다. 사용자에게 보일 도구 호출이 아닌 Claude Code 자체 도구(<see cref="HarnessTools"/>)와
 /// 그 결과는 내보내지 않고, 모르는 줄·깨진 줄은 건너뛴다. 줄 사이에 상태(숨긴 호출 id)가 있어 실행마다 새로 만든다.
 /// </summary>
 internal sealed class ClaudeStreamParser
 {
-    private static readonly HashSet<string> HiddenTools = new(StringComparer.Ordinal) { "ToolSearch", "StructuredOutput" };
+    /// <summary>
+    /// Claude Code 가 <c>--tools</c> 와 상관없이 붙이는 자체 도구: 합성 도구(ToolSearch·StructuredOutput)와 기다리기(Yield, 2.1.352 에서 생김).
+    /// 대화 밖에 아무것도 하지 않으므로 시작 검증(AI 대화·위키 실행)이 받아들이고, 호출과 결과는 보이지 않는다. 새 도구는 여기에 넣기 전까지 막힌다.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> HarnessTools = new HashSet<string>(StringComparer.Ordinal) { "ToolSearch", "StructuredOutput", "Yield" };
+
+    private static IReadOnlySet<string> HiddenTools => HarnessTools;
 
     private readonly HashSet<string> _hiddenCallIds = new(StringComparer.Ordinal);
 

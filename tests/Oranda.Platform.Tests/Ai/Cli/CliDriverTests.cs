@@ -192,6 +192,7 @@ public sealed class CliDriverTests : IDisposable
 
     [Theory]
     [InlineData("""[{"name":"orandactl","status":"connected"}]""", """["StructuredOutput","mcp__orandactl__a","ToolSearch"]""", null)]
+    [InlineData("""[{"name":"orandactl","status":"connected"}]""", """["mcp__orandactl__a","Yield"]""", null)] // Claude Code 2.1.352 의 기다리기 도구
     [InlineData("""[{"name":"orandactl","status":"failed"}]""", """["StructuredOutput"]""", "bridge_unavailable")]
     [InlineData("""[]""", """["mcp__orandactl__a"]""", "bridge_unavailable")]
     [InlineData("""[{"name":"orandactl","status":"connected"}]""", """["StructuredOutput"]""", "bridge_unavailable")]

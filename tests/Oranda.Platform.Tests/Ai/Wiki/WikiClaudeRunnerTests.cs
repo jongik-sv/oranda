@@ -183,6 +183,23 @@ public sealed class WikiClaudeRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Yield_of_claude_code_is_accepted_and_its_calls_are_not_shown()
+    {
+        // Claude Code 2.1.352 는 --tools 로 줄여도 기다리기 도구 Yield 를 붙인다. 바깥에 아무것도 하지 않으므로 받아들인다.
+        _launcher.Lines =
+        [
+            Init("Read", "Grep", "Glob", "Yield"),
+            Assistant("""{"type":"tool_use","id":"call-y","name":"Yield","input":{}}"""),
+            Result("ok"),
+        ];
+
+        var events = await RunAsync(NewRunner(), Request(WikiMode.Index));
+
+        Assert.DoesNotContain(events, e => e is AiError or AiToolCall);
+        Assert.IsType<AiFinal>(events[^1]);
+    }
+
+    [Fact]
     public async Task Ingest_init_with_edit_is_accepted()
     {
         _launcher.Lines = [Init("Read", "Grep", "Glob", "Edit", "Write"), Result("ok")];

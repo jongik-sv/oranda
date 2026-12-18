@@ -290,7 +290,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
     }
 
     /// <summary>
-    /// claude 가 실제로 붙인 것을 확인한다. MCP 서버는 하나도 없어야 하고(빈 mcp-config + strict), 도구는 방식이 켜는 도구 안에 있어야 한다.
+    /// claude 가 실제로 붙인 것을 확인한다. MCP 서버는 하나도 없어야 하고(빈 mcp-config + strict), 도구는 방식이 켜는 도구나 Claude Code 자체 도구(<see cref="ClaudeStreamParser.HarnessTools"/>) 안에 있어야 한다.
     /// 어긋나면(CLI 업데이트로 도구가 늘었거나 설정이 무시됐다) 위키 쪽 코드가 의도보다 넓은 권한으로 돌게 되므로 닫는다.
     /// </summary>
     internal static AiError? ValidateInit(ClaudeSessionStarted init, IReadOnlyList<string> allowed)
@@ -301,7 +301,7 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
             return new AiError($"위키 실행에 예상하지 못한 MCP 서버가 붙었습니다: {server.Name}", "wiki_tools_mismatch");
         }
 
-        var unexpected = init.Tools.Where(t => !allowed.Contains(t, StringComparer.Ordinal)).ToList();
+        var unexpected = init.Tools.Where(t => !allowed.Contains(t, StringComparer.Ordinal) && !ClaudeStreamParser.HarnessTools.Contains(t)).ToList();
         return unexpected.Count == 0
             ? null
             : new AiError($"위키 실행에 켜지 않은 도구가 열렸습니다: {string.Join(", ", unexpected)}", "wiki_tools_mismatch");
