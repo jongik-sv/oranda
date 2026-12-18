@@ -110,7 +110,7 @@ public sealed class MyWikiQueriesTests : IDisposable
         Page(a, "tables", "TB_RTN_HDR", "반품 머리 테이블");
         var git = new RecordingGit();
         var service = new WikiRegisterService(settings, git, new NoRunner());
-        var vm = new MyWikiQueriesViewModel(service, [b, a, missing], a, "tester");
+        var vm = new MyWikiQueriesViewModel(service, [b, a, missing], a, "tester") { ShortMax = 0 }; // 짧은 SQL 로도 다시 생성을 확인한다
         return new Rig(vm, git, a, b, missing, paths);
     }
 
@@ -767,6 +767,35 @@ public sealed class MyWikiQueriesTests : IDisposable
         Assert.False(vm.RegeneratePendingCommand.CanExecute(null));
         Assert.True(vm.Model.HasError);
     }
+
+    /// <summary>사용자 결정 2026-12-18: 한꺼번에 다시 생성할 때도 코드 10줄 이하의 짧은 쿼리는 뺀다(자동 등록과 같다). 하나씩 고르면 다시 생성한다.</summary>
+    [Fact]
+    public Task Bulk_regenerate_leaves_out_short_queries_but_a_picked_one_still_regenerates() => HeadlessHost.Run(async () =>
+    {
+        var rig = await ReadyAsync();
+        var vm = rig.Vm;
+        vm.ShortMax = 10;
+        var calls = new List<string>();
+        vm.Regenerate = (_, paths, _, _) =>
+        {
+            calls.AddRange(paths);
+            return Task.FromResult(new WikiRegenerateOutcome(paths.Count, 0, null));
+        };
+
+        Assert.Equal("목록의 검토 대기 0건 다시 생성", vm.RegeneratePendingText);
+        Assert.False(vm.RegeneratePendingCommand.CanExecute(null));
+        Assert.True(vm.HasRegenerateShortText);
+        Assert.Equal("검토 대기 중 코드 10줄 이하인 1건은 빼고 다시 생성합니다. 그 쿼리는 하나씩 골라 다시 생성할 수 있습니다.", vm.RegenerateShortText);
+
+        vm.SelectedQuery = Row(rig, "pending");
+        Assert.True(vm.RegenerateSelectedCommand.CanExecute(null));
+        await vm.RegenerateSelectedCommand.ExecuteAsync(null);
+        Assert.Equal([rig.Paths["pending"]], calls);
+
+        vm.ShortMax = 0;
+        Assert.False(vm.HasRegenerateShortText);
+        Assert.Equal("목록의 검토 대기 1건 다시 생성", vm.RegeneratePendingText);
+    });
 
     [Fact]
     public Task Regenerate_asks_before_rewriting_reviewed_queries_and_reports_the_result() => HeadlessHost.Run(async () =>

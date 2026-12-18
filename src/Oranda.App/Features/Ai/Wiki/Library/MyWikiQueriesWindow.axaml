@@ -133,6 +133,8 @@
                              FontSize="{DynamicResource OrandaFontSizeSmall}" />
                   <Button x:Name="RegenerateSelectedButton" Classes="accent" HorizontalAlignment="Stretch" Content="{Binding RegenerateSelectedText}" Command="{Binding RegenerateSelectedCommand}" />
                   <Button x:Name="RegeneratePendingButton" HorizontalAlignment="Stretch" Content="{Binding RegeneratePendingText}" Command="{Binding RegeneratePendingCommand}" />
+                  <TextBlock x:Name="RegenerateShortNote" Text="{Binding RegenerateShortText}" IsVisible="{Binding HasRegenerateShortText}" TextWrapping="Wrap"
+                             Opacity="0.8" FontSize="{DynamicResource OrandaFontSizeSmall}" />
                 </StackPanel>
               </Flyout>
             </Button.Flyout>

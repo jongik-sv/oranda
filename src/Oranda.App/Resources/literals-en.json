@@ -3113,5 +3113,6 @@
   "다시 생성한 쿼리를 정리하는 중… {0}/{1}": "Organizing the regenerated queries… {0}/{1}",
   "다시 생성 {0}건 · 실패 {1}건": "Regenerated {0} · Failed {1}",
   "멈췄습니다": "Stopped",
-  "{0}줄 이하 · 분석 안 함": "{0} code lines or fewer · not analyzed"
+  "{0}줄 이하 · 분석 안 함": "{0} code lines or fewer · not analyzed",
+  "검토 대기 중 코드 {0}줄 이하인 {1}건은 빼고 다시 생성합니다. 그 쿼리는 하나씩 골라 다시 생성할 수 있습니다.": "{1} pending queries of {0} code lines or fewer are left out. Pick them one at a time to regenerate them."
 }

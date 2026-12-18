@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Oranda.App.Features.Ai.Wiki.Register;
 using Oranda.App.Features.Ai.Wiki.Team;
 using Oranda.Core.Ai.Wiki.Register;
+using Oranda.Language.Ai.Wiki.Register;
 
 namespace Oranda.App.Features.Ai.Wiki.Library;
 
@@ -43,6 +44,7 @@ internal static class LibraryText
     public const string LoadFailed = "목록을 읽지 못했습니다: {0}";
     public const string RegenerateSelected = "고른 쿼리 {0}건 다시 생성";
     public const string RegeneratePending = "목록의 검토 대기 {0}건 다시 생성";
+    public const string RegenerateShortSkipped = "검토 대기 중 코드 {0}줄 이하인 {1}건은 빼고 다시 생성합니다. 그 쿼리는 하나씩 골라 다시 생성할 수 있습니다.";
     public const string ConfirmRegenerate = "사람이 검토한 쿼리 {0}건이 들어 있습니다. 질문·설명·개념을 AI 가 새로 쓰고 「검토 대기」 로 돌아갑니다. 다시 생성할까요?";
     public const string Regenerating = "다시 생성하는 중… {0}/{1}";
     public const string RegenerateTidying = "다시 생성한 쿼리를 정리하는 중… {0}/{1}";
@@ -965,8 +967,24 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
         return [.. (picked.Count > 0 ? picked : SelectedQuery is { } row ? [row] : []).Where(r => WikiRegisterFlow.CanRegenerate(r.Document))];
     }
 
-    /// <summary>지금 목록에 보이는(찾기·모듈·상태로 거른) 「검토 대기」 쿼리.</summary>
-    private List<MyWikiQueryRow> PendingTargets() => [.. Queries.Where(r => r.IsPending)];
+    /// <summary>
+    /// 한꺼번에 다시 생성할 때 건너뛰는 짧은 쿼리의 코드 줄 상한(<see cref="SqlCodeLines.ShortMax"/>, 사용자 결정 2026-12-17·18: 자동 등록과 같다).
+    /// 고른 쿼리를 다시 생성하는 것은 막지 않는다. 시험은 0 으로 둬 짧은 SQL 로도 확인한다.
+    /// </summary>
+    internal int ShortMax { get; set; } = SqlCodeLines.ShortMax;
+
+    /// <summary>지금 목록에 보이는(찾기·모듈·상태로 거른) 「검토 대기」 쿼리 가운데 짧은 쿼리(코드 <see cref="ShortMax"/> 줄 이하)를 뺀 것.</summary>
+    private List<MyWikiQueryRow> PendingTargets() => [.. Queries.Where(r => r.IsPending && !IsShort(r))];
+
+    /// <summary>목록의 검토 대기 가운데 짧아서 한꺼번에 다시 생성하지 않는 쿼리 수.</summary>
+    private int ShortPendingCount() => Queries.Count(r => r.IsPending && IsShort(r));
+
+    private bool IsShort(MyWikiQueryRow row) => row.Document is { } doc && SqlCodeLines.Count(doc.Sql) <= ShortMax;
+
+    /// <summary>한꺼번에 다시 생성할 때 빼는 짧은 쿼리 안내. 없으면 빈 글.</summary>
+    public string RegenerateShortText => ShortPendingCount() is var count and > 0 ? WikiText.F(LibraryText.RegenerateShortSkipped, ShortMax, count) : string.Empty;
+
+    public bool HasRegenerateShortText => RegenerateShortText.Length > 0;
 
     public string RegenerateSelectedText => WikiText.F(LibraryText.RegenerateSelected, RegenerateTargets().Count);
 
@@ -1009,6 +1027,8 @@ public sealed partial class MyWikiQueriesViewModel : ObservableObject, IDisposab
     {
         OnPropertyChanged(nameof(RegenerateSelectedText));
         OnPropertyChanged(nameof(RegeneratePendingText));
+        OnPropertyChanged(nameof(RegenerateShortText));
+        OnPropertyChanged(nameof(HasRegenerateShortText));
         OnPropertyChanged(nameof(CanOpenRegenerate));
         RegenerateSelectedCommand.NotifyCanExecuteChanged();
         RegeneratePendingCommand.NotifyCanExecuteChanged();
