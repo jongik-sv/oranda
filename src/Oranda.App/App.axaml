@@ -30,9 +30,11 @@
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="Padding" Value="10,3,0,3" />
         </Style>
-        <!-- 글을 칠 수 있는 콤보 상자: 안의 글 칸이 높이를 다 채워 글자가 고르기만 하는 콤보 상자보다 2~3 DIP 위에 앉았다(사용자 요청 2026-12-18). 가운데에 둔다. -->
+        <!-- 글을 칠 수 있는 콤보 상자: 안의 글 칸이 높이를 다 채워 글자가 고르기만 하는 콤보 상자보다 2~3 DIP 위에 앉았다(사용자 요청 2026-12-18). 가운데에 둔다.
+             글 칸은 TextBox 의 최소 높이(28)를 물려받아 작은 콤보 상자(compact, 26)를 28 로 키웠다: 높이는 콤보 상자가 정하게 0 으로 둔다. -->
         <Style Selector="ComboBox /template/ TextBox#PART_EditableTextBox">
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="MinHeight" Value="0" />
         </Style>
         <Style Selector="NumericUpDown">
             <Setter Property="MinHeight" Value="28" />

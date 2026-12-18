@@ -374,6 +374,7 @@
     {"id": "oranda.status.update", "page": "install/update"}
   ],
   "dialogs": [
+    {"id": "ButtonConfirmWindow", "page": "ai/chat"},
     {"id": "ExternalAgentConnectWindow", "page": "ai/external-agents"},
     {"id": "AgentSkillInstallWindow", "page": "ai/external-agents"},
     {"id": "AiSetupWindow", "page": "ai/setup"},
@@ -429,6 +430,7 @@
     {"id": "ChangeBundleSaveWindow", "page": "tools/db-tools"}
   ],
   "dialogSources": [
+    {"id": "Features/Ai/Assistant/Buttons/ScreenButtons.cs", "page": "ai/chat"},
     {"id": "Features/Ai/Settings/AiConfirmDialog.cs", "page": "ai/commands"},
     {"id": "Features/AiSetup/Entry/AiSetupFirstRunPrompt.cs", "page": "ai/setup"},
     {"id": "Features/DataCopy/DataCopyDialogs.cs", "page": "transfer/data-copy"},
