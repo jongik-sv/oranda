@@ -87,7 +87,7 @@ public sealed partial class AppRequestRoute
     private static readonly string[] ScreenSuffixes = ["설정", "창", "화면"];
 
     /// <summary>앱 안이라고 밝히는 낱말(「메뉴에서 …」「Oranda 에서 …」). 「메뉴」 만으로는 메뉴 테이블 이야기일 수 있다.</summary>
-    private static readonly HashSet<string> PlaceWords = Split("메뉴에서 메뉴에 앱에서 앱에 oranda 오란다 오란다에서");
+    private static readonly HashSet<string> PlaceWords = Split("메뉴에서 메뉴에 앱 앱에서 앱에 oranda 오란다 오란다에서");
 
     /// <summary>그 자체가 하는 일인 제목. 창이 아니므로 이름만으로는 앱 물건을 묻는 말이 아니다(「커밋 방법 알려줘」).</summary>
     private static readonly HashSet<string> WorkTitles = Split("커밋 롤백 반영 잘라내기 들여쓰기 내어쓰기");
@@ -104,7 +104,7 @@ public sealed partial class AppRequestRoute
     private static readonly HashSet<string> DoWords = Split("해 해줘 해줘요 해줄래 해줄래요 하고 할래");
 
     private static readonly HashSet<string> Fillers = Split(
-        "좀 지금 바로 이제 한번 제발 혹시 근데 그럼 그냥 줘 줘요 있는지 싶어 싶어요 싶은데 싶습니다 더 조금 많이 살짝 다시 마이바티스 그리드 편집기 내 은 는 이 가 을 를 도 의 에 에서 에서는");
+        "좀 지금 바로 이제 한번 제발 혹시 근데 그럼 그냥 줘 줘요 있는지 싶어 싶어요 싶은데 싶습니다 더 조금 많이 살짝 다시 마이바티스 그리드 편집기 내 은 는 이 가 을 를 도 의 에 에서 에서는 기능");
 
     /// <summary>제목·설정 이름에 없지만 흔히 쓰는 말. <c>w</c> 여닫는 것, <c>s</c> 값을 바꾸는 것, <c>z</c> 크기만 바꾸는 것, <c>l</c> 화면 배치, <c>m</c> 만드는 것, <c>v</c> 그 말이 곧 새 값인 것(「어둡게 해줘」), <c>c</c> 새것이 있는지 확인하는 것, <c>d</c> 데이터 이야기에도 흔한 앱 이름.</summary>
     private static readonly (string Name, string Kind)[] CommonNames =
@@ -319,7 +319,7 @@ public sealed partial class AppRequestRoute
                 sentence.Asks = true;
                 sentence.How |= word == "어떻게";
             }
-            else if (PlaceWords.Contains(word))
+            else if (PlaceWords.Contains(word) || PlaceWords.Contains(bare)) // 「오란다의」「앱의」
             {
                 sentence.InApp = true;
             }
@@ -355,7 +355,7 @@ public sealed partial class AppRequestRoute
                 askOnly = true;
                 sentence.AsksToDo |= AskDoFillers.Contains(word);
             }
-            else if (!Fillers.Contains(word))
+            else if (!Fillers.Contains(word) && !Fillers.Contains(bare)) // 「기능을」
             {
                 if (!DataWords.Contains(bare))
                 {

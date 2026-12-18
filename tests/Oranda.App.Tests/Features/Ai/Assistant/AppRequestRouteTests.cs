@@ -154,6 +154,23 @@ public class AppRequestRouteTests
     [InlineData("세션 모니터링을 보여줘")]
     public void Monitoring_means_the_monitor_window(string text) => Assert.True(Route.IsAppRequest(text), text);
 
+    /// <summary>앱 이름과 「기능」 을 붙인 말(사용자 제보 2026-12-18: 「오란다의 기능 세션 모니터링을 열어줘」 가 위키로 갔다).</summary>
+    [Theory]
+    [InlineData("오란다의 기능 세션 모니터링을 열어줘")]
+    [InlineData("오란다 기능 세션 모니터 열어줘")]
+    [InlineData("Oranda 의 세션 모니터 열어줘")]
+    [InlineData("앱의 락 모니터 띄워줘")]
+    [InlineData("세션 모니터 기능을 열어줘")]
+    public void The_app_name_and_the_word_feature_are_fillers(string text) => Assert.True(Route.IsAppRequest(text), text);
+
+    /// <summary>「기능」·앱 이름이 있어도 데이터 이야기는 위키로 간다.</summary>
+    [Theory]
+    [InlineData("주문 기능 목록 조회해줘")]
+    [InlineData("기능 코드 테이블 컬럼 설명해줘")]
+    [InlineData("오란다 사용자 테이블 조회해줘")]
+    [InlineData("앱 버전별 접속 건수 뽑아줘")]
+    public void Feature_words_do_not_turn_data_questions_into_app_requests(string text) => Assert.False(Route.IsAppRequest(text), text);
+
     /// <summary>모니터링이 들어간 데이터 이야기는 그대로 위키로 간다.</summary>
     [Theory]
     [InlineData("세션 모니터링 쿼리 만들어줘")]
