@@ -292,6 +292,24 @@ public class FrontCommandTargetTests
         Assert.Equal(AgentErrorCodes.CommandDisabled, output.ErrorCode);
     });
 
+    /// <summary>앞에 PL/SQL 탭이 있으면 메뉴의 실행 명령은 가려진 SQL 탭의 문장을 돌리지 않는다(fix-targets 가 남긴 것, 2026-12-18).</summary>
+    [Theory]
+    [InlineData("oranda.exec.runStatement")]
+    [InlineData("oranda.exec.runScript")]
+    [InlineData("oranda.exec.runFromCursor")]
+    [InlineData("oranda.exec.runToNewResultTab")]
+    public Task Run_commands_from_the_menu_do_not_run_the_hidden_sql_tab_behind_plsql(string id) => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        desk.OpenTab("A");
+        desk.Keys.Set("hasSession", true);
+        Assert.True(Menu(desk).CanExecute(id, desk.Keys));
+
+        desk.OpenPlsql();
+        Assert.False(Menu(desk).CanExecute(id, desk.Keys));
+        Assert.False(await Menu(desk).ExecuteAsync(id, desk.Keys));
+    });
+
     // ---- 실행 취소 ----
 
     /// <summary>앞에 있는 PL/SQL 탭이 아무것도 돌리지 않으면 실행 취소는 가려진 SQL 탭의 실행을 끊지 않는다.</summary>
