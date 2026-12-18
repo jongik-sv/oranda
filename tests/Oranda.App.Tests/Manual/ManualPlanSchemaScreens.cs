@@ -499,7 +499,7 @@ public sealed class ManualPlanSchemaScreens
         using (shell)
         {
             var window = shell.Harness.Window;
-            await SelectNodeAsync(shell, "PACKAGE BODY", "SAMPLE_PKG");
+            await SelectNodeAsync(shell, "PACKAGE", "SAMPLE_PKG"); // 명세·본문은 한 마디(PKG1, 914dcbc4)
             await ExecAsync(shell, "oranda.plsql.openSource", new DbObjectRef("SAMPLE", "SAMPLE_PKG", "PACKAGE BODY"));
             HideSchemaBrowser(shell);
             var view = ManualCapture.Find<PlsqlWorkspaceView>(window);
@@ -534,7 +534,7 @@ public sealed class ManualPlanSchemaScreens
         using (shell)
         {
             var main = shell.Harness.Window;
-            await SelectNodeAsync(shell, "PACKAGE BODY", "SAMPLE_PKG");
+            await SelectNodeAsync(shell, "PACKAGE", "SAMPLE_PKG"); // 명세·본문은 한 마디(PKG1, 914dcbc4)
             await ExecAsync(shell, "oranda.plsql.runFromBrowser", new DbObjectRef("SAMPLE", "SAMPLE_PKG", "PACKAGE BODY"));
             var window = main.OwnedWindows.OfType<PlsqlRunWindow>().FirstOrDefault()
                 ?? throw new Xunit.Sdk.XunitException("PL/SQL 실행 창을 찾지 못했다.");
