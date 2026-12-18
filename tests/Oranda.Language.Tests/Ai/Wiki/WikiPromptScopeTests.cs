@@ -142,6 +142,9 @@ public sealed class WikiPromptScopeTests
 
         Assert.Contains("mcp__orandactl__", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
         Assert.Contains("카드", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
+        Assert.Contains("list_buttons", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal); // 단추 누르기를 앱 부탁이라 했으면 그 도구도 알린다
+        Assert.Contains("press_button", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal);
+        Assert.Contains("확인 창", WikiPrompt.AppToolsInstruction, StringComparison.Ordinal); // 대화상자가 열려 있으면 needs_user 는 카드가 아니라 확인 창
         Assert.StartsWith("/wiki-sql ", WikiPrompt.Build(app with { Mode = WikiMode.Skill }), StringComparison.Ordinal); // 스킬 호출은 여전히 첫머리
     }
 }
