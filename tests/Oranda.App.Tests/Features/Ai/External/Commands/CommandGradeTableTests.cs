@@ -180,7 +180,7 @@ public class CommandGradeTableTests
 
         // 바뀌면: 어떤 명령의 등급이 옮겨 갔는지 확인하고 이 수를 고친다.
         Assert.Equal(
-            "now=163 confirm=20 deny=138", // + 정렬 셋·레이아웃 초기화가 바로에서 확인으로(ai-menu-help 후속) + oranda.ai.wikiMyQueries(「oranda.ai.」 규칙 거부, 내 위키 쿼리 창) + oranda.ai.wikiAreas(「oranda.ai.」 규칙 거부, 업무 관리 창) // + oranda.ai.wikiAutoRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 자동 등록) + oranda.ai.wikiRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 등록), + oranda.tools.dataCompare(창만 연다), + oranda.ai.settings.open(「oranda.ai.」 규칙 거부, ai-settings-one-place), + oranda.help.installVersion(창만 연다)
+            "now=163 confirm=20 deny=137", // - oranda.grid.edit.chooseTargetTable(켜질 수 없어 뺌) + 정렬 셋·레이아웃 초기화가 바로에서 확인으로(ai-menu-help 후속) + oranda.ai.wikiMyQueries(「oranda.ai.」 규칙 거부, 내 위키 쿼리 창) + oranda.ai.wikiAreas(「oranda.ai.」 규칙 거부, 업무 관리 창) // + oranda.ai.wikiAutoRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 자동 등록) + oranda.ai.wikiRegister(「oranda.ai.」 규칙 거부, 위키 쿼리 등록), + oranda.tools.dataCompare(창만 연다), + oranda.ai.settings.open(「oranda.ai.」 규칙 거부, ai-settings-one-place), + oranda.help.installVersion(창만 연다)
             $"now={counts.GetValueOrDefault(CommandGrade.Now)} confirm={counts.GetValueOrDefault(CommandGrade.Confirm)} deny={counts.GetValueOrDefault(CommandGrade.Deny)}");
     }
 

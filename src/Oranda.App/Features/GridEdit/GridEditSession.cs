@@ -141,15 +141,6 @@ public sealed class GridEditSession
         ResetAll();
     }
 
-    /// <summary>조인 결과에서 편집 대상 테이블을 바꾼다. 바뀐 값은 버린다.</summary>
-    public async Task ChooseTargetAsync(DbObjectRef target, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        Plan = await PlanAsync(_editor, _metadata, Session, Query, Columns, target, ct).ConfigureAwait(true);
-        Capability = Guard(Plan);
-        ResetAll();
-    }
-
     public bool IsEditableColumn(int ordinal) => CanEdit && Capability.EditableColumnOrdinals.Contains(ordinal);
 
     /// <summary>셀 값을 바꾼다. 원래 값과 같아지면 그 셀 변경을 지운다.</summary>

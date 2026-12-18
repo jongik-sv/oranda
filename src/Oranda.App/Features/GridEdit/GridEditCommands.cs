@@ -89,7 +89,6 @@ public static class GridEditCommands
 [OrandaCommand("oranda.grid.edit.resetAll", CommandCategory.Result, When = "gridFocus", Enablement = "gridDirty",
     Placements = ["context:grid/edit/edit@220"])]
 [OrandaCommand("oranda.grid.edit.addRowidAndRerun", CommandCategory.Result, When = "gridFocus", Enablement = "gridNotEditable && singleTable")]
-[OrandaCommand("oranda.grid.edit.chooseTargetTable", CommandCategory.Result, When = "gridFocus", Enablement = "gridEditing && joinResult")]
 [OrandaCommand("oranda.grid.edit.toggleOptimisticLock", CommandCategory.Result, When = "gridFocus", Enablement = "gridEditing")]
 public sealed class GridEditCommandHandler : ICommandHandler
 {
@@ -178,9 +177,6 @@ public sealed class GridEditCommandHandler : ICommandHandler
                 break;
             case "oranda.grid.edit.toggleOptimisticLock":
                 s.OptimisticLock = !s.OptimisticLock;
-                break;
-            case "oranda.grid.edit.chooseTargetTable" when context.Parameter is DbObjectRef target:
-                await s.ChooseTargetAsync(target, cancellationToken).ConfigureAwait(true);
                 break;
             case "oranda.grid.edit.addRowidAndRerun":
                 if (s.Capability is { CanAddRowId: true, QueryWithRowId: { } q } && (s.Rerun ?? GridEditCommands.Rerun) is { } rerun)

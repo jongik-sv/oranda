@@ -107,7 +107,6 @@
   "Cmd.oranda.grid.edit.addRowidAndRerun": "Add ROWID and Rerun",
   "Cmd.oranda.grid.edit.apply": "Apply (No Commit)",
   "Cmd.oranda.grid.edit.applyAndCommit": "Apply and Commit",
-  "Cmd.oranda.grid.edit.chooseTargetTable": "Choose Edit Target Table",
   "Cmd.oranda.grid.edit.deleteRow": "Delete Row",
   "Cmd.oranda.grid.edit.deleteRow.many": "Delete {0} Rows",
   "Cmd.oranda.grid.edit.duplicateRow": "Duplicate Row",

@@ -486,7 +486,6 @@ public static class CommandGradeTable
         "oranda.grid.edit.addRowidAndRerun",
         "oranda.grid.edit.apply",
         "oranda.grid.edit.applyAndCommit",
-        "oranda.grid.edit.chooseTargetTable",
         "oranda.grid.edit.deleteRow",
         "oranda.grid.edit.duplicateRow",
         "oranda.grid.edit.pasteRows",

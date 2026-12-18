@@ -385,7 +385,7 @@ public sealed partial class GridEditTests : IDisposable
             .Cast<OrandaCommandAttribute>().Select(a => a.Id).ToList();
 
         Assert.Contains("oranda.exec.runForEdit", ids);
-        Assert.Equal(13, ids.Count);
+        Assert.Equal(12, ids.Count); // chooseTargetTable 은 켜질 수 없어 뺐다(ai-menu-help 후속)
         Assert.All(ids.Where(i => i != "oranda.exec.runForEdit"), i => Assert.StartsWith("oranda.grid.edit.", i, StringComparison.Ordinal));
     }
 

@@ -120,7 +120,6 @@
     {"id": "oranda.grid.edit.addRowidAndRerun", "page": "run/grid-edit"},
     {"id": "oranda.grid.edit.apply", "page": "run/grid-edit"},
     {"id": "oranda.grid.edit.applyAndCommit", "page": "run/grid-edit"},
-    {"id": "oranda.grid.edit.chooseTargetTable", "page": "run/grid-edit"},
     {"id": "oranda.grid.edit.deleteRow", "page": "run/grid-edit"},
     {"id": "oranda.grid.edit.duplicateRow", "page": "run/grid-edit"},
     {"id": "oranda.grid.edit.pasteRows", "page": "run/grid-edit"},

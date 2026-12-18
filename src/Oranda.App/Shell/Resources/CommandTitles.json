@@ -164,7 +164,6 @@
   "Cmd.oranda.grid.edit.resetRow.many": "행 {0}개 되돌리기",
   "Cmd.oranda.grid.edit.resetAll": "모두 되돌리기",
   "Cmd.oranda.grid.edit.addRowidAndRerun": "ROWID 추가 후 다시 실행",
-  "Cmd.oranda.grid.edit.chooseTargetTable": "편집 대상 테이블 고르기",
   "Cmd.oranda.grid.edit.toggleOptimisticLock": "낙관적 잠금 켜기/끄기",
   "Cmd.oranda.ai.tune": "AI 튜닝",
   "Cmd.oranda.ai.tuneStatement": "이 문장 튜닝",
