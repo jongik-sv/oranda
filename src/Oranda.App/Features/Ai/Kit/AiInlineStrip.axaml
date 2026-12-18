@@ -6,7 +6,8 @@
              xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
              ab:AssistantButtons.Hidden="True"
              x:DataType="kit:AiInlineStripViewModel"
-             IsVisible="{Binding IsVisible}">
+             IsVisible="{Binding IsVisible, FallbackValue=False}">
+  <!-- 띠 뷰 모델이 없으면(AI 를 끈 구성 등 화면의 AiStrip 이 null) 보이지 않는다: 바인딩이 값을 못 읽으면 기본값 참이라 빈 띠가 그려졌다. -->
   <!-- AI 띠(바로 처리, 설계 §2.1): 머리 줄「✨ AI · 이름」+ 답한 모델 · 답(틀대로 읽은 칸 또는 받은 글 그대로) · 상태 줄 · 멈춤/다시/복사/채팅에서 이어 보기. -->
   <Border x:Name="StripBorder" BorderThickness="4,1,1,1" CornerRadius="8" BorderBrush="{DynamicResource OrandaButtonAccentBrush}" ClipToBounds="True">
     <DockPanel>

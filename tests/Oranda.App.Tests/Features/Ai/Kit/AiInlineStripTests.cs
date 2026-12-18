@@ -503,4 +503,26 @@ public class AiInlineStripTests
     private static T Find<T>(Control root, string name)
         where T : Control =>
         root.GetVisualDescendants().OfType<T>().First(c => c.Name == name);
+
+    /// <summary>화면의 AI 띠 자리에 띠 뷰 모델이 없으면(AI 를 끈 구성 등) 빈 띠를 그리지 않는다(원복 기록 그림에 빈 띠가 찍혔다, 2026-12-18).</summary>
+    [Fact]
+    public Task A_strip_without_a_view_model_is_hidden() => HeadlessHost.Run(() =>
+    {
+        var holder = new StackPanel { DataContext = new { AiStrip = (AiInlineStripViewModel?)null } };
+        var strip = new AiInlineStrip();
+        strip.Bind(Avalonia.StyledElement.DataContextProperty, new Avalonia.Data.Binding("AiStrip"));
+        holder.Children.Add(strip);
+        var window = new Window { Content = holder };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        try
+        {
+            Assert.Null(strip.DataContext);
+            Assert.False(strip.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
 }
