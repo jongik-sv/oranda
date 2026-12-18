@@ -234,7 +234,7 @@ public static class AssistantCommandText
     /// <summary>스키마 브라우저 명령인데 그 창을 보일 수 없다(사이드바로 접어 둔 창은 처리기가 찾지 못한다).</summary>
     public const string BrowserNotOpen = "스키마 브라우저 창을 펼치지 못했습니다. 창을 고정해 연 뒤 다시 하세요.";
 
-    public const string CompareFromJournal = "변경 일지에서 커밋 묶음의 테이블을 고른 뒤 「이 실행 전과 비교…」를 누르세요.";
+    public const string CompareFromJournal = PointCompare.PointCompareCommandHandler.NeedsJournalEntry;
     public const string NoCellSelected = "결과 그리드에서 셀을 고르세요";
 
     /// <summary>정렬 명령이 끝났는데 차례가 그대로다(묻는 창에서 그만두었거나, 남은 행을 가져오지 못했다).</summary>

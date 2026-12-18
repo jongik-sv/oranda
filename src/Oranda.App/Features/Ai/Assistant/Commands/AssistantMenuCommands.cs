@@ -292,6 +292,10 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
         {
             return NotUsable(ex.Message);
         }
+        catch (AssistantFailedException)
+        {
+            return new AssistantRunResult(AssistantRunStatus.Failed); // 오류는 화면에 보였다
+        }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Trace.TraceError("AI 대화가 부른 명령 '{0}' 실행 중 예외: {1}", item.Id, ex);
@@ -301,7 +305,8 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
 
     /// <summary>
     /// 메뉴와 같은 길로 한 번 실행한다. <c>Ran</c> = 그 사이 쓸 수 없게 되어 실행하지 않았으면 거짓, <c>Pending</c> = 아직 끝나지 않은 실행.
-    /// 처리기가 되지 않았다고 하면(<see cref="INotDoneListener"/>) <see cref="AssistantNotDoneException"/> 이다. 늦게 그러면 <c>Pending</c> 이 그 예외로 끝난다.
+    /// 처리기가 되지 않았다고 하면(<see cref="INotDoneListener"/>) <see cref="AssistantNotDoneException"/>, 서버 오류로 실패했다고 하면 <see cref="AssistantFailedException"/> 이다.
+    /// 늦게 그러면 <c>Pending</c> 이 그 예외로 끝난다.
     /// </summary>
     private async Task<(bool Ran, Task? Pending)> ExecuteAsync(string id, bool confirmed, CancellationToken ct)
     {
@@ -328,7 +333,7 @@ internal sealed partial class AssistantMenuCommands(CommandShell shell, IService
     {
         if (AssistantVisibleDocument.NotDoneReason(keys) is { } reason)
         {
-            throw new AssistantNotDoneException(reason);
+            throw AssistantVisibleDocument.HasFailed(keys) ? new AssistantFailedException(reason) : new AssistantNotDoneException(reason);
         }
     }
 

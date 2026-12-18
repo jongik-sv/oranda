@@ -130,16 +130,24 @@ public sealed class ExecutionPlanCommandHandler : ICommandHandler
             return;
         }
 
-        // 고정·비교는 접속 없이 창 안의 계획만 쓴다.
+        // 고정·비교는 접속 없이 창 안의 계획만 쓴다. 하지 못하면 창의 상태 줄과 같은 까닭을 듣는 쪽에 남긴다.
         if (context.CommandId == "oranda.plan.pinForCompare")
         {
-            vm?.PinCurrent();
+            if (vm?.PinCurrent() != true)
+            {
+                context.NotDone(PlanViewModel.NoPlanToPin);
+            }
+
             return;
         }
 
         if (context.CommandId == "oranda.plan.compare")
         {
-            vm?.CompareWithPinned();
+            if (vm?.CompareWithPinned() != true)
+            {
+                context.NotDone(vm?.PinnedPlan is null ? PlanViewModel.NoPinnedPlan : PlanViewModel.NoPlanToCompare);
+            }
+
             return;
         }
 

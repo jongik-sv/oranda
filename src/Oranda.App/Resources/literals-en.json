@@ -3113,5 +3113,11 @@
   "다시 생성한 쿼리를 정리하는 중… {0}/{1}": "Organizing the regenerated queries… {0}/{1}",
   "다시 생성 {0}건 · 실패 {1}건": "Regenerated {0} · Failed {1}",
   "멈췄습니다": "Stopped",
-  "{0}줄 이하 · 분석 안 함": "{0} code lines or fewer · not analyzed"
+  "{0}줄 이하 · 분석 안 함": "{0} code lines or fewer · not analyzed",
+  "서버에서 다시 읽지 못했습니다. 화면에 보이는 오류를 확인하세요.": "Could not read it again from the server. Check the error shown on the screen.",
+  "스키마 브라우저 창이 열려 있지 않습니다. 보기 > 도구 창 > 스키마 브라우저로 연 뒤 다시 하세요.": "The schema browser is not open. Open it from View > Tool Windows > Schema Browser and try again.",
+  "스키마 브라우저에서 객체를 고른 뒤 다시 하세요.": "Select an object in the schema browser and try again.",
+  "스키마 브라우저에서 테이블을 고른 뒤 다시 하세요.": "Select a table in the schema browser and try again.",
+  "스키마 브라우저에서 소유자나 「테이블」 폴더를 고른 뒤 다시 하세요.": "Select an owner or its \"Tables\" folder in the schema browser and try again.",
+  "스키마 브라우저에 열린 접속이 없습니다. 접속한 뒤 다시 하세요.": "The schema browser has no open connection. Connect and try again."
 }

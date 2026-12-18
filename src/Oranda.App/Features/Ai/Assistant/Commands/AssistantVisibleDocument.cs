@@ -246,6 +246,9 @@ internal static partial class AssistantVisibleDocument
     /// <summary>처리기가 <see cref="Keys"/> 로 받은 키에 남긴 되지 않은 까닭(화면 언어). 없으면 null.</summary>
     public static string? NotDoneReason(IContextKeys keys) => keys is DocumentKeys { NotDoneReason: { } reason } ? AssistantCommandText.L(reason) : null;
 
+    /// <summary>처리기가 <see cref="NotDoneReason"/> 를 실패로 남겼다(실행했지만 서버 오류).</summary>
+    public static bool HasFailed(IContextKeys keys) => keys is DocumentKeys { HasFailed: true };
+
     /// <summary>
     /// 실행하기 바로 전에 처리기가 볼 대상을 앞에 있는 것으로 맞춘다: 활성 SQL 작업 공간·활성 PL/SQL 탭, 결과 그리드 명령이면 활성 그리드와 그 편집 세션.
     /// 쓰는 도구 창(결과·스키마 브라우저)이 닫혀 있거나 다른 창 뒤에 있으면 보이고, 하나만 열리는 화면(<see cref="Kinds.Screens"/>)이 뒤에 있으면 앞으로 가져온다.
@@ -383,7 +386,11 @@ internal static partial class AssistantVisibleDocument
     {
         public string? NotDoneReason { get; private set; }
 
-        public void NotDone(string reason) => NotDoneReason = reason;
+        public bool HasFailed { get; private set; }
+
+        public void NotDone(string reason) => (NotDoneReason, HasFailed) = (reason, false);
+
+        public void Failed(string reason) => (NotDoneReason, HasFailed) = (reason, true);
 
         private Kinds Front => KindOf(docking.ActiveDocument?.Panel);
 

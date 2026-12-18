@@ -14,14 +14,15 @@ internal static class CommandConfirmBar
     /// <summary>사람을 기다리는 시간(저장 요청의 기본값과 같다).</summary>
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(ExternalEditorService.DefaultWaitSeconds);
 
-    public static async Task<CommandConfirmAnswer> AskAsync(AgentEditorBarViewModel bar, string? client, string title, string id, TimeSpan wait, CancellationToken ct)
+    /// <param name="target">명령이 쓰일 대상의 이름(끊을 접속 등). 띠에 적는다. 대상이 하나뿐인 명령이면 null.</param>
+    public static async Task<CommandConfirmAnswer> AskAsync(AgentEditorBarViewModel bar, string? client, string title, string id, TimeSpan wait, CancellationToken ct, string? target = null)
     {
         ArgumentNullException.ThrowIfNull(bar);
         var done = new TaskCompletionSource<CommandConfirmAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         AgentBarItem? item = null;
         item = new AgentBarItem(AgentBarItemKind.Proposal, CommandsText.ConfirmHeadline(string.IsNullOrWhiteSpace(client) ? CommandsText.DefaultClient : client.Trim()))
         {
-            Detail = CommandsText.ConfirmDetail(title, id),
+            Detail = CommandsText.ConfirmDetail(title, id, target),
             Accept = () =>
             {
                 done.TrySetResult(CommandConfirmAnswer.Accepted);

@@ -518,13 +518,13 @@ public sealed partial class LockMonitorViewModel : ToolPanelViewModelBase, IDisp
 
     // ---- 읽기 -------------------------------------------------------------------------------
 
-    /// <summary>F5: 목록을 다시 읽고 고른 세션의 상세도 다시 읽는다.</summary>
-    public Task RefreshAsync(CancellationToken ct = default) => ReadAsync(keepDetail: false, ct);
+    /// <summary>F5: 목록을 다시 읽고 고른 세션의 상세도 다시 읽는다. 목록을 읽지 못했으면(오류는 화면에 보인다) false.</summary>
+    public Task<bool> RefreshAsync(CancellationToken ct = default) => ReadAsync(keepDetail: false, ct);
 
     /// <summary>자동 새로 고침과 같은 읽기(고른 세션의 상세는 다시 읽지 않는다). 시험이 부른다.</summary>
     internal Task RefreshKeepingDetailAsync(CancellationToken ct = default) => ReadAsync(keepDetail: true, ct);
 
-    private async Task ReadAsync(bool keepDetail, CancellationToken ct)
+    private async Task<bool> ReadAsync(bool keepDetail, CancellationToken ct)
     {
         var first = _snapshot is null;
         using var firstCts = first ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
@@ -577,7 +577,7 @@ public sealed partial class LockMonitorViewModel : ToolPanelViewModelBase, IDisp
                 });
             }
 
-            return;
+            return false;
         }
 
         if (Interlocked.Exchange(ref _pendingAlert, null) is { } alert)
@@ -608,6 +608,7 @@ public sealed partial class LockMonitorViewModel : ToolPanelViewModelBase, IDisp
         }
 
         await LoadDetailAsync(ct);
+        return true;
     }
 
     // ---- 방치 트랜잭션·데드락 기록(LK-12) ------------------------------------------------------

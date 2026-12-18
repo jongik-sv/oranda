@@ -34,6 +34,9 @@ internal abstract class CommandToolHandler(IServiceProvider services) : IAppTool
 {
     public abstract string ToolName { get; }
 
+    /// <summary>앱의 서비스.</summary>
+    protected IServiceProvider Services { get; } = services;
+
     /// <summary>셸 조각(시험이 바꾼다).</summary>
     internal Func<CommandShell?> Shell { get; init; } = () => CommandShell.From(services);
 
@@ -136,13 +139,19 @@ internal sealed class RunCommandToolHandler(IServiceProvider services) : Command
         var args = invocation.Arguments;
         var id = AppToolArgs.RequiredText(args, AppFields.Id).Trim();
         var tabText = AppToolArgs.Text(args, AppFields.Tab);
-        var runner = new AgentCommandRunner(shell.Registry, shell.Keys) { StartWait = StartWait };
+        var keys = new CommandOutcomeKeys(shell.Keys); // 처리기가 하지 않았다고 남기면 「했다」 고 답하지 않는다
+        var runner = new AgentCommandRunner(shell.Registry, keys) { StartWait = StartWait };
 
-        // 모르는·거부 명령은 탭을 움직이기 전에 돌려보낸다.
+        // 모르는·거부 명령은 탭을 움직이기 전에 돌려보낸다. 모달 창이 떠 있으면 사람도 메뉴를 쓸 수 없다: 탭도 옮기지 않는다.
         var check = runner.Check(id);
         if (check.Refusal is CommandRefusal.NotFound or CommandRefusal.Denied)
         {
             return Refused(check);
+        }
+
+        if (ModalOpen())
+        {
+            return CommandOutcome.ModalRefusal();
         }
 
         var host = Editors();
@@ -178,10 +187,17 @@ internal sealed class RunCommandToolHandler(IServiceProvider services) : Command
         }
 
         var title = check.Command is { } command ? shell.Text.Title(command) : id;
+        var outcome = new CommandRunOutcome(Services, keys, check.Command!, check.Grade);
         var result = await runner.RunAsync(
             id,
-            (definition, token) => CommandConfirmBar.AskAsync(tab!.AgentBar ??= new AgentEditorBarViewModel(), invocation.Client, title, definition.Id, ConfirmWait, token),
+            (definition, token) => outcome.AfterConfirmAsync(
+                CommandConfirmBar.AskAsync(tab!.AgentBar ??= new AgentEditorBarViewModel(), invocation.Client, title, definition.Id, ConfirmWait, token, outcome.Target?.Name)),
             ct).ConfigureAwait(true);
+        if (await outcome.RefusalAsync(result).ConfigureAwait(true) is { } notDone)
+        {
+            return notDone;
+        }
+
         if (result.Refusal != CommandRefusal.None)
         {
             return Refused(result);
@@ -196,6 +212,9 @@ internal sealed class RunCommandToolHandler(IServiceProvider services) : Command
             ["grade"] = grade,
         }) with { AuditNote = "grade=" + grade + ",status=" + status };
     }
+
+    /// <summary>주 창 위에 모달 창이 떠 있는가(시험이 바꾼다).</summary>
+    internal Func<bool> ModalOpen { get; init; } = () => CommandOutcome.IsModalOpen(services);
 
     /// <summary>운영 접속에서 데이터 SELECT 를 띄워도 되는가(시험이 바꾼다). 기본 = <see cref="AgentGrantPolicy.MayExecute"/>.</summary>
     internal Func<AgentGrantConnection, bool> MayExecute { get; init; } = AgentGrantPolicy.MayExecute;

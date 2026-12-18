@@ -56,7 +56,13 @@ public sealed class ObjectDetailCommandHandler : ICommandHandler
         };
         var session = SessionProvider?.Invoke() ?? schemaVm?.CurrentSession
             ?? ConnectionManager.SessionRouter.CurrentOf(_services);
-        if (target is null || session is null)
+        if (target is null)
+        {
+            context.NotDone(SchemaBrowserCommands.WhyNoTarget(schemaVm, SchemaBrowserCommands.NoObjectSelected));
+            return;
+        }
+
+        if (session is null)
         {
             return;
         }

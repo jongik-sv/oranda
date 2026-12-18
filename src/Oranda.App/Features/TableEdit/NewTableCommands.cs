@@ -76,6 +76,7 @@ public sealed class NewTableCommandHandler : ICommandHandler
             source = context.Parameter is DbObjectRef r ? r : SchemaBrowserViewModel.IsTableObject(node) ? node!.Ref : null;
             if (source is not { ObjectType: "TABLE" })
             {
+                context.NotDone(SchemaBrowserCommands.WhyNoTarget(schemaVm, SchemaBrowserCommands.NoTableSelected));
                 return;
             }
 
@@ -88,7 +89,13 @@ public sealed class NewTableCommandHandler : ICommandHandler
 
         // 탭이 읽는 세션은 객체 상세와 같다(스키마 브라우저 세션). 실행만 RunTableEditAsync 가 DDL 용 라우터로 보낸다.
         var session = SessionProvider is { } provide ? provide() : schemaVm?.CurrentSession ?? ConnectionManager.SessionRouter.CurrentOf(_services);
-        if (string.IsNullOrEmpty(owner) || session is null)
+        if (string.IsNullOrEmpty(owner))
+        {
+            context.NotDone(SchemaBrowserCommands.WhyNoTarget(schemaVm, SchemaBrowserCommands.NoOwnerSelected));
+            return;
+        }
+
+        if (session is null)
         {
             return;
         }

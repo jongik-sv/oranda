@@ -4,9 +4,11 @@ using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.ExecutionPlan;
 using Oranda.App.Features.HistoryScripts;
+using Oranda.App.Features.LockMonitor;
 using Oranda.App.Features.ResultGrid;
 using Oranda.App.Features.SchemaBrowser;
 using Oranda.App.Features.SqlEditor;
+using Oranda.App.Tests.Features.Ai.External.Commands;
 using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
 using Oranda.Core.Ai.Gate;
@@ -141,6 +143,21 @@ public class AssistantHonestResultTests
         Assert.Contains(ConnectionManagerCommands.TabNotConnected, refused.ErrorMessage, StringComparison.Ordinal);
         Assert.Equal(before, HistoryScriptsCommands.StatisticsEnabled);
         Assert.Empty(desk.Cards);
+    });
+
+    /// <summary>서버가 오류를 돌려준 새로 고침은 실패다: 「했다」 고 하지 않고, DB 오류 글은 AI 에 보내지 않는다(화면에 보인다).</summary>
+    [Fact]
+    public Task A_refresh_the_server_failed_is_a_failure() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        var server = await CommandHonestRunTests.OpenLockMonitorAsync(desk);
+        Assert.Equal("done", Text(await desk.Call(LockMonitorCommands.Refresh), "status"));
+
+        server.Fail = new InvalidOperationException("ORA-00942: table or view does not exist");
+        var failed = await desk.Call(LockMonitorCommands.Refresh);
+
+        AssertRefused(failed, AgentErrorCodes.ToolFailed);
+        Assert.DoesNotContain("ORA-", failed.ErrorMessage, StringComparison.Ordinal);
     });
 
     // ---- 앱이 거절한 거르기·정렬 ----

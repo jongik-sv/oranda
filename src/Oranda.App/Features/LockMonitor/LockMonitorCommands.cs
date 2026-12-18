@@ -106,7 +106,11 @@ public sealed class LockMonitorCommandHandler : ICommandHandler
         switch (context.CommandId)
         {
             case LockMonitorCommands.Refresh:
-                await vm.RefreshAsync(cancellationToken).ConfigureAwait(true);
+                if (!await vm.RefreshAsync(cancellationToken).ConfigureAwait(true))
+                {
+                    context.Failed(NotDoneContext.RefreshFailed); // 오류는 모니터의 상태 줄에 보인다
+                }
+
                 break;
             case LockMonitorCommands.ToggleAutoRefresh:
                 vm.AutoRefresh = !vm.AutoRefresh;

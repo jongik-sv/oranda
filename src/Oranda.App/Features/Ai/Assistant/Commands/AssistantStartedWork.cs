@@ -9,6 +9,9 @@ namespace Oranda.App.Features.Ai.Assistant.Commands;
 /// <summary>앱이 명령을 받고도 하지 않았다. <see cref="Exception.Message"/> 는 앱이 말한 까닭(화면 언어)이다.</summary>
 internal sealed class AssistantNotDoneException(string reason) : Exception(reason);
 
+/// <summary>앱이 명령을 실행했지만 서버 오류로 실패했다(오류는 화면에 보였다). <see cref="Exception.Message"/> 는 앱이 말한 까닭(화면 언어)이다.</summary>
+internal sealed class AssistantFailedException(string reason) : Exception(reason);
+
 /// <summary>
 /// 처리기의 끝만 봐서는 끝났는지, 실패했는지, 거절했는지 알 수 없는 결과 그리드 명령 하나를 지켜본다. 결과 영역에 부탁만 하고 먼저 끝나거나
 /// (행 수 세기·셀 값 거르기·외래키 따라가기), 실패를 기록에만 남기거나(모두 가져오기·정렬), 하지 않은 까닭을 상태 줄에만 쓴다(거르기·정렬·플래시백).

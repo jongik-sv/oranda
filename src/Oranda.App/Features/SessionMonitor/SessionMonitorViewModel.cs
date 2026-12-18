@@ -299,8 +299,8 @@ public sealed partial class SessionMonitorViewModel : ToolPanelViewModelBase, ID
         }
     }
 
-    /// <summary>목록을 다시 읽는다(F5). 블로킹 트리도 함께 갱신한다.</summary>
-    public Task RefreshAsync(CancellationToken ct = default) => RunAsync(async (monitor, session) =>
+    /// <summary>목록을 다시 읽는다(F5). 블로킹 트리도 함께 갱신한다. 읽지 못했으면(오류는 상태 줄에 보인다) false.</summary>
+    public Task<bool> RefreshAsync(CancellationToken ct = default) => RunAsync(async (monitor, session) =>
     {
         var filter = new SessionFilter
         {
@@ -522,19 +522,20 @@ public sealed partial class SessionMonitorViewModel : ToolPanelViewModelBase, ID
     }
 
     /// <summary>모니터 세션에서 한 번에 하나씩 실행한다. 실패는 상태 줄에 보인다.</summary>
-    private async Task RunAsync(Func<IMonitorService, ISession, Task> work, CancellationToken ct, bool isSessionChange = false)
+    /// <returns>일을 끝냈으면 true. 세션·서비스가 없거나 취소했거나 서버 오류(상태 줄에 보인다)면 false.</returns>
+    private async Task<bool> RunAsync(Func<IMonitorService, ISession, Task> work, CancellationToken ct, bool isSessionChange = false)
     {
         if (_session is not { } session)
         {
             StatusText = "모니터 세션이 열려 있지 않습니다.";
-            return;
+            return false;
         }
 
         var monitor = _monitor ??= _services?.GetService(typeof(IMonitorService)) as IMonitorService;
         if (monitor is null)
         {
             StatusText = "모니터 서비스가 없습니다.";
-            return;
+            return false;
         }
 
         try
@@ -543,20 +544,23 @@ public sealed partial class SessionMonitorViewModel : ToolPanelViewModelBase, ID
         }
         catch (ObjectDisposedException)
         {
-            return;
+            return false;
         }
 
         try
         {
             await work(monitor, session);
+            return true;
         }
         catch (OperationCanceledException)
         {
             PostToUi(() => StatusText = "취소했습니다.");
+            return false;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             PostToUi(() => ShowFailure(ex, session, isSessionChange));
+            return false;
         }
         finally
         {
