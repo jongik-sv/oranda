@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
         xmlns:vm="using:Oranda.App.Features.Templates"
         x:Class="Oranda.App.Features.Templates.SnippetEditWindow"
         x:DataType="vm:SnippetEditViewModel"
@@ -10,7 +11,7 @@
     <!-- 아래: 오류·저장/취소 -->
     <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
-        <Button x:Name="SaveButton" Content="저장" IsDefault="True" Classes="accent" />
+        <Button x:Name="SaveButton" ab:AssistantButtons.UserOnly="True" Content="저장" IsDefault="True" Classes="accent" />
         <Button x:Name="CancelButton" Content="취소" IsCancel="True" />
       </StackPanel>
       <TextBlock x:Name="ErrorText" Classes="invalid" Text="{Binding Error}" IsVisible="{Binding HasError}"

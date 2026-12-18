@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
              xmlns:se="using:Oranda.App.Features.SqlEditor"
              xmlns:icons="using:Oranda.App.Shell.Icons"
              xmlns:vm="using:Oranda.App.Features.FormatterProfiles"
@@ -119,14 +120,14 @@
         <Button x:Name="DeleteButton" Classes="toolbar" Content="삭제" ToolTip.Tip="삭제 (Delete) — 내 프로필만" ToolTip.ShowOnDisabled="True"
                 icons:ButtonIcon.Key="delete" icons:ButtonIcon.IconOnly="True" IsEnabled="{Binding CanDelete}" />
         <Separator Classes="toolbar" />
-        <Button x:Name="DefaultButton" Classes="toolbar" Content="기본으로 지정" ToolTip.Tip="기본으로 지정 — 편집기 포맷이 이 프로필을 씁니다" ToolTip.ShowOnDisabled="True"
+        <Button x:Name="DefaultButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="기본으로 지정" ToolTip.Tip="기본으로 지정 — 편집기 포맷이 이 프로필을 씁니다" ToolTip.ShowOnDisabled="True"
                 icons:ButtonIcon.Key="star" icons:ButtonIcon.IconOnly="True" IsEnabled="{Binding CanSetDefault}" />
         <Separator Classes="toolbar" />
         <Button x:Name="ImportButton" Classes="toolbar" Content="가져오기…" icons:ButtonIcon.Key="import" icons:ButtonIcon.IconOnly="True" />
         <Button x:Name="ExportButton" Classes="toolbar" Content="내보내기…" icons:ButtonIcon.Key="exportFile" icons:ButtonIcon.IconOnly="True"
                 IsEnabled="{Binding CanExport}" />
         <Separator Classes="toolbar" />
-        <Button x:Name="SaveButton" Classes="toolbar" Content="저장" ToolTip.Tip="저장 — 바꾼 것이 있을 때" ToolTip.ShowOnDisabled="True"
+        <Button x:Name="SaveButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="저장" ToolTip.Tip="저장 — 바꾼 것이 있을 때" ToolTip.ShowOnDisabled="True"
                 icons:ButtonIcon.Key="save" icons:ButtonIcon.IconOnly="True" IsEnabled="{Binding CanSave}" />
         <Button x:Name="RevertButton" Classes="toolbar" Content="되돌리기" ToolTip.Tip="되돌리기 — 저장한 값으로" ToolTip.ShowOnDisabled="True"
                 icons:ButtonIcon.Key="reset" icons:ButtonIcon.IconOnly="True" IsEnabled="{Binding CanRevert}" />

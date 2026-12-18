@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.Localization;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Controls;
@@ -63,6 +64,7 @@ internal sealed class DataCopyDialogs(Window owner, Func<IEditorDialogs> fallbac
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = false,
         };
+        AssistantButtons.SetHidden(dialog, true); // 대상 DB 에 지우고 넣는 확인: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         var lines = new StackPanel { Spacing = 2, Margin = new Avalonia.Thickness(0, 6, 0, 0) };
         foreach (var line in confirmation.Owners)
         {

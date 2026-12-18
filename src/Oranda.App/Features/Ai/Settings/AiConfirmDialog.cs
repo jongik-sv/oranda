@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 
 namespace Oranda.App.Features.Ai.Settings;
 
@@ -39,6 +40,7 @@ internal static class AiConfirmDialog
                 },
             },
         };
+        AssistantButtons.SetHidden(window, true); // AI 에 「보내기」·프로필 지우기 같은 확인: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         ok.Click += (_, _) => window.Close(true);
         cancel.Click += (_, _) => window.Close(false);
         return window.ShowDialog<bool>(owner);

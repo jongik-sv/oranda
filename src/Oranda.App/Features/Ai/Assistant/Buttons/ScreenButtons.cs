@@ -64,13 +64,14 @@ internal sealed class ScreenWindows(Func<Window?> main, Func<IEnumerable<Window>
 /// <param name="Label">모델에 보내는 이름: 제목(없으면 자동화 이름)이 UI 글이면 그 글, 아니면 「주 창」·「창 n」.</param>
 /// <param name="IsModal">대화상자(모달)로 열렸다.</param>
 /// <param name="IsBlocked">대화상자가 열려 있고 이 창은 맨 위 대화상자가 아니다: 누를 수 없다.</param>
-/// <param name="IsUserOnly">허가·비밀번호 창처럼 사람만 누르는 창(<see cref="AssistantButtons.HiddenProperty"/>, 비밀번호 칸): 단추를 보지 않는다.</param>
+/// <param name="IsUserOnly">허가·비밀번호 창처럼 사람만 누르는 창(<see cref="AssistantButtons.HiddenProperty"/>, 비밀번호 칸, 숨김 표시가 있는 창이 띄운 창): 단추를 보지 않는다.</param>
 internal sealed record ScreenWindow(Window Window, string Label, bool IsMain, bool IsActive, bool IsModal, bool IsBlocked, bool IsUserOnly);
 
-/// <summary>누를 수 있는(보이고 켜진, 숨김 밖의, 이름이 UI 글인) 단추 하나.</summary>
+/// <summary>누를 수 있는(보이고 켜진, 숨김 밖의, 이름이 UI 글이거나 내장 명령 제목인) 단추 하나.</summary>
 /// <param name="Name">정리한 이름(앞뒤 공백을 빼고 사이 공백을 하나로).</param>
 /// <param name="CommandId">메뉴 명령에 묶인 단추(<see cref="RegistryCommand"/>)면 그 명령 id.</param>
-internal sealed record ScreenButton(Button Control, string Name, ScreenWindow Window, string? CommandId)
+/// <param name="IsMarkedUserOnly">단추나 그 위의 판에 <see cref="AssistantButtons.UserOnlyProperty"/> 가 있다(사람만 누른다).</param>
+internal sealed record ScreenButton(Button Control, string Name, ScreenWindow Window, string? CommandId, bool IsMarkedUserOnly = false)
 {
     public bool IsToggle => Control is ToggleButton;
 
@@ -133,11 +134,11 @@ internal sealed class ScreenSnapshot
         var buttons = new List<ScreenButton>();
         foreach (var window in windows.Where(w => !w.IsUserOnly))
         {
-            foreach (var button in ButtonsIn(window.Window))
+            foreach (var (button, userOnly) in ButtonsIn(window.Window))
             {
                 if (button.IsEffectivelyVisible && button.IsEffectivelyEnabled && NameOf(button) is { } name)
                 {
-                    buttons.Add(new ScreenButton(button, name, window, (button.Command as RegistryCommand)?.CommandId));
+                    buttons.Add(new ScreenButton(button, name, window, (button.Command as RegistryCommand)?.CommandId, userOnly));
                 }
             }
         }
@@ -165,6 +166,7 @@ internal sealed class ScreenSnapshot
     /// <summary>
     /// 단추 이름: 비어 있지 않은 첫 출처(자동화 이름 → 글 내용 또는 판 안의 첫 글 → 풍선 도움말 글) 하나만 본다.
     /// 그 글이 UI 글이 아니면 이름이 없는 것으로 본다 — 다음 출처로 넘어가면 데이터 이름의 단추가 흔한 도움말 글로 목록에 오른다.
+    /// 이름이 없고 내장 메뉴 명령에 묶인 단추(아이콘과 풍선 도움말만 있는 도구 막대 단추)는 그 명령의 제목(<see cref="CommandTitle"/>)을 쓴다.
     /// </summary>
     internal static string? NameOf(Button button)
     {
@@ -175,8 +177,37 @@ internal sealed class ScreenSnapshot
             _ => null,
         };
         var name = FirstText(AutomationProperties.GetName(button), content, ToolTip.GetTip(button) as string);
-        return name is not null && UiLiterals.IsKnown(name) ? name : null;
+        return name is not null && UiLiterals.IsKnown(name) ? name : CommandTitle(button);
     }
+
+    /// <summary>
+    /// 내장 메뉴 명령에 묶인 단추의 이름: 앱의 명령 제목 표(<see cref="StringCatalog"/> 의 <c>Cmd.&lt;id&gt;</c>, 지금 화면 언어)에 있는 제목. 끝의 「…」 는 뗀다.
+    /// 단추의 글·도움말이나 제목을 바꾸는 길(<see cref="ShellText.TitleOverride"/>·확장 리소스)은 보지 않는다 — 데이터가 섞일 수 있다.
+    /// 표에 없는 id(실행 중에 사용자가 제목을 지어 등록한 명령)와 인자를 넘기는 단추(인자가 데이터일 수 있다)는 이름이 없다.
+    /// </summary>
+    private static string? CommandTitle(Button button)
+    {
+        if (button.Command is not RegistryCommand command || button.CommandParameter is not null
+            || StringCatalog.Get(LiteralTranslator.Language, "Cmd." + command.CommandId) is not { } title)
+        {
+            return null;
+        }
+
+        var name = UiLiterals.Normalize(title);
+        foreach (var ellipsis in Ellipses)
+        {
+            if (name.EndsWith(ellipsis, StringComparison.Ordinal))
+            {
+                name = name[..^ellipsis.Length].TrimEnd();
+                break;
+            }
+        }
+
+        return name.Length > 0 ? name : null;
+    }
+
+    /// <summary>메뉴 제목 끝의 「더 묻는다」 표시.</summary>
+    private static readonly string[] Ellipses = ["…", "..."];
 
     /// <summary>비어 있지 않은 첫 글을 정리해 돌려준다. 모두 비었으면 null.</summary>
     private static string? FirstText(params string?[] texts)
@@ -196,46 +227,72 @@ internal sealed class ScreenSnapshot
         control.GetSelfAndVisualDescendants().OfType<TextBlock>().Select(t => t.Text).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
         ?? control.GetSelfAndLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
 
-    /// <summary>창 안의 단추. 숨김 표시가 있는 곳과 AI 대화 패널(카드의 「실행」·「허용」)은 들어가지 않는다.</summary>
-    private static List<Button> ButtonsIn(Window window)
+    /// <summary>
+    /// 창 안의 단추와 사람 몫 표시 여부. 숨김 표시가 있는 곳과 AI 대화 패널(카드의 「실행」·「허용」)은 들어가지 않는다.
+    /// 사람 몫 표시(<see cref="AssistantButtons.UserOnlyProperty"/>)는 단 컨트롤 아래 단추 모두에 물려준다.
+    /// </summary>
+    private static List<(Button Button, bool UserOnly)> ButtonsIn(Window window)
     {
-        var found = new List<Button>();
-        var stack = new Stack<Visual>();
-        stack.Push(window);
+        var found = new List<(Button, bool)>();
+        var stack = new Stack<(Visual Visual, bool UserOnly)>();
+        stack.Push((window, false));
         while (stack.Count > 0)
         {
-            var visual = stack.Pop();
-            if (visual is Control control && (AssistantButtons.GetHidden(control) || control is AiChatView))
+            var (visual, userOnly) = stack.Pop();
+            if (visual is Control control)
             {
-                continue;
+                if (AssistantButtons.GetHidden(control) || control is AiChatView)
+                {
+                    continue;
+                }
+
+                userOnly |= AssistantButtons.GetUserOnly(control);
             }
 
             if (visual is Button button)
             {
-                found.Add(button);
+                found.Add((button, userOnly));
             }
 
             // 화면 차례대로 보이게 거꾸로 넣는다.
             var children = visual.GetVisualChildren().ToList();
             for (var i = children.Count - 1; i >= 0; i--)
             {
-                stack.Push(children[i]);
+                stack.Push((children[i], userOnly));
             }
         }
 
         return found;
     }
 
-    /// <summary>사람만 누르는 창: 뿌리에 숨김 표시가 있거나, 비밀번호 칸이 있다(표시를 잊은 비밀번호 창도 막는다).</summary>
+    /// <summary>
+    /// 사람만 누르는 창: 뿌리에 숨김 표시가 있거나, 비밀번호 칸이 있거나(표시를 잊은 비밀번호 창도 막는다), 이 창을 띄운 창(주인 창 사슬)에 숨김 표시가 있다 —
+    /// 접속 관리자·설정 같은 창이 띄운 예/아니오 확인은 그 창의 일부다.
+    /// </summary>
     private static bool IsUserOnly(Window window) =>
         AssistantButtons.GetHidden(window)
         || window.GetVisualDescendants().OfType<TextBox>().Any(box => box.PasswordChar != default)
-        || window.GetLogicalDescendants().OfType<TextBox>().Any(box => box.PasswordChar != default);
+        || window.GetLogicalDescendants().OfType<TextBox>().Any(box => box.PasswordChar != default)
+        || HasHiddenOwner(window);
+
+    private static bool HasHiddenOwner(Window window)
+    {
+        for (var owner = window.Owner as Window; owner is not null; owner = owner.Owner as Window)
+        {
+            if (AssistantButtons.GetHidden(owner))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 /// <summary>
 /// 앱이 정한 UI 글: 문구 표(<c>literals-en.json</c>)의 한국어 글과 그 영어 값. 단추·창 이름은 이 안에 있을 때만 모델로 나간다.
-/// 명령 제목(<c>strings-*.json</c>)은 넣지 않는다 — 사용자가 이름을 짓는 동적 명령(이름 붙인 배치·외부 도구)의 제목이 데이터다.
+/// 명령 제목은 이 집합에 넣지 않는다 — 사용자가 이름을 짓는 동적 명령(이름 붙인 배치·외부 도구)의 제목이 데이터다.
+/// 명령에 묶인 단추는 따로 그 명령 id 로 앱의 제목 표만 찾는다(<see cref="ScreenSnapshot.NameOf"/>, 설계 2026-12-18 후속 1).
 /// </summary>
 internal static class UiLiterals
 {

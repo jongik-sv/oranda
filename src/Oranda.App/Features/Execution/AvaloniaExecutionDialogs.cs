@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.Localization;
 using Oranda.App.Features.SqlEditor;
@@ -568,15 +569,24 @@ public sealed class AvaloniaExecutionDialogs : IExecutionDialogs
 
     // ---- 공통 ------------------------------------------------------------------------------
 
-    private static Window NewWindow(string title) => new()
+    /// <summary>
+    /// 모든 실행·트랜잭션 대화상자의 창. 실행·커밋·롤백·이어 가기를 사람에게 묻는 창이라 AI 의 단추 도구가 보지도 누르지도 않는다
+    /// (설계 2026-12-18 wiki-app-tools-and-buttons C 후속 2).
+    /// </summary>
+    private static Window NewWindow(string title)
     {
-        Title = title,
-        SizeToContent = SizeToContent.WidthAndHeight,
-        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-        CanResize = true,
-        MinWidth = 320,
-        ShowInTaskbar = false,
-    };
+        var window = new Window
+        {
+            Title = title,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = true,
+            MinWidth = 320,
+            ShowInTaskbar = false,
+        };
+        AssistantButtons.SetHidden(window, true);
+        return window;
+    }
 
     private Task ShowAsync(Window dialog) => DialogShell.ShowAsync(dialog, Owner);
 }

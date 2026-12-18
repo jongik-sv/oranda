@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Shell.Controls;
 
 namespace Oranda.App.Features.ChangeBundle;
@@ -179,15 +180,21 @@ internal sealed class AvaloniaChangeBundleDialogs : IChangeBundleDialogs
         return file?.TryGetLocalPath();
     });
 
-    private static Window NewDialog(string title) => new()
+    /// <summary>묶음의 확인·이름·문장 고치기·알림 창. 지우기·고치기를 사람에게 묻는 창이라 AI 의 단추 도구가 보지도 누르지도 않는다.</summary>
+    private static Window NewDialog(string title)
     {
-        Title = title,
-        SizeToContent = SizeToContent.WidthAndHeight,
-        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-        CanResize = false,
-        MinWidth = 320,
-        ShowInTaskbar = false,
-    };
+        var dialog = new Window
+        {
+            Title = title,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            MinWidth = 320,
+            ShowInTaskbar = false,
+        };
+        AssistantButtons.SetHidden(dialog, true);
+        return dialog;
+    }
 
     private static TextBlock Message(string message) =>
         new() { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 460, HorizontalAlignment = HorizontalAlignment.Left };

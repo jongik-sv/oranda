@@ -8,6 +8,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.ConnectionManager;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Appearance;
@@ -38,6 +39,7 @@ internal static class GatherStatsDialog
             ShowInTaskbar = false,
             DataContext = vm,
         };
+        AssistantButtons.SetHidden(window, true); // 통계 수집(DB 에 쓴다) 확인: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         window.Content = Build(vm, out var cancel, out var run, out var script, out var background);
         Wire(window, vm, run, background);
         cancel.Click += (_, _) =>

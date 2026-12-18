@@ -9,7 +9,7 @@ using Oranda.Core.Composition;
 namespace Oranda.App.Features.Ai.Assistant.Buttons;
 
 /// <summary>
-/// 앱 안 대화의 <c>list_buttons</c>(설계 2026-12-18 wiki-app-tools-and-buttons C): 한 창의 누를 수 있는 단추(이름·종류·켬/끔)와 열린 창 이름. 읽기만 한다.
+/// 앱 안 대화의 <c>list_buttons</c>(설계 2026-12-18 wiki-app-tools-and-buttons C): 한 창의 누를 수 있는 단추(이름·종류·켬/끔·사람 몫)와 열린 창 이름. 읽기만 한다.
 /// 창을 말하지 않으면 맨 위 대화상자 → 앞 창 → 주 창. 이름은 모두 <see cref="ScreenSnapshot"/> 이 거른 UI 글이다 — 가린 대화의 사전은 이 결과를 덮지 않으므로 이 규칙이 유일한 막이다.
 /// </summary>
 [OrandaService(typeof(IAssistantToolHandler))]
@@ -76,6 +76,11 @@ internal sealed class ListButtonsHandler(IServiceProvider services) : IAssistant
                 if (button.State is { } state)
                 {
                     item["state"] = state;
+                }
+
+                if (ButtonPresser.IsUserOnly(button))
+                {
+                    item["user_only"] = true; // 목록에는 두어 모델이 사용자에게 어디 있는지 말하게 한다. 누르기는 거절된다.
                 }
 
                 buttons.Add(item);

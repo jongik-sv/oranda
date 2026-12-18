@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Controls;
@@ -29,6 +30,7 @@ internal static class LockKillDialog
             MaxWidth = 640,
             ShowInTaskbar = false,
         };
+        AssistantButtons.SetHidden(window, true); // 세션 KILL·DISCONNECT 확인: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         window.Content = Build(request, out var cancel, out var run);
         run.Click += (_, _) =>
         {

@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
         xmlns:icons="using:Oranda.App.Shell.Icons"
         xmlns:vm="using:Oranda.App.Features.Tuning.Report"
         x:Class="Oranda.App.Features.Tuning.Report.TuningReportDialog"
@@ -59,7 +60,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
           <Button x:Name="CancelButton" Content="취소" IsDefault="True" IsCancel="True"
                   ToolTip.Tip="만들기 전이면 창을 닫고, 만드는 중이면 멈춥니다(파일은 만들지 않습니다)" />
-          <Button x:Name="CreateButton" Content="만들기" Classes="accent" IsVisible="{Binding ShowForm}"
+          <Button x:Name="CreateButton" ab:AssistantButtons.UserOnly="True" Content="만들기" Classes="accent" IsVisible="{Binding ShowForm}"
                   IsEnabled="{Binding CanCreate}" ToolTip.Tip="{Binding EstimateText}" ToolTip.ShowOnDisabled="True"
                   AutomationProperties.Name="보고서 만들기" />
         </StackPanel>

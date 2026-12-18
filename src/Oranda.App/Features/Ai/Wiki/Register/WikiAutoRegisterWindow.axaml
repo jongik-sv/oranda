@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
         xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Register"
         x:Class="Oranda.App.Features.Ai.Wiki.Register.WikiAutoRegisterWindow"
         x:DataType="vm:WikiAutoRegisterViewModel"
@@ -106,7 +107,7 @@
       <TextBlock x:Name="SummaryText" Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Bottom">
         <Button x:Name="CancelRunButton" Content="멈추기" Command="{Binding CancelCommand}" />
-        <Button x:Name="StartButton" Classes="accent" Content="시작" Command="{Binding StartCommand}" />
+        <Button x:Name="StartButton" ab:AssistantButtons.UserOnly="True" Classes="accent" Content="시작" Command="{Binding StartCommand}" />
         <Button x:Name="CloseButton" Content="닫기" IsCancel="True" />
       </StackPanel>
     </Grid>

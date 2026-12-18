@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
         xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Register"
         xmlns:reg="using:Oranda.Core.Ai.Wiki.Register"
         xmlns:sys="using:System"
@@ -17,7 +18,7 @@
                  FontSize="{DynamicResource OrandaFontSizeSmall}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <Button x:Name="CancelButton" Content="취소" IsCancel="True" Command="{Binding CancelCommand}" />
-        <Button x:Name="RegisterButton" Classes="accent" Content="등록" IsDefault="True" Command="{Binding RegisterCommand}" />
+        <Button x:Name="RegisterButton" ab:AssistantButtons.UserOnly="True" Classes="accent" Content="등록" IsDefault="True" Command="{Binding RegisterCommand}" />
       </StackPanel>
     </StackPanel>
 

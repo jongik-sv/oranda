@@ -108,22 +108,36 @@ internal static partial class ButtonPresser
     private static partial Regex DatabaseWord();
 
     /// <summary>
-    /// 메뉴 명령에 묶인 단추는 그 명령의 앱 안 등급(<see cref="AssistantCommandGrades.Grade"/>)을 그대로 쓰고, 바로 실행해도 열린 튜닝 도우미의 벤치마크를 지우면 묻는다.
+    /// 사람만 누르는 단추: 사람 몫 표시(<see cref="AssistantButtons.UserOnlyProperty"/>)가 있거나, 메뉴 명령에 묶여 그 명령이 사람만 실행하는 것이거나,
+    /// 메뉴 명령이 아니고 이름이 DB·파일에 쓰거나 돌리는 일을 말한다. 목록은 이 단추에 사람 몫 표시를 붙이고 누르기는 거절한다.
+    /// </summary>
+    public static bool IsUserOnly(ScreenButton button)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        return button.IsMarkedUserOnly
+            || (button.CommandId is { } id ? AssistantCommandGrades.Grade(id) == AssistantCommandGrade.UserOnly : IsUserOnlyName(button.Name));
+    }
+
+    /// <summary>
+    /// 사람 몫(<see cref="IsUserOnly"/>)이면 거절. 그 밖에 메뉴 명령에 묶인 단추는 그 명령의 앱 안 등급(<see cref="AssistantCommandGrades.Grade"/>)을 그대로 쓰고,
+    /// 바로 실행해도 열린 튜닝 도우미의 벤치마크를 지우면 묻는다.
     /// 메뉴 명령이 아닌 단추는 펼치기·접기·모두 펼치기·모두 접기만 바로, 그 밖은 확인(새로고침·찾기도 DB 에 쿼리를 보낼 수 있고 다음은 마법사를 넘긴다).
     /// </summary>
     public static ButtonGrade Grade(ScreenButton button, IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(button);
+        if (IsUserOnly(button))
+        {
+            return ButtonGrade.UserOnly;
+        }
+
         if (button.CommandId is not { } id)
         {
-            return IsUserOnlyName(button.Name) ? ButtonGrade.UserOnly
-                : NowNames.Value.Contains(button.Name) ? ButtonGrade.Now
-                : ButtonGrade.Confirm;
+            return NowNames.Value.Contains(button.Name) ? ButtonGrade.Now : ButtonGrade.Confirm;
         }
 
         return AssistantCommandGrades.Grade(id) switch
         {
-            AssistantCommandGrade.UserOnly => ButtonGrade.UserOnly,
             AssistantCommandGrade.Now when AssistantMenuCommands.From(services) is { } menu && menu.Find(id) is { } item && menu.ClearsBenchmark(item) => ButtonGrade.Confirm,
             AssistantCommandGrade.Now => ButtonGrade.Now,
             _ => ButtonGrade.Confirm,
@@ -157,8 +171,8 @@ internal static partial class ButtonPresser
     }
 
     /// <summary>
-    /// 확인한 단추를 지금도 누를 수 있는지 다시 본다: 창이 열려 있고, 단추가 보이고 켜져 있고 숨김 밖이며 이름이 UI 글이고, 그 위에 다른 대화상자가 없고,
-    /// 같은 메뉴 명령에 묶여 있고 그 명령이 사람만 실행하는 것이 되지 않았다. 누를 수 있으면 null, 아니면 까닭(화면 언어).
+    /// 확인한 단추를 지금도 누를 수 있는지 다시 본다: 창이 열려 있고, 단추가 보이고 켜져 있고 숨김 밖이며 이름이 있고, 그 위에 다른 대화상자가 없고,
+    /// 같은 메뉴 명령에 묶여 있고 사람 몫(<see cref="IsUserOnly"/>)이 되지 않았다. 누를 수 있으면 null, 아니면 까닭(화면 언어).
     /// </summary>
     /// <param name="ignore">없는 셈 치는 창(확인 창 자신).</param>
     public static string? WhyNot(ScreenWindows source, WeakReference<Button> target, Window window, string? commandId, Window? ignore = null)
@@ -184,9 +198,7 @@ internal static partial class ButtonPresser
             return AssistantButtonText.L(AssistantButtonText.Blocked);
         }
 
-        return (commandId is null ? IsUserOnlyName(found.Name) : AssistantCommandGrades.Grade(commandId) == AssistantCommandGrade.UserOnly)
-            ? AssistantButtonText.L(AssistantButtonText.UserOnlyNow)
-            : null;
+        return IsUserOnly(found) ? AssistantButtonText.L(AssistantButtonText.UserOnlyNow) : null;
     }
 
     /// <summary>사람이 확인한 뒤: 다시 보고 누른다. 카드와 확인 창이 부른다.</summary>

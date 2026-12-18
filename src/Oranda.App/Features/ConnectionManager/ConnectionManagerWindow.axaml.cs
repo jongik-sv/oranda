@@ -527,6 +527,7 @@ public static class ConnectionDialogs
         var yes = new Button { Content = "예", MinWidth = 80, IsDefault = true };
         var no = new Button { Content = "아니요", MinWidth = 80, IsCancel = true };
         var window = Build("확인", [new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420 }], yes, no);
+        AssistantButtons.SetHidden(window, true); // 세션 끝내기·위키 지우기도 이 물음을 쓴다: 사람이 답한다
         var answer = false;
         yes.Click += (_, _) =>
         {
@@ -546,6 +547,7 @@ public static class ConnectionDialogs
         var cancel = new Button { Content = "취소", MinWidth = 80, IsCancel = true };
         var window = Build("저장하지 않은 변경", [new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 420 }], save, discard);
         ((StackPanel)((StackPanel)window.Content!).Children[^1]).Children.Add(cancel);
+        AssistantButtons.SetHidden(window, true); // 「버리기」 는 고친 접속을 버린다: 사람이 답한다
         var answer = UnsavedChoice.Cancel;
         save.Click += (_, _) =>
         {
