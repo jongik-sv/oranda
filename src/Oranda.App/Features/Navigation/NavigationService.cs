@@ -44,14 +44,26 @@ public sealed record ReferencesResult(IReadOnlyList<TextRange> Ranges, int Index
 /// <summary>편집 위치(뒤로·앞으로 이동용).</summary>
 public sealed record EditorLocation(SqlEditorViewModel Tab, int Offset);
 
-/// <summary>뒤로·앞으로 이동 기록(<c>oranda.nav.back</c>·<c>oranda.nav.forward</c>). UI 스레드에서만 쓴다.</summary>
+/// <summary>
+/// 뒤로·앞으로 이동 기록(<c>oranda.nav.back</c>·<c>oranda.nav.forward</c>). 바뀔 때마다 <see cref="Changed"/> 를 알리고, 배선(<see cref="NavigationWiring"/>)이
+/// 그때 두 명령의 문맥 키(<see cref="BackKey"/>·<see cref="ForwardKey"/>)를 맞춘다. UI 스레드에서만 쓴다.
+/// </summary>
 public sealed class NavigationHistory
 {
+    /// <summary>돌아갈 위치가 있다(<c>oranda.nav.back</c> 의 활성 조건).</summary>
+    public const string BackKey = "canNavigateBack";
+
+    /// <summary>다시 갈 위치가 있다(<c>oranda.nav.forward</c> 의 활성 조건).</summary>
+    public const string ForwardKey = "canNavigateForward";
+
     private const int Limit = 100;
     private readonly List<EditorLocation> _back = [];
     private readonly List<EditorLocation> _forward = [];
 
     public static NavigationHistory Current { get; set; } = new();
+
+    /// <summary>기록이 바뀌었다(남김·뒤로·앞으로·닫은 탭 지우기).</summary>
+    public event EventHandler? Changed;
 
     public bool CanGoBack => _back.Count > 0;
 
@@ -67,6 +79,7 @@ public sealed class NavigationHistory
         }
 
         _forward.Clear();
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public EditorLocation? GoBack(EditorLocation current)
@@ -79,6 +92,7 @@ public sealed class NavigationHistory
         var loc = _back[^1];
         _back.RemoveAt(_back.Count - 1);
         _forward.Add(current);
+        Changed?.Invoke(this, EventArgs.Empty);
         return loc;
     }
 
@@ -92,7 +106,18 @@ public sealed class NavigationHistory
         var loc = _forward[^1];
         _forward.RemoveAt(_forward.Count - 1);
         _back.Add(current);
+        Changed?.Invoke(this, EventArgs.Empty);
         return loc;
+    }
+
+    /// <summary>닫힌 탭의 위치를 기록에서 뺀다. 남은 위치가 그 탭뿐이면 두 명령이 꺼진다.</summary>
+    public void Forget(SqlEditorViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (_back.RemoveAll(l => ReferenceEquals(l.Tab, tab)) + _forward.RemoveAll(l => ReferenceEquals(l.Tab, tab)) > 0)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 }
 

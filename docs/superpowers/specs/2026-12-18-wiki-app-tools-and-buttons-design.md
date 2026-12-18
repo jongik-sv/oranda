@@ -67,4 +67,4 @@
 - **명령 설명표의 `when`**: 앞에 있는 문서에만 쓰는 명령은 「…탭이 열려 있을 때」가 아니라 「…탭이 앞에 있을 때」로 쓴다(`edit.*` 35개, 뒤로·앞으로, 스키마 브라우저의 이름·SELECT·열 넣기 3개, 코드 완성·인자 힌트는 SQL·MyBatis 만). `CommandHelpFrontRuleTests` 가 지킨다. 「명령 전체 목록」 쪽은 다시 만들었다.
 - **외부 연결의 거절 글은 영어 하나**: 앞에 없어 거절할 때 영어 문장 뒤에 한국어 까닭을 붙이던 것을, 같은 판정에서 영어 꼴을 따로 만든다(`FrontRefusal`, 글은 `CommandsText.NotInFront`). 글 끝에 기계가 읽는 키 `reason: not_in_front`·`not_open`·`no_visible_result` 를 단다. 탭 이름은 싣지 않고 종류(SQL editor 등)로 부른다. 관문이 오류 글을 300자에서 자르므로 필요한 종류가 셋인 명령도 그 안에 든다. 메뉴 툴팁·회색 까닭은 화면 언어 그대로다.
 - 하지 않은 것: 앱 안 대화(`run_menu_command`)의 거절 글에 섞이는 화면 언어 까닭, `tune_start` 결과의 창 이름 `chat`(사람이 보는 이름), 「…탭이 활성일 때」로 적은 설명(exec·format·plan·mybatis 등, 따로 볼 일).
-- 알려진 문제(고치지 않음): 문맥 키 `canNavigateBack`·`canNavigateForward` 를 켜는 곳이 앱에 없어, 뒤로·앞으로 이동은 메뉴·단축키·외부 연결 어디서나 늘 꺼져 있다. 시험은 키를 직접 켠다.
+- 뒤로·앞으로의 문맥 키 `canNavigateBack`·`canNavigateForward` 를 켜는 곳이 앱에 없어 두 명령이 늘 꺼져 있었다. 이제 기록(`NavigationHistory`)이 바뀔 때마다(남김·뒤로·앞으로) 알리고 `NavigationWiring` 이 두 키를 맞춘다. 기록에 든 탭이 닫히면 그 위치는 기록에서 뺀다. 단축키도 PL/SQL 문서가 앞에 있으면 꺼진다(`!plsqlDocActive`).

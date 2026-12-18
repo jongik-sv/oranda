@@ -16,6 +16,7 @@ using Oranda.App.Tests.Shell.Headless;
 using Oranda.App.Tests.TestSupport;
 using Oranda.Core.Ai.Gate;
 using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Composition;
 using Oranda.Core.Shell;
 using static Oranda.App.Tests.Features.PlsqlEditor.PlsqlEditorTests;
 
@@ -325,7 +326,7 @@ public class FrontCommandTargetTests
     {
         using var desk = await ResultDesk.OpenAsync();
         var hidden = desk.OpenTab("A");
-        using var history = NavHistory.Use(desk);
+        using var history = await NavHistory.UseAsync(desk);
         history.Prepare(hidden, id);
         hidden.Select(3, 0);
         Assert.True(Menu(desk).CanExecute(id, desk.Keys)); // 앞에 SQL 탭이 있으면 쓴다
@@ -354,7 +355,7 @@ public class FrontCommandTargetTests
         HeadlessHost.Pump(6);
         var front = desk.OpenTab("A");
         Assert.NotSame(desk.DocumentOf(other), desk.DocumentOf(front));
-        using var history = NavHistory.Use(desk);
+        using var history = await NavHistory.UseAsync(desk);
         history.Value.Push(new EditorLocation(other, 10));
         front.Select(3, 0);
 
@@ -372,7 +373,51 @@ public class FrontCommandTargetTests
         Assert.Equal(3, front.CaretOffset);
     });
 
-    /// <summary>뒤로·앞으로 기록과 서비스를 이 시험의 것으로 바꾸고 끝나면 되돌린다. 기록이 있다고 알리는 문맥 키도 켠다(앱에서 그 키를 켜는 곳은 없다).</summary>
+    /// <summary>
+    /// 뒤로·앞으로의 문맥 키는 앱의 배선(<see cref="NavigationWiring"/>)이 기록을 따라 켜고 끈다: 정의로 이동이 위치를 남기면 뒤로가 켜지고,
+    /// 처음 자리로 돌아오면 뒤로는 꺼지고 앞으로가 켜진다. 기록에 든 탭을 닫으면 그 탭의 위치는 기록에서 빠진다(시험은 키를 직접 켜지 않는다).
+    /// </summary>
+    [Fact]
+    public Task Back_and_forward_turn_on_and_off_with_the_history_the_app_records() => HeadlessHost.Run(async () =>
+    {
+        using var desk = await ResultDesk.OpenAsync();
+        const string Text = "WITH x AS (SELECT 1 FROM DUAL) SELECT * FROM x";
+        var tab = ResultDesk.Host.OpenTextTab(Text, "A", null);
+        HeadlessHost.Pump(6);
+        using var history = await NavHistory.UseAsync(desk);
+        var use = Text.LastIndexOf('x');
+        tab.Select(use, 0);
+        Assert.Equal((false, false), Enabled());
+
+        Assert.True(await Menu(desk).ExecuteAsync("oranda.nav.goToDefinition", desk.Keys));
+        HeadlessHost.Pump(4);
+        Assert.NotEqual(use, tab.CaretOffset); // WITH 절의 x 로 갔다
+        Assert.Equal((true, false), Enabled());
+
+        Assert.True(await Menu(desk).ExecuteAsync("oranda.nav.back", desk.Keys));
+        HeadlessHost.Pump(4);
+        Assert.Equal(use, tab.CaretOffset);
+        Assert.Equal((false, true), Enabled());
+
+        Assert.True(await Menu(desk).ExecuteAsync("oranda.nav.forward", desk.Keys));
+        HeadlessHost.Pump(4);
+        Assert.Equal((true, false), Enabled());
+
+        // 기록의 위치가 든 탭을 닫으면 돌아갈 곳이 없다.
+        var other = desk.OpenTab("B");
+        ResultDesk.Host.Close(tab);
+        HeadlessHost.Pump(4);
+        Assert.Same(other, ResultDesk.Host.Active);
+        Assert.Equal((false, false), Enabled());
+
+        (bool Back, bool Forward) Enabled() =>
+            (Menu(desk).CanExecute("oranda.nav.back", desk.Keys), Menu(desk).CanExecute("oranda.nav.forward", desk.Keys));
+    });
+
+    /// <summary>
+    /// 뒤로·앞으로 기록과 서비스를 이 시험의 것으로 바꾸고 끝나면 되돌린다. 문맥 키는 앱처럼 <see cref="NavigationWiring"/> 을 돌려 기록이 켜게 한다
+    /// (배선은 지금 기록을 듣는다: 바꾼 뒤에 돌린다).
+    /// </summary>
     private sealed class NavHistory : IDisposable
     {
         private readonly NavigationService _service = NavigationService.Current;
@@ -382,13 +427,17 @@ public class FrontCommandTargetTests
         {
             NavigationHistory.Current = Value;
             NavigationService.Current = new NavigationService(desk.Shell.Services) { History = Value }; // 서비스는 만들 때의 SQL 편집기 호스트를 쥔다
-            desk.Keys.Set("canNavigateBack", true);
-            desk.Keys.Set("canNavigateForward", true);
         }
 
         public NavigationHistory Value { get; } = new();
 
-        public static NavHistory Use(ResultDesk desk) => new(desk);
+        public static async Task<NavHistory> UseAsync(ResultDesk desk)
+        {
+            var history = new NavHistory(desk);
+            await desk.Shell.Get<IEnumerable<IStartupTask>>().OfType<NavigationWiring>().Single().RunAsync(default);
+            HeadlessHost.Pump(4); // 배선은 UI 스레드에 올려 건다
+            return history;
+        }
 
         /// <summary>뒤로면 돌아갈 위치, 앞으로면 다시 갈 위치 하나를 <paramref name="tab"/> 의 10 자리에 둔다.</summary>
         public void Prepare(SqlEditorViewModel tab, string id)
