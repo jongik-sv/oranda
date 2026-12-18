@@ -431,7 +431,7 @@ public sealed class ManualAiScreens
         [
             new(Named<ItemsControl>(view, "LevelList"), 1),
             new(Named<TextBlock>(view, "SendsText"), 2, 690, 6),
-            new(Named<TextBlock>(view, "ProductionNote"), 3, 62, 38),
+            new(Named<TextBlock>(view, "ProductionNote"), 3, -6, 8),
             new(Named<TextBox>(view, "ConfirmNameBox"), 4, 610, 14),
             new(Named<CheckBox>(view, "ExplainBox"), 5),
         ]);
