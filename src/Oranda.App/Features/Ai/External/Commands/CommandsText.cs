@@ -24,6 +24,10 @@ internal static class CommandsText
 
     public const string Disabled = "The command is not available right now (its menu item is greyed out). Check enabled in list_commands.";
 
+    /// <summary>앞에 보이는 것에 쓸 수 없는 명령. <paramref name="why"/> 는 앱의 까닭(화면 언어, 탭 이름 없이 종류로).</summary>
+    public static string NotInFront(string why) =>
+        "The command works only on what is in front in the app window, and the screen in front is not one it works on. Nothing ran. Ask the user to bring the right screen forward. App says: " + why;
+
     public const string OutsideGrant = "The tab's connection is not in this external connection's grant. Use a tab on an allowed connection (list_connections).";
 
     public const string ProductionReadRefused = "This command reads data on a production connection, which this grant does not allow to run statements.";

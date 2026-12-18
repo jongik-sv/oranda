@@ -1,7 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Oranda.App.Features.SessionMonitor;
 using Oranda.App.Features.SqlEditor;
 using Oranda.App.Shell;
+using Oranda.App.Shell.Docking;
 using Oranda.App.Shell.Menus;
 using Oranda.Core.Shell;
 
@@ -62,6 +64,7 @@ public class MenuStateHeadlessTests
         Assert.False(EmptyNotice(monitor).IsVisible);
 
         keys.Set("monitorSessionOpen", true);
+        h.Get<DockWorkspace>().OpenDocument(SessionMonitorCommands.PanelId); // 메뉴 명령은 앞에 있는 세션 모니터에 쓴다
         HeadlessHost.Pump();
         var kill = Command(h, "monitor", "oranda.monitor.killSession");
         Assert.True(kill.IsVisible);
@@ -129,7 +132,8 @@ public class MenuStateHeadlessTests
         HeadlessHost.Pump();
         Assert.False(notice.IsVisible);
         Assert.Contains("oranda.grid.exportExcel", VisibleCommandIds(result));
-        Assert.Equal("쿼리 결과가 있어야 쓸 수 있습니다", ToolTip.GetTip(Command(h, "result", "oranda.grid.exportExcel")));
+        // 메뉴의 결과 명령은 앞에 있는 SQL 탭에 보이는 결과에 쓴다(FrontCommandRegistry).
+        Assert.Contains("보이는 조회 결과가 없습니다", ToolTip.GetTip(Command(h, "result", "oranda.grid.exportExcel")) as string, StringComparison.Ordinal);
     });
 
     [Fact]
@@ -146,6 +150,7 @@ public class MenuStateHeadlessTests
         Assert.Equal("DB 에 접속해야 쓸 수 있습니다", info.ToolTip);
 
         h.Get<ContextKeyService>().Set("monitorSessionOpen", true);
+        h.Get<DockWorkspace>().OpenDocument(SessionMonitorCommands.PanelId); // 메뉴 명령은 앞에 있는 세션 모니터에 쓴다
         HeadlessHost.Pump();
         Assert.True(Find("oranda.monitor.killSession").IsVisible);
         Assert.Equal("세션 목록에서 행을 고르세요", Find("oranda.monitor.killSession").ToolTip);

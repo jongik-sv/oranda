@@ -22,6 +22,9 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
     private readonly IContextKeys _menuKeys = new MenuScopeKeys(keys, () => workspace.ActiveDocument?.Panel
         is Oranda.App.Features.PlsqlEditor.PlsqlEditorViewModel or Oranda.App.Features.PlsqlWorkspace.PlsqlWorkspaceViewModel { ActiveTab: not null });
 
+    /// <summary>메뉴·툴바·오른쪽 클릭 명령이 쓰는 레지스트리: 앞에 보이는 것에만 쓰고, 뒤에 가려진 것에 쓰는 명령은 회색으로 둔다(<see cref="FrontCommandRegistry"/>).</summary>
+    private readonly FrontCommandRegistry _inFront = new(registry, workspace, named: true);
+
     /// <summary>시스템 메뉴 뿌리(창)마다 따로 갖는 추적 목록. 창이 여럿(메인 창·떠 있는 도킹 창)이어도 각자 자기 메뉴 인스턴스를 갖는다.</summary>
     private readonly Dictionary<NativeMenu, NativeSet> _natives = [];
 
@@ -164,6 +167,11 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
             // 「도구 창」 같은 아래 메뉴를 열 때도 SubmenuOpened 가 위로 올라와 여기서 맞춘다.
             item.SubmenuOpened += (_, _) =>
             {
+                foreach (var c in _commands)
+                {
+                    c.RaiseCanExecuteChanged(); // 앞에 있는 문서의 결과가 바뀌어도 문맥 키는 그대로일 수 있다
+                }
+
                 ApplyState(bound);
                 RefreshPanelChecks();
             };
@@ -316,7 +324,7 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
     /// <summary>최상위 메뉴 하나의 지금 상태를 컨트롤에 옮긴다.</summary>
     private void ApplyState(Bound top)
     {
-        var state = MenuVisibility.Evaluate(top.Node, _menuKeys);
+        var state = MenuVisibility.Evaluate(top.Node, _menuKeys, n => _inFront.WhyNot(n.CommandId!), n => _inFront.KeysFor(n.CommandId!, _menuKeys));
         ApplyChildren(top, state);
         top.SetEmpty?.Invoke(state.ShowEmpty);
     }
@@ -466,7 +474,7 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
                 {
                     var key = gesture(n.CommandId!);
                     var set = _building!;
-                    var command = new RegistryCommand(n.CommandId!, registry, keys);
+                    var command = new RegistryCommand(n.CommandId!, _inFront, keys);
                     set.Commands.Add(command);
                     var item = new NativeMenuItem(n.Title.Replace("_", "__", StringComparison.Ordinal))
                     {
@@ -672,7 +680,7 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
 
     public RegistryCommand Track(string commandId)
     {
-        var c = new RegistryCommand(commandId, registry, keys);
+        var c = new RegistryCommand(commandId, _inFront, keys);
         _commands.Add(c);
         return c;
     }
@@ -714,7 +722,7 @@ public sealed class MenuControls(ICommandRegistry registry, IContextKeys keys, F
 
             default:
                 {
-                    var command = track ? Track(n.CommandId!) : new RegistryCommand(n.CommandId!, registry, keys);
+                    var command = track ? Track(n.CommandId!) : new RegistryCommand(n.CommandId!, _inFront, keys);
                     // 밑줄은 접근 키 표시로 읽히므로(「DBMS_OUTPUT」→「DBMSOUTPUT」) 두 번 써서 글자로 남긴다.
                     var item = new MenuItem { Header = n.Title.Replace("_", "__", StringComparison.Ordinal), Command = command, InputGesture = gesture(n.CommandId!), Icon = ShellIcons.Create(n.Icon) };
                     AutomationProperties.SetName(item, n.Title);
