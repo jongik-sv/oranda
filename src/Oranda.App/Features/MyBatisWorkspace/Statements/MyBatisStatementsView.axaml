@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
              xmlns:vm="using:Oranda.App.Features.MyBatisWorkspace.Statements"
              xmlns:icons="using:Oranda.App.Shell.Icons"
              xmlns:ctl="using:Oranda.App.Shell.Controls"
@@ -60,16 +61,16 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <StackPanel Orientation="Horizontal" Spacing="1" IsVisible="{Binding HasSession}">
-            <Button x:Name="NewButton" Classes="toolbar" Content="새 쿼리" ToolTip.Tip="새 쿼리 만들기"
+            <Button x:Name="NewButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="새 쿼리" ToolTip.Tip="새 쿼리 만들기"
                     icons:ButtonIcon.Key="add" icons:ButtonIcon.IconOnly="True" Command="{Binding NewStatementCommand}" />
-            <Button x:Name="RenameButton" Classes="toolbar" Content="id 바꾸기" ToolTip.Tip="고른 쿼리의 id 바꾸기"
+            <Button x:Name="RenameButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="id 바꾸기" ToolTip.Tip="고른 쿼리의 id 바꾸기"
                     icons:ButtonIcon.Key="rename" icons:ButtonIcon.IconOnly="True" Command="{Binding RenameStatementCommand}" />
-            <Button x:Name="DeleteButton" Classes="toolbar" Content="쿼리 지우기" ToolTip.Tip="고른 쿼리 지우기"
+            <Button x:Name="DeleteButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="쿼리 지우기" ToolTip.Tip="고른 쿼리 지우기"
                     icons:ButtonIcon.Key="delete" icons:ButtonIcon.IconOnly="True" Command="{Binding DeleteStatementCommand}" />
             <Separator Classes="toolbar" />
             <Button x:Name="ExpandButton" Classes="toolbar" Content="새 SQL 탭으로 펼치기" ToolTip.Tip="펼친 SQL 을 새 SQL 탭으로 열기"
                     icons:ButtonIcon.Key="fileSql" icons:ButtonIcon.IconOnly="True" Command="{Binding ExpandToSqlTabCommand}" />
-            <Button x:Name="FormatAllButton" Classes="toolbar" Content="매퍼 전체 포맷" ToolTip.Tip="매퍼의 쿼리 전부를 포맷"
+            <Button x:Name="FormatAllButton" ab:AssistantButtons.UserOnly="True" Classes="toolbar" Content="매퍼 전체 포맷" ToolTip.Tip="매퍼의 쿼리 전부를 포맷"
                     icons:ButtonIcon.Key="formatAll" icons:ButtonIcon.IconOnly="True" Command="{Binding FormatAllCommand}" />
           </StackPanel>
         </DockPanel>

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.Localization;
 using Oranda.App.Features.MyBatisWorkspace.Save;
 using Oranda.App.Shell.Controls;
@@ -163,6 +164,7 @@ public sealed class AvaloniaEditorDialogs : IEditorDialogs
             ShowInTaskbar = false,
             MinWidth = 320,
         };
+        AssistantButtons.SetHidden(dialog, true); // 예/아니오·설치 같은 물음은 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         var row = new List<Button>();
         for (var i = 0; i < buttons.Count; i++)
         {
@@ -236,6 +238,7 @@ public sealed class AvaloniaEditorDialogs : IEditorDialogs
             ShowInTaskbar = false,
             MinWidth = 320,
         };
+        AssistantButtons.SetHidden(dialog, true); // 「저장 안 함」 은 고친 글을 버린다: 사람이 답한다
         save.Click += (_, _) =>
         {
             onAnswer(SaveChoice.Save);
@@ -333,6 +336,7 @@ public sealed class AvaloniaEditorDialogs : IEditorDialogs
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = true,
         };
+        AssistantButtons.SetHidden(dialog, true); // 확인·이름 입력·AI 제안 「적용」: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         okText ??= UiText.Get("Shell.dialog.ok", "확인");
         cancelText = cancelText == "" ? UiText.Get("Shell.dialog.cancel", "취소") : cancelText;
         var ok = new Button { Content = okText, IsDefault = true, MinWidth = 80, Classes = { "accent" } };

@@ -1,6 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell;
 using Oranda.App.Shell.Icons;
@@ -129,6 +130,9 @@ public sealed class MyBatisDocumentToolbar : Border
         };
         AutomationProperties.SetName(button, title);
         ToolTip.SetTip(button, shortcut is null ? title : $"{title} ({KeyBindingTable.ForScreen(shortcut)})");
+
+        // 「저장」 은 매퍼 파일에 바로 쓴다: AI 의 단추 도구는 목록에 보이기만 하고 누르지 않는다(메뉴 명령은 확인 등급이라 표시로 막는다).
+        AssistantButtons.SetUserOnly(button, definition.Id == SaveCommandId);
         return button;
     }
 }

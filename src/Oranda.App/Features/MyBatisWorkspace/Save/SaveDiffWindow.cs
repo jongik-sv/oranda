@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Icons;
@@ -59,6 +60,7 @@ internal sealed class SaveDiffWindow : Window
         ArgumentNullException.ThrowIfNull(vm);
         _vm = vm;
         Title = vm.Title;
+        AssistantButtons.SetHidden(this, true); // 매퍼 파일에 쓰기 전 마지막 확인: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         Width = 900;
         Height = 760;
         MinWidth = 640;

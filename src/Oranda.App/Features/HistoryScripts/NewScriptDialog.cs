@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.Localization;
 using Oranda.App.Shell.Appearance;
 using Oranda.App.Shell.Controls;
@@ -66,6 +67,7 @@ public sealed class NewScriptDialog : Window
 
         CreateButton = new Button { Content = UiText.Get("Scripts.new.create", "만들기"), IsDefault = true, MinWidth = 80, Classes = { "accent" } };
         CancelButton = new Button { Content = UiText.Get("Shell.dialog.cancel", "취소"), IsCancel = true, MinWidth = 80 };
+        AssistantButtons.SetUserOnly(CreateButton, true); // 디스크에 파일을 만든다: AI 의 단추 도구는 누르지 않는다
         CreateButton.Click += (_, _) => TryCreate();
         CancelButton.Click += (_, _) => Close();
 

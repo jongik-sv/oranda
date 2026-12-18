@@ -201,7 +201,7 @@ public class AssistantButtonListTests
     [InlineData("src/Oranda.App/Features/Ai/External/Connect/ExternalAgentConnectWindow.cs", 1)]
     [InlineData("src/Oranda.App/Features/Ai/External/Connect/AgentSkillInstallWindow.cs", 1)]
     [InlineData("src/Oranda.App/Features/AiSetup/Wizard/AiSetupWindow.cs", 1)]
-    [InlineData("src/Oranda.App/Features/ConnectionManager/ConnectionManagerWindow.axaml.cs", 2)] // 비밀번호 묻기·바꾸기
+    [InlineData("src/Oranda.App/Features/ConnectionManager/ConnectionManagerWindow.axaml.cs", 4)] // 비밀번호 묻기·바꾸기, 예/아니오 확인(세션 끝내기·위키 지우기도 쓴다)·저장 안 한 변경
     public void Windows_built_from_view_models_are_marked_hidden_in_source(string file, int count)
     {
         var text = File.ReadAllText(Path.Combine(Oranda.App.Tests.Features.TableEdit.PartitionAdvisorTests.FindRepoRoot(), file));

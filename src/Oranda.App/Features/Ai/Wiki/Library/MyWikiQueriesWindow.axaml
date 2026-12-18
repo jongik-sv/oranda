@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
         xmlns:vm="using:Oranda.App.Features.Ai.Wiki.Library"
         x:Class="Oranda.App.Features.Ai.Wiki.Library.MyWikiQueriesWindow"
         x:DataType="vm:MyWikiQueriesViewModel"
@@ -220,8 +221,8 @@
             <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0" ItemSpacing="8" LineSpacing="8">
               <Button x:Name="OpenInEditorButton" Classes="accent" Content="편집기에서 열기" Command="{Binding OpenInEditorCommand}"
                       ToolTip.Tip="SQL 만 새 편집기 탭으로 엽니다 (바인드·접속 없이)" />
-              <Button x:Name="MarkReviewedButton" Content="검토 완료" Command="{Binding MarkReviewedCommand}" ToolTip.Tip="검토 대기 쿼리를 개인 쿼리로 바꿉니다" />
-              <Button x:Name="ReIngestButton" Content="다시 정리" Command="{Binding ReIngestCommand}"
+              <Button x:Name="MarkReviewedButton" ab:AssistantButtons.UserOnly="True" Content="검토 완료" Command="{Binding MarkReviewedCommand}" ToolTip.Tip="검토 대기 쿼리를 개인 쿼리로 바꿉니다" />
+              <Button x:Name="ReIngestButton" ab:AssistantButtons.UserOnly="True" Content="다시 정리" Command="{Binding ReIngestCommand}"
                       ToolTip.Tip="체크한 쿼리(없으면 이 쿼리)로 AI 가 개인 위키 페이지를 다시 정리합니다" />
               <Button x:Name="MoveButton" Content="다른 업무로 옮기기…" IsEnabled="{Binding CanOpenMoveMenu}" />
               <Button x:Name="DeleteButton" Content="지우기…" Command="{Binding DeleteCommand}" />

@@ -14,6 +14,13 @@ public sealed class AssistantButtons
     public static readonly AttachedProperty<bool> HiddenProperty =
         AvaloniaProperty.RegisterAttached<AssistantButtons, Control, bool>("Hidden");
 
+    /// <summary>
+    /// 이 단추(판에 달면 그 아래 단추 모두)는 사람만 누른다: 파일·위키·설정 파일·DB 에 바로 쓰는 단추(설계 2026-12-18 후속 3).
+    /// <see cref="HiddenProperty"/> 와 달리 목록에는 있어(모델이 사용자에게 어디 있는지 말할 수 있게) 사람 몫 표시가 붙고, <c>press_button</c> 은 거절한다.
+    /// </summary>
+    public static readonly AttachedProperty<bool> UserOnlyProperty =
+        AvaloniaProperty.RegisterAttached<AssistantButtons, Control, bool>("UserOnly");
+
     private AssistantButtons()
     {
     }
@@ -28,5 +35,17 @@ public sealed class AssistantButtons
     {
         ArgumentNullException.ThrowIfNull(control);
         control.SetValue(HiddenProperty, value);
+    }
+
+    public static bool GetUserOnly(Control control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        return control.GetValue(UserOnlyProperty);
+    }
+
+    public static void SetUserOnly(Control control, bool value)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        control.SetValue(UserOnlyProperty, value);
     }
 }

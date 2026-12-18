@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Shell.Controls;
 
 namespace Oranda.App.Features.Rollback;
@@ -47,6 +48,7 @@ internal sealed class AvaloniaRollbackScriptDialogs : IRollbackScriptDialogs
             MinWidth = 320,
             ShowInTaskbar = false,
         };
+        AssistantButtons.SetHidden(dialog, true); // 원복 스크립트 확인: 사람이 답한다(AI 의 단추 도구가 보지 않는다)
         var ok = new Button { Content = okText, MinWidth = 80 };
         var cancel = new Button { Content = "취소", MinWidth = 80, IsDefault = true, IsCancel = true };
         ok.Click += (_, _) =>
