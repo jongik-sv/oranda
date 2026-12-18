@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Shell.Appearance;
 
 namespace Oranda.App.Features.Ai.External.Connect;
@@ -18,6 +19,7 @@ public sealed class AgentSkillInstallWindow : Window
     {
         ArgumentNullException.ThrowIfNull(vm);
         DataContext = vm;
+        AssistantButtons.SetHidden(this, true); // 허가·동의 화면: AI 의 단추 도구가 보지도 누르지도 않는다
         Title = ExternalAgentText.T("에이전트 스킬 설치", "Install agent skill");
         Width = 620;
         SizeToContent = SizeToContent.Height;

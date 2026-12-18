@@ -3,6 +3,8 @@
         xmlns:settings="using:Oranda.App.Shell.Settings"
         xmlns:aiSettings="using:Oranda.App.Features.Ai.Settings"
         x:Class="Oranda.App.Shell.Settings.SettingsWindow"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="settings:SettingsViewModel"
         Title="{Binding TitleText}"
         MinWidth="420" MinHeight="260"

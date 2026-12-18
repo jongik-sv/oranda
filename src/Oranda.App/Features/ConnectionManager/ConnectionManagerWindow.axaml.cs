@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 
 namespace Oranda.App.Features.ConnectionManager;
 
@@ -430,6 +431,7 @@ public static class ConnectionDialogs
             ],
             ok,
             cancel);
+        AssistantButtons.SetHidden(window, true); // 비밀번호 창: AI 의 단추 도구가 보지도 누르지도 않는다
         string? result = null;
         ok.Click += (_, _) =>
         {
@@ -465,6 +467,7 @@ public static class ConnectionDialogs
             ],
             ok,
             cancel);
+        AssistantButtons.SetHidden(window, true);
         (string? Old, string New)? result = null;
         ok.Click += (_, _) =>
         {

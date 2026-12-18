@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.Ai.Assistant.Commands;
 using Oranda.App.Features.Ai.Assistant.Settings;
 using Oranda.App.Features.Ai.Chat;
@@ -365,6 +366,7 @@ public static partial class ProblemReportBuilder
         ChatCardEntry { Card: WikiDiagnosisCard diagnosis } => (Card, diagnosis.Title + "\n" + string.Join("\n", diagnosis.ReportLines)),
         ChatCardEntry { Card: AssistantSettingCard setting } => (Card, setting.ReportLine),
         ChatCardEntry { Card: AssistantCommandCard command } => (Card, command.ReportLine),
+        ChatCardEntry { Card: AssistantButtonCard button } => (Card, button.ReportLine),
         ChatCardEntry card => (Card, card.Card.GetType().Name),
         _ => null,
     };

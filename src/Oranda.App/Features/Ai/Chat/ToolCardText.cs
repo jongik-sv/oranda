@@ -48,6 +48,8 @@ public static partial class ToolCardText
             AssistantToolNames.ReadManual => new(L("도움말 읽기"), Join(args.Text(AssistantFields.Page), args.Text(AssistantFields.Section), " · ")),
             AssistantToolNames.RunMenuCommand => new(L("메뉴 실행"), CommandTitle(args.Text(AssistantFields.Id))),
             AssistantToolNames.ChangeSetting => new(L("설정 바꾸기"), Join(args.Text(AssistantFields.Key), args.Text(AssistantFields.Value), " → ")),
+            AssistantToolNames.ListButtons => new(L("화면 단추 보기"), args.Text(AssistantFields.Window)),
+            AssistantToolNames.PressButton => new(L("단추 누르기"), Join(args.Text(AssistantFields.Button), args.Text(AssistantFields.Window), " · ")),
             _ => new(toolName, null),
         };
     }
@@ -162,9 +164,9 @@ public static partial class ToolCardText
         Unconfirmed,
     }
 
-    /// <summary>메뉴 실행·설정 바꾸기는 처리자가 <see cref="AssistantStatus"/> 를 메모에 남겼을 때만 한 일로 본다.</summary>
+    /// <summary>메뉴 실행·설정 바꾸기·단추 누르기는 처리자가 <see cref="AssistantStatus"/> 를 메모에 남겼을 때만 한 일로 본다.</summary>
     internal static ActionState ActionOf(string tool, string? note) =>
-        tool is not (AssistantToolNames.RunMenuCommand or AssistantToolNames.ChangeSetting) ? ActionState.NotAnAction : StatusOf(note) switch
+        tool is not (AssistantToolNames.RunMenuCommand or AssistantToolNames.ChangeSetting or AssistantToolNames.PressButton) ? ActionState.NotAnAction : StatusOf(note) switch
         {
             AssistantStatus.Done when IsRunning(note) => ActionState.Started,
             AssistantStatus.Done or AssistantStatus.Changed => ActionState.Done,

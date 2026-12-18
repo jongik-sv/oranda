@@ -5,6 +5,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.Ai.Assistant.Buttons;
 using Oranda.App.Features.AiSetup.Access;
 using Oranda.App.Shell.Appearance;
 
@@ -21,6 +22,7 @@ public sealed class AiSettingsHubView : UserControl
 
     public AiSettingsHubView()
     {
+        AssistantButtons.SetHidden(this, true); // 모델·프로필·가림·허용 수준: AI 가 자기 권한을 넓히지 못하게 단추 도구가 보지 않는다
         Content = Build();
         DataContextChanged += (_, _) => Attach();
     }

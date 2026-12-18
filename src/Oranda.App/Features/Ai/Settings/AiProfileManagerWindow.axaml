@@ -3,6 +3,8 @@
         xmlns:vm="using:Oranda.App.Features.Ai.Settings"
         xmlns:icons="using:Oranda.App.Shell.Icons"
         x:Class="Oranda.App.Features.Ai.Settings.AiProfileManagerWindow"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="vm:AiProfileManagerViewModel"
         Title="LLM 프로필 관리"
         Width="960" Height="780" MinWidth="780" MinHeight="560"

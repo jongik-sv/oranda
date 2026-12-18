@@ -3,12 +3,15 @@
              xmlns:vm="using:Oranda.App.Features.Ai.Chat"
              xmlns:ui="using:Oranda.App.Features.Ai.Chat.A2ui"
              xmlns:cmd="using:Oranda.App.Features.Ai.Assistant.Commands"
+             xmlns:btn="using:Oranda.App.Features.Ai.Assistant.Buttons"
              xmlns:ad="using:Oranda.App.Features.TableEdit.Advisor"
              xmlns:kit="using:Oranda.App.Features.Ai.Kit"
              xmlns:setting="using:Oranda.App.Features.Ai.Assistant.Settings"
              xmlns:icons="using:Oranda.App.Shell.Icons"
              xmlns:keymaps="using:Oranda.App.Shell.Keymaps"
              x:Class="Oranda.App.Features.Ai.Chat.AiChatView"
+             xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             ab:AssistantButtons.Hidden="True"
              x:DataType="vm:AiChatViewModel">
   <!-- AI 대화 창 최소판(시안 8): 제목 줄 · 사용자 글 / 도구 묶음 한 줄(펼치면 카드) / AI 글 · 제안 카드 · 이어 말하기 입력 · 상태 · 멈춤/보내기. -->
   <UserControl.Styles>
@@ -263,6 +266,24 @@
                     ToolTip.Tip="이 명령을 실행하지 않습니다" AutomationProperties.Name="그만두기" />
             <Button x:Name="CommandCardRun" Classes="accent" Content="실행" Command="{Binding RunCommand}"
                     ToolTip.Tip="메뉴에서 고른 것과 같이 이 명령을 실행합니다" AutomationProperties.Name="실행" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:DataType="btn:AssistantButtonCard">
+      <!-- AI 가 누르려는 화면 단추의 확인 카드(press_button): 단추 이름 · 창 이름 · 「취소」·「누르기」. 이 패널 안의 단추는 AI 가 누를 수 없다(단추 도구가 AiChatView 를 건너뛴다). -->
+      <Border Padding="12,10" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="ButtonCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock x:Name="ButtonCardWindow" Text="{Binding WindowText}" TextWrapping="Wrap" />
+          <TextBlock x:Name="ButtonCardNote" Text="AI 가 이 단추를 누르려 합니다. 「누르기」 를 눌러야 눌립니다." Opacity="0.75" TextWrapping="Wrap"
+                     FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBlock x:Name="ButtonCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+            <Button x:Name="ButtonCardDismiss" Content="취소" Command="{Binding DismissCommand}"
+                    ToolTip.Tip="이 단추를 누르지 않습니다" AutomationProperties.Name="취소" />
+            <Button x:Name="ButtonCardPress" Classes="accent" Content="누르기" Command="{Binding PressCommand}"
+                    ToolTip.Tip="사람이 누른 것과 같이 이 단추를 누릅니다" AutomationProperties.Name="누르기" />
           </StackPanel>
         </StackPanel>
       </Border>

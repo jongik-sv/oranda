@@ -2,6 +2,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:t="using:Oranda.App.Features.Ai.Tuning"
         x:Class="Oranda.App.Features.Ai.Tuning.TuningStartDialog"
+        xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+        ab:AssistantButtons.Hidden="True"
         x:DataType="t:TuningStartViewModel"
         Title="AI 튜닝 시작"
         Width="470" SizeToContent="Height" CanResize="False"
