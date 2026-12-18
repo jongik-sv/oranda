@@ -50,6 +50,9 @@ public sealed class DbToolsCommandHandler : ICommandHandler
     /// <summary>시험용: 지금 활성 문서의 ViewModel 을 바꾼다.</summary>
     internal Func<ToolPanelViewModelBase?>? ActivePanelProvider { get; set; }
 
+    /// <summary>시험용: 스키마 브라우저를 바꾼다(기본 = 셸에서 찾은 것).</summary>
+    internal Func<SchemaBrowserViewModel?>? SchemaBrowserProvider { get; set; }
+
     public async Task ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -78,7 +81,7 @@ public sealed class DbToolsCommandHandler : ICommandHandler
                 break;
             case "oranda.schema.recyclebinPurge":
             case "oranda.schema.recyclebinFlashback":
-                await ChangeRecycleBinAsync(WriteSession(session), context, cancellationToken).ConfigureAwait(true);
+                await ChangeRecycleBinAsync(session, context, cancellationToken).ConfigureAwait(true);
                 break;
             case "oranda.db.ddlExtract":
                 (Open(DdlExtractPanelId, NewDdlExtract(), "DDL 일괄 추출") as DdlExtractViewModel)?.Attach(session);
@@ -117,7 +120,7 @@ public sealed class DbToolsCommandHandler : ICommandHandler
         await vm.CompileInvalidAsync(ct).ConfigureAwait(true);
     }
 
-    private async Task ChangeRecycleBinAsync(ISession session, CommandContext context, CancellationToken ct)
+    private async Task ChangeRecycleBinAsync(ISession current, CommandContext context, CancellationToken ct)
     {
         var vm = (ActivePanelProvider?.Invoke() ?? ActivePanel()) as ObjectSearchViewModel;
         vm ??= Open(ObjectSearchPanelId, NewObjectSearch(), "객체 검색") as ObjectSearchViewModel;
@@ -127,9 +130,11 @@ public sealed class DbToolsCommandHandler : ICommandHandler
         }
 
         // 스키마 브라우저 트리의 휴지통 항목(오른쪽 클릭 메뉴는 그 노드를, 단축키는 트리 선택을 쓴다)이 객체 검색에서 고른 것보다 먼저다.
-        var tree = _services is null ? null : ObjectDetail.ObjectDetailCommandHandler.FindSchemaBrowser(_services);
+        // 그 항목은 트리가 읽은 접속의 휴지통이므로 앞 문서의 접속이 아니라 트리의 접속으로 비우고 되살린다(실행 확인도 그 접속의 환경을 따른다).
+        var tree = SchemaBrowserProvider?.Invoke() ?? (_services is null ? null : ObjectDetail.ObjectDetailCommandHandler.FindSchemaBrowser(_services));
         var node = context.Parameter as SchemaNode ?? (context.Parameter is null ? tree?.SelectedNode : null);
-        vm.Attach(session);
+        var fromTree = node?.RecycleItem is not null;
+        vm.Attach(WriteSession(fromTree && tree?.CurrentSession is { } treeSession ? treeSession : current));
         var item = context.Parameter switch
         {
             RecycleBinItem i => i,
@@ -153,7 +158,7 @@ public sealed class DbToolsCommandHandler : ICommandHandler
         }
 
         // 트리에서 불렀으면 그 「Recycle Bin」 폴더를 다시 읽는다(비웠거나 되살린 항목이 빠진다).
-        if (node?.RecycleItem is not null && node.Parent is { } folder && tree is not null)
+        if (fromTree && node!.Parent is { } folder && tree is not null)
         {
             await tree.RefreshAsync(folder, ct).ConfigureAwait(true);
         }

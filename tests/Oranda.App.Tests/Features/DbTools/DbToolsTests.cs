@@ -881,6 +881,31 @@ public class DbToolsTests
         Assert.Contains("BIN$x==$0", statement, StringComparison.Ordinal);
     }
 
+    /// <summary>트리의 휴지통 항목은 트리가 읽은 접속의 것이다: 앞 문서가 다른 접속이어도 트리의 접속으로 비운다.</summary>
+    [Fact]
+    public async Task Recyclebin_command_on_a_tree_item_uses_the_connection_of_the_tree()
+    {
+        var tree = new Oranda.App.Tests.Features.SchemaBrowser.SchemaBrowserTests.Harness();
+        await tree.Vm.SetSessionAsync(tree.Session);
+        var front = new FakeSession(); // 앞 문서의 접속
+        var item = new RecycleBinItem("BIN$x==$0", "EMP", "TABLE", null, null, true, true, null);
+        var exec = new FakeExec();
+        var search = new ObjectSearchViewModel(new FakeAdmin { Bin = [item] }, exec, OracleDbmsServices.Statements);
+        var handler = new DbToolsCommandHandler(new Services())
+        {
+            SessionProvider = () => front,
+            ActivePanelProvider = () => search,
+            OpenDocument = (_, vm, _) => vm,
+            SchemaBrowserProvider = () => tree.Vm,
+        };
+        var node = new Oranda.App.Features.SchemaBrowser.SchemaNode(null, Oranda.App.Features.SchemaBrowser.SchemaNodeKind.Message, item.ObjectName) { RecycleItem = item };
+
+        await handler.ExecuteAsync(new CommandContext("oranda.schema.recyclebinPurge", FakeContextKeys.AllTrue, node), default);
+
+        Assert.Same(tree.Session, search.Session);
+        Assert.Same(tree.Session, exec.Sessions.Single());
+    }
+
     // ---- 가짜 ----
 
     private sealed class Services(params object[] items) : IServiceProvider
@@ -1028,6 +1053,9 @@ public class DbToolsTests
     {
         public List<SqlStatement> Statements { get; } = [];
 
+        /// <summary>문장마다 실행한 세션.</summary>
+        public List<ISession> Sessions { get; } = [];
+
         public List<ExecutionOptions?> Options { get; } = [];
 
         public Action<SqlStatement>? OnExecute { get; set; }
@@ -1040,6 +1068,7 @@ public class DbToolsTests
                                                   ExecutionOptions? options, CancellationToken ct)
         {
             Statements.Add(stmt);
+            Sessions.Add(s);
             Options.Add(options);
             OnExecute?.Invoke(stmt);
             if (DeniedMessage is not null)
