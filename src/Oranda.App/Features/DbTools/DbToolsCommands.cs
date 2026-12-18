@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Oranda.App.Features.SchemaBrowser;
 using Oranda.App.Shell;
 using Oranda.Core.Metadata;
 using Oranda.Core.Sessions;
@@ -125,12 +126,15 @@ public sealed class DbToolsCommandHandler : ICommandHandler
             return;
         }
 
+        // 스키마 브라우저 트리의 휴지통 항목(오른쪽 클릭 메뉴는 그 노드를, 단축키는 트리 선택을 쓴다)이 객체 검색에서 고른 것보다 먼저다.
+        var tree = _services is null ? null : ObjectDetail.ObjectDetailCommandHandler.FindSchemaBrowser(_services);
+        var node = context.Parameter as SchemaNode ?? (context.Parameter is null ? tree?.SelectedNode : null);
         vm.Attach(session);
         var item = context.Parameter switch
         {
             RecycleBinItem i => i,
             RecycleBinRow r => r.Item,
-            _ => vm.SelectedRecycle?.Item,
+            _ => node?.RecycleItem ?? vm.SelectedRecycle?.Item,
         };
         if (item is null)
         {
@@ -146,6 +150,12 @@ public sealed class DbToolsCommandHandler : ICommandHandler
         else
         {
             await vm.FlashbackAsync(item, ct).ConfigureAwait(true);
+        }
+
+        // 트리에서 불렀으면 그 「Recycle Bin」 폴더를 다시 읽는다(비웠거나 되살린 항목이 빠진다).
+        if (node?.RecycleItem is not null && node.Parent is { } folder && tree is not null)
+        {
+            await tree.RefreshAsync(folder, ct).ConfigureAwait(true);
         }
     }
 

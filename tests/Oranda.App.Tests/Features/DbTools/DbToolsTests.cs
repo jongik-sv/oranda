@@ -852,6 +852,35 @@ public class DbToolsTests
         Assert.StartsWith("PURGE TABLE", exec.Statements.Single().Text, StringComparison.Ordinal);
     }
 
+    /// <summary>스키마 브라우저 트리의 휴지통 항목에서 부르면 그 항목에 쓴다(객체 검색에서 고른 것이 아니라).</summary>
+    [Theory]
+    [InlineData("oranda.schema.recyclebinPurge", "PURGE TABLE")]
+    [InlineData("oranda.schema.recyclebinFlashback", "FLASHBACK TABLE")]
+    public async Task Recyclebin_command_on_a_tree_item_changes_that_item(string id, string verb)
+    {
+        var picked = new RecycleBinItem("BIN$other==$0", "DEPT", "TABLE", null, null, true, true, null);
+        var item = new RecycleBinItem("BIN$x==$0", "EMP", "TABLE", null, null, true, true, null);
+        var exec = new FakeExec();
+        var search = new ObjectSearchViewModel(new FakeAdmin { Bin = [picked, item] }, exec, OracleDbmsServices.Statements);
+        var session = new FakeSession();
+        search.Attach(session);
+        await search.LoadRecycleBinAsync();
+        search.SelectedRecycle = search.RecycleBin[0]; // 객체 검색에서는 다른 항목을 골라 두었다
+        var handler = new DbToolsCommandHandler(new Services())
+        {
+            SessionProvider = () => session,
+            ActivePanelProvider = () => search,
+            OpenDocument = (_, vm, _) => vm,
+        };
+        var node = new Oranda.App.Features.SchemaBrowser.SchemaNode(null, Oranda.App.Features.SchemaBrowser.SchemaNodeKind.Message, item.ObjectName) { RecycleItem = item };
+
+        await handler.ExecuteAsync(new CommandContext(id, FakeContextKeys.AllTrue, node), default);
+
+        var statement = exec.Statements.Single().Text;
+        Assert.StartsWith(verb, statement, StringComparison.Ordinal);
+        Assert.Contains("BIN$x==$0", statement, StringComparison.Ordinal);
+    }
+
     // ---- 가짜 ----
 
     private sealed class Services(params object[] items) : IServiceProvider

@@ -133,6 +133,25 @@ public class SchemaBrowserFolderTests
         var bin = emp.Children[5].Children.Single();
         Assert.Equal("BIN$A", bin.Title);
         Assert.Equal("2026-10-20 09:30", bin.Detail);
+        Assert.Equal("BIN$A", bin.RecycleItem?.ObjectName); // 휴지통 명령의 대상
+    }
+
+    /// <summary>휴지통 항목을 고르면 휴지통 명령(비우기·되살리기)이 켜진다. 다른 노드에서는 꺼진다.</summary>
+    [Fact]
+    public async Task Selecting_a_recycle_bin_item_enables_the_recycle_bin_commands()
+    {
+        var h = NewHarness();
+        h.Admin = new FakeAdmin([new RecycleBinItem("BIN$A", "EMP", "TABLE", null, null, true, true, null)]);
+        var emp = await OpenAsync(h, "SCOTT", "테이블", "EMP");
+        await h.Vm.ExpandAsync(emp.Children[5]);
+
+        h.Vm.SelectedNode = emp.Children[5].Children.Single();
+        Assert.True(h.Keys.Get("recyclebinNodeSelected"));
+
+        h.Vm.SelectedNode = emp.Children[5];
+        Assert.False(h.Keys.Get("recyclebinNodeSelected"));
+        h.Vm.SelectedNode = emp;
+        Assert.False(h.Keys.Get("recyclebinNodeSelected"));
     }
 
     [Fact]

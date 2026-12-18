@@ -160,6 +160,7 @@ public sealed partial class SchemaBrowserViewModel
                 {
                     items.Add(new SchemaNode(null, SchemaNodeKind.Message, r.ObjectName)
                     {
+                        RecycleItem = r,
                         Owner = table.Owner,
                         Detail = r.DropTime?.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
                         Parent = folder,
