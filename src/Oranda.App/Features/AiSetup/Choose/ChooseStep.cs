@@ -229,8 +229,8 @@ public sealed class ChooseStep : AiSetupStepBase
             Spacing = 10,
             Children =
             {
-                Bound(new TextBlock { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }, nameof(BlockedHeadline)),
-                Bound(AiSetupUi.Caption(string.Empty), nameof(BlockedDetail)),
+                AiSetupUi.Bound(new TextBlock { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }, nameof(BlockedHeadline)),
+                AiSetupUi.Bound(AiSetupUi.Caption(string.Empty), nameof(BlockedDetail)),
                 action,
             },
         };
@@ -272,12 +272,6 @@ public sealed class ChooseStep : AiSetupStepBase
         Avalonia.Automation.AutomationProperties.SetName(card, AiSetupText.PathTitle(path, English));
         card.Click += (_, _) => Select(path);
         return card;
-    }
-
-    private static TextBlock Bound(TextBlock block, string path)
-    {
-        block.Bind(TextBlock.TextProperty, new Binding(path));
-        return block;
     }
 
     private static Border Badge(string text, string brushKey, string? visiblePath)
