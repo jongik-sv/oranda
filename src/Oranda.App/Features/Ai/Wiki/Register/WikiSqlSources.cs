@@ -45,4 +45,16 @@ internal static class WikiSqlSources
             ? [.. MarkdownSqlBlocks.Read(text).Select(b => new WikiSqlPart(b.Heading, b.Note, SqlFileBinds.Split(b.Sql).Body))]
             : [new WikiSqlPart(null, null, SqlFileBinds.Split(text).Body)];
     }
+
+    /// <summary>위키에 넣을 SQL 글: 앞뒤 공백과 끝의 <c>;</c> 를 뗀다(여럿이면 모두). null 이면 빈 글.</summary>
+    public static string Clean(string? text)
+    {
+        var s = (text ?? "").Trim();
+        while (s.EndsWith(';'))
+        {
+            s = s[..^1].TrimEnd();
+        }
+
+        return s;
+    }
 }

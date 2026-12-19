@@ -99,7 +99,7 @@ public sealed partial class WikiRegisterFlow
         var text = editor.SelectionLength > 0 && editor.SelectionStart >= 0 && editor.SelectionStart + editor.SelectionLength <= editor.Text.Length
             ? editor.Text.Substring(editor.SelectionStart, editor.SelectionLength)
             : editor.GetStatementAtCaret()?.Text;
-        var sql = Clean(text);
+        var sql = WikiSqlSources.Clean(text);
         if (sql.Length == 0)
         {
             notice = WikiText.L(RegisterText.NoSql);
@@ -107,17 +107,6 @@ public sealed partial class WikiRegisterFlow
         }
 
         return new WikiRegisterSource(sql, editor.ConnectionProfileId, null, "oracle", false, origins?.For(editor.TabId)?.Question);
-    }
-
-    private static string Clean(string? text)
-    {
-        var s = (text ?? "").Trim();
-        while (s.EndsWith(';'))
-        {
-            s = s[..^1].TrimEnd();
-        }
-
-        return s;
     }
 
     /// <summary>

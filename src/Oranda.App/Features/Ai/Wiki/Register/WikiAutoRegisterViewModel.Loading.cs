@@ -272,19 +272,8 @@ public sealed partial class WikiAutoRegisterViewModel
     internal static IEnumerable<(string Sql, bool IsQuery)> Statements(string text) =>
         StatementSplitter.Split(text ?? "", SplitOptions.Default)
             .Where(s => s.Kind != StatementKind.SqlPlus)
-            .Select(s => (Sql: Clean(s.Text), IsQuery: s.Kind == StatementKind.Query && s.Verb is null or "SELECT" or "WITH"))
+            .Select(s => (Sql: WikiSqlSources.Clean(s.Text), IsQuery: s.Kind == StatementKind.Query && s.Verb is null or "SELECT" or "WITH"))
             .Where(s => s.Sql.Length > 0);
-
-    private static string Clean(string? text)
-    {
-        var s = (text ?? "").Trim();
-        while (s.EndsWith(';'))
-        {
-            s = s[..^1].TrimEnd();
-        }
-
-        return s;
-    }
 
     private bool CanAddFiles() => !IsBusy && PickFiles is not null;
 
