@@ -371,7 +371,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             }
             else if (string.Equals(property, "mode", StringComparison.OrdinalIgnoreCase))
             {
-                mode = Named<WikiMode>(ref reader);
+                mode = TolerantEnumNames.Read<WikiMode>(ref reader);
             }
             else if (string.Equals(property, "skillName", StringComparison.OrdinalIgnoreCase))
             {
@@ -380,7 +380,7 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
             else if (string.Equals(property, "agent", StringComparison.OrdinalIgnoreCase))
             {
                 // 칸이 없거나 null 이면 Claude Code, 모르는 이름이면 항목을 버린다.
-                agent = reader.TokenType == JsonTokenType.Null ? WikiAgentKind.ClaudeCode : Named<WikiAgentKind>(ref reader);
+                agent = reader.TokenType == JsonTokenType.Null ? WikiAgentKind.ClaudeCode : TolerantEnumNames.Read<WikiAgentKind>(ref reader);
             }
             else if (string.Equals(property, "consentHash", StringComparison.OrdinalIgnoreCase))
             {
@@ -547,15 +547,4 @@ internal sealed class TolerantAiWikiSettingsConverter : JsonConverter<AiWikiSett
 
         writer.WriteEndObject();
     }
-
-    // 이름 문자열만 받는다(숫자는 판이 바뀌면 뜻이 달라질 수 있어 받지 않는다).
-    private static T? Named<T>(ref Utf8JsonReader reader)
-        where T : struct, Enum =>
-        reader.TokenType == JsonTokenType.String
-        && reader.GetString() is { } text
-        && !text.Any(char.IsAsciiDigit)
-        && Enum.TryParse<T>(text, ignoreCase: true, out var value)
-        && Enum.IsDefined(value)
-            ? value
-            : null;
 }
