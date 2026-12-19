@@ -30,7 +30,6 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
     private const int AuditArgumentsMaxChars = 400;
     private const int AuditValueMaxChars = 100;
     private const int AuditToolMaxChars = 200;
-    private const int ExceptionMessageMaxChars = 200;
     private const int ErrorTextMaxChars = 300;
     private const int LogTextMaxChars = 2_000;
 
