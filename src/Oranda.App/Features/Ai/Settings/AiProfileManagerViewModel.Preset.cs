@@ -91,15 +91,6 @@ public sealed partial class AiProfileManagerViewModel
         MarkSelected();
     }
 
-    [RelayCommand]
-    private void ChoosePreset(AiPresetCard? card)
-    {
-        if (card is not null)
-        {
-            SelectPreset(card.Preset);
-        }
-    }
-
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
