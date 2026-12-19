@@ -7,6 +7,7 @@ using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Oranda.App.Features.AiSetup.Wizard;
 using Oranda.App.Shell.Appearance;
 using Oranda.Core.Connection;
 
@@ -23,10 +24,10 @@ internal sealed class TryItView : UserControl
         ArgumentNullException.ThrowIfNull(vm);
         DataContext = vm;
 
-        var title = Bound(new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
-        var intro = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.Intro));
+        var title = AiSetupUi.Bound(new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
+        var intro = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.Intro));
 
-        var pickLabel = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.PickLabel));
+        var pickLabel = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.PickLabel));
         var pick = new ComboBox
         {
             Name = "TryItConnection",
@@ -44,24 +45,24 @@ internal sealed class TryItView : UserControl
         sqlBox.Bind(Border.BackgroundProperty, sqlBox.GetResourceObservable("OrandaCodeBackgroundBrush"));
         sqlBox.Bind(Border.BorderBrushProperty, sqlBox.GetResourceObservable("OrandaSeparatorBrush"));
 
-        var open = LabelButton("TryItOpenTab", nameof(vm.OpenTabLabel));
+        var open = AiSetupUi.LabelButton("TryItOpenTab", nameof(vm.OpenTabLabel));
         open.Bind(IsEnabledProperty, new Binding(nameof(vm.CanOpenTab)));
         open.Click += (_, _) => vm.OpenTab();
-        var explain = LabelButton("TryItExplain", nameof(vm.ExplainLabel));
+        var explain = AiSetupUi.LabelButton("TryItExplain", nameof(vm.ExplainLabel));
         explain.Classes.Add("accent");
         explain.Bind(IsEnabledProperty, new Binding(nameof(vm.CanExplain)));
         explain.Click += async (_, _) => await vm.ExplainAsync().ConfigureAwait(true);
         var buttons = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { open, explain } };
 
-        var status = Bound(new TextBlock { Name = "TryItStatus", TextWrapping = TextWrapping.Wrap }, nameof(vm.StatusText));
+        var status = AiSetupUi.Bound(new TextBlock { Name = "TryItStatus", TextWrapping = TextWrapping.Wrap }, nameof(vm.StatusText));
         status.Bind(IsVisibleProperty, new Binding(nameof(vm.StatusText)) { Converter = StringConverters.IsNotNullOrEmpty });
 
         var tryPanel = new StackPanel { Spacing = 10, Children = { pickRow, sqlBox, buttons, status } };
         tryPanel.Bind(IsVisibleProperty, new Binding(nameof(vm.IsSkipped)) { Converter = BoolConverters.Not });
 
         // 답 뒤
-        var answer = Bound(new SelectableTextBlock { Name = "TryItAnswer", TextWrapping = TextWrapping.Wrap, MaxLines = 6, TextTrimming = TextTrimming.CharacterEllipsis }, nameof(vm.AnswerText));
-        var note = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) }, nameof(vm.AnswerNote));
+        var answer = AiSetupUi.Bound(new SelectableTextBlock { Name = "TryItAnswer", TextWrapping = TextWrapping.Wrap, MaxLines = 6, TextTrimming = TextTrimming.CharacterEllipsis }, nameof(vm.AnswerText));
+        var note = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap, [!UiFont.Size] = UiFont.Scaled(12) }, nameof(vm.AnswerNote));
         var tips = new ItemsControl { Name = "TryItTips", ItemTemplate = new FuncDataTemplate<TryItTip>((tip, _) => TipView(tip)) };
         tips.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.Tips)));
         var advanced = new CheckBox { Name = "TryItAlsoAgent" };
@@ -88,22 +89,6 @@ internal sealed class TryItView : UserControl
         };
         frame.Bind(Border.BorderBrushProperty, frame.GetResourceObservable("OrandaSeparatorBrush"));
         return frame;
-    }
-
-    private static T Bound<T>(T block, string property)
-        where T : TextBlock
-    {
-        block.Bind(TextBlock.TextProperty, new Binding(property));
-        return block;
-    }
-
-    private static Button LabelButton(string name, string property)
-    {
-        var label = new TextBlock { TextWrapping = TextWrapping.Wrap }; // 좁은 창에서 단추 글이 잘리지 않게 줄을 바꾼다
-        label.Bind(TextBlock.TextProperty, new Binding(property));
-        var button = new Button { Name = name, Content = label };
-        button.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(property));
-        return button;
     }
 
     /// <summary>확인란 글이 좁은 폭에서 잘리지 않게 줄바꿈 글 상자로 바꾼다.</summary>

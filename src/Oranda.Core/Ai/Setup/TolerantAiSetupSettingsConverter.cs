@@ -36,11 +36,11 @@ internal sealed class TolerantAiSetupSettingsConverter : JsonConverter<AiSetupSe
             }
             else if (string.Equals(property, "lastPath", StringComparison.OrdinalIgnoreCase))
             {
-                path = Named<AiSetupPath>(ref reader);
+                path = TolerantEnumNames.Read<AiSetupPath>(ref reader);
             }
             else if (string.Equals(property, "lastStep", StringComparison.OrdinalIgnoreCase))
             {
-                step = Named<AiSetupStepId>(ref reader);
+                step = TolerantEnumNames.Read<AiSetupStepId>(ref reader);
             }
             else if (string.Equals(property, "lastProfileId", StringComparison.OrdinalIgnoreCase))
             {
@@ -100,7 +100,7 @@ internal sealed class TolerantAiSetupSettingsConverter : JsonConverter<AiSetupSe
             }
             else if (string.Equals(property, "error", StringComparison.OrdinalIgnoreCase))
             {
-                error = reader.TokenType == JsonTokenType.String ? Named<AiSetupErrorKind>(ref reader) ?? AiSetupErrorKind.Unknown : null;
+                error = reader.TokenType == JsonTokenType.String ? TolerantEnumNames.Read<AiSetupErrorKind>(ref reader) ?? AiSetupErrorKind.Unknown : null;
             }
 
             if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
@@ -143,17 +143,6 @@ internal sealed class TolerantAiSetupSettingsConverter : JsonConverter<AiSetupSe
 
         writer.WriteEndObject();
     }
-
-    // 이름 문자열만 받는다(숫자는 판이 바뀌면 뜻이 달라질 수 있어 받지 않는다).
-    private static T? Named<T>(ref Utf8JsonReader reader)
-        where T : struct, Enum =>
-        reader.TokenType == JsonTokenType.String
-        && reader.GetString() is { } text
-        && !text.Any(char.IsAsciiDigit)
-        && Enum.TryParse<T>(text, ignoreCase: true, out var value)
-        && Enum.IsDefined(value)
-            ? value
-            : null;
 
     private static void WriteName<T>(Utf8JsonWriter writer, string name, T? value)
         where T : struct, Enum

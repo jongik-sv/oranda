@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Oranda.App.Features.AiSetup.Wizard;
 using Oranda.App.Shell.Appearance;
 using Oranda.Core.Ai.Setup;
 
@@ -30,12 +31,12 @@ internal sealed class ServerView : UserControl
         _vm = vm;
         DataContext = vm;
 
-        var title = Bound(new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
-        var intro = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.Intro));
+        var title = AiSetupUi.Bound(new TextBlock { FontWeight = FontWeight.SemiBold, [!UiFont.Size] = UiFont.Scaled(16), TextWrapping = TextWrapping.Wrap }, nameof(vm.Title));
+        var intro = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.Intro));
 
         // 파일 길
-        var dropText = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, nameof(vm.DropText));
-        var pick = LabelButton("ServerPickFile", nameof(vm.PickLabel));
+        var dropText = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }, nameof(vm.DropText));
+        var pick = AiSetupUi.LabelButton("ServerPickFile", nameof(vm.PickLabel));
         pick.HorizontalAlignment = HorizontalAlignment.Center;
         pick.Click += async (_, _) => await PickFileAsync().ConfigureAwait(true);
         var drop = new Border
@@ -53,21 +54,21 @@ internal sealed class ServerView : UserControl
         drop.AddHandler(DragDrop.DragOverEvent, OnDragOver);
         drop.AddHandler(DragDrop.DropEvent, OnDrop);
 
-        var summary = Bound(new SelectableTextBlock { Name = "ServerFileSummary", TextWrapping = TextWrapping.Wrap }, nameof(vm.FileSummary));
+        var summary = AiSetupUi.Bound(new SelectableTextBlock { Name = "ServerFileSummary", TextWrapping = TextWrapping.Wrap }, nameof(vm.FileSummary));
         summary.Bind(IsVisibleProperty, new Binding(nameof(vm.FileLoaded)));
-        var addressOnly = LabelButton("ServerAddressOnly", nameof(vm.AddressOnlyLabel));
+        var addressOnly = AiSetupUi.LabelButton("ServerAddressOnly", nameof(vm.AddressOnlyLabel));
         addressOnly.Classes.Add("link");
         addressOnly.Click += (_, _) => vm.UseAddressOnly();
         var filePanel = new StackPanel { Spacing = 10, Children = { drop, summary, addressOnly } };
         filePanel.Bind(IsVisibleProperty, new Binding(nameof(vm.IsFileMode)));
 
         // 주소 길
-        var addressLabel = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.AddressLabel));
+        var addressLabel = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.AddressLabel));
         var address = new TextBox { Name = "ServerAddress" };
         address.Bind(TextBox.TextProperty, new Binding(nameof(vm.Address)) { Mode = BindingMode.TwoWay });
         address.Bind(TextBox.PlaceholderTextProperty, new Binding(nameof(vm.AddressPlaceholder)));
         address.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(vm.AddressLabel)));
-        var refresh = LabelButton("ServerRefreshModels", nameof(vm.RefreshLabel));
+        var refresh = AiSetupUi.LabelButton("ServerRefreshModels", nameof(vm.RefreshLabel));
         refresh.Click += async (_, _) => await vm.RefreshModelsAsync().ConfigureAwait(true);
         var models = new ComboBox { Name = "ServerModels", MinWidth = 200, HorizontalAlignment = HorizontalAlignment.Stretch };
         models.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.Models)));
@@ -77,30 +78,30 @@ internal sealed class ServerView : UserControl
         modelRow.Children.Add(models);
         Grid.SetColumn(refresh, 1);
         modelRow.Children.Add(refresh);
-        var backToFile = LabelButton("ServerBackToFile", nameof(vm.BackToFileLabel));
+        var backToFile = AiSetupUi.LabelButton("ServerBackToFile", nameof(vm.BackToFileLabel));
         backToFile.Classes.Add("link");
         backToFile.Click += (_, _) => vm.UseFile();
-        var addressPanel = new StackPanel { Spacing = 6, Children = { addressLabel, address, Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.ModelLabel)), modelRow, backToFile } };
+        var addressPanel = new StackPanel { Spacing = 6, Children = { addressLabel, address, AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.ModelLabel)), modelRow, backToFile } };
         addressPanel.Bind(IsVisibleProperty, new Binding(nameof(vm.IsAddressMode)));
 
-        var warning = Bound(new TextBlock { Name = "ServerPlainTextWarning", TextWrapping = TextWrapping.Wrap }, nameof(vm.PlainTextWarning));
+        var warning = AiSetupUi.Bound(new TextBlock { Name = "ServerPlainTextWarning", TextWrapping = TextWrapping.Wrap }, nameof(vm.PlainTextWarning));
         warning.Bind(IsVisibleProperty, new Binding(nameof(vm.ShowPlainTextWarning)));
         warning.Bind(TextBlock.ForegroundProperty, warning.GetResourceObservable("OrandaWarningForegroundBrush"));
 
         // 열쇠 + 연결하기
-        var keyLabel = Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.KeyLabel));
+        var keyLabel = AiSetupUi.Bound(new TextBlock { TextWrapping = TextWrapping.Wrap }, nameof(vm.KeyLabel));
         _key = new TextBox { Name = "ServerKey", PasswordChar = '•' };
         _key.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(vm.KeyLabel)));
         vm.KeyProvider = () => _key.Text;
         vm.KeyConsumed += OnKeyConsumed;
-        var connect = LabelButton("ServerConnect", nameof(vm.ConnectLabel));
+        var connect = AiSetupUi.LabelButton("ServerConnect", nameof(vm.ConnectLabel));
         connect.Classes.Add("accent");
         connect.HorizontalAlignment = HorizontalAlignment.Left;
         connect.Bind(IsEnabledProperty, new Binding(nameof(vm.CanConnect)));
         connect.Click += async (_, _) => await vm.ConnectAsync().ConfigureAwait(true);
 
-        var status = Bound(new TextBlock { Name = "ServerStatus", TextWrapping = TextWrapping.Wrap }, nameof(vm.StatusText));
-        var error = Bound(new TextBlock { Name = "ServerError", TextWrapping = TextWrapping.Wrap }, nameof(vm.ErrorText));
+        var status = AiSetupUi.Bound(new TextBlock { Name = "ServerStatus", TextWrapping = TextWrapping.Wrap }, nameof(vm.StatusText));
+        var error = AiSetupUi.Bound(new TextBlock { Name = "ServerError", TextWrapping = TextWrapping.Wrap }, nameof(vm.ErrorText));
         error.Bind(IsVisibleProperty, new Binding(nameof(vm.ErrorText)) { Converter = StringConverters.IsNotNullOrEmpty });
         error.Bind(TextBlock.ForegroundProperty, error.GetResourceObservable("OrandaWarningForegroundBrush"));
 
@@ -112,22 +113,6 @@ internal sealed class ServerView : UserControl
     }
 
     private void OnKeyConsumed(object? sender, EventArgs e) => _key.Text = string.Empty;
-
-    private static T Bound<T>(T block, string property)
-        where T : TextBlock
-    {
-        block.Bind(TextBlock.TextProperty, new Binding(property));
-        return block;
-    }
-
-    private static Button LabelButton(string name, string property)
-    {
-        var label = new TextBlock { TextWrapping = TextWrapping.Wrap }; // 좁은 창에서 단추 글이 잘리지 않게 줄을 바꾼다
-        label.Bind(TextBlock.TextProperty, new Binding(property));
-        var button = new Button { Name = name, Content = label };
-        button.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(property));
-        return button;
-    }
 
     private static void OnDragOver(object? sender, DragEventArgs e)
     {

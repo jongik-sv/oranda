@@ -124,7 +124,7 @@ public sealed class WikiLintFlow
             return new WikiLintResult(false, WikiText.L(WikiText.LintConsentRefused));
         }
 
-        var seconds = ai.Wiki.TimeoutSeconds > 0 ? ai.Wiki.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds;
+        var seconds = AiWikiSettings.TimeoutOrDefault(ai.Wiki.TimeoutSeconds);
         var timeout = TimeSpan.FromSeconds(seconds);
         var request = new WikiRunRequest(area.SqlFolder, entry.Mode, SqlWikiPrompts.Lint(entry.Mode), null, timeout, entry.Agent, Profile: WikiToolProfile.ReadOnly);
         using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);

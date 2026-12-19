@@ -121,6 +121,24 @@ public static class AiSetupUi
         return grid;
     }
 
+    /// <summary>글 칸의 글을 DataContext 의 <paramref name="property"/> 로 묶고 그 칸을 돌려준다.</summary>
+    internal static T Bound<T>(T block, string property)
+        where T : TextBlock
+    {
+        block.Bind(TextBlock.TextProperty, new Binding(property));
+        return block;
+    }
+
+    /// <summary>이름 붙은 단추: 글과 화면 읽기 이름을 DataContext 의 <paramref name="property"/> 로 묶는다.</summary>
+    internal static Button LabelButton(string name, string property)
+    {
+        var label = new TextBlock { TextWrapping = TextWrapping.Wrap }; // 좁은 창에서 단추 글이 잘리지 않게 줄을 바꾼다
+        label.Bind(TextBlock.TextProperty, new Binding(property));
+        var button = new Button { Name = name, Content = label };
+        button.Bind(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(property));
+        return button;
+    }
+
     private static void Recolor(Border box, TextBlock icon)
     {
         var key = icon.Text switch
