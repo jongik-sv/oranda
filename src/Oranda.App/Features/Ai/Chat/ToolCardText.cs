@@ -277,11 +277,9 @@ public static partial class ToolCardText
     {
         private readonly Dictionary<string, JsonElement> _values = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _partial = new(StringComparer.Ordinal);
-        private readonly JsonDocument? _doc;
 
         private Arguments(JsonDocument? doc, string raw)
         {
-            _doc = doc;
             if (doc is not null)
             {
                 foreach (var property in doc.RootElement.EnumerateObject())
