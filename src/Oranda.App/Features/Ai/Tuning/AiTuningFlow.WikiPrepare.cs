@@ -132,7 +132,7 @@ public sealed partial class AiTuningFlow
             AppTools: true); // 대화 차례는 앱 도구를 붙여 보낸다(설계 2026-12-18 wiki-app-tools §B, 실행기가 다리·orandactl 이 없으면 붙이지 않는다)
         var prompt = session is null ? WikiPrompt.Build(input) : WikiPrompt.BuildFollowUp(input);
 
-        var seconds = settings?.Invoke()?.Wiki.TimeoutSeconds is int configured and > 0 ? configured : AiWikiSettings.DefaultTimeoutSeconds;
+        var seconds = AiWikiSettings.TimeoutOrDefault(settings?.Invoke()?.Wiki.TimeoutSeconds ?? 0);
         var request = new WikiRunRequest(
             wiki.Folder, wiki.Mode, prompt, session?.SessionId, TimeSpan.FromSeconds(seconds), wiki.Agent,
             followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)],

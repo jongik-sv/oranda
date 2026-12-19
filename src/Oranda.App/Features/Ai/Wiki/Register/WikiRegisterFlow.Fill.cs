@@ -73,7 +73,7 @@ public sealed partial class WikiRegisterFlow
         var main = MainWikiFolder(config.MainWikiFolder);
         var prompt = SqlWikiPrompts.Fill(new SqlFillInput(sql, tables, config.Modules, source.Db, main, source.WikiQuestion, mask || from?.Title is null ? from?.Origin : from.Origin + " · " + from.Title, mask ? null : from?.Note,
             from?.Previous)); // 앞의 질문·설명은 정리할 때 어차피 AI 가 읽는 위키 글이다
-        var timeout = TimeSpan.FromSeconds(config.TimeoutSeconds > 0 ? config.TimeoutSeconds : AiWikiSettings.DefaultTimeoutSeconds);
+        var timeout = TimeSpan.FromSeconds(AiWikiSettings.TimeoutOrDefault(config.TimeoutSeconds));
         var request = new WikiRunRequest(area.SqlFolder, WikiMode.Index, prompt, null, timeout, WikiAgentKind.ClaudeCode,
             Profile: WikiToolProfile.ReadOnly, ReadDirectories: main is null ? null : [main], Model: Current.RegisterModel);
         var (answer, error) = await AskAsync(runner, request, ct).ConfigureAwait(true);

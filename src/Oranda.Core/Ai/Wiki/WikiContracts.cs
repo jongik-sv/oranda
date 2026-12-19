@@ -215,6 +215,9 @@ public sealed record AiWikiSettings
     /// </summary>
     public static int Doubled(int seconds) => Math.Clamp(Math.Max(seconds * 2, DefaultTimeoutSeconds), MinTimeoutSeconds, MaxTimeoutSeconds);
 
+    /// <summary>위키 AI 실행에 쓸 제한(초): 정해 둔 값이 0 보다 크면 그 값, 아니면 <see cref="DefaultTimeoutSeconds"/>.</summary>
+    public static int TimeoutOrDefault(int seconds) => seconds > 0 ? seconds : DefaultTimeoutSeconds;
+
     /// <summary>등록한 위키.</summary>
     public IReadOnlyList<AiWikiEntry> Entries { get => _entries; init => _entries = value is null ? [] : [.. value.Where(e => e is not null)]; }
 
