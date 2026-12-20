@@ -91,6 +91,41 @@ public sealed class SettingsWindowSizeTests
         window.Close();
     });
 
+    [Fact]
+    public Task Window_is_sized_before_it_is_shown() => HeadlessHost.Run(async () =>
+    {
+        // 열린 뒤에 크기를 정하면 창이 첫 범주 크기로 화면에 떴다가 가장 큰 범주 크기로 한 번 더 커지고 가운데로 옮겨 가는 것이 보인다.
+        // Avalonia 는 첫 배치 → 소유자 지정 → 위치 잡기 → 화면에 띄우기 → Opened 순서로 연다. 소유자를 받는 때 이미 마지막 크기로 배치돼 있어야
+        // 그 크기로 가운데에 자리 잡고 그대로 뜬다(headless 는 크기 바뀜 알림이 늦게 와서 알림 순서로는 가릴 수 없다).
+        var vm = await OpenVm();
+        var owner = new Window { Width = 1400, Height = 900 };
+        owner.Show();
+        Dispatcher.UIThread.RunJobs();
+        var window = new SettingsWindow { DataContext = vm };
+        var root = (Control)window.Content!;
+        Size? bodyAtOwner = null;
+        Size? layoutAtOwner = null;
+        window.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowBase.OwnerProperty && e.NewValue is not null)
+            {
+                bodyAtOwner = new Size(root.Width, root.Height);
+                layoutAtOwner = window.DesiredSize;
+            }
+        };
+        window.Show(owner);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Assert.NotNull(bodyAtOwner);
+        Assert.False(double.IsNaN(bodyAtOwner.Value.Width) || double.IsNaN(bodyAtOwner.Value.Height), $"body size not fixed when the owner was set: {bodyAtOwner}");
+        Assert.Equal(new Size(root.Width, root.Height), bodyAtOwner.Value);
+        Assert.Equal(window.DesiredSize, layoutAtOwner);
+        Assert.Equal(0, window.FindControl<TabControl>("Categories")!.SelectedIndex);
+        window.Close();
+        owner.Close();
+    });
+
     [Theory]
     [InlineData(2560)]
     [InlineData(600)]

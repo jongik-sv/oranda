@@ -29,7 +29,12 @@ public partial class SettingsWindow : Window
         Opened += (_, _) =>
         {
             Current = this;
-            FitLargestCategory();
+            if (!_fitted)
+            {
+                _fitted = true;
+                FitLargestCategory();
+            }
+
             // 첫 실행 묻기·실패 띠·옛 명령이 「도우미로」 열었으면 크기를 정한 뒤 이 창 위에 도우미를 띄운다(닫히면 「AI」 탭이 고른 값을 다시 읽는다).
             if (DataContext is SettingsViewModel vm)
             {
@@ -49,6 +54,23 @@ public partial class SettingsWindow : Window
                 vm.AiHub.Dispose();
             }
         };
+    }
+
+    /// <summary>크기를 이미 정했는지. 창을 숨겼다 다시 보여도 한 번만 잰다.</summary>
+    private bool _fitted;
+
+    /// <summary>크기를 화면에 띄우기 전에 정한다. 열린 뒤에 정하면 창이 첫 범주 크기로 화면에 떴다가 가장 큰 범주 크기로 한 번 더 커지고
+    /// 가운데로 옮겨 가는 것이 보인다(느린 PC 에서 더 뚜렷하다). Avalonia 는 첫 배치 → 소유자 지정 → 위치 잡기 → 화면에 띄우기 순서로 연다.
+    /// 첫 배치 전에는 범주 내용이 아직 재지지 않고 소유자(폭 상한)도 없으므로, 소유자를 받는 순간에 잰다. 소유자 없이 여는 창은 열린 뒤에 잰다.</summary>
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == OwnerProperty && change.NewValue is Window && IsVisible && !_fitted)
+        {
+            _fitted = true;
+            FitLargestCategory();
+            UpdateLayout();
+        }
     }
 
     /// <summary>지금 열린 설정 창(하나만 연다). 도우미를 여는 길이 이 창의 「AI」 탭을 거치는 데 쓴다. 없으면 null.</summary>
