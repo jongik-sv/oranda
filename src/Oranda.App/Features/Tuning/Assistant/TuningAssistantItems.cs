@@ -291,3 +291,6 @@ public sealed partial class BenchmarkRowItem : ObservableObject
         return unit ? text + " ms" : text;
     }
 }
+
+/// <summary>「원문과 차이」 한 줄.</summary>
+public sealed record RewriteDiffRow(string Mark, string Text, bool IsAdded, bool IsRemoved);

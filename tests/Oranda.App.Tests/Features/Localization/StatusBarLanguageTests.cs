@@ -139,6 +139,10 @@ public partial class StatusBarLanguageTests
         "Features/SqlEditor/EditorStatusViewModel.cs",
         "Features/Execution/ExecutionStatusItems.cs",
         "Features/Execution/ExecutionState.cs",
+        "Features/Execution/ExecutionState.Events.cs",
+        "Features/Execution/ExecutionState.Sessions.cs",
+        "Features/Execution/ExecutionState.Shown.cs",
+        "Features/Execution/ExecutionState.Track.cs",
     ];
 
     [Fact]
