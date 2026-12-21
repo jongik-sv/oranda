@@ -61,10 +61,22 @@ public static class AssistantRunPolicy
 
     /// <summary>대화 범위의 허가 사본: 접속이 있으면 그것 하나, 없으면 빈 목록. 접속 없는 탭 글은 읽지 않는다.</summary>
     public static AgentGrantView GrantFor(string runId, ConnectionProfile? profile, bool localModel) =>
-        new("assistant:" + runId, profile is null ? [] : [ConnectionFor(profile)], DateTimeOffset.UnixEpoch, null, [Client], AllowUnboundTabText: false)
+        new("assistant:" + runId, profile is null ? [] : [ChatConnection(profile, localModel)], DateTimeOffset.UnixEpoch, null, [Client], AllowUnboundTabText: false)
         {
             LocalModel = localModel,
         };
+
+    /// <summary>
+    /// 대화 허가의 접속: <see cref="ConnectionFor"/> 에서 운영 접속을 클라우드 모델로 보낼 때는 수준을 Query 로 줄인다(사용자 결정 2026-12-21 「운영 접속은 클라우드 모델에 행 값을 보내지 않는다」).
+    /// 사람이 운영 수준을 QueryRows 로 올려 두었어도 앱 안 대화의 결과 읽기는 행 수·열만 준다(외부 허가보다 좁다). 로컬 모델이면 줄이지 않는다.
+    /// </summary>
+    public static AgentGrantConnection ChatConnection(ConnectionProfile profile, bool localModel)
+    {
+        var connection = ConnectionFor(profile);
+        return connection.Environment == ConnectionEnvironment.Production && !localModel && connection.Level > AiAccessLevel.Query
+            ? connection with { Level = AiAccessLevel.Query }
+            : connection;
+    }
 
     /// <summary>사람이 카드로 실행해도 되는 접속인가: 수준이 「끔」 이 아니고 그 환경에서 실행할 수 있다(운영 = <see cref="AgentGrantPolicy.ExecutesIn"/>).</summary>
     public static bool MayRun(AgentGrantConnection connection)
@@ -91,6 +103,13 @@ public static class AssistantRunPolicy
         ArgumentNullException.ThrowIfNull(connection);
         return connection.Level >= AiAccessLevel.Query ? connection : connection with { Level = AiAccessLevel.Query };
     }
+
+    /// <summary>
+    /// 앱 안 처리자(카드를 넣는 것)로만 처리하는 등급: 실행·디스크 쓰기·새 탭. 외부 연결 처리자(허가로 바로 실행·저장한다)로 넘기지 않는다.
+    /// 읽기·화면·제안(사람이 받아들여야 들어간다) 등급은 외부 처리자를 대화 범위의 허가로 쓸 수 있다.
+    /// </summary>
+    public static bool NeedsChatHandler(AgentToolSafety safety) =>
+        safety is AgentToolSafety.Execute or AgentToolSafety.Confirm or AgentToolSafety.New;
 
     /// <summary>
     /// 이 도구를 이 환경에서 부르면 카드로 사람에게 맡기는가: 실행(<c>run_tab</c>)·파일 쓰기(<c>export_result</c>)는 언제나,

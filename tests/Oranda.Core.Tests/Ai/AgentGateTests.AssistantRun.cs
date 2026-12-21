@@ -12,7 +12,7 @@ namespace Oranda.Core.Tests.Ai;
 // 대화 접속의 수준이 끔이면 거부, 자리표시는 대화 사전으로 되돌리고, 사전에 없는 자리표시는 거부한다.
 public partial class AgentGateTests
 {
-    private static readonly string[] RunNames = [AppToolNames.NewTab, AppToolNames.RunTab, AppToolNames.ExportResult];
+    private static readonly string[] RunNames = [AppToolNames.NewTab, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetLastError];
 
     private sealed class RunScopes : IAssistantRunScopes
     {
@@ -201,6 +201,80 @@ public partial class AgentGateTests
         AssertDenied(await fx.Call(session, AppToolNames.RunTab, "{}"), AgentErrorCodes.Locked);
     }
 
+    [Theory]
+    [InlineData(AppToolNames.RunTab, "{}")]
+    [InlineData(AppToolNames.ExportResult, """{"format":"xlsx"}""")]
+    [InlineData(AppToolNames.NewTab, """{"text":"SELECT 1 FROM dual"}""")]
+    public async Task Card_grade_tools_never_fall_back_to_the_external_handler_of_the_same_name(string tool, string json)
+    {
+        // 카드를 넣는 앱 안 처리자가 없으면(조립 누락) 같은 이름의 외부 처리자로 바로 실행·저장하지 않고 닫는다.
+        var external = new FakeAppHandler(tool);
+        var scopes = new RunScopes();
+        var gate = new AgentGate(new NoDatabaseSource(), new GateFixture().Extractor, [], new GateFixture().Audit, masker: new FakeMasker())
+        {
+            AssistantHandlers = [],
+            AppHandlers = [external],
+            AssistantRunScopes = scopes,
+        };
+        var session = AssistantSession(AiAccessLevel.Off);
+        scopes.Scopes[session.RunId] = new AssistantRunScope(AssistantRunPolicy.GrantFor(session.RunId, Prod(AiAccessLevel.Query), localModel: false), new LiteralVault(), true);
+
+        var response = await gate.CallToolAsync(session, tool, JsonNode.Parse(json), CancellationToken.None);
+
+        Assert.True(response.Result.IsError);
+        Assert.Equal(AgentErrorCodes.NotImplemented, Code(response));
+        Assert.Empty(external.Calls);
+    }
+
+    [Theory]
+    [InlineData(AppToolNames.GetResult, AiAccessLevel.Plan, false)]
+    [InlineData(AppToolNames.GetResult, AiAccessLevel.Query, true)]
+    [InlineData(AppToolNames.GetLastError, AiAccessLevel.Plan, true)]
+    public async Task Read_tools_keep_their_minimum_level_on_the_chat_connection(string tool, AiAccessLevel level, bool allowed)
+    {
+        // 모델이 값을 받는 읽기 도구는 사람이 누르는 실행과 달리 수준을 올리지 않는다: get_result 는 Query, get_last_error 는 Metadata 이상.
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(level));
+
+        var response = await fx.Call(session, tool, "{}");
+
+        if (allowed)
+        {
+            Assert.False(response.Result.IsError, response.Result.Text);
+            Assert.Single(fx.Handler(tool).Calls);
+        }
+        else
+        {
+            AssertDenied(response, AgentErrorCodes.Level);
+            Assert.Empty(fx.Handler(tool).Calls);
+        }
+    }
+
+    [Fact]
+    public async Task Read_tool_row_values_are_dropped_below_query_rows_and_sql_text_masked_with_the_chat_vault()
+    {
+        var fx = new RunFixture();
+        var dev = Dev(AiAccessLevel.Query);
+        var session = fx.Chat(dev, new LiteralVault(), mask: true);
+        fx.Handler(AppToolNames.GetResult).Respond = (_, _) => Task.FromResult(AgentToolOutput.Ok(new JsonObject
+        {
+            ["fetched"] = 1,
+            [AgentFields.RowValues] = new JsonArray(new JsonArray("secret")),
+        }) with { ProfileId = dev.Id });
+        fx.Handler(AppToolNames.GetLastError).Respond = (_, _) => Task.FromResult(AgentToolOutput.Ok(new JsonObject
+        {
+            ["code"] = "ORA-00904",
+            ["sql_text"] = "SELECT * FROM t WHERE a = 'SECRET'",
+        }) with { ProfileId = dev.Id });
+
+        var result = await fx.Call(session, AppToolNames.GetResult, "{}");
+        var error = await fx.Call(session, AppToolNames.GetLastError, "{}");
+
+        Assert.DoesNotContain("secret", result.Result.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET", error.Result.Text, StringComparison.Ordinal);
+        Assert.Contains(":v", error.Result.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Human_run_raises_the_level_to_query_and_keeps_off()
     {
@@ -212,6 +286,16 @@ public partial class AgentGateTests
         Assert.True(AssistantRunPolicy.NeedsCard(AppToolNames.RunTab, ConnectionEnvironment.Development));
         Assert.True(AssistantRunPolicy.NeedsCard(AppToolNames.ExportResult, ConnectionEnvironment.Test));
         Assert.False(AssistantRunPolicy.NeedsCard(AppToolNames.NewTab, ConnectionEnvironment.Production));
+    }
+
+    [Theory]
+    [InlineData(ConnectionEnvironment.Production, false, AiAccessLevel.Query)]
+    [InlineData(ConnectionEnvironment.Production, true, AiAccessLevel.QueryRows)]
+    [InlineData(ConnectionEnvironment.Development, false, AiAccessLevel.QueryRows)]
+    public void Production_chat_with_a_cloud_model_is_capped_below_row_values(ConnectionEnvironment environment, bool local, AiAccessLevel expected)
+    {
+        var profile = new ConnectionProfile("p", "scott", "h/s", Environment: environment, AiAccess: AiAccessLevel.QueryRows);
+        Assert.Equal(expected, Assert.Single(AssistantRunPolicy.GrantFor("r", profile, local).Connections).Level);
     }
 
     [Fact]

@@ -126,7 +126,7 @@ public sealed partial class AssistantRunToolTests : IDisposable
             return SqlRestoreResult.Ok(Placeholder().Replace(sql, m => vault.TryGetRaw(m.Value, out var raw) ? raw : m.Value));
         }
 
-        public string MaskPredicate(string predicate, LiteralVault vault) => predicate;
+        public string MaskPredicate(string predicate, LiteralVault vault) => Quoted().Replace(predicate, m => vault.Add(m.Value));
 
         [GeneratedRegex("'[^']*'")]
         private static partial Regex Quoted();
@@ -154,7 +154,11 @@ public sealed partial class AssistantRunToolTests : IDisposable
             Run = new RunTabCardHandler(CardHost, Store) { Runner = env.Run, Host = env.Rig.Host, Profiles = profiles };
             var parts = new ExternalRunParts { Host = env.Rig.Host, Controller = env.Rig.Controller, Guard = env.Guard, Transfer = Transfer, OpenFolder = _ => Task.CompletedTask };
             Save = new ExportResultCardHandler(CardHost, Store) { Exporter = new ExportResultHandler(Store) { Parts = parts }, Picker = Picker, Host = env.Rig.Host, Profiles = profiles };
-            Gate = AssistantTestGate.Create(Database, [NewTab, Run, Save], masker: new Masker(), runScopes: new AssistantRunScopes(CardHost, Store));
+            ResultReader = new GetResultAssistantHandler(CardHost, Store) { Host = env.Rig.Host, Profiles = profiles };
+            var errorServices = new Oranda.App.Shell.Composition.ServiceContainer();
+            errorServices.AddInstance<Oranda.Core.Events.IEventBus>(ErrorBus);
+            LastError = new Oranda.App.Features.Ai.External.Results.GetLastErrorHandler(errorServices) { Host = env.Rig.Host };
+            Gate = AssistantTestGate.Create(Database, [NewTab, Run, Save, ResultReader], masker: new Masker(), runScopes: new AssistantRunScopes(CardHost, Store), appHandlers: [LastError]);
             Session = new AgentSession(new AgentRunScope(RunId, new ConnectionProfile(string.Empty, string.Empty, string.Empty), new AiContext(string.Empty, ConnectionEnvironment.Development, AiAccessLevel.Off)) { Assistant = true });
             Folder = folder;
         }
@@ -187,6 +191,13 @@ public sealed partial class AssistantRunToolTests : IDisposable
 
         public ExportResultCardHandler Save { get; }
 
+        public GetResultAssistantHandler ResultReader { get; }
+
+        /// <summary>마지막 실행 오류를 담는 버스(<see cref="ExecutionState.For"/>).</summary>
+        public Oranda.App.Features.Ai.External.Results.GetLastErrorHandler LastError { get; }
+
+        public Oranda.Core.Events.EventBus ErrorBus { get; } = new();
+
         public AgentGate Gate { get; }
 
         public AgentSession Session { get; }
@@ -212,7 +223,7 @@ public sealed partial class AssistantRunToolTests : IDisposable
     }
 
     private Chat Open(string text = "SELECT n FROM sample_orders", ConnectionEnvironment environment = ConnectionEnvironment.Development, LiteralVault? vault = null, bool mask = false) =>
-        new(new RunTabHandlerTests.Env(text, environment), _folder, vault, mask);
+        new(new RunTabHandlerTests.Env(text, environment, profileId: Guid.NewGuid()), _folder, vault, mask); // 저장된 접속처럼 id 가 있다(빈 id 는 오류 상태가 「접속 없음」 으로 본다)
 
     // ---------------------------------------------------------------- 끝까지(보고된 예)
 

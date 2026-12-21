@@ -14,8 +14,9 @@ internal static class AssistantTestGate
         new(database, new NoReferences(), databaseHandlers, new NoAudit()) { AssistantHandlers = handlers };
 
     /// <summary>실행·결과 도구용: 대화 범위와 리터럴 가림을 넣는다.</summary>
-    public static AgentGate Create(CountingDatabase database, IEnumerable<IAssistantToolHandler> handlers, ISqlLiteralMasker? masker, IAssistantRunScopes runScopes) =>
-        new(database, new NoReferences(), [], new NoAudit(), masker: masker) { AssistantHandlers = handlers, AssistantRunScopes = runScopes };
+    public static AgentGate Create(
+        CountingDatabase database, IEnumerable<IAssistantToolHandler> handlers, ISqlLiteralMasker? masker, IAssistantRunScopes runScopes, IEnumerable<IAppToolHandler>? appHandlers = null) =>
+        new(database, new NoReferences(), [], new NoAudit(), masker: masker) { AssistantHandlers = handlers, AssistantRunScopes = runScopes, AppHandlers = appHandlers ?? [] };
 
     private sealed class NoReferences : IStatementReferenceExtractor
     {

@@ -630,14 +630,16 @@ public sealed partial class AiTuningFlow
 
     /// <summary>
     /// 실행·저장 도구 안내(사용자 결정 2026-12-21): 「돌려서 엑셀로」 는 new_tab → run_tab → export_result 로 하고, 실행·저장은 카드를 사람이 누른다.
-    /// 행은 모델에게 오지 않으므로 결과를 아는 척하지 않게 한다.
+    /// 카드는 행을 돌려주지 않으므로 결과를 아는 척하지 않게 하고, 이미 실행한 결과·오류는 get_result·get_last_error 로 읽게 한다(가져온 행 수 ≠ 전체 행 수).
     /// </summary>
     internal const string RunToolRules =
         " The tools new_tab, run_tab and export_result work on the connection of this chat (they are refused when the chat has no connection). "
         + "When the user asks to run a query or to save query results as an xlsx, csv or INSERT (.sql) file: write one SELECT in a new tab with new_tab, call run_tab with the tab_id it returned, then export_result with the same tab_id and the format. "
         + "For a query that is already in the active SQL tab, call run_tab and export_result without tab. "
         + "run_tab and export_result do nothing by themselves: each adds a card to this chat and returns needs_user, so tell the user to press 「실행」 and then 「저장…」 on the cards; the user picks the file in a save dialog. "
-        + "You never see the rows or the file: do not say how many rows there are or that a file was saved. "
+        + "run_tab and export_result return no rows and no file: do not say how many rows there are or that a file was saved. "
+        + "When the user asks about a result that already ran (how many rows, what is in it), call get_result (without tab for the SQL tab in front): fetched counts only the rows already in the grid, so when more is true say that there are more rows; for an exact count write SELECT COUNT(*) with new_tab and run_tab. "
+        + "When the user asks about an error they got, call get_last_error and explain the cause and the fix in Korean. "
         + "For DML, DDL or PL/SQL, only write it to a new tab with new_tab for the user to review and run.";
 
     /// <summary>

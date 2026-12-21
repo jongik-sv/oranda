@@ -94,6 +94,11 @@ public sealed partial class AgentGate
                 // 카드를 넣는 앱 안 처리자(실행·저장·새 탭): 대화 범위는 처리자가 같은 실행 id 로 다시 읽는다.
                 output = await assistant.ExecuteAsync(new AssistantToolInvocation(session, state.Clean), token).ConfigureAwait(false);
             }
+            else if (AssistantRunPolicy.NeedsChatHandler(tool.Safety))
+            {
+                // 실행·쓰기·새 탭 등급은 카드를 넣는 앱 안 처리자로만 간다: 그 처리자가 없다고 같은 이름의 외부 처리자로 바로 실행하지 않는다(닫힌 쪽).
+                return Fail(AgentErrorCodes.NotImplemented, "This tool is not available in this chat right now.");
+            }
             else if (AppHandlerMap().TryGetValue(tool.Name, out var app))
             {
                 // 외부 연결 처리자를 대화 범위의 허가로 부른다(탭은 대화의 접속만, 수준·가림은 그 접속 값).

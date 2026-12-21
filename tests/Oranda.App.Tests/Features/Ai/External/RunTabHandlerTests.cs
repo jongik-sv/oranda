@@ -58,9 +58,9 @@ public sealed class RunTabHandlerTests
 
     internal sealed class Env : IDisposable
     {
-        public Env(string text = "SELECT n FROM sample_orders", ConnectionEnvironment env = ConnectionEnvironment.Development, AiAccessLevel level = AiAccessLevel.Query)
+        public Env(string text = "SELECT n FROM sample_orders", ConnectionEnvironment env = ConnectionEnvironment.Development, AiAccessLevel level = AiAccessLevel.Query, Guid? profileId = null)
         {
-            Rig = new Rig(new ConnectionProfile("dev", "scott", "localhost:1521/FREEPDB1") { Environment = env });
+            Rig = new Rig(new ConnectionProfile("dev", "scott", "localhost:1521/FREEPDB1") { Environment = env, Id = profileId ?? Guid.Empty });
             Tab = Rig.Host.NewDocument(text);
             Tab.ConnectionProfileId = Rig.Profile.Id;
             Rig.Exec.Handler = (s, _) => Task.FromResult(Rig.Query(s, "a", "b", "c"));

@@ -3194,5 +3194,20 @@
   "INSERT 문을 넣을 표를 정해야 합니다(집계·여러 테이블 결과). AI 에게 표 이름을 알려 주세요.": "The INSERT target table must be named (aggregated or multi-table result). Tell AI the table name.",
   "그만두었습니다. 저장하지 않았습니다.": "Canceled. Nothing was saved.",
   "AI 가 부탁한 일을 하지 않습니다": "Do not do what AI asked",
-  "사람이 직접 한 것과 같이 이 일을 합니다": "Do it as if you did it yourself"
+  "사람이 직접 한 것과 같이 이 일을 합니다": "Do it as if you did it yourself",
+  "안전하다고 판정할 수 없는 SQL 이라 보내지 않음": "Not sent: the SQL could not be judged safe",
+  "SELECT 문 하나가 아니라서 보내지 않음": "Not sent: not a single SELECT statement",
+  "대상 문장이 없어 거부": "Refused: there is no target statement",
+  "현재 스키마가 접속 사용자와 달라 객체를 확정할 수 없어 거부": "Refused: the current schema differs from the connection user, so objects could not be resolved",
+  "접속의 AI 허용 수준이 모자라 거부": "Refused: the connection's AI access level is too low",
+  "운영 접속에서는 쓸 수 없는 도구라 거부": "Refused: this tool cannot be used on production connections",
+  "현재 요청의 접속과 다른 접속이라 거부": "Refused: a different connection from this request",
+  "탭에 결과나 오류가 없어 거부": "Refused: the tab has no result or error",
+  "대상 탭이 없어 거부": "Refused: the target tab does not exist",
+  "대화나 탭에 접속이 없어 거부": "Refused: the chat or the tab has no connection",
+  "이 대화의 접속이 아닌 탭이라 거부": "Refused: the tab is not on this chat's connection",
+  "그 탭에서 다른 실행이 진행 중이라 거부": "Refused: another run is in progress in that tab",
+  "같은 이름의 파일이 있어 저장하지 않음": "Not saved: a file with that name exists",
+  "저장할 수 없는 경로라 저장하지 않음": "Not saved: the path cannot be used",
+  "INSERT 문을 넣을 표가 정해지지 않아 저장하지 않음": "Not saved: no INSERT target table was given"
 }
