@@ -35,7 +35,7 @@ internal sealed class OpenDataCompareForm(IServiceProvider services) : IOpenWith
 
     public IReadOnlySet<string> Fields { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        AssistantOpenFields.Object, AssistantOpenFields.OtherConnection, AssistantOpenFields.OtherObject, AssistantOpenFields.KeyColumns,
+        AssistantOpenFields.ObjectName, AssistantOpenFields.OtherConnection, AssistantOpenFields.OtherObject, AssistantOpenFields.KeyColumns,
         AssistantOpenFields.Where, AssistantOpenFields.DeleteExtra, AssistantOpenFields.ScriptFor,
     };
 
@@ -49,7 +49,7 @@ internal sealed class OpenDataCompareForm(IServiceProvider services) : IOpenWith
         ArgumentNullException.ThrowIfNull(call);
         var session = call.Session;
         var here = session.Profile;
-        var objectText = call.Text(AssistantOpenFields.Object) ?? throw new AppToolArgumentException(AssistantOpenFields.Object, "is required for form data_compare");
+        var objectText = call.Text(AssistantOpenFields.ObjectName) ?? throw new AppToolArgumentException(AssistantOpenFields.ObjectName, "is required for form data_compare");
         var scriptForThis = call.Text(AssistantOpenFields.ScriptFor) switch
         {
             null or "other" => false,
@@ -103,7 +103,7 @@ internal sealed class OpenDataCompareForm(IServiceProvider services) : IOpenWith
             return Result(request, kept.Outcome);
         }
 
-        var note = string.Format(System.Globalization.CultureInfo.CurrentCulture, OpenWithText.L(OpenWithText.DataCompareNote), request.Target.Profile.Name)
+        var note = OpenWithText.F(OpenWithText.DataCompareNote, request.Target.Profile.Name)
             + (where is null ? string.Empty : " WHERE " + where);
         var extra = new JsonObject
         {

@@ -258,7 +258,7 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
         }
 
         FixesText = _commentFixes.Count == 0 ? string.Empty
-            : string.Format(System.Globalization.CultureInfo.CurrentCulture, TableSpecText.L(TableSpecText.FixesCount), _commentFixes.Count);
+            : TableSpecText.F(TableSpecText.FixesCount, _commentFixes.Count);
     }
 
     /// <summary>오른쪽 목록에 컬럼 주석 줄을 미리 보인다(처음 <paramref name="limit"/> 줄).</summary>
@@ -270,7 +270,7 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
             Results.Add($"{row.Column}  {row.FixedComment ?? row.Comment}  ({string.Join(", ", row.Tables)})");
         }
 
-        StatusText = string.Format(System.Globalization.CultureInfo.CurrentCulture, TableSpecText.L(TableSpecText.PreviewCount), rows.Count);
+        StatusText = TableSpecText.F(TableSpecText.PreviewCount, rows.Count);
     }
 
     /// <summary>정의서를 만들어 <paramref name="path"/> 에 쓴다. 성공하면 true.</summary>

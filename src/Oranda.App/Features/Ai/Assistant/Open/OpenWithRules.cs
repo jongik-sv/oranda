@@ -178,4 +178,7 @@ internal static class OpenWithText
     /// <summary>영어 화면이면 문구 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
+
+    /// <summary>번역한 틀에 값을 채운다(지금 문화권).</summary>
+    public static string F(string korean, params object?[] args) => string.Format(System.Globalization.CultureInfo.CurrentCulture, L(korean), args);
 }

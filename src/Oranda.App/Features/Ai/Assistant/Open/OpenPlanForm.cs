@@ -210,7 +210,7 @@ internal sealed class AppPlanDesk(IServiceProvider services) : IPlanDesk
         await plan.ExplainAsync(session, statement, ct).ConfigureAwait(true);
 
         // 계획 창은 결과를 UI 스레드에 나중에 넣는다: 한 바퀴 돌린 뒤 본다.
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, ct);
         return plan.CurrentPlan is { } now && !ReferenceEquals(now, before)
             ? null
             : new PlanFailure(OpenWithText.PlanFailed, "the server did not return a plan; the plan window shows why.");

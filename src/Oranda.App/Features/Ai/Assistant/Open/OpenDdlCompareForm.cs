@@ -44,7 +44,7 @@ internal sealed class OpenDdlCompareForm(IServiceProvider services) : IOpenWithF
 
     public IReadOnlySet<string> Fields { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        AssistantOpenFields.Object, AssistantOpenFields.ObjectType, AssistantOpenFields.OtherConnection, AssistantOpenFields.OtherObject,
+        AssistantOpenFields.ObjectName, AssistantOpenFields.ObjectType, AssistantOpenFields.OtherConnection, AssistantOpenFields.OtherObject,
     };
 
     /// <summary>시험용: 접속·세션·창을 다루는 길.</summary>
@@ -57,7 +57,7 @@ internal sealed class OpenDdlCompareForm(IServiceProvider services) : IOpenWithF
         ArgumentNullException.ThrowIfNull(call);
         var session = call.Session;
         var here = session.Profile;
-        var objectText = call.Text(AssistantOpenFields.Object) ?? throw new AppToolArgumentException(AssistantOpenFields.Object, "is required for form ddl_compare");
+        var objectText = call.Text(AssistantOpenFields.ObjectName) ?? throw new AppToolArgumentException(AssistantOpenFields.ObjectName, "is required for form ddl_compare");
         var type = (call.Text(AssistantOpenFields.ObjectType) ?? "TABLE").ToUpperInvariant();
         if (!Types.Contains(type))
         {
@@ -114,7 +114,7 @@ internal sealed class OpenDdlCompareForm(IServiceProvider services) : IOpenWithF
             };
             return OpenWithResults.AskUser(services, session, Form, CommandId, OpenWithText.DdlCompareTitle,
                 token => PressedAsync(key, here, there, left, right, token),
-                string.Format(System.Globalization.CultureInfo.CurrentCulture, OpenWithText.L(OpenWithText.DdlConnectNote), there.Name),
+                OpenWithText.F(OpenWithText.DdlConnectNote, there.Name),
                 $"{here.Name} ↔ {there.Name} · {left.Name}", (AssistantOpenNames.OpenWith, Form, key), extra);
         }
 

@@ -63,7 +63,7 @@ public static class AssistantOpenFields
     public const string Format = "format";
 
     /// <summary>ddl_compare·data_compare: 객체(<c>OWNER.NAME</c> 또는 <c>NAME</c>).</summary>
-    public const string Object = "object";
+    public const string ObjectName = "object";
 
     /// <summary>ddl_compare: 객체 유형(기본 TABLE).</summary>
     public const string ObjectType = "object_type";
@@ -71,7 +71,7 @@ public static class AssistantOpenFields
     /// <summary>ddl_compare·data_compare: 견줄 다른 접속의 이름. 없으면 이 대화의 접속.</summary>
     public const string OtherConnection = "other_connection";
 
-    /// <summary>ddl_compare·data_compare: 다른 쪽 객체. 없으면 <see cref="Object"/> 와 같은 이름.</summary>
+    /// <summary>ddl_compare·data_compare: 다른 쪽 객체. 없으면 <see cref="ObjectName"/> 와 같은 이름.</summary>
     public const string OtherObject = "other_object";
 
     /// <summary>data_compare: 비교 키 열. 없으면 기본 키.</summary>

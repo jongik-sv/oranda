@@ -50,7 +50,7 @@ public static partial class ToolCardText
             AssistantToolNames.ChangeSetting => new(L("설정 바꾸기"), Join(args.Text(AssistantFields.Key), args.Text(AssistantFields.Value), " → ")),
             AssistantToolNames.ListButtons => new(L("화면 단추 보기"), args.Text(AssistantFields.Window)),
             AssistantToolNames.PressButton => new(L("단추 누르기"), Join(args.Text(AssistantFields.Button), args.Text(AssistantFields.Window), " · ")),
-            AssistantOpenNames.OpenWith => new(L("화면 채워 열기"), Join(OpenFormTitle(args.Text(AssistantOpenFields.Form)), args.Text(AssistantOpenFields.Object), " · ")),
+            AssistantOpenNames.OpenWith => new(L("화면 채워 열기"), Join(OpenFormTitle(args.Text(AssistantOpenFields.Form)), args.Text(AssistantOpenFields.ObjectName), " · ")),
             _ => new(toolName, null),
         };
     }

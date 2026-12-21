@@ -35,7 +35,7 @@ internal sealed class DdlCompareWindow : Window
         {
             Text = lines.Count == 0
                 ? OpenWithText.L(OpenWithText.DdlSame)
-                : string.Format(System.Globalization.CultureInfo.CurrentCulture, OpenWithText.L(OpenWithText.DdlDiffCount), added, removed),
+                : OpenWithText.F(OpenWithText.DdlDiffCount, added, removed),
             Margin = new Thickness(16, 10, 16, 4),
             TextWrapping = TextWrapping.Wrap,
         };
