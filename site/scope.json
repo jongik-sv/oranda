@@ -375,6 +375,7 @@
   ],
   "dialogs": [
     {"id": "ButtonConfirmWindow", "page": "ai/chat"},
+    {"id": "DdlCompareWindow", "page": "ai/chat"},
     {"id": "ExternalAgentConnectWindow", "page": "ai/external-agents"},
     {"id": "AgentSkillInstallWindow", "page": "ai/external-agents"},
     {"id": "AiSetupWindow", "page": "ai/setup"},
