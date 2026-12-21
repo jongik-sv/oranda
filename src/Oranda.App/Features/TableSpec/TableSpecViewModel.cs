@@ -19,6 +19,19 @@ namespace Oranda.App.Features.TableSpec;
 /// <summary>출력 형식 한 칸(콤보 상자).</summary>
 public sealed record TableSpecFormatChoice(TableSpecFormat Format, string Title);
 
+/// <summary>정의서 형태: 표마다 정의서(열·인덱스) 또는 여러 표의 컬럼 주석 목록 한 장(ai-chat-1221 기능 3).</summary>
+public enum TableSpecLayout
+{
+    Tables,
+    Columns,
+}
+
+/// <summary>정의서 형태 한 칸(콤보 상자). 바인딩 글은 화면 번역기가 바꾸지 않으므로 <see cref="Title"/> 이 지금 화면 언어로 낸다.</summary>
+public sealed record TableSpecLayoutChoice(TableSpecLayout Layout, string KoreanTitle)
+{
+    public string Title => TableSpecText.L(KoreanTitle);
+}
+
 /// <summary>
 /// <c>oranda.panel.tableSpec</c> — 테이블 정의서 만들기(소유자·이름 패턴 → xlsx·Markdown·HTML, TSK-13-06).
 /// 표 문맥 메뉴에서 열면 그 표 하나로 채워지고, 도구 메뉴에서 열면 소유자·이름 패턴으로 고른다. 읽기만 한다.
@@ -51,6 +64,12 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
         new(TableSpecFormat.Html, "HTML (.html)"),
     ];
 
+    public static IReadOnlyList<TableSpecLayoutChoice> Layouts { get; } =
+    [
+        new(TableSpecLayout.Tables, "테이블마다 정의서"),
+        new(TableSpecLayout.Columns, "컬럼 주석 목록"),
+    ];
+
     public ISession? Session { get; private set; }
 
     public ObservableCollection<string> Results { get; } = [];
@@ -72,6 +91,42 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
 
     [ObservableProperty]
     private bool _isBusy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsColumnList))]
+    private TableSpecLayoutChoice _layout = Layouts[0];
+
+    /// <summary>뺄 컬럼 이름 패턴(콤마로 나눔, <c>*</c>·<c>?</c>). 컬럼 주석 목록에만 쓴다.</summary>
+    [ObservableProperty]
+    private string _excludeText = string.Empty;
+
+    /// <summary>컬럼 주석 목록: 같은 컬럼명·주석은 한 줄로 묶고 테이블 이름을 콤마로 잇는다.</summary>
+    [ObservableProperty]
+    private bool _mergeSame = true;
+
+    /// <summary>AI 가 띄어쓰기를 고친 주석 수 안내. 없으면 빈 글.</summary>
+    [ObservableProperty]
+    private string _fixesText = string.Empty;
+
+    /// <summary>원래 주석 → 띄어쓰기만 고친 주석(AI). 있으면 목록 파일에 별도 열로 들어간다.</summary>
+    private Dictionary<string, string> _commentFixes = new(StringComparer.Ordinal);
+
+    public bool IsColumnList => Layout.Layout == TableSpecLayout.Columns;
+
+    /// <summary>AI 가 채워 연 화면이면 그 열기의 열쇠(접속·소유자·패턴·형태·뺄 열). 같은 열쇠로 다시 부르면 이 화면을 다시 쓴다.</summary>
+    internal string? AiKey { get; set; }
+
+    /// <summary>띄어쓰기 고침(읽기 전용 사본).</summary>
+    internal IReadOnlyDictionary<string, string> CommentFixes => _commentFixes;
+
+    /// <summary>소유자 칸의 소유자들(콤마·공백으로 나눔, 대문자, 겹침 없음).</summary>
+    public IReadOnlyList<string> Owners =>
+        [.. Owner.Split([',', ';', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(o => o.ToUpperInvariant()).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>뺄 컬럼 칸의 패턴들.</summary>
+    public IReadOnlyList<string> ExcludePatterns =>
+        [.. ExcludeText.Split([',', ';', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     public bool CanRun => Session is not null && !IsBusy;
 
@@ -118,8 +173,8 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
     {
         get
         {
-            var stem = _exact is { } e ? $"{e.Owner}_{e.Name}" : string.IsNullOrWhiteSpace(Owner) ? "table" : Owner.Trim().ToUpperInvariant();
-            return stem + "_테이블정의서" + Extension(Format.Format);
+            var stem = _exact is { } e ? $"{e.Owner}_{e.Name}" : Owners.Count == 0 ? "table" : string.Join('_', Owners);
+            return stem + (IsColumnList ? "_컬럼주석" : "_테이블정의서") + Extension(Format.Format);
         }
     }
 
@@ -144,13 +199,78 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
             return [];
         }
 
-        var found = await meta.ListObjectsAsync(session, new ObjectQuery
+        var all = new List<DbObjectRef>();
+        foreach (var owner in Owners)
         {
-            Owner = Owner.Trim().ToUpperInvariant(),
-            ObjectTypes = ["TABLE"],
-            NamePattern = SchemaFilter.ToLikePattern(NameText),
-        }, ct);
-        return [.. found.OrderBy(o => o.Name, StringComparer.Ordinal)];
+            var found = await meta.ListObjectsAsync(session, new ObjectQuery
+            {
+                Owner = owner,
+                ObjectTypes = ["TABLE"],
+                NamePattern = SchemaFilter.ToLikePattern(NameText),
+            }, ct);
+            all.AddRange(found.OrderBy(o => o.Name, StringComparer.Ordinal));
+        }
+
+        return all;
+    }
+
+    /// <summary>
+    /// 컬럼 주석 목록의 줄: 대상 표(<see cref="ResolveTargetsAsync"/>)의 열·주석을 소유자마다 한 번에 읽고(<see cref="IMetadataProvider.ListColumnTextsAsync"/>),
+    /// 그 길이 없는 DBMS 면 표마다 읽는다. 뺄 컬럼을 거르고 <see cref="MergeSame"/> 이면 묶는다. 띄어쓰기 고침은 넣지 않는다(<see cref="ColumnCommentList.ApplyFixes"/>).
+    /// </summary>
+    public async Task<IReadOnlyList<ColumnCommentRow>> BuildColumnRowsAsync(CancellationToken ct = default)
+    {
+        var meta = ResolveMeta();
+        if (Session is not { } session || meta is null)
+        {
+            return [];
+        }
+
+        var targets = await ResolveTargetsAsync(ct);
+        var sources = new List<ColumnCommentSource>();
+        foreach (var owner in targets.GroupBy(t => t.Owner, StringComparer.Ordinal))
+        {
+            var tables = owner.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+            var texts = await meta.ListColumnTextsAsync(session, owner.Key, ct);
+            if (texts.Count > 0)
+            {
+                sources.AddRange(texts.Where(t => tables.Contains(t.Table)).OrderBy(t => t.Table, StringComparer.Ordinal)
+                    .Select(t => new ColumnCommentSource(owner.Key, t.Table, t.Column, t.Comment)));
+                continue;
+            }
+
+            foreach (var table in owner)
+            {
+                var info = await meta.GetTableAsync(session, table, ct);
+                sources.AddRange(info.Columns.OrderBy(c => c.Position).Select(c => new ColumnCommentSource(owner.Key, table.Name, c.Name, c.Comment)));
+            }
+        }
+
+        return ColumnCommentList.Build(sources, ExcludePatterns, MergeSame);
+    }
+
+    /// <summary>띄어쓰기 고침을 더한다(같은 주석은 새 값). 안내 글을 고친다.</summary>
+    internal void AddCommentFixes(IReadOnlyDictionary<string, string> fixes)
+    {
+        foreach (var (original, fixedText) in fixes)
+        {
+            _commentFixes[original] = fixedText;
+        }
+
+        FixesText = _commentFixes.Count == 0 ? string.Empty
+            : string.Format(System.Globalization.CultureInfo.CurrentCulture, TableSpecText.L(TableSpecText.FixesCount), _commentFixes.Count);
+    }
+
+    /// <summary>오른쪽 목록에 컬럼 주석 줄을 미리 보인다(처음 <paramref name="limit"/> 줄).</summary>
+    internal void ShowPreview(IReadOnlyList<ColumnCommentRow> rows, int limit = 500)
+    {
+        Results.Clear();
+        foreach (var row in ColumnCommentList.ApplyFixes(rows.Take(limit), _commentFixes))
+        {
+            Results.Add($"{row.Column}  {row.FixedComment ?? row.Comment}  ({string.Join(", ", row.Tables)})");
+        }
+
+        StatusText = string.Format(System.Globalization.CultureInfo.CurrentCulture, TableSpecText.L(TableSpecText.PreviewCount), rows.Count);
     }
 
     /// <summary>정의서를 만들어 <paramref name="path"/> 에 쓴다. 성공하면 true.</summary>
@@ -192,6 +312,11 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
             {
                 StatusText = "조건에 맞는 테이블이 없다";
                 return false;
+            }
+
+            if (IsColumnList)
+            {
+                return await WriteColumnListAsync(path, ct);
             }
 
             var progress = new Progress<(int Done, int Total)>(p => Progress = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total);
@@ -236,6 +361,38 @@ public sealed partial class TableSpecViewModel : ToolPanelViewModelBase
         {
             IsBusy = false;
         }
+    }
+
+    /// <summary>컬럼 주석 목록을 만들어 쓴다(<see cref="GenerateAsync"/> 안에서, 바쁨 표시·예외 처리는 그쪽).</summary>
+    private async Task<bool> WriteColumnListAsync(string path, CancellationToken ct)
+    {
+        var rows = ColumnCommentList.ApplyFixes(await BuildColumnRowsAsync(ct), _commentFixes);
+        if (rows.Count == 0)
+        {
+            StatusText = "조건에 맞는 컬럼이 없다";
+            return false;
+        }
+
+        var title = string.Join(", ", Owners) + " " + TableSpecText.L(TableSpecText.ColumnListTitle);
+        var temp = path + ".tmp";
+        try
+        {
+            await using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                await ColumnCommentList.WriteAsync(rows, Format.Format, withFixes: _commentFixes.Count > 0, title, file, ct);
+            }
+
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+
+        ShowPreview(rows);
+        Progress = 100;
+        StatusText = $"컬럼 {rows.Count}줄 → {path}";
+        return true;
     }
 
     private IMetadataProvider? ResolveMeta() => _meta ??= (IMetadataProvider?)_services?.GetService(typeof(IMetadataProvider));
