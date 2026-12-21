@@ -239,3 +239,16 @@ public class OpenWithDataCompareTests
         };
     }
 }
+
+/// <summary>카드를 누른 뒤 「같은 값으로 다시 부르기」 는 처리기가 앱 내내 하나(싱글턴)라서 된다: 게이트가 실행마다 처리기를 다시 꺼내도 같은 것이 온다.</summary>
+public class OpenWithHandlerLifetimeTests
+{
+    [Fact]
+    public void The_handler_is_a_singleton_so_pressed_results_survive_between_calls()
+    {
+        var registration = (Oranda.Core.Composition.OrandaServiceAttribute)Attribute.GetCustomAttribute(
+            typeof(OpenWithHandler), typeof(Oranda.Core.Composition.OrandaServiceAttribute))!;
+
+        Assert.Equal(Oranda.Core.Composition.ServiceLifetimeKind.Singleton, registration.Lifetime);
+    }
+}
