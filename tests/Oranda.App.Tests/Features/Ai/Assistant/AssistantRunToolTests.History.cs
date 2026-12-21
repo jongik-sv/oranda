@@ -116,17 +116,42 @@ public sealed partial class AssistantRunToolTests
         Assert.Equal("SELECT * FROM ORDERS WHERE STAT_CD = 'A'", chat.Env.Rig.Host.Tabs.Single(t => t.TabId.ToString() == (string?)opened["tab_id"]).Text);
     });
 
+    /// <summary>
+    /// 사용자 결정 2026-12-21 「운영이면 뺌」(변경 일지와 같은 규칙 AssistantRunPolicy.SendsRunSqlText): 운영 접속의 get_history 는 SQL 글을 보내지 않고
+    /// 찾기 말도 쓰지 않는다(앱 쪽 원문에서 찾아 맞은 것만 주면 값을 더듬을 수 있다). id·시각·출처·상태·시간·오류 코드는 그대로이고, 뺀 사실을 결과에 적는다.
+    /// open_history 는 그대로(원문은 앱이 새 탭에 열 뿐 AI 로 가지 않는다, 운영이면 SELECT 만).
+    /// </summary>
     [Fact]
-    public Task Production_chat_opens_only_select_history_and_masks_the_list() => Ui.Run(async () =>
+    public Task Production_chat_gets_history_without_sql_text_ignores_contains_and_opens_only_select() => Ui.Run(async () =>
     {
         using var chat = Open(environment: ConnectionEnvironment.Production, vault: new LiteralVault(), mask: true);
         Seed(chat);
 
         var all = Chat.Result(await chat.CallAsync(AppToolNames.GetHistory, []));
+        var byTable = Chat.Result(await chat.CallAsync(AppToolNames.GetHistory, new JsonObject { ["contains"] = "ITEMS" }));
+        var byValue = Chat.Result(await chat.CallAsync(AppToolNames.GetHistory, new JsonObject { ["contains"] = "'A'" }));
 
-        Assert.DoesNotContain("'A'", all.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal([2L, 4L, 1L], Ids(all));
+        Assert.All(all["entries"]!.AsArray(), e => Assert.False(e!.AsObject().ContainsKey("sql_text")));
+        Assert.DoesNotContain("ORDERS", all.ToJsonString(), StringComparison.Ordinal);
+        var failed = all["entries"]!.AsArray()[0]!;
+        Assert.Equal(("agent", "failed", "ORA-00942"), ((string?)failed["source"], (string?)failed["status"], (string?)failed["error_code"]));
+        Assert.Equal(12L, (long?)all["entries"]!.AsArray()[2]!["elapsed_ms"]);
+        Assert.True((bool?)all["sql_text_omitted"]);
+        Assert.Null(all["contains_ignored"]);
+        Assert.Equal(AssistantRunMessages.HistoryProductionNoText, (string?)all["note"]);
+
+        foreach (var ignored in new[] { byTable, byValue })
+        {
+            Assert.Equal([2L, 4L, 1L], Ids(ignored)); // 맞은 것만이 아니라 최근 항목 그대로: 찾기 말로 값을 더듬지 못한다
+            Assert.True((bool?)ignored["contains_ignored"]);
+            Assert.Equal(AssistantRunMessages.HistoryProductionContainsIgnored, (string?)ignored["note"]);
+            Assert.DoesNotContain("ITEMS", ignored.ToJsonString(), StringComparison.Ordinal);
+        }
+
         Assert.Equal(AgentErrorCodes.Environment, Chat.Code(await chat.CallAsync(AssistantRunTools.OpenHistory, new JsonObject { ["id"] = 4 }))); // UPDATE
-        Assert.False((await chat.CallAsync(AssistantRunTools.OpenHistory, new JsonObject { ["id"] = 1 })).Result.IsError);
+        var opened = Chat.Result(await chat.CallAsync(AssistantRunTools.OpenHistory, new JsonObject { ["id"] = 1 }));
+        Assert.Equal("SELECT * FROM ORDERS WHERE STAT_CD = 'A'", chat.Env.Rig.Host.Tabs.Single(t => t.TabId.ToString() == (string?)opened["tab_id"]).Text); // 원문은 앱이 연다
     });
 
     [Fact]

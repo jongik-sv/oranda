@@ -651,7 +651,8 @@ public sealed partial class AiTuningFlow
     /// </summary>
     internal const string ProductionRules =
         " The connection of this chat is a production connection: new_tab refuses DML, DDL and PL/SQL there. "
-        + "Refuse requests for test data on it before reading any table structure, do not write the INSERT statements in your answer either, and say that test data is made on a development or test connection.";
+        + "Refuse requests for test data on it before reading any table structure, do not write the INSERT statements in your answer either, and say that test data is made on a development or test connection. "
+        + "get_history gives no SQL text on it and ignores contains: list the time, status and id of the entries, and when the user picks one, open it with open_history.";
 
     /// <summary>
     /// 실행·저장 도구 안내(사용자 결정 2026-12-21): 「돌려서 엑셀로」 는 new_tab → run_tab → export_result 로 하고, 실행·저장은 카드를 사람이 누른다.

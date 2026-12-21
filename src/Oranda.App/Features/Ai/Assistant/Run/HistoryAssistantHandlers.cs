@@ -78,8 +78,17 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
             return AppToolOutputs.Deny(AgentErrorCodes.NotImplemented, AssistantRunMessages.HistoryMissing);
         }
 
-        var vault = scope.MaskLiterals ? scope.Literals : null;
-        if (scope.MaskLiterals && (vault is null || Masker is null))
+        // 운영 접속은 실행한 SQL 글을 보내지 않는다(사용자 결정 2026-12-21, 변경 일지와 같은 규칙 한 곳). 찾기 말도 쓰지 않는다:
+        // 앱 쪽 원문에서 찾아 맞은 항목만 돌려주면 글을 보내지 않아도 값을 더듬을 수 있다. 무시한 사실은 결과에 적는다.
+        var withText = AssistantRunPolicy.SendsRunSqlText(connection.Environment);
+        var containsIgnored = !withText && contains is not null;
+        if (containsIgnored)
+        {
+            contains = null;
+        }
+
+        var vault = withText && scope.MaskLiterals ? scope.Literals : null;
+        if (withText && scope.MaskLiterals && (vault is null || Masker is null))
         {
             return AppToolOutputs.Deny(AgentErrorCodes.LiteralMaskUnavailable, AssistantRunMessages.MaskUnavailable);
         }
@@ -103,10 +112,22 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
                 continue;
             }
 
-            entries.Add(Entry(entry));
+            entries.Add(Entry(entry, withText));
         }
 
-        return AppToolOutputs.OkWithRows(new JsonObject { ["entries"] = entries }, entries.Count) with { ProfileId = connection.ProfileId };
+        var result = new JsonObject { ["entries"] = entries };
+        if (!withText)
+        {
+            result["sql_text_omitted"] = true;
+            if (containsIgnored)
+            {
+                result["contains_ignored"] = true;
+            }
+
+            result["note"] = containsIgnored ? AssistantRunMessages.HistoryProductionContainsIgnored : AssistantRunMessages.HistoryProductionNoText;
+        }
+
+        return AppToolOutputs.OkWithRows(result, entries.Count) with { ProfileId = connection.ProfileId };
     });
 
     /// <summary>모델이 볼 글: 가리는 대화면 대화 사전으로 가린 글(관문이 같은 사전으로 가리므로 같은 글), 아니면 원문.</summary>
@@ -127,7 +148,7 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
         }
     }
 
-    private static JsonObject Entry(HistoryEntry entry)
+    private static JsonObject Entry(HistoryEntry entry, bool withText)
     {
         var clipped = entry.SqlText.Length > MaxSqlChars;
         var json = new JsonObject
@@ -142,10 +163,13 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
             json["elapsed_ms"] = elapsed;
         }
 
-        json["sql_text"] = clipped ? entry.SqlText[..MaxSqlChars] + "…" : entry.SqlText;
-        if (clipped || entry.SqlTruncated)
+        if (withText)
         {
-            json["sql_truncated"] = true;
+            json["sql_text"] = clipped ? entry.SqlText[..MaxSqlChars] + "…" : entry.SqlText;
+            if (clipped || entry.SqlTruncated)
+            {
+                json["sql_truncated"] = true;
+            }
         }
 
         if (entry.ErrorCode is { Length: > 0 } code)

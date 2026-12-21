@@ -120,7 +120,8 @@ internal sealed class OpenChangeJournalForm(IServiceProvider services) : IOpenWi
             || (read.Groups.Count >= ReadLimit && read.Groups.Min(g => g.EndedAt ?? g.StartedAt) > start);
 
         var level = OpenWithRules.LevelOf(session, profile);
-        var production = OpenWithRules.IsProduction(profile);
+        // 운영이면 문장 글을 빼는 규칙은 get_history 와 한 곳이다(AssistantRunPolicy.SendsRunSqlText, 사용자 결정 2026-12-21).
+        var production = !AssistantRunPolicy.SendsRunSqlText(profile.Environment);
         var withText = !production && AiAccessPolicy.DataLevel(level, session.Context.LocalAi) >= AiAccessLevel.QueryRows;
         var dropped = 0;
         var changes = entries.Select(e => (At: e.CapturedAt, Node: Entry(e)))

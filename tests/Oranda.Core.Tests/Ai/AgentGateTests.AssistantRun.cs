@@ -134,6 +134,14 @@ public partial class AgentGateTests
         Assert.Single(run.Handler(AppToolNames.RunTab).Calls);
     }
 
+    /// <summary>운영 규칙 하나(사용자 결정 2026-12-21 「운영이면 뺌」): 실행한 SQL 글(get_history·변경 일지)은 운영 접속이면 보내지 않는다.</summary>
+    [Theory]
+    [InlineData(ConnectionEnvironment.Production, false)]
+    [InlineData(ConnectionEnvironment.Development, true)]
+    [InlineData(ConnectionEnvironment.Test, true)]
+    public void Run_sql_text_is_left_out_only_on_production(ConnectionEnvironment environment, bool expected) =>
+        Assert.Equal(expected, AssistantRunPolicy.SendsRunSqlText(environment));
+
     /// <summary>운영 규칙 하나(통합 2026-12-21): 운영 + 클라우드 모델만 Query 로 줄이고, 로컬 모델·개발·낮은 수준은 그대로.</summary>
     [Theory]
     [InlineData(ConnectionEnvironment.Production, AiAccessLevel.QueryRows, false, AiAccessLevel.Query)]
