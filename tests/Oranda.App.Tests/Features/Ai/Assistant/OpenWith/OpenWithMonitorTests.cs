@@ -144,6 +144,24 @@ public class OpenWithMonitorTests
     }
 
     [Fact]
+    public async Task A_monitor_the_menu_opened_on_the_front_connection_is_refused_when_it_is_not_this_chats()
+    {
+        var profile = OpenWithRig.Dev(level: AiAccessLevel.Query);
+        var front = OpenWithRig.Dev("front", AiAccessLevel.Query);
+        var desk = new FakeDesk { Profile = profile, FrontProfile = front };
+        var locks = new OpenLockMonitorForm(new OpenWithRig()) { Desk = desk };
+        var sql = new OpenSqlMonitorForm(new OpenWithRig()) { Desk = desk, Masker = new SqlLiteralMasker() };
+
+        var lockOut = await Call(locks, profile, Locks());
+        var sqlOut = await Call(sql, profile, Sql());
+
+        Assert.Equal(AgentErrorCodes.Connection, lockOut.ErrorCode); // 메뉴 명령은 앞 접속으로 연다: 다른 접속의 사슬을 이 대화 규칙으로 보내지 않는다
+        Assert.Contains("\"front\"", lockOut.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(AgentErrorCodes.Connection, sqlOut.ErrorCode);
+        Assert.Equal((1, 1), (desk.LockStarts, desk.SqlStarts));
+    }
+
+    [Fact]
     public async Task Locks_on_production_always_hide_names_and_ask_no_card()
     {
         var rig = new OpenWithRig();
@@ -339,6 +357,9 @@ public class OpenWithMonitorTests
     {
         public required ConnectionProfile Profile { get; init; }
 
+        /// <summary>메뉴 명령이 여는 접속(앞에 보이는 접속). 없으면 대화의 접속.</summary>
+        public ConnectionProfile? FrontProfile { get; init; }
+
         public ServerCapabilities? Caps { get; init; }
 
         public Action<FakeLockMonitor>? Configure { get; init; }
@@ -362,7 +383,7 @@ public class OpenWithMonitorTests
         public async Task<LockMonitorViewModel?> StartLocksAsync(CancellationToken ct)
         {
             LockStarts++;
-            return CannotOpen ? null : (await OpenLockAsync(Profile, Configure)).Vm;
+            return CannotOpen ? null : (await OpenLockAsync(FrontProfile ?? Profile, Configure)).Vm;
         }
 
         public Task RefreshLocksAsync(LockMonitorViewModel vm, CancellationToken ct) => vm.RefreshAsync(ct);
@@ -372,7 +393,7 @@ public class OpenWithMonitorTests
         public async Task<SqlMonitorViewModel?> StartSqlAsync(CancellationToken ct)
         {
             SqlStarts++;
-            var (vm, monitor) = await OpenSqlAsync(Profile, SqlFail);
+            var (vm, _) = await OpenSqlAsync(FrontProfile ?? Profile, SqlFail);
             return vm;
         }
 
