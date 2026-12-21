@@ -474,7 +474,7 @@ public sealed partial class AiTuningFlow
         }
 
         var prompt = text + (files.Length == 0 ? string.Empty : Environment.NewLine + Environment.NewLine + files.TrimEnd())
-            + Environment.NewLine + Environment.NewLine + GeneralStyle(styleReason, vault is not null)
+            + Environment.NewLine + Environment.NewLine + GeneralStyle(styleReason, vault is not null, production: connected?.Environment == ConnectionEnvironment.Production)
             + (settings?.Invoke()?.A2ui == false ? string.Empty : Environment.NewLine + Environment.NewLine + A2uiPrompt.Rules)
             + (promptStatement is null ? string.Empty : Environment.NewLine + Environment.NewLine + "<statement>" + Environment.NewLine + promptStatement + Environment.NewLine + "</statement>")
             + (vault is null ? string.Empty : Environment.NewLine + PlaceholderReminder(vault, statementOnly: true));
@@ -609,7 +609,8 @@ public sealed partial class AiTuningFlow
     /// 일반 대화 안내(매 차례): 튜닝 보고서 형식을 쓰지 않고, DB 도구가 있는지 없는지와 앱 도구를 쓰는 규칙(<see cref="AppToolRules"/>)을 알린다.
     /// DB 도구가 있으면 범위가 활성 탭의 문장뿐임을, 가리는 대화면 자리표시가 도구 결과와 그 문장에만 해당함을 사실대로 적는다(사용자가 쓴 글은 가리지 않는다).
     /// </summary>
-    internal static string GeneralStyle(GeneralToolState state, bool masked = false) =>
+    /// <param name="production">대화의 접속이 운영이다: 실행·변경 문장과 테스트 데이터를 만들지 않는다고 알린다(<see cref="ProductionRules"/>, 기능 9).</param>
+    internal static string GeneralStyle(GeneralToolState state, bool masked = false, bool production = false) =>
         "This is a general conversation inside Oranda, an Oracle development tool, not a SQL tuning request: answer the question directly in Korean, briefly, in Markdown; "
         + "do not produce a tuning report, index suggestions or a structured result unless the user asks for one. "
         + "Under every ```sql code block of your answer the app shows the buttons 「편집기에 적용」 (replaces the current statement of the user's active SQL tab after a diff preview the user must accept) and 「새 탭에 열기」 (opens it in a new SQL tab); nothing is executed. "
@@ -626,7 +627,15 @@ public sealed partial class AiTuningFlow
             _ =>
                 "No database tools are available in this conversation (no connection, access is off, or no statement in the active SQL tab): if the question needs live database facts, say so and tell the user to connect and put the cursor on a statement. The app tools below still work.",
         }
-        + (state == GeneralToolState.CustomCli ? string.Empty : AppToolRules + RunToolRules);
+        + (state == GeneralToolState.CustomCli ? string.Empty : AppToolRules + RunToolRules + (production ? ProductionRules : string.Empty));
+
+    /// <summary>
+    /// 운영 접속 대화의 안내(기능 9, 사용자 결정 2026-12-21 「운영 접속이면 거부」): 테스트 데이터는 구조를 읽기 전에 거절하고 답에도 INSERT 를 쓰지 않는다.
+    /// new_tab 이 운영의 DML·DDL·PL/SQL 을 거부하는 것은 처리자가 막고, 답에 쓰지 않는 것은 이 글만 막는다.
+    /// </summary>
+    internal const string ProductionRules =
+        " The connection of this chat is a production connection: new_tab refuses DML, DDL and PL/SQL there. "
+        + "Refuse requests for test data on it before reading any table structure, do not write the INSERT statements in your answer either, and say that test data is made on a development or test connection.";
 
     /// <summary>
     /// 실행·저장 도구 안내(사용자 결정 2026-12-21): 「돌려서 엑셀로」 는 new_tab → run_tab → export_result 로 하고, 실행·저장은 카드를 사람이 누른다.
@@ -647,6 +656,11 @@ public sealed partial class AiTuningFlow
         + "propose_edit only shows a proposal: the tab changes when the user accepts the notice at the top of the tab, so tell the user to review and accept it there, and never say that the query was changed. "
         + "When the user gives values for bind variables (for example :id 에 100 넣고 돌려), pass them as binds of run_tab, by bind name without the colon; the values appear on the card and go into the tab's bind list only when the user presses 「실행」. "
         + "To only fill the bind list without running, call set_binds; call get_binds to see the names and types of the binds of a tab. Use only values the user gave; never invent bind values. "
+        + "When the user asks for test data (for example 주문 테이블 테스트 데이터 100건 INSERT 만들어), call describe_object for the table and for the parent tables of its foreign keys to learn the columns, types and lengths, NOT NULL, primary, unique and check constraints and foreign keys. "
+        + "describe_object reaches only the tables of the statement in the active SQL tab and their related tables: if it is not available or refuses the table, ask the user to put the cursor on a query of that table (for example SELECT * FROM the table) and ask again, and never guess column names or types. "
+        + "Then write one INSERT INTO the table (columns) SELECT ... FROM dual CONNECT BY LEVEL <= the row count whose values fit those types and constraints: "
+        + "make key values unique and above the existing ones (for example (SELECT NVL(MAX(key), 0) FROM the table) + LEVEL, or the sequence that fills the key), and take foreign key values from a subquery on the parent table, never invented key values. "
+        + "Open it with new_tab only and never run it (no run_tab): tell the user to review it, run it and then COMMIT or ROLLBACK themselves. "
         + "For DML, DDL or PL/SQL, only write it to a new tab with new_tab for the user to review and run.";
 
     /// <summary>

@@ -58,6 +58,27 @@ public partial class AgentGateTests
             Gate.CallToolAsync(session, tool, JsonNode.Parse(json), CancellationToken.None);
     }
 
+    /// <summary>
+    /// 기능 9(테스트 데이터)의 구조 읽기: 일반 대화의 describe_object 는 활성 탭 문장의 표와 그 상대(FK 부모 등)까지만 본다(사용자 설명서 「그 문장 범위에서 DB 도구를 쓴다」).
+    /// 접속 전체로 넓히지 않는다 — 밖의 표는 없는 표와 같은 scope 거부이고, 모델은 사용자에게 그 표의 쿼리에 커서를 두라고 묻는다(넓힐지는 조정 결정).
+    /// </summary>
+    [Fact]
+    public async Task General_chat_describes_the_statement_tables_and_their_relatives_only()
+    {
+        var fx = new GateFixture();
+        var session = AssistantSession(AiAccessLevel.Metadata);
+
+        Assert.False((await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""")).Result.IsError);
+        Assert.False((await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"APP.TB_CUST"}""")).Result.IsError); // FK 부모
+        var outside = await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"HR.SALARY"}""");
+        var missing = await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"APP.NO_SUCH_TABLE"}""");
+
+        AssertDenied(outside, "scope");
+        AssertDenied(missing, "scope");
+        Assert.Equal(outside.Result.Text, missing.Result.Text);
+        Assert.Equal(2, fx.Handlers[AgentToolNames.DescribeObject].Calls.Count);
+    }
+
     [Fact]
     public void Run_tools_are_listed_for_assistant_runs_only()
     {

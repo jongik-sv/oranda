@@ -1240,6 +1240,26 @@ public class AssistantGeneralChatTests
         Assert.DoesNotContain("new_tab", AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.CustomCli), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// 기능 9(테스트 데이터): 구조는 describe_object 로 읽고(문장 범위 밖이면 사용자에게 묻는다), INSERT 한 문장을 새 탭에만 쓰고 실행하지 않는다.
+    /// 운영 안내는 운영 대화에만, 도구가 없는 기타 CLI 에는 붙지 않는다. 자리표시 예(콜론+v+숫자)를 쓰지 않는다(로컬 AI 시험이 프롬프트에서 그 글을 찾는다).
+    /// </summary>
+    [Fact]
+    public void The_general_prompt_tells_how_to_make_test_data_and_refuses_it_on_production()
+    {
+        Assert.Contains("describe_object", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        Assert.Contains("never guess column names", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        Assert.Contains("CONNECT BY LEVEL", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        Assert.Contains("never run it (no run_tab)", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        Assert.Contains("never invented key values", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+
+        Assert.Contains(AiTuningFlow.ProductionRules, AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.Tools, masked: true, production: true), StringComparison.Ordinal);
+        Assert.Contains(AiTuningFlow.ProductionRules, AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.NoTools, production: true), StringComparison.Ordinal);
+        Assert.DoesNotContain(AiTuningFlow.ProductionRules, AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.Tools), StringComparison.Ordinal);
+        Assert.DoesNotContain(AiTuningFlow.ProductionRules, AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.CustomCli, production: true), StringComparison.Ordinal);
+        Assert.DoesNotMatch(@":v\d", AiTuningFlow.RunToolRules + AiTuningFlow.ProductionRules);
+    }
+
     private sealed class Harness
     {
         private readonly RecordingSessions _sessions = new();

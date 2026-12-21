@@ -1455,6 +1455,24 @@ public class AiGeneralChatTests
         Assert.Null(request.Session!.Run.Literals);
     }
 
+    /// <summary>기능 9(사용자 결정 2026-12-21 「운영 접속이면 거부」): 운영 접속 대화만 테스트 데이터를 거절하라는 안내를 받는다.</summary>
+    [Fact]
+    public async Task General_chat_on_a_production_connection_is_told_to_refuse_test_data()
+    {
+        var production = new Harness(withMasker: true) { Mask = true, Connected = ProductionConnection };
+        production.Editor.TabConnectionId = production.ConnectionId;
+        var development = new Harness(withMasker: true) { Mask = true };
+        development.Editor.TabConnectionId = development.ConnectionId;
+
+        await production.SendAsync("주문 테이블 테스트 데이터 100건 INSERT 만들어");
+        await development.SendAsync("주문 테이블 테스트 데이터 100건 INSERT 만들어");
+
+        Assert.Contains(AiTuningFlow.ProductionRules, Assert.Single(production.Driver.Requests).Prompt, StringComparison.Ordinal);
+        var plain = Assert.Single(development.Driver.Requests).Prompt;
+        Assert.DoesNotContain(AiTuningFlow.ProductionRules, plain, StringComparison.Ordinal);
+        Assert.Contains("CONNECT BY LEVEL", plain, StringComparison.Ordinal); // 테스트 데이터 안내는 모든 도구 대화에 있다
+    }
+
     [Fact]
     public async Task General_chat_on_an_ordinary_profile_still_masks_a_production_connection()
     {

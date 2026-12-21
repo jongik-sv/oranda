@@ -114,6 +114,37 @@ public sealed class AiToolsGateIntegrationTests(AiToolsDbFixture db) : IClassFix
         Ok(await CallAsync(session, AgentToolNames.DescribeObject, new JsonObject { ["object"] = db.Dept }));
     }
 
+    /// <summary>
+    /// 앱 안 대화 기능 9(「주문 테이블 테스트 데이터 100건 INSERT 만들어」, 사용자 결정 2026-12-21): 일반 대화(Assistant)의 describe_object 가
+    /// 문장 표의 형식·NOT NULL·PK·FK 와, 문장이 쓰지 않은 FK 부모의 구조를 준다. 문장 밖 표는 없는 표와 같은 거부다(접속 전체로 넓히지 않는다).
+    /// 운영 접속도 Metadata 면 구조는 읽는다 — INSERT 를 새 탭에 쓰는 것은 앱의 new_tab 이 거부한다.
+    /// </summary>
+    [Theory]
+    [InlineData(ConnectionEnvironment.Development)]
+    [InlineData(ConnectionEnvironment.Production)]
+    public async Task General_chat_reads_the_table_and_its_parent_for_test_data_but_nothing_outside_the_statement(ConnectionEnvironment env)
+    {
+        if (!db.Configured)
+        {
+            return;
+        }
+
+        var profile = db.Profile with { Environment = env, AiAccess = AiAccessLevel.Metadata };
+        var context = new AiContext("it-admin", env, AiAccessLevel.Metadata, StatementText: $"SELECT * FROM {db.Order}", CurrentSchema: db.Owner);
+        using var session = new AgentSession(new AgentRunScope("it-chat-test-data", profile, context) { Assistant = true });
+
+        var order = Ok(await CallAsync(session, AgentToolNames.DescribeObject, new JsonObject { ["object"] = db.Order }));
+        var dept = Ok(await CallAsync(session, AgentToolNames.DescribeObject, new JsonObject { ["object"] = db.Dept }));
+        var outside = await CallAsync(session, AgentToolNames.DescribeObject, new JsonObject { ["object"] = db.Outside });
+
+        var orderDate = order["columns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "ORDER_DT")!;
+        Assert.False(orderDate["nullable"]!.GetValue<bool>());
+        var foreignKey = order["constraints"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "FOREIGN KEY")!;
+        Assert.Contains(db.Dept.Split('.')[^1], foreignKey.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(dept["constraints"]!.AsArray(), c => c!["kind"]!.GetValue<string>() == "PRIMARY KEY");
+        Assert.Equal("scope", Code(outside));
+    }
+
     [Fact]
     public async Task Sql_that_reaches_a_table_outside_the_scope_is_refused_by_explain_plan_and_benchmark()
     {
