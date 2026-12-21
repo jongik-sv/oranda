@@ -70,7 +70,8 @@ public class AssistantGeneralChatTests
         Assert.Equal(4, h.Driver.Requests.Count);
         Assert.All(h.Driver.Requests, r => Assert.True(r.Session!.Run.Assistant));
         Assert.Equal(AiAccessLevel.Query, h.Driver.Requests[0].Session!.Run.Context.AccessLevel);
-        Assert.All(h.Driver.Requests.Skip(1), r => Assert.Equal(AiAccessLevel.Off, r.Session!.Run.Context.AccessLevel)); // DB 도구는 그대로 닫혀 있다
+        Assert.Equal((AiAccessLevel.Query, true), (h.Driver.Requests[1].Session!.Run.Context.AccessLevel, h.Driver.Requests[1].Session!.Context.DescribeOnly)); // 문장 없음: 표 구조 조회만(사용자 결정 2026-12-21)
+        Assert.All(h.Driver.Requests.Skip(2), r => Assert.Equal(AiAccessLevel.Off, r.Session!.Run.Context.AccessLevel)); // 끔·접속 없음: DB 도구는 그대로 닫혀 있다
         Assert.All(h.Driver.Requests.Skip(1), r => Assert.Null(r.Context.StatementText));
     }
 

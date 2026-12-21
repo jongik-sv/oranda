@@ -117,7 +117,8 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             if (level == AiAccessLevel.Off
                 || tool.MinimumLevel > level
                 || (tool.DevTestOnly && production)
-                || (tool.RequiresExplainPlanSetting && !explainPlan))
+                || (tool.RequiresExplainPlanSetting && !explainPlan)
+                || (session.Context.DescribeOnly && tool.Name != AgentToolNames.DescribeObject))
             {
                 continue;
             }
@@ -270,6 +271,12 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             {
                 return Deny("invalid_arguments", $"The argument '{name}' must be a string.");
             }
+        }
+
+        // 문장 없는 일반 대화(AiContext.DescribeOnly): DB 도구는 표 구조 조회만(사용자 결정 2026-12-21).
+        if (session.Context.DescribeOnly && tool.Name != AgentToolNames.DescribeObject)
+        {
+            return Deny("no_statement", "There is no statement in the active SQL tab, so only describe_object is available. Ask the user to put the cursor on a statement for this tool.");
         }
 
         if (TryGetString(state.Clean, AgentFields.Connection, out var connection)

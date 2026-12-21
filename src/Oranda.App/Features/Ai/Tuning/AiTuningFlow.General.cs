@@ -88,7 +88,7 @@ public sealed partial class AiTuningFlow
     public const string GeneralPrefixChangedText = "문장에 이미 있는 바인드 이름이 자리표시와 겹쳐 새 대화로 시작합니다. 앞 대화의 내용은 이어 보내지 않습니다.";
 
     /// <summary>활성 SQL 탭에 문장이 없어 도구를 열지 못할 때의 안내.</summary>
-    public const string GeneralNoStatementText = "활성 SQL 탭에 문장이 없어 DB 도구 없이 답합니다. 문장 위에 커서를 두고 보내면 그 문장 범위에서 DB 도구를 씁니다.";
+    public const string GeneralNoStatementText = "활성 SQL 탭에 문장이 없어 DB 도구는 표 구조 조회만 씁니다. 문장 위에 커서를 두고 보내면 그 문장 범위에서 DB 도구를 씁니다.";
 
     private LiteralVault? _generalVault; // 이 일반 대화의 리터럴 사전(가림이 필요한 접속일 때만)
     private string? _generalSignature; // 이 일반 대화가 시작된 접속(id)과 가림 상태
@@ -103,6 +103,9 @@ public sealed partial class AiTuningFlow
 
         /// <summary>위키 대화 사이에 낀 앱 요청: 앞 대화를 잇지도, 이 차례를 이어 갈 대화로 남기지도 않는다.</summary>
         public bool Aside { get; init; }
+
+        /// <summary>문장이 없어 DB 도구는 표 구조 조회만 여는 차례(<see cref="AiContext.DescribeOnly"/>). 세션은 대화의 접속으로 만든다.</summary>
+        public bool DescribeOnly { get; init; }
 
         /// <summary>이 차례의 접속. 답의 SQL 단추가 이 접속에만 열고 넣는다(대화의 접속은 차례마다 바뀔 수 있다). 접속을 모르면 null.</summary>
         public Guid? ConnectionId { get; init; }
@@ -316,11 +319,13 @@ public sealed partial class AiTuningFlow
         string? scopeText = null;
         string? closedText = null;
         var otherDocument = false;
+        var describeOnly = false; // 활성 SQL 탭에 문장이 없다: DB 도구는 표 구조 조회만(사용자 결정 2026-12-21)
         if (tools)
         {
             var (source, found) = AiStatementScope.Resolve(editor, scope.SqlDocumentActive, scope.ConnectionId);
             scopeText = found?.Text;
             otherDocument = source == AiStatementSource.OtherDocument;
+            describeOnly = source == AiStatementSource.NoStatement;
             closedText = source switch
             {
                 AiStatementSource.OtherDocument => GeneralOtherDocumentText,
@@ -427,9 +432,16 @@ public sealed partial class AiTuningFlow
         }
 
         ShowScopeLine(generation, tools, closedText, scopeText);
-        var styleReason = custom ? GeneralToolState.CustomCli : tools ? GeneralToolState.Tools : otherDocument ? GeneralToolState.OtherDocument : GeneralToolState.NoTools;
+        var styleReason = custom ? GeneralToolState.CustomCli
+            : tools ? GeneralToolState.Tools
+            : describeOnly ? GeneralToolState.DescribeOnly
+            : otherDocument ? GeneralToolState.OtherDocument
+            : GeneralToolState.NoTools;
 
-        var context = connected is null ? new AiContext(null, null, AiAccessLevel.Off) : tools ? connected with { StatementText = scopeText } : connected;
+        var context = connected is null ? new AiContext(null, null, AiAccessLevel.Off)
+            : tools ? connected with { StatementText = scopeText }
+            : describeOnly ? connected with { StatementText = null, DescribeOnly = true }
+            : connected;
 
         // 가리는 대화: 입력한 글은 가려지지 않고 나간다는 확인을 대화당 한 번 받는다(접속이나 대화가 바뀌면 다시). 이미지는 장마다 따로 확인한다.
         // 글 없이 이미지만 보낼 때는 입력한 글이 없으므로 글 확인은 묻지 않는다(이미지는 아래에서 따로 확인한다).
@@ -481,6 +493,7 @@ public sealed partial class AiTuningFlow
         return new GeneralTurn(prompt, context, tools, vault, route, generation, scope.Masking || scope.UnsafeBinding || generalContext is null)
         {
             Assistant = !custom,
+            DescribeOnly = describeOnly,
             Aside = aside,
             ConnectionId = scope.ConnectionId is { } connection && connection != Guid.Empty ? connection : null,
         };
@@ -620,6 +633,9 @@ public sealed partial class AiTuningFlow
             GeneralToolState.Tools =>
                 $"The user's active editor statement is given below as the scope of the database tools among the Oranda tools: use the database tools only for that statement and its related objects (describe_object alone also reads any other table or view of this connection by name), only when the answer needs facts from the connected database (at most {ToolBudget} calls); do not guess those facts. If the user asks about any SQL other than that statement, say that the tools cannot see it."
                 + (masked ? " Literal values in that statement and in tool results are masked; the user's own message is not masked. Keep the placeholders (such as :v1) exactly as they are in the SQL you write: the app shows the user the original values and applies the SQL with them." : string.Empty),
+            GeneralToolState.DescribeOnly =>
+                "No editor statement was sent: the active SQL tab has no statement at the cursor. Among the database tools only describe_object is available; it reads the structure of any table or view of this connection by name. "
+                + "For anything that needs a statement or live statistics (plans, statistics, tuning), say so and tell the user to put the cursor on a statement. The app tools below still work.",
             GeneralToolState.OtherDocument =>
                 "No database tools are available in this conversation: the active document is not an SQL tab of the current connection (another connection's tab, a PL/SQL editor or an object detail), so its statement was not sent. If the question needs live database facts or that statement, say so and tell the user to activate the SQL tab of the current connection and put the cursor on a statement. The app tools below still work.",
             GeneralToolState.CustomCli =>
@@ -657,7 +673,7 @@ public sealed partial class AiTuningFlow
         + "When the user gives values for bind variables (for example :id 에 100 넣고 돌려), pass them as binds of run_tab, by bind name without the colon; the values appear on the card and go into the tab's bind list only when the user presses 「실행」. "
         + "To only fill the bind list without running, call set_binds; call get_binds to see the names and types of the binds of a tab. Use only values the user gave; never invent bind values. "
         + "When the user asks for test data (for example 주문 테이블 테스트 데이터 100건 INSERT 만들어), call describe_object for the table and for the parent tables of its foreign keys to learn the columns, types and lengths, NOT NULL, primary, unique and check constraints and foreign keys. "
-        + "describe_object reads any table or view of this chat's connection by name: when the exact table name is not clear from the request, ask the user for it instead of trying names one after another; if describe_object is not available or refuses the name, say so, and never guess column names or types. "
+        + "describe_object reads any table or view of this chat's connection by name, also when the active SQL tab has no statement: when the exact table name is not clear from the request, ask the user for it instead of trying names one after another; if describe_object is not available or refuses the name, say so, and never guess column names or types. "
         + "Then write one INSERT INTO the table (columns) SELECT ... FROM dual CONNECT BY LEVEL <= the row count whose values fit those types and constraints: "
         + "make key values unique and above the existing ones (for example (SELECT NVL(MAX(key), 0) FROM the table) + LEVEL, or the sequence that fills the key), and take foreign key values from a subquery on the parent table, never invented key values. "
         + "Open it with new_tab only and never run it (no run_tab): tell the user to review it, run it and then COMMIT or ROLLBACK themselves. "
@@ -708,6 +724,9 @@ public sealed partial class AiTuningFlow
 
         /// <summary>기타 CLI 를 쓴다: 입력한 글만 보내고, 문장·DB 정보·도구가 없다.</summary>
         CustomCli,
+
+        /// <summary>활성 SQL 탭에 문장이 없다: DB 도구는 표 구조 조회(describe_object)만 연다(사용자 결정 2026-12-21, 앱 도구도 있다).</summary>
+        DescribeOnly,
     }
 
     /// <summary>새 문장의 실제 바인드(예 <c>:v1</c>)가 이 사전의 자리표시 접두와 겹친다.</summary>
@@ -729,7 +748,7 @@ public sealed partial class AiTuningFlow
         AgentSession? session = null;
         try
         {
-            session = (turn.Tools ? (generalSessionFactory ?? sessionFactory)?.Invoke(turn.Context, turn.Vault) : null) ?? OffSession(turn.Context, turn.Assistant);
+            session = (turn.Tools || turn.DescribeOnly ? (generalSessionFactory ?? sessionFactory)?.Invoke(turn.Context, turn.Vault) : null) ?? OffSession(turn.Context, turn.Assistant);
 
             // 앱 도구 처리자가 만든 카드를 이 실행 동안만 이 대화에 받는다(끝나면 떼고, 넣은 카드는 대화에 남는다). 대화 창이 다른 대화로 넘어갔으면 늦은 카드를 받지 않는다.
             using var cards = session.Run.Assistant ? assistantCards?.Attach(session.RunId, chat.AddCard, () => turn.Generation == chat.ConversationGeneration) : null;

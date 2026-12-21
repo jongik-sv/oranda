@@ -30,4 +30,11 @@ public sealed record AiContext(
     string? SqlId = null,
     string? CurrentSchema = null,
     bool AllowRiskyFunctions = false,
-    bool LocalAi = false);
+    bool LocalAi = false)
+{
+    /// <summary>
+    /// 참이면 DB 도구 중 표 구조 조회(<c>describe_object</c>)만 쓴다: 앱 안 일반 대화의 활성 SQL 탭에 문장이 없을 때(사용자 결정 2026-12-21).
+    /// 게이트가 다른 DB 도구를 목록에서 빼고 호출을 <c>no_statement</c> 로 거부한다. 허용 수준·운영·가림 규칙은 그대로다.
+    /// </summary>
+    public bool DescribeOnly { get; init; }
+}

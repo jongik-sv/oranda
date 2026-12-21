@@ -841,11 +841,15 @@ public class AiGeneralChatTests
         Assert.Equal(2, h.Chat.Entries.OfType<ChatAssistantEntry>().Count(e => e.Text.StartsWith("DB 도구는", StringComparison.Ordinal)));
     }
 
+    /// <summary>
+    /// 문장이 없을 때(사용자 결정 2026-12-21): 활성 SQL 탭에 문장이 없으면 대화 접속으로 describe_object 만 여는 실행 범위를 만들고(문장은 보내지 않는다),
+    /// 활성 문서가 SQL 탭이 아니면 예전처럼 DB 도구 없이 답한다.
+    /// </summary>
     [Theory]
     [InlineData(false, "SELECT 1")] // 활성 탭이 없다(또는 SQL 탭이 아니다)
     [InlineData(true, null)] // 탭은 있으나 커서 자리에 문장이 없다
     [InlineData(true, "   ")] // 빈 글
-    public async Task Without_an_active_statement_the_answer_comes_without_tools_and_the_prompt_says_so(bool hasDocument, string? statement)
+    public async Task Without_an_active_statement_only_the_structure_lookup_is_opened_and_the_prompt_says_so(bool hasDocument, string? statement)
     {
         var h = new Harness();
         h.Editor.HasDocument = hasDocument;
@@ -854,11 +858,43 @@ public class AiGeneralChatTests
         await h.SendAsync("질문");
 
         var request = Assert.Single(h.Driver.Requests);
-        Assert.Equal(AiAccessLevel.Off, request.Session!.Level);
-        Assert.Empty(h.SessionContexts);
         Assert.DoesNotContain("<statement>", request.Prompt, StringComparison.Ordinal);
-        Assert.Contains(hasDocument ? "no statement in the active SQL tab" : "the active document is not an SQL tab", request.Prompt, StringComparison.Ordinal); // 프롬프트도 사실대로
+        Assert.Contains(hasDocument ? "only describe_object is available" : "the active document is not an SQL tab", request.Prompt, StringComparison.Ordinal); // 프롬프트도 사실대로
         Assert.Contains(h.Chat.Entries.OfType<ChatAssistantEntry>(), e => e.Text == (hasDocument ? AiTuningFlow.GeneralNoStatementText : AiTuningFlow.GeneralOtherDocumentText));
+        if (hasDocument)
+        {
+            var context = Assert.Single(h.SessionContexts);
+            Assert.True(context.DescribeOnly);
+            Assert.Null(context.StatementText);
+            Assert.True(request.Session!.Level >= AiAccessLevel.Metadata); // 끔이 아니다(DB 도구가 describe_object 하나는 열린다)
+            Assert.True(request.Session.Context.DescribeOnly);
+        }
+        else
+        {
+            Assert.Equal(AiAccessLevel.Off, request.Session!.Level);
+            Assert.Empty(h.SessionContexts);
+        }
+    }
+
+    [Fact]
+    public async Task Without_a_statement_and_with_access_off_or_no_connection_there_is_still_no_database_tool()
+    {
+        var off = new Harness { Connected = Connection with { AccessLevel = AiAccessLevel.Off } };
+        off.Editor.Statement = null;
+        var none = new Harness { Connected = null };
+        none.Editor.Statement = null;
+
+        await off.SendAsync("질문");
+        await none.SendAsync("질문");
+
+        foreach (var h in new[] { off, none })
+        {
+            var request = Assert.Single(h.Driver.Requests);
+            Assert.Equal(AiAccessLevel.Off, request.Session!.Level);
+            Assert.False(request.Session.Context.DescribeOnly);
+            Assert.Empty(h.SessionContexts);
+            Assert.DoesNotContain("only describe_object is available", request.Prompt, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -955,15 +991,29 @@ public class AiGeneralChatTests
         Assert.Equal(1, describe.Calls);
         Assert.True(results[0].ToolCount > 0);
 
-        // 문장이 없는 일반 대화: DB 도구가 하나도 없고 모든 DB 호출이 DB 세션을 얻기 전에 거부된다(비밀번호 창·모니터 세션을 열지 않는다).
+        // 문장이 없는 일반 대화(사용자 결정 2026-12-21): DB 도구는 describe_object 하나만 열리고 접속의 어느 표든 읽는다.
+        // 다른 DB 도구는 DB 세션을 얻기 전에 no_statement 로 거부된다(비밀번호 창·모니터 세션을 열지 않는다).
         source = new CountingSource();
         gate = new AgentGate(source, new OneTableExtractor(), [describe], new NullAudit());
-        results.Clear();
+        var names = new List<string>();
+        AgentGateResponse? stats = null;
+        AgentGateResponse? anyTable = null;
+        h.Driver.OnRun = async request =>
+        {
+            var chat = new AgentSession(request.Session!.Run with { Assistant = true }); // 앱의 일반 대화 실행 범위(AiTuningLauncher.NewSession)와 같게
+            names.AddRange(gate.ListTools(chat).Select(t => t.Name).Where(n => AssistantTools.Find(n) is null && AssistantRunTools.Find(n) is null));
+            stats = await gate.CallToolAsync(chat, AgentToolNames.GetTableStats, new System.Text.Json.Nodes.JsonObject { ["table"] = "TB_ORDER" }, CancellationToken.None);
+            Assert.Equal(0, source.Acquired);
+            anyTable = await gate.CallToolAsync(chat, AgentToolNames.DescribeObject, new System.Text.Json.Nodes.JsonObject { ["object"] = "TB_OTHER" }, CancellationToken.None);
+        };
         h.Editor.Statement = null;
         await h.SendAsync("문장 없이 질문");
 
-        Assert.All(results, r => Assert.Equal((AiToolJudgement.Denied, 0), (r.Verdict, r.ToolCount)));
-        Assert.Equal(0, source.Acquired);
+        Assert.Equal([AgentToolNames.DescribeObject], names);
+        Assert.Equal((AiToolJudgement.Denied, "no_statement"), (stats!.Judgement, stats.Note));
+        Assert.Equal(AiToolJudgement.Allowed, anyTable!.Judgement); // 문장이 없어도 접속의 표를 읽는다
+        Assert.Equal(2, describe.Calls);
+        Assert.Equal(1, source.Acquired);
     }
 
     // ── 가리는 접속의 입력 글 확인 ──
@@ -1769,7 +1819,7 @@ public class AiGeneralChatTests
         none.Editor.Statement = null;
         await none.SendAsync("질문");
         var prompt = none.Driver.Requests.Single().Prompt;
-        Assert.Contains("no statement in the active SQL tab", prompt, StringComparison.Ordinal);
+        Assert.Contains("the active SQL tab has no statement at the cursor", prompt, StringComparison.Ordinal); // 문장 없음: 표 구조 조회만(사용자 결정 2026-12-21)
         Assert.DoesNotContain("another connection's tab", prompt, StringComparison.Ordinal);
     }
 

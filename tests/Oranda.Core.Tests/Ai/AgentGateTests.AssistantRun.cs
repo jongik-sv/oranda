@@ -82,6 +82,58 @@ public partial class AgentGateTests
         Assert.Equal(3, fx.Handlers[AgentToolNames.DescribeObject].Calls.Count);
     }
 
+    private static AgentSession EmptyTabChat(AiAccessLevel level)
+    {
+        var run = AssistantSession(level).Run;
+        return new AgentSession(run with { Context = run.Context with { StatementText = null, DescribeOnly = true } }) { Client = "test-client" };
+    }
+
+    /// <summary>
+    /// 사용자 결정 2026-12-21: 활성 SQL 탭에 문장이 없는 일반 대화(AiContext.DescribeOnly)는 DB 도구 중 describe_object 만 열리고 접속의 어느 표든 읽는다.
+    /// 다른 DB 도구는 목록에 없고 불러도 DB 세션을 얻기 전에 no_statement 로 거부된다. 허용 수준이 끔이면 describe_object 도 없다.
+    /// </summary>
+    [Fact]
+    public async Task A_general_chat_without_a_statement_lists_and_runs_only_describe_object()
+    {
+        var fx = new GateFixture();
+        var empty = EmptyTabChat(AiAccessLevel.Metadata);
+
+        Assert.Equal([AgentToolNames.DescribeObject], fx.Gate.ListTools(empty).Select(t => t.Name).Except(AssistantNames).Except(RunNames));
+        Assert.False((await Call(fx, empty, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""")).Result.IsError);
+        var outside = await Call(fx, empty, AgentToolNames.DescribeObject, """{"object":"HR.SALARY"}""");
+        Assert.False(outside.Result.IsError, outside.Result.Text);
+        AssertDenied(await Call(fx, empty, AgentToolNames.DescribeObject, """{"object":"APP.NO_SUCH_TABLE"}"""), "scope");
+
+        var plan = EmptyTabChat(AiAccessLevel.Plan);
+        AssertDenied(await Call(fx, plan, AgentToolNames.GetTableStats, """{"table":"TB_ORDER"}"""), "no_statement");
+        AssertDenied(await Call(fx, plan, AgentToolNames.ExplainPlan, """{"sql":"SELECT * FROM TB_ORDER"}"""), "no_statement");
+        AssertDenied(await Call(fx, plan, AgentToolNames.GetTuningContext, "{}"), "no_statement");
+        Assert.Empty(fx.Handlers[AgentToolNames.GetTableStats].Calls);
+        Assert.Empty(fx.Handlers[AgentToolNames.ExplainPlan].Calls);
+        Assert.Empty(fx.Extractor.AnalyzedTexts); // 문장 검사까지 가지 않는다(거부는 DB 세션을 얻기 전이다)
+        Assert.Equal([AgentToolNames.DescribeObject], fx.Gate.ListTools(plan).Select(t => t.Name).Except(AssistantNames).Except(RunNames));
+
+        var off = EmptyTabChat(AiAccessLevel.Off);
+        Assert.Empty(fx.Gate.ListTools(off).Select(t => t.Name).Except(AssistantNames).Except(RunNames));
+        AssertDenied(await Call(fx, off, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}"""), "level");
+        Assert.Equal(2, fx.Handlers[AgentToolNames.DescribeObject].Calls.Count);
+
+        // 앱 도구(메뉴·설정·도움말)와 실행·결과 도구는 문장 없는 대화에서도 그대로 열리고 no_statement 로 막히지 않는다(「다크 모드로 바꿔줘」).
+        var app = new AssistantFixture();
+        Assert.Subset(app.Gate.ListTools(plan).Select(t => t.Name).ToHashSet(), AssistantNames.ToHashSet());
+        Assert.False((await app.Call(plan, AssistantToolNames.SearchOranda, SearchArgs)).Result.IsError);
+        Assert.Single(app.Handler(AssistantToolNames.SearchOranda).Calls);
+
+        var run = new RunFixture();
+        var dev = Dev(AiAccessLevel.Plan);
+        run.Scopes.Scopes[plan.RunId] = new AssistantRunScope(AssistantRunPolicy.GrantFor(plan.RunId, dev, false), null, false);
+        run.Handler(AppToolNames.RunTab).Respond = (_, _) => Task.FromResult(AgentToolOutput.Ok(new JsonObject { ["status"] = "needs_user" }) with { ProfileId = dev.Id });
+        Assert.Subset(run.Gate.ListTools(plan).Select(t => t.Name).ToHashSet(), RunNames.ToHashSet());
+        var runTab = await run.Call(plan, AppToolNames.RunTab, """{"range":"document"}""");
+        Assert.False(runTab.Result.IsError, runTab.Result.Text);
+        Assert.Single(run.Handler(AppToolNames.RunTab).Calls);
+    }
+
     /// <summary>운영 규칙 하나(통합 2026-12-21): 운영 + 클라우드 모델만 Query 로 줄이고, 로컬 모델·개발·낮은 수준은 그대로.</summary>
     [Theory]
     [InlineData(ConnectionEnvironment.Production, AiAccessLevel.QueryRows, false, AiAccessLevel.Query)]
