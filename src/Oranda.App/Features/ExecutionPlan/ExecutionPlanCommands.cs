@@ -337,7 +337,7 @@ public sealed class ExecutionPlanCommandHandler : ICommandHandler
     }
 
     /// <summary>탭의 계획 모델. 창이 막 열렸으면 아직 없을 수 있어 몇 번 기다린다(창 없는 시험은 가장 최근 모델).</summary>
-    private static async Task<PlanViewModel?> FindPanelAsync(SqlEditorViewModel? tab)
+    internal static async Task<PlanViewModel?> FindPanelAsync(SqlEditorViewModel? tab)
     {
         for (var i = 0; i < 5; i++)
         {

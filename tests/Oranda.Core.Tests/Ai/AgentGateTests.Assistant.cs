@@ -13,7 +13,7 @@ public partial class AgentGateTests
 {
     private static readonly string[] AssistantNames =
         [AssistantToolNames.SearchOranda, AssistantToolNames.ReadManual, AssistantToolNames.RunMenuCommand, AssistantToolNames.ChangeSetting,
-            AssistantToolNames.ListButtons, AssistantToolNames.PressButton];
+            AssistantToolNames.ListButtons, AssistantToolNames.PressButton, AssistantOpenNames.OpenWith];
 
     private const string SearchArgs = """{"query":"락 모니터"}""";
 
@@ -503,7 +503,7 @@ public partial class AgentGateTests
             Assert.False((bool)JsonNode.Parse(t.InputSchemaJson)!["additionalProperties"]!);
         });
         Assert.Equal(
-            [AgentToolSafety.Read, AgentToolSafety.Read, AgentToolSafety.Ui, AgentToolSafety.Confirm, AgentToolSafety.Read, AgentToolSafety.Ui],
+            [AgentToolSafety.Read, AgentToolSafety.Read, AgentToolSafety.Ui, AgentToolSafety.Confirm, AgentToolSafety.Read, AgentToolSafety.Ui, AgentToolSafety.Ui],
             AssistantTools.All.Select(t => t.Safety));
         Assert.Null(AssistantTools.Find(AgentToolNames.DescribeObject));
     }

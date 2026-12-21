@@ -1,0 +1,113 @@
+using Oranda.Core.Ai.Access;
+
+namespace Oranda.Core.Ai.Schemas;
+
+/// <summary>
+/// 앱 안 일반 대화의 「값을 채워 화면 열기」 도구 이름(설계 2026-12-21 ai-chat-1221 레인 B).
+/// <c>run_menu_command</c> 는 메뉴 명령을 실행해 창만 연다. 이 도구는 인자를 받아 창을 미리 채워 연다(실행 계획·테이블 정의서·DDL 비교·데이터 비교).
+/// </summary>
+public static class AssistantOpenNames
+{
+    /// <summary>창 하나를 인자로 채워 연다. 등급은 바탕 명령의 앱 안 등급(<c>AssistantCommandGrades</c>)을 따르고 운영 접속은 늘 카드다.</summary>
+    public const string OpenWith = "open_with";
+}
+
+/// <summary><c>open_with</c> 의 <c>form</c> 값(채워 열 화면).</summary>
+public static class AssistantOpenForms
+{
+    /// <summary>실행 계획 창(<c>oranda.plan.explain</c>).</summary>
+    public const string Plan = "plan";
+
+    /// <summary>테이블 정의서 화면(<c>oranda.tools.tableSpec</c>): 표마다 정의서 또는 컬럼 주석 목록.</summary>
+    public const string TableSpec = "table_spec";
+
+    /// <summary>두 접속(또는 두 객체)의 DDL 비교: 다른 줄을 새 탭에 열고 구조 차이를 돌려준다.</summary>
+    public const string DdlCompare = "ddl_compare";
+
+    /// <summary>데이터 비교 창(<c>oranda.tools.dataCompare</c>): 두 테이블을 견주고 맞추는 스크립트를 새 탭에 쓴다(실행은 사람).</summary>
+    public const string DataCompare = "data_compare";
+
+    public static IReadOnlyList<string> All { get; } = [Plan];
+}
+
+/// <summary><c>open_with</c> 의 인자 이름(snake_case).</summary>
+public static class AssistantOpenFields
+{
+    public const string Form = "form";
+
+    /// <summary>plan: 계획을 볼 SQL 문장 하나. 없으면 앞 SQL 탭의 커서 문장.</summary>
+    public const string Sql = "sql";
+
+    /// <summary>table_spec: 소유자(스키마) 목록. 없으면 접속 계정.</summary>
+    public const string Owners = "owners";
+
+    /// <summary>table_spec: 테이블 이름 패턴(<c>*</c>·<c>%</c> 와일드카드, <c>_</c> 는 글자 그대로).</summary>
+    public const string NamePattern = "name_pattern";
+
+    /// <summary>table_spec: 뺄 컬럼 이름 패턴(<c>*</c>·<c>?</c>).</summary>
+    public const string ExcludeColumns = "exclude_columns";
+
+    /// <summary>table_spec: <c>tables</c>(표마다 정의서) 또는 <c>columns</c>(컬럼 주석 목록).</summary>
+    public const string Layout = "layout";
+
+    /// <summary>table_spec·columns: 같은 컬럼명·주석을 한 줄로 묶고 테이블 이름을 콤마로 잇는다.</summary>
+    public const string MergeSame = "merge_same";
+
+    /// <summary>table_spec·columns: 띄어쓰기만 고친 주석(<c>{comment, fixed}</c> 목록). 띄어쓰기 말고 다른 것이 바뀐 항목은 받지 않는다.</summary>
+    public const string CommentFixes = "comment_fixes";
+
+    /// <summary>table_spec·columns: 돌려줄 주석 목록의 시작 위치(쪽 나눔).</summary>
+    public const string CommentOffset = "comment_offset";
+
+    /// <summary>table_spec: 파일 형식 <c>xlsx</c>·<c>md</c>·<c>html</c>.</summary>
+    public const string Format = "format";
+
+    /// <summary>ddl_compare·data_compare: 객체(<c>OWNER.NAME</c> 또는 <c>NAME</c>).</summary>
+    public const string Object = "object";
+
+    /// <summary>ddl_compare: 객체 유형(기본 TABLE).</summary>
+    public const string ObjectType = "object_type";
+
+    /// <summary>ddl_compare·data_compare: 견줄 다른 접속의 이름. 없으면 이 대화의 접속.</summary>
+    public const string OtherConnection = "other_connection";
+
+    /// <summary>ddl_compare·data_compare: 다른 쪽 객체. 없으면 <see cref="Object"/> 와 같은 이름.</summary>
+    public const string OtherObject = "other_object";
+
+    /// <summary>data_compare: 비교 키 열. 없으면 기본 키.</summary>
+    public const string KeyColumns = "key_columns";
+
+    /// <summary>data_compare: 두 쪽에 함께 거는 조건(WHERE 뒤 식).</summary>
+    public const string Where = "where";
+
+    /// <summary>data_compare: 맞추는 스크립트에 대상에만 있는 행의 DELETE 를 넣는다.</summary>
+    public const string DeleteExtra = "delete_extra";
+}
+
+/// <summary><c>open_with</c> 정의. <see cref="AssistantTools.All"/> 끝에 붙는다.</summary>
+public static class AssistantOpenTools
+{
+    /// <summary>모든 화면에 붙는 끝 문장.</summary>
+    private const string Common =
+        "The app never chooses a file: the user saves with the window's button and picks the path. status done means the window was opened and filled; status needs_user means nothing happened yet and the user must press the button on the card in this chat. An error means nothing was opened.";
+
+    private const string PlanText =
+        "form plan: shows the expected execution plan of sql (one statement; omit sql for the statement at the cursor of the SQL tab in front) in the plan window of this connection; then read the plan with explain_plan to explain it. ";
+
+    public static IReadOnlyList<AgentToolDefinition> All { get; } =
+    [
+        new(AssistantOpenNames.OpenWith,
+            "Opens one Oranda window already filled with the values you pass, so the user does not have to type them. "
+            + PlanText
+            + Common,
+            AiAccessLevel.Off,
+            """
+            { "type": "object", "additionalProperties": false, "required": ["form"], "properties": {
+              "form": { "type": "string", "enum": ["plan"], "description": "The window to open." },
+              "sql": { "type": "string", "description": "plan: one SQL statement. Omit it for the statement at the cursor of the SQL tab in front." }
+            } }
+            """,
+            Host: AgentToolHost.App,
+            Safety: AgentToolSafety.Ui),
+    ];
+}

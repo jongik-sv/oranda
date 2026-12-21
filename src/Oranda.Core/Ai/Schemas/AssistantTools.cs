@@ -137,6 +137,7 @@ public static class AssistantTools
             """,
             Host: AgentToolHost.App,
             Safety: AgentToolSafety.Ui),
+        .. AssistantOpenTools.All,
     ];
 
     /// <summary>이름으로 정의를 찾는다. 없으면 null.</summary>

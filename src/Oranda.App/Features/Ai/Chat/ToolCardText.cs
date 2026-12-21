@@ -50,6 +50,7 @@ public static partial class ToolCardText
             AssistantToolNames.ChangeSetting => new(L("설정 바꾸기"), Join(args.Text(AssistantFields.Key), args.Text(AssistantFields.Value), " → ")),
             AssistantToolNames.ListButtons => new(L("화면 단추 보기"), args.Text(AssistantFields.Window)),
             AssistantToolNames.PressButton => new(L("단추 누르기"), Join(args.Text(AssistantFields.Button), args.Text(AssistantFields.Window), " · ")),
+            AssistantOpenNames.OpenWith => new(L("화면 채워 열기"), Join(OpenFormTitle(args.Text(AssistantOpenFields.Form)), args.Text(AssistantOpenFields.Object), " · ")),
             _ => new(toolName, null),
         };
     }
@@ -116,7 +117,7 @@ public static partial class ToolCardText
             "sql_schema_unresolved" => L("현재 스키마가 접속 사용자와 달라 객체를 확정할 수 없어 거부"),
             "level" => L("접속의 AI 허용 수준이 모자라 거부"),
             "environment" => L("운영 접속에서는 쓸 수 없는 도구라 거부"),
-            "explain_plan_disabled" => "접속 설정에서 EXPLAIN PLAN 이 꺼져 있어 거부",
+            "explain_plan_disabled" => L("접속 설정에서 EXPLAIN PLAN 이 꺼져 있어 거부"),
             "literal_mask_unavailable" => L("리터럴을 가릴 수 없어 거부"),
             "literal_unknown" => L("이 대화가 만들지 않은 자리표시 값을 써서 거부"),
             "session_mismatch" => "요청한 접속과 세션이 달라 거부",
@@ -177,7 +178,7 @@ public static partial class ToolCardText
 
     /// <summary>메뉴 실행·설정 바꾸기·단추 누르기는 처리자가 <see cref="AssistantStatus"/> 를 메모에 남겼을 때만 한 일로 본다.</summary>
     internal static ActionState ActionOf(string tool, string? note) =>
-        tool is not (AssistantToolNames.RunMenuCommand or AssistantToolNames.ChangeSetting or AssistantToolNames.PressButton) ? ActionState.NotAnAction : StatusOf(note) switch
+        tool is not (AssistantToolNames.RunMenuCommand or AssistantToolNames.ChangeSetting or AssistantToolNames.PressButton or AssistantOpenNames.OpenWith) ? ActionState.NotAnAction : StatusOf(note) switch
         {
             AssistantStatus.Done when IsRunning(note) => ActionState.Started,
             AssistantStatus.Done or AssistantStatus.Changed => ActionState.Done,
@@ -208,6 +209,16 @@ public static partial class ToolCardText
     /// <summary>앱 도구의 글: 카드는 바인딩으로 보여 화면 번역기가 바꾸지 않으므로 영어 화면이면 문구 표(literals-en.json)의 영어를 쓴다.</summary>
     private static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;
+
+    /// <summary><c>open_with</c> 의 화면 이름. 모르는 값은 그대로.</summary>
+    private static string? OpenFormTitle(string? form) => form switch
+    {
+        AssistantOpenForms.Plan => L("실행 계획"),
+        AssistantOpenForms.TableSpec => L("테이블 정의서"),
+        AssistantOpenForms.DdlCompare => L("DDL 비교"),
+        AssistantOpenForms.DataCompare => L("데이터 비교"),
+        _ => form,
+    };
 
     /// <summary>명령이나 도구 창의 이름. 제목 표에 없으면 id 그대로.</summary>
     private static string? CommandTitle(string? id) => id is null ? null
