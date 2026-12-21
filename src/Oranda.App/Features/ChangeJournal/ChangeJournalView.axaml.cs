@@ -35,6 +35,19 @@ public partial class ChangeJournalView : UserControl
         NarrowClearFilterButton.Click += OnClearFilter;
         CopyDetailButton.Click += (_, _) => _ = CopyAsync((DataContext as ChangeJournalViewModel)?.DetailText);
         CopyDiffButton.Click += (_, _) => _ = CopyAsync(DataContext is ChangeJournalViewModel vm ? DiffText(vm) : null);
+        DataContextChanged += (_, _) =>
+        {
+            if (_revealing is not null)
+            {
+                _revealing.RevealRequested -= OnReveal;
+            }
+
+            _revealing = DataContext as ChangeJournalViewModel;
+            if (_revealing is not null)
+            {
+                _revealing.RevealRequested += OnReveal;
+            }
+        };
         AttachedToVisualTree += async (_, _) =>
         {
             if (DataContext is ChangeJournalViewModel vm)
@@ -42,6 +55,16 @@ public partial class ChangeJournalView : UserControl
                 await vm.ReloadAsync();
             }
         };
+    }
+
+    // 대화가 묶음을 열 때 그 줄을 고르는 ViewModel(구독을 풀 대상).
+    private ChangeJournalViewModel? _revealing;
+
+    /// <summary>대화가 연 묶음 줄을 목록에서 골라 보인다.</summary>
+    private void OnReveal(object? sender, IJournalRow row)
+    {
+        List.SelectedItem = row;
+        List.ScrollIntoView(row);
     }
 
     /// <summary>좁은 배치일 때 아래 두 상자를 세로로 쌓는다(시험용).</summary>

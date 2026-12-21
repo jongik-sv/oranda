@@ -198,6 +198,34 @@ public sealed partial class ChangeJournalViewModel
         return ok;
     }
 
+    /// <summary>보기에 그 줄을 골라 보이라고 알린다(대화가 묶음을 열 때). 보기가 고르면 선택 바뀜이 미리 보기를 다시 채운다.</summary>
+    internal event EventHandler<IJournalRow>? RevealRequested;
+
+    /// <summary>
+    /// 대화의 <c>open_with</c>(change_journal, group_id): 그 묶음 줄을 골라 원복 스크립트 미리 보기를 채우고 「원복 스크립트 열기」 를 한다(실행하지 않는다).
+    /// 지금 목록(거르기 조건)에 그 묶음이 없으면 원복 스크립트 탭만 연다. 원복 실행은 늘 사람이 그 탭에서 한다.
+    /// </summary>
+    internal async Task<(bool Listed, bool Opened, string? Error)> OpenRollbackForAsync(long groupId, CancellationToken ct = default)
+    {
+        var row = _merged.OfType<RollbackGroupItem>().FirstOrDefault(g => g.Id == groupId);
+        if (row is null)
+        {
+            await ReloadAsync(ct).ConfigureAwait(true);
+            row = _merged.OfType<RollbackGroupItem>().FirstOrDefault(g => g.Id == groupId);
+        }
+
+        if (row is not null)
+        {
+            RevealRequested?.Invoke(this, row);
+            await SetRowSelectionAsync([row], ct).ConfigureAwait(true);
+            var opened = await OpenScriptAsync().ConfigureAwait(true);
+            return (true, opened, opened ? null : StatusMessage);
+        }
+
+        var ok = await RunCommandAsync(RollbackCommandIds.OpenScript, new RollbackScriptArgs(groupId)).ConfigureAwait(true);
+        return (false, ok, ok ? null : _commandError ?? "원복 스크립트를 열지 못했다");
+    }
+
     /// <summary>마지막 명령 실행에서 처리기가 던진 오류 글(없으면 null).</summary>
     private string? _commandError;
 

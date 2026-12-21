@@ -219,6 +219,7 @@ public static partial class ToolCardText
         AssistantOpenForms.DataCompare => L("데이터 비교"),
         AssistantOpenForms.LockMonitor => L("Lock 모니터"),
         AssistantOpenForms.SqlMonitor => L("SQL 모니터"),
+        AssistantOpenForms.ChangeJournal => L("변경 일지"),
         _ => form,
     };
 

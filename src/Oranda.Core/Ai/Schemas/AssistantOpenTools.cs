@@ -4,7 +4,7 @@ namespace Oranda.Core.Ai.Schemas;
 
 /// <summary>
 /// 앱 안 일반 대화의 「값을 채워 화면 열기」 도구 이름(설계 2026-12-21 ai-chat-1221 레인 B).
-/// <c>run_menu_command</c> 는 메뉴 명령을 실행해 창만 연다. 이 도구는 인자를 받아 창을 미리 채워 연다(실행 계획·테이블 정의서·DDL 비교·데이터 비교·락 모니터·SQL 모니터).
+/// <c>run_menu_command</c> 는 메뉴 명령을 실행해 창만 연다. 이 도구는 인자를 받아 창을 미리 채워 연다(실행 계획·테이블 정의서·DDL 비교·데이터 비교·락 모니터·SQL 모니터·변경 일지).
 /// </summary>
 public static class AssistantOpenNames
 {
@@ -33,7 +33,10 @@ public static class AssistantOpenForms
     /// <summary>SQL 모니터(<c>oranda.monitor.sql</c>): 열거나 열린 창의 Top SQL 목록을 요약해 돌려준다.</summary>
     public const string SqlMonitor = "sql_monitor";
 
-    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare, DataCompare, LockMonitor, SqlMonitor];
+    /// <summary>변경 일지(<c>oranda.view.changeJournal</c>): 기간의 변경을 요약해 돌려주고, 묶음 하나를 고르면 그 원복 스크립트를 연다(실행은 사람).</summary>
+    public const string ChangeJournal = "change_journal";
+
+    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare, DataCompare, LockMonitor, SqlMonitor, ChangeJournal];
 }
 
 /// <summary><c>open_with</c> 의 인자 이름(snake_case).</summary>
@@ -100,6 +103,15 @@ public static class AssistantOpenFields
 
     /// <summary>sql_monitor: 돌려줄 줄 수(기본 20, 최대 50).</summary>
     public const string Top = "top";
+
+    /// <summary>change_journal: 기간 시작(ISO 날짜·시각, 이 PC 시간대). 없으면 끝에서 24시간 전.</summary>
+    public const string From = "from";
+
+    /// <summary>change_journal: 기간 끝(날짜만 주면 그날 끝까지). 없으면 지금.</summary>
+    public const string To = "to";
+
+    /// <summary>change_journal: 되돌릴 DML 묶음 번호(목록의 group_id). 주면 그 묶음의 원복 스크립트를 연다.</summary>
+    public const string GroupId = "group_id";
 }
 
 /// <summary><c>open_with</c> 정의. <see cref="AssistantTools.All"/> 끝에 붙는다.</summary>
@@ -135,6 +147,11 @@ public static class AssistantOpenTools
         + "User, machine and program names may come as placeholders (USER1, HOST1) and SQL literals as :v1 when the connection hides them; say them as given. "
         + "Neither form can end a session: only the user can kill or disconnect a session, from the lock monitor window. ";
 
+    private const string ChangeJournalText =
+        "form change_journal: lists the changes this chat's connection made from Oranda between from and to (ISO dates or times in the user's time zone; a date alone for to means the end of that day; default the last 24 hours): DDL kept in the change journal and committed DML groups with tables, row counts and whether a rollback script exists. "
+        + "Statement texts are included only at the AI access level Query and rows, never for a production connection. "
+        + "To undo one DML group, call again with only its group_id: the app opens the change journal on that group and its rollback script in a new SQL tab without running it; only the user runs it. ";
+
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AssistantOpenNames.OpenWith,
@@ -144,11 +161,12 @@ public static class AssistantOpenTools
             + DdlCompareText
             + DataCompareText
             + MonitorText
+            + ChangeJournalText
             + Common,
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["form"], "properties": {
-              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare", "data_compare", "lock_monitor", "sql_monitor"], "description": "The window to open." },
+              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare", "data_compare", "lock_monitor", "sql_monitor", "change_journal"], "description": "The window to open." },
               "sql": { "type": "string", "description": "plan: one SQL statement. Omit it for the statement at the cursor of the SQL tab in front." },
               "owners": { "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "table_spec: owners (schemas). Omit for the user of the connection." },
               "name_pattern": { "type": "string", "description": "table_spec: table name pattern; * or % is a wildcard, _ is a plain letter. Omit for all tables." },
@@ -168,7 +186,10 @@ public static class AssistantOpenTools
               "script_for": { "type": "string", "enum": ["other", "this"], "description": "data_compare: the side the script changes. other (default) = other_connection, this = this chat's connection." },
               "refresh": { "type": "boolean", "description": "lock_monitor, sql_monitor: read again now even if the window is already open. Default false." },
               "order_by": { "type": "string", "enum": ["elapsed", "cpu", "buffer_gets", "disk_reads", "executions", "elapsed_per_exec"], "description": "sql_monitor: order of the top SQL list. Omit to keep the window's order." },
-              "top": { "type": "integer", "minimum": 1, "maximum": 50, "description": "sql_monitor: how many SQL to return. Default 20." }
+              "top": { "type": "integer", "minimum": 1, "maximum": 50, "description": "sql_monitor: how many SQL to return. Default 20." },
+              "from": { "type": "string", "description": "change_journal: start of the period, ISO date or date and time in the user's time zone. Default 24 hours before to." },
+              "to": { "type": "string", "description": "change_journal: end of the period; a date alone means the end of that day. Default now." },
+              "group_id": { "type": "integer", "minimum": 1, "description": "change_journal: the DML group to undo (group_id from the list). Opens its rollback script without running it; pass it alone." }
             } }
             """,
             Host: AgentToolHost.App,
