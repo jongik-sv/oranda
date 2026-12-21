@@ -50,6 +50,12 @@ public sealed partial class AiChatViewModel
             Wikis = settings?.Wiki.Entries ?? [],
             ConnectionDbms = connection.Dbms,
             ConnectionEnvironment = connection.Environment,
+            ConnectionName = connection.Name,
+            ConnectionWiki = ActiveWiki?.Name,
+            WikiBlockedReason = WikiBlockedReason,
+            CommandConversation = IsTuning,
+            LightModel = LightModelLabel(settings),
+            ChatModel = ModelChipValue,
         };
         var input = new ProblemReportInput
         {

@@ -37,13 +37,14 @@ public sealed partial class AiTuningFlow
 
         string? prompt;
         var conversation = chat.ConversationGeneration;
-        var route = _route; // 확인 창에 적는 받는 곳: 기다리는 사이 바뀌지 않았는지 보고, 실제 요청의 기대값도 이것으로 채운다
+        var route = FollowUpRoute(); // 확인 창에 적는 받는 곳: 기다리는 사이 바뀌지 않았는지 보고, 실제 요청의 기대값도 이것으로 채운다
         _preparing = true;
         chat.IsBusy = true; // 준비하는 동안(확인 창·감사) 새 대화로 바뀌지 않게
         try
         {
             try
             {
+                await OfferWikiForCommandRunAsync(followUp.Text, ct).ConfigureAwait(true); // 실행·저장 요청이면 위키로 가는 길을 한 번 알린다
                 prompt = await PrepareFollowUpAsync(followUp, route, ct).ConfigureAwait(true);
             }
             catch
@@ -74,6 +75,28 @@ public sealed partial class AiTuningFlow
         {
             chat.IsBusy = false;
         }
+    }
+
+    /// <summary>
+    /// 명령·튜닝 대화에 이어 친 글을 보낼 곳. 사람이 친 글은 무엇을 물을지 모르므로 일반 대화 등급(작업 모델을 골랐으면 그 등급)으로 보낸다
+    /// (사용자 문제 제보 2026-12-21: 「SQL 설명」 뒤의 「실행해서 엑셀로」 가 끝까지 가벼운 일 모델로 갔다).
+    /// 등급만 다른 같은 Claude Code 일 때만 바꾼다: 다른 곳(프로필·다른 CLI)이면 앞 대화를 이어 갈 수 없으므로 시작할 때의 곳 그대로 둔다.
+    /// 시작한 뒤 설정이 바뀌었으면 바꾸지 않고 둔다(아래 확인이 「보낼 곳이 바뀜」 을 알린다).
+    /// </summary>
+    private AiConversationTarget? FollowUpRoute()
+    {
+        if (_route is not { } started
+            || CurrentTarget(TierFor(AiCommandTiers.General)) is not { } wanted
+            || started.Tier == wanted.Tier
+            || !started.IsSameClaudeCodeAs(wanted)
+            || CurrentTarget(started.Tier) is not { } still
+            || !started.IsSameAs(still))
+        {
+            return _route;
+        }
+
+        _route = wanted;
+        return wanted;
     }
 
     /// <summary>이어 말하기를 보내도 되는지 확인하고(보낼 곳·허용 수준·가림·새 이미지 확인) 요청 글을 만든다. 보내면 안 되면 사유를 대화 창에 남기고 null.</summary>

@@ -608,6 +608,36 @@ public class AiCommandFlowTests
     }
 
     [Fact]
+    public async Task A_typed_follow_up_after_a_light_claude_code_command_goes_to_the_main_model_in_the_same_session()
+    {
+        // 사용자 문제 제보 2026-12-21: 「SQL 설명」 뒤에 친 글이 끝까지 haiku 로 갔다
+        var rig = new Rig { Settings = new AiSettings { Model = "opus", Light = new AiLightSettings { Model = "haiku" } } };
+
+        await rig.StartCommand(new FreeSpec { TierValue = AiTier.Light });
+        await rig.Flow.FollowUpAsync("이 쿼리 실행해서 엑셀로 만들어줘");
+
+        Assert.Equal(2, rig.Driver.Requests.Count);
+        Assert.Equal(AiTier.Light, rig.Driver.Requests[0].Tier);
+        Assert.Equal(AiTier.Main, rig.Driver.Requests[1].Tier);
+        Assert.Equal("s-1", rig.Driver.Requests[1].ResumeId); // 같은 Claude Code 세션을 주 모델로 이어 간다
+    }
+
+    [Theory]
+    [InlineData(AiSettings.ChatModelMain, AiTier.Light, AiTier.Main)]
+    [InlineData(AiSettings.ChatModelLight, AiTier.Main, AiTier.Light)]
+    [InlineData(null, AiTier.Main, AiTier.Main)]
+    public async Task The_work_model_pins_the_tier_of_commands_and_follow_ups(string? chatModel, AiTier commandTier, AiTier expected)
+    {
+        var rig = new Rig { Settings = new AiSettings { Model = "opus", Light = new AiLightSettings { Model = "haiku" }, ChatModel = chatModel } };
+
+        await rig.StartCommand(new FreeSpec { TierValue = commandTier });
+        await rig.Flow.FollowUpAsync("더");
+
+        Assert.Equal(2, rig.Driver.Requests.Count);
+        Assert.All(rig.Driver.Requests, r => Assert.Equal(expected, r.Tier));
+    }
+
+    [Fact]
     public async Task A_large_light_command_is_escalated_to_the_paid_main_model_and_masked_before_sending()
     {
         var settings = PaidMainLocalLight();

@@ -231,7 +231,7 @@ public sealed partial class AiTuningFlow(
         }
 
         // 기타 CLI 는 DB 도구가 없어 튜닝에 쓰지 않는다. 아래 _route 와 같은 값으로 판단해, 확인한 뒤 설정이 바뀌어도 어긋나지 않게 한다.
-        var route = CurrentTarget(AiCommandTiers.Tune);
+        var route = CurrentTarget(TierFor(AiCommandTiers.Tune));
         if (AiTuningCustomCli.IsCustom(route))
         {
             chat.AddAssistantText(AiTuningCustomCli.TuningText);
@@ -335,6 +335,9 @@ public sealed partial class AiTuningFlow(
         vault is not null || maskRequired is null || maskRequired(context);
 
     /// <summary>이 등급의 요청이 지금 보낼 곳(설정을 모르면 null). 이어 말하기는 시작 때의 등급(<see cref="AiConversationTarget.Tier"/>)으로 다시 읽어 같은 모델로 보낸다.</summary>
+    /// <summary>대화 창의 작업 모델(「모델 ▾」 칩, <see cref="AiSettings.PinnedTier"/>)이 정한 등급. 자동이면 명령이 원한 등급 그대로.</summary>
+    private AiTier TierFor(AiTier requested) => settings?.Invoke()?.PinnedTier ?? requested;
+
     private AiConversationTarget? CurrentTarget(AiTier tier) => settings?.Invoke() is { } current ? AiConversationTarget.From(current, tier) : null;
 
     /// <summary>명령의 등급과 입력 크기로 보낼 곳을 고른다(크기 올림). 확인 창·가림 판단보다 먼저 부른다.</summary>

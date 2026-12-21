@@ -468,6 +468,35 @@ public class ProblemReportTests
         Assert.Contains("/tmp/example-wiki", report); // 위키 폴더는 그대로
     }
 
+    [Fact]
+    public void The_environment_names_the_connection_its_wiki_the_conversation_kind_and_the_models()
+    {
+        // 사용자 문제 제보 2026-12-21: 어느 접속이었고 그 접속에 위키가 켜져 있었는지를 보고서로 알 수 없었다
+        var input = new ProblemReportInput
+        {
+            CreatedAt = DateTimeOffset.UnixEpoch,
+            Environment = new ProblemReportEnvironment
+            {
+                AppVersion = "0.1.42.0", AiTarget = "Claude Code", Model = "opus", Wikis = [Wiki],
+                ConnectionDbms = "Oracle", ConnectionEnvironment = "Production", ConnectionName = "APP_OWNER 운영",
+                CommandConversation = true, LightModel = "Claude Code · haiku", ChatModel = "자동",
+            },
+            Secrets = ["APP_OWNER"],
+        };
+
+        var report = ProblemReportBuilder.Build(input).ReportMd;
+
+        Assert.Contains("- " + ProblemReportText.EnvConnection + ": Oracle · Production · 「[가림] 운영」", report); // 이름 안의 가릴 값은 가린다
+        Assert.Contains("- " + ProblemReportText.EnvConnectionWiki + ": " + ProblemReportText.EnvNoConnectionWiki, report);
+        Assert.Contains("- " + ProblemReportText.EnvConversationKind + ": " + ProblemReportText.EnvCommandConversation, report);
+        Assert.Contains("- " + ProblemReportText.EnvLightModel + ": Claude Code · haiku", report);
+        Assert.Contains("- " + ProblemReportText.EnvChatModel + ": 자동", report);
+
+        var withWiki = ProblemReportBuilder.Build(input with { Environment = input.Environment with { ConnectionWiki = "업무 위키", CommandConversation = false } }).ReportMd;
+        Assert.Contains("- " + ProblemReportText.EnvConnectionWiki + ": 업무 위키", withWiki);
+        Assert.Contains("- " + ProblemReportText.EnvConversationKind + ": " + ProblemReportText.EnvGeneralConversation, withWiki);
+    }
+
     // ---- 앱 로그 ----
 
     [Fact]

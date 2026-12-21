@@ -155,6 +155,11 @@ public sealed partial class AiTuningFlow
                 // 지금 이 접속에서 보통 글을 위키가 받으면 앱 요청은 곁다리 차례다: 위키 세션과 앞 일반 대화를 그대로 두고 이어받지 않는 대화로 보낸다.
                 // 위키가 받지 않으면(칩을 껐거나 이 접속에 위키가 없다) 다음 글도 일반 대화로 오므로 보통의 한 차례다.
                 aside = appRequest && scope is not null && WikiTakesOrdinaryText(scope);
+                if (scope is not null && !appRequest)
+                {
+                    OfferWikiForRun(followUp.Text, WikiScope(scope).ConnectionId); // 위키로 가지 않은 실행·저장 요청: 위키를 켜는 곳을 한 번 알린다
+                }
+
                 if (appRequest && scope is not null && !aside)
                 {
                     _wikiSession = null; // 위키 없이 보낸 보통 글과 같다(위의 !appRequest 갈래)
@@ -282,7 +287,7 @@ public sealed partial class AiTuningFlow
 
         // 기타 CLI 는 글만 주고받는다: 이미지·편집기 문장·DB 도구를 쓰지 않고, 값을 가려 보낼 수 없으므로 가림 대상 접속에는 보내지 않는다.
         // 보낼 곳은 아래 요청의 기대값(_route)이 되는 같은 값으로 한 번만 읽어, 판단과 실제 전송처가 어긋나지 않게 한다.
-        var now = CurrentTarget(AiCommandTiers.General);
+        var now = CurrentTarget(TierFor(AiCommandTiers.General));
 
         // 「로컬 AI」 로 보내면 가리지 않는다(D-045). 접속 쪽 판단(scope)을 받아 보낼 곳과 같은 값으로 여기서 한 번만 정한다.
         if (now?.LocalAi == true)
@@ -348,8 +353,15 @@ public sealed partial class AiTuningFlow
         {
             if (_route is { } started && now is { } current && !started.IsSameAs(current))
             {
-                chat.AddAssistantText(GeneralTargetChangedText);
-                chat.ForgetResume();
+                if (started.IsSameClaudeCodeAs(current) && CurrentTarget(started.Tier) is { } still && started.IsSameAs(still))
+                {
+                    _route = current; // 작업 모델(등급)만 바꿨다: 같은 Claude Code 세션을 그 모델로 이어 간다
+                }
+                else
+                {
+                    chat.AddAssistantText(GeneralTargetChangedText);
+                    chat.ForgetResume();
+                }
             }
             else if (_generalSignature is { } before && before != signature)
             {

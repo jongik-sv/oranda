@@ -97,6 +97,7 @@ public sealed partial class AiChatViewModel
         OnPropertyChanged(nameof(CanAttach));
         OnPropertyChanged(nameof(CanPick));
         OnPropertyChanged(nameof(WikiChipEnabled));
+        OnPropertyChanged(nameof(ModelChipEnabled));
         SaveReportCommand.NotifyCanExecuteChanged();
         SendCommand.NotifyCanExecuteChanged();
         NewConversationCommand.NotifyCanExecuteChanged();

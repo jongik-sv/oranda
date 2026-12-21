@@ -462,7 +462,7 @@
             <KeyBinding Gesture="Enter" Command="{Binding SendCommand}" />
           </TextBox.KeyBindings>
         </TextBox>
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="6">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="6">
           <!-- 이미지·파일 첨부(파일 선택). 파일은 모델의 이미지 지원과 무관하게 붙인다. 이미지를 지원하지 않으면 툴팁이 이유를 알린다(그때 고른 이미지는 거절 안내가 나온다). -->
           <Button x:Name="AttachButton" Classes="aiIconButton" Width="30" Height="28" MinHeight="0" Padding="0" IsEnabled="{Binding CanPick}" AutomationProperties.Name="이미지·파일 첨부"
                   ToolTip.ShowOnDisabled="True">
@@ -481,10 +481,19 @@
             <TextBlock x:Name="WikiChipText" Text="{Binding WikiChipText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                        FontSize="{DynamicResource OrandaFontSizeSmall}" />
           </Button>
-          <TextBlock x:Name="StatusLine" Grid.Column="2" Text="{Binding FooterText}" VerticalAlignment="Center" Opacity="0.7"
+          <!-- 작업 모델 칩: 「모델: 자동 ▾」. 누르면 메뉴(자동 · 주 모델 · 가벼운 일 모델, 코드가 만든다). -->
+          <Button x:Name="ModelChip" Grid.Column="2" Classes="aiIconButton" Height="28" MinHeight="0" Padding="8,0" MaxWidth="160"
+                  IsVisible="{Binding ModelChipVisible}" IsEnabled="{Binding ModelChipEnabled}" AutomationProperties.Name="작업 모델" ToolTip.ShowOnDisabled="True">
+            <ToolTip.Tip>
+              <TextBlock x:Name="ModelChipTip" MaxWidth="300" TextWrapping="Wrap" Text="{Binding ModelChipTip}" />
+            </ToolTip.Tip>
+            <TextBlock x:Name="ModelChipText" Text="{Binding ModelChipText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          </Button>
+          <TextBlock x:Name="StatusLine" Grid.Column="3" Text="{Binding FooterText}" VerticalAlignment="Center" Opacity="0.7"
                      FontSize="{DynamicResource OrandaFontSizeSmall}" />
-          <Button x:Name="StopButton" Grid.Column="3" Classes="tool" Content="멈춤" icons:ButtonIcon.Key="cancel" Command="{Binding StopCommand}" />
-          <Button x:Name="SendButton" Grid.Column="4" Classes="tool" Content="보내기" icons:ButtonIcon.Key="run" Command="{Binding SendCommand}" />
+          <Button x:Name="StopButton" Grid.Column="4" Classes="tool" Content="멈춤" icons:ButtonIcon.Key="cancel" Command="{Binding StopCommand}" />
+          <Button x:Name="SendButton" Grid.Column="5" Classes="tool" Content="보내기" icons:ButtonIcon.Key="run" Command="{Binding SendCommand}" />
         </Grid>
       </StackPanel>
       <!-- 입력칸 높이 손잡이(ChatInputResizer): 위 여백 8 을 그대로 쓰므로 자리를 더 차지하지 않는다. -->

@@ -48,6 +48,15 @@ public static class ProblemReportText
     public const string EnvWikiTimeout = "위키 시간 제한";
     public const string EnvConnection = "지금 접속";
     public const string EnvNoConnection = "(접속 없음)";
+    public const string EnvConnectionWiki = "이 접속의 위키";
+    public const string EnvNoConnectionWiki = "(없음: 위키 칩에서 고르지 않음, 질문은 위키 없이 앱 안 AI 로 감)";
+    public const string EnvWikiBlocked = "(쓸 수 없음: {0})";
+    public const string EnvLightModel = "가벼운 일 모델";
+    public const string EnvLightSameAsMain = "(주 모델과 같음)";
+    public const string EnvChatModel = "작업 모델(대화 창)";
+    public const string EnvConversationKind = "대화 종류";
+    public const string EnvCommandConversation = "AI 명령·튜닝 대화(이어 친 글도 이 대화로 감, 위키로 가지 않음)";
+    public const string EnvGeneralConversation = "일반 대화";
     public const string EnvWikis = "등록한 위키";
     public const string EnvNoWikis = "(없음)";
     public const string Seconds = "{0}초";

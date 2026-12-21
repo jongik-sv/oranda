@@ -50,6 +50,7 @@ public partial class AiChatView : UserControl
         AddHandler(DragDrop.DropEvent, OnDrop, RoutingStrategies.Tunnel);
         AttachButton.Click += async (_, _) => await PickFilesAsync();
         WikiChip.Click += (_, _) => OpenWikiMenu();
+        ModelChip.Click += (_, _) => OpenModelMenu();
         ProblemReportButton.Click += async (_, _) => await OpenProblemReportAsync();
         AttachedToVisualTree += (_, _) =>
         {
@@ -284,6 +285,44 @@ public partial class AiChatView : UserControl
             System.Diagnostics.Trace.TraceWarning("업무 준비를 만들지 못했습니다: {0}", ex.Message);
             return null;
         }
+    }
+
+    /// <summary>작업 모델 칩 메뉴를 연다.</summary>
+    private void OpenModelMenu()
+    {
+        if (Vm is not { ModelChipEnabled: true } vm)
+        {
+            return;
+        }
+
+        BuildModelFlyout(vm).ShowAt(ModelChip);
+    }
+
+    /// <summary>작업 모델 칩 메뉴: 모델의 줄(<see cref="AiChatViewModel.BuildModelMenu"/>)을 라디오처럼 체크한 메뉴 항목으로 옮긴다.</summary>
+    internal static MenuFlyout BuildModelFlyout(AiChatViewModel vm)
+    {
+        ArgumentNullException.ThrowIfNull(vm);
+        var flyout = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
+        foreach (var choice in vm.BuildModelMenu())
+        {
+            var item = new MenuItem
+            {
+                Header = choice.Label,
+                ToggleType = MenuItemToggleType.Radio,
+                IsChecked = choice.IsChecked,
+                IsEnabled = choice.IsEnabled,
+            };
+            if (choice.Tip is { } tip)
+            {
+                ToolTip.SetTip(item, tip);
+                ToolTip.SetShowOnDisabled(item, true);
+            }
+
+            item.Click += async (_, _) => await vm.ChooseModelAsync(choice);
+            flyout.Items.Add(item);
+        }
+
+        return flyout;
     }
 
     /// <summary>위키 칩 메뉴를 연다: 모델이 만든 줄을 메뉴 항목으로 옮긴다.</summary>

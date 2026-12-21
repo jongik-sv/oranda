@@ -33,6 +33,12 @@ public sealed partial class AiTuningLauncher
         _wiredChat = chat;
         chat.SettingsProvider = CurrentAiSettings; // 이미지 입구·모델 이름이 지금 설정의 활성 프로필을 따른다
         chat.UnavailableProvider = UnavailableReason;
+        if (services.GetService(typeof(SettingsService)) is SettingsService settingsService)
+        {
+            // 작업 모델 칩: 저장하면 「ai」 구역 변경 알림이 칩·모델 이름을 다시 그린다
+            chat.SaveChatModel = value => settingsService.UpdateAsync(s => s with { Ai = s.Ai with { ChatModel = value } });
+        }
+
         chat.ProblemReportConnectionProvider = new Oranda.App.Features.Ai.ProblemReport.ProblemReportContextSource(services).ReadAsync; // 문제 보고서: 접속 라벨과 가릴 값
         chat.RefreshActiveModel();
         if (services.GetService(typeof(IEventBus)) is IEventBus bus)

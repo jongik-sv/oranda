@@ -9,7 +9,7 @@ namespace Oranda.App.Features.Ai.ProblemReport;
 /// <param name="Dbms">지금 접속의 DBMS 이름. 접속이 없으면 null.</param>
 /// <param name="Environment">지금 접속의 환경 라벨. 접속이 없으면 null.</param>
 /// <param name="Secrets">글자 그대로 가릴 값(<see cref="ProblemReportScrubber.SecretsOf"/>).</param>
-public sealed record ProblemReportConnection(string? Dbms, string? Environment, IReadOnlyList<string> Secrets)
+public sealed record ProblemReportConnection(string? Dbms, string? Environment, IReadOnlyList<string> Secrets, string? Name = null)
 {
     public static ProblemReportConnection None { get; } = new(null, null, []);
 }
@@ -50,6 +50,6 @@ public sealed class ProblemReportContextSource(IServiceProvider services)
             }
         }
 
-        return new ProblemReportConnection(current?.Dbms.ToString(), current?.Environment.ToString(), secrets);
+        return new ProblemReportConnection(current?.Dbms.ToString(), current?.Environment.ToString(), secrets, current?.Name);
     }
 }

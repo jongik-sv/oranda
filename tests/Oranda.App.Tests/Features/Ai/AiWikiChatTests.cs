@@ -388,6 +388,31 @@ public class AiWikiChatTests
     }
 
     [Fact]
+    public async Task A_run_or_save_request_on_a_connection_without_a_wiki_says_once_where_to_turn_the_wiki_on()
+    {
+        var h = new Harness { ConnectionId = ConnectionB }; // 위키는 접속 A 에만 켜져 있다(사용자 문제 제보 2026-12-21)
+
+        await h.SendAsync("NVL 과 COALESCE 차이");
+        Assert.DoesNotContain(h.Texts, t => t.StartsWith("앱 안 AI 대화는", StringComparison.Ordinal)); // 실행·저장 요청이 아니면 알리지 않는다
+
+        await h.SendAsync("쿼리 실행해서 엑셀파일 만들어줘");
+        await h.SendAsync("그럼 쿼리 넣어서 실행해줘");
+
+        Assert.Empty(h.Runner.Requests);
+        Assert.Equal(3, h.Driver.Requests.Count); // 글은 그대로 앱 안 AI 에게 간다
+        var hint = Assert.Single(h.Texts, t => t.StartsWith("앱 안 AI 대화는", StringComparison.Ordinal)); // 대화당 한 번
+        Assert.Contains("「업무 위키」, 「색인 위키」", hint, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("쿼리 실행해서 엑셀파일 만들어줘", true)]
+    [InlineData("결과를 csv 로 저장해줘", true)]
+    [InlineData("run it and save as xlsx", true)]
+    [InlineData("실행 계획 설명해줘", false)]
+    [InlineData("NVL 과 COALESCE 차이", false)]
+    public void Run_or_save_words_are_recognized(string text, bool expected) => Assert.Equal(expected, AiTuningFlow.AsksToRunOrSave(text));
+
+    [Fact]
     public async Task The_wiki_follows_the_connection_a_with_a_wiki_b_without()
     {
         var h = new Harness();
@@ -855,7 +880,8 @@ public class AiWikiChatTests
             AiTuningFlow.WikiConsentRefusedText, AiTuningFlow.WikiOpenedText, AiTuningFlow.WikiRanText, AiTuningFlow.WikiRunStoppedText,
             AiTuningFlow.WikiNoConnectionText, AiTuningFlow.WikiWriteOpenedText, AiTuningFlow.WikiMultipleOpenedText, AiTuningFlow.WikiNoSqlText,
             AiTuningFlow.WikiNoTabText, AiTuningFlow.WikiQuestionText, AiTuningFlow.WikiDdlOpenedText, AiTuningFlow.WikiNotConnectedText, AiTuningFlow.WikiMaskFailedText, AiTuningFlow.WikiAccessOffText,
-            AiTuningFlow.WikiBindsCarriedText,
+            AiTuningFlow.WikiBindsCarriedText, AiTuningFlow.RunHintNoWikiText, AiTuningFlow.RunHintCommandText,
+            .. ChatModelText.All,
             .. WikiChatText.All,
             .. WikiDiagnosisText.All,
             Oranda.App.Features.Ai.Wiki.WikiText.TimeoutStopped, Oranda.App.Features.Ai.Wiki.WikiText.TimeoutRaised,

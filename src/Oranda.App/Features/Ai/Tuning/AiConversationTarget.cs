@@ -81,6 +81,19 @@ public sealed record AiConversationTarget(Guid? ProfileId, string Label, string?
     /// </summary>
     public string? RecipientUrl => Format is { } format && !string.IsNullOrWhiteSpace(BaseUrl) ? AiProfileUrl.BaseFor(format, BaseUrl) : null;
 
+    /// <summary>시스템 CLI 의 Claude Code 다(프로필·다른 CLI 아님). 모델은 실행마다 <c>--model</c> 로 주므로 같은 세션을 다른 모델로 이어 갈 수 있다.</summary>
+    public bool IsPlainClaudeCode => ProfileId is null && SystemCliId is null && CustomCliCommandHash is null && BaseUrl is null && Format is null;
+
+    /// <summary>
+    /// 등급(모델)만 다른 같은 Claude Code 다: 앞 대화의 이어받기 id 를 그대로 쓰고 모델만 바꿔 보낼 수 있다(사용자 문제 제보 2026-12-21:
+    /// 「SQL 설명」 뒤에 이어 친 글이 가벼운 일 모델로 남았다). 가림(로컬 AI) 판단이 같아야 한다.
+    /// </summary>
+    public bool IsSameClaudeCodeAs(AiConversationTarget other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return IsPlainClaudeCode && other.IsPlainClaudeCode && LocalAi == other.LocalAi;
+    }
+
     /// <summary>같은 곳이다: id·주소·형식·모델(기타 CLI 는 명령 해시)과 「로컬 AI」 지정·등급이 모두 같다.</summary>
     public bool IsSameAs(AiConversationTarget other)
     {

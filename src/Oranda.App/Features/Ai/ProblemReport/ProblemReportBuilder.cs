@@ -57,6 +57,24 @@ public sealed record ProblemReportEnvironment
 
     /// <summary>지금 접속의 환경 라벨(Development·Test·Production). 접속이 없으면 null.</summary>
     public string? ConnectionEnvironment { get; init; }
+
+    /// <summary>지금 접속의 이름(사용자가 붙인 것). 가릴 값이 들어 있으면 그 부분만 가린다. 접속이 없으면 null.</summary>
+    public string? ConnectionName { get; init; }
+
+    /// <summary>지금 접속에서 질문이 갈 위키 이름(위키 칩). 위키 없이면 null.</summary>
+    public string? ConnectionWiki { get; init; }
+
+    /// <summary>위키를 쓸 수 없는 까닭(Claude Code 가 아님 등). 쓸 수 있으면 null.</summary>
+    public string? WikiBlockedReason { get; init; }
+
+    /// <summary>대화 종류: 명령·튜닝 대화(이어 친 글도 그 대화로 간다)면 참, 일반 대화면 거짓.</summary>
+    public bool CommandConversation { get; init; }
+
+    /// <summary>가벼운 일 모델(설정). 「주 모델과 같음」 이면 null.</summary>
+    public string? LightModel { get; init; }
+
+    /// <summary>대화 창의 작업 모델(「모델 ▾」 칩 글).</summary>
+    public string? ChatModel { get; init; }
 }
 
 /// <summary>보고서 한 벌의 재료.</summary>
@@ -255,7 +273,12 @@ public static partial class ProblemReportBuilder
             (EnvEffort, env.Effort ?? L(Default)),
             (EnvMaskLiterals, L(env.MaskLiterals ? On : Off)),
             (EnvWikiTimeout, F(Seconds, env.WikiTimeoutSeconds)),
-            (EnvConnection, env.ConnectionDbms is null ? L(EnvNoConnection) : env.ConnectionDbms + " · " + (env.ConnectionEnvironment ?? "?")),
+            (EnvLightModel, env.LightModel ?? L(EnvLightSameAsMain)),
+            (EnvChatModel, env.ChatModel ?? L(Default)),
+            (EnvConversationKind, L(env.CommandConversation ? EnvCommandConversation : EnvGeneralConversation)),
+            (EnvConnection, env.ConnectionDbms is null ? L(EnvNoConnection)
+                : env.ConnectionDbms + " · " + (env.ConnectionEnvironment ?? "?") + (string.IsNullOrWhiteSpace(env.ConnectionName) ? string.Empty : " · 「" + env.ConnectionName.Trim() + "」")),
+            (EnvConnectionWiki, env.WikiBlockedReason is { } blocked ? F(EnvWikiBlocked, blocked) : env.ConnectionWiki ?? L(EnvNoConnectionWiki)),
         };
         foreach (var (key, value) in lines)
         {

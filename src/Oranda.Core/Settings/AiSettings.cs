@@ -290,6 +290,27 @@ public sealed record AiSettings
     /// <summary>AI 대화 입력칸의 높이(DIP). 대화 창의 손잡이로 끌어 정한다. null = 글에 맞춰 늘어난다(처음 값, 키가 없는 옛 파일).</summary>
     public double? ChatInputHeight { get; init; }
 
+    /// <summary><see cref="ChatModel"/> 값: 대화 창에서 보내는 일은 늘 주 모델로.</summary>
+    public const string ChatModelMain = "main";
+
+    /// <summary><see cref="ChatModel"/> 값: 대화 창에서 보내는 일은 늘 가벼운 일 모델로(가벼운 일 모델이 없으면 주 모델).</summary>
+    public const string ChatModelLight = "light";
+
+    /// <summary>
+    /// AI 대화의 작업 모델(대화 창 입력 줄의 「모델 ▾」 칩, 사용자 요청 2026-12-21). null·모르는 값 = 자동(명령마다 정한 등급),
+    /// <see cref="ChatModelMain"/> = 늘 주 모델, <see cref="ChatModelLight"/> = 늘 가벼운 일 모델. 위키 차례는 이 값과 상관없이 주 모델이다.
+    /// </summary>
+    public string? ChatModel { get; init; }
+
+    /// <summary><see cref="ChatModel"/> 이 정한 등급. 자동이면 null.</summary>
+    [JsonIgnore]
+    public AiTier? PinnedTier => ChatModel?.Trim().ToLowerInvariant() switch
+    {
+        ChatModelMain => AiTier.Main,
+        ChatModelLight => AiTier.Light,
+        _ => null,
+    };
+
     /// <summary>위키 연결(<c>ai.wiki</c>, 설계 2026-12-10-llm-wiki-connection). 키가 없는 옛 파일·null = 기본값(등록 없음).</summary>
     [JsonConverter(typeof(Oranda.Core.Ai.Wiki.TolerantAiWikiSettingsConverter))]
     public Oranda.Core.Ai.Wiki.AiWikiSettings Wiki { get => _wiki; init => _wiki = value ?? new(); }
@@ -329,7 +350,8 @@ public sealed record AiSettings
         && CustomClis.SequenceEqual(other.CustomClis)
         && Equals(Light, other.Light)
         && Setup == other.Setup
-        && Wiki == other.Wiki;
+        && Wiki == other.Wiki
+        && string.Equals(ChatModel, other.ChatModel, StringComparison.Ordinal);
 
     public override int GetHashCode() => HashCode.Combine(Driver, Model, Effort, ExecutablePath, MaskLiterals, ActiveProfileId, Profiles.Count, HashCode.Combine(SystemCliId, BenchmarkTimeoutSeconds, JoinSyntax, CustomClis.Count, Light, Setup, MaskComments));
 }
