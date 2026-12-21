@@ -73,10 +73,15 @@ public static class AssistantRunPolicy
     public static AgentGrantConnection ChatConnection(ConnectionProfile profile, bool localModel)
     {
         var connection = ConnectionFor(profile);
-        return connection.Environment == ConnectionEnvironment.Production && !localModel && connection.Level > AiAccessLevel.Query
-            ? connection with { Level = AiAccessLevel.Query }
-            : connection;
+        return connection with { Level = ChatLevel(connection.Environment, connection.Level, localModel) };
     }
+
+    /// <summary>
+    /// 앱 안 대화가 한 접속에 쓰는 허용 수준: 운영 접속을 클라우드 모델로 보내면 Query 로 줄인다(사용자 결정 2026-12-21, 통합 때 「유지」 확인). 로컬 모델이면 줄이지 않는다.
+    /// 실행·결과 도구의 허가(<see cref="ChatConnection"/>)와 「값을 채워 화면 열기」(open_with, 앱의 <c>OpenWithRules.LevelOf</c>)가 이 한 함수를 쓴다.
+    /// </summary>
+    public static AiAccessLevel ChatLevel(ConnectionEnvironment environment, AiAccessLevel level, bool localModel) =>
+        environment == ConnectionEnvironment.Production && !localModel && level > AiAccessLevel.Query ? AiAccessLevel.Query : level;
 
     /// <summary>사람이 카드로 실행해도 되는 접속인가: 수준이 「끔」 이 아니고 그 환경에서 실행할 수 있다(운영 = <see cref="AgentGrantPolicy.ExecutesIn"/>).</summary>
     public static bool MayRun(AgentGrantConnection connection)

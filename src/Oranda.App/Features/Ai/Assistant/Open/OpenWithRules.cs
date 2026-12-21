@@ -21,7 +21,8 @@ namespace Oranda.App.Features.Ai.Assistant.Open;
 /// <item>AI 로 돌려주는 글(주석·DDL·계획)은 그 접속의 허용 수준이 그 수준 이상일 때만. 행 값은 돌려주지 않는다(건수만).</item>
 /// <item>운영 접속(또는 리터럴 가림이 켜진 실행)에서 온 SQL·DDL 글은 이 실행의 리터럴 사전으로 가리고, 사전이 없으면 보내지 않는다.</item>
 /// </list>
-/// 레인 A 의 실행·결과 도구(<c>DevTestOnly</c>·<c>AgentGrantPolicy.MayExecute</c>)와 합칠 때 이 파일을 그 규칙과 한 곳으로 모은다.
+/// 허용 수준은 실행·결과 도구와 같은 함수(<see cref="AssistantRunPolicy.ChatLevel"/>, 운영 + 클라우드 모델이면 Query 상한)로 본다(통합 2026-12-21).
+/// 카드 규칙(<see cref="AsksFirst"/>)은 화면만의 것이다: 메타데이터만 읽는 화면은 운영이라도 카드 없이 둔다(사용자 결정 2026-12-21).
 /// </summary>
 internal static class OpenWithRules
 {
@@ -34,9 +35,13 @@ internal static class OpenWithRules
     public static bool AsksFirst(AssistantCommandGrade grade, params ConnectionProfile[] profiles) =>
         grade != AssistantCommandGrade.Now || profiles.Any(IsProduction);
 
-    /// <summary>접속의 허용 수준. 이 대화의 접속이면 실행의 수준(시작 때 정해짐), 다른 접속이면 그 접속 설정의 수준.</summary>
+    /// <summary>
+    /// 접속의 허용 수준. 이 대화의 접속이면 실행의 수준(시작 때 정해짐), 다른 접속이면 그 접속 설정의 수준.
+    /// 운영 접속을 클라우드 모델로 보내면 실행·결과 도구와 같이 Query 로 줄인다(<see cref="AssistantRunPolicy.ChatLevel"/>).
+    /// </summary>
     public static AiAccessLevel LevelOf(AgentSession session, ConnectionProfile profile) =>
-        profile.Id == session.Profile.Id ? session.Level : AiAccessPolicy.Effective(profile);
+        AssistantRunPolicy.ChatLevel(
+            profile.Environment, profile.Id == session.Profile.Id ? session.Level : AiAccessPolicy.Effective(profile), session.Context.LocalAi);
 
     /// <summary>그 접속의 글을 AI 로 보내려면 리터럴을 가려야 하는가(운영이거나 이 실행에서 가림이 켜짐, 로컬 AI 는 아님).</summary>
     public static bool MasksLiterals(AgentSession session, ConnectionProfile profile) =>

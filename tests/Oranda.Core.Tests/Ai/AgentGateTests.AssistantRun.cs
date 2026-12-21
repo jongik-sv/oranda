@@ -79,6 +79,20 @@ public partial class AgentGateTests
         Assert.Equal(2, fx.Handlers[AgentToolNames.DescribeObject].Calls.Count);
     }
 
+    /// <summary>운영 규칙 하나(통합 2026-12-21): 운영 + 클라우드 모델만 Query 로 줄이고, 로컬 모델·개발·낮은 수준은 그대로.</summary>
+    [Theory]
+    [InlineData(ConnectionEnvironment.Production, AiAccessLevel.QueryRows, false, AiAccessLevel.Query)]
+    [InlineData(ConnectionEnvironment.Production, AiAccessLevel.QueryRows, true, AiAccessLevel.QueryRows)]
+    [InlineData(ConnectionEnvironment.Production, AiAccessLevel.Plan, false, AiAccessLevel.Plan)]
+    [InlineData(ConnectionEnvironment.Development, AiAccessLevel.QueryRows, false, AiAccessLevel.QueryRows)]
+    [InlineData(ConnectionEnvironment.Test, AiAccessLevel.QueryRows, false, AiAccessLevel.QueryRows)]
+    public void Chat_level_caps_only_production_sent_to_a_cloud_model(ConnectionEnvironment environment, AiAccessLevel level, bool local, AiAccessLevel expected)
+    {
+        Assert.Equal(expected, AssistantRunPolicy.ChatLevel(environment, level, local));
+        var profile = new ConnectionProfile("p", "scott", "h/s", Environment: environment, AiAccess: level, Id: Guid.NewGuid());
+        Assert.Equal(expected, AssistantRunPolicy.ChatConnection(profile, local).Level);
+    }
+
     [Fact]
     public void Run_tools_are_listed_for_assistant_runs_only()
     {
