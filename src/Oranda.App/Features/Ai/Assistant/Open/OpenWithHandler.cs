@@ -28,6 +28,7 @@ internal sealed class OpenWithHandler : IAssistantToolHandler
         {
             new OpenPlanForm(services),
             new OpenTableSpecForm(services),
+            new OpenDdlCompareForm(services),
         }.ToDictionary(f => f.Form, StringComparer.Ordinal);
     }
 

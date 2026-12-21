@@ -27,7 +27,7 @@ public static class AssistantOpenForms
     /// <summary>데이터 비교 창(<c>oranda.tools.dataCompare</c>): 두 테이블을 견주고 맞추는 스크립트를 새 탭에 쓴다(실행은 사람).</summary>
     public const string DataCompare = "data_compare";
 
-    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec];
+    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare];
 }
 
 /// <summary><c>open_with</c> 의 인자 이름(snake_case).</summary>
@@ -99,17 +99,23 @@ public static class AssistantOpenTools
         + "layout columns makes one list of the column comments instead of one specification per table, leaves out exclude_columns (patterns such as CREATION_*) and with merge_same puts columns with the same name and comment on one line with the table names joined by commas. "
         + "With layout columns the result lists the distinct comments (page with comment_offset). To add a column with comments whose word spacing you fixed (for example 공정코드 → 공정 코드), call again with the same values and comment_fixes; a fix that changes anything but spaces is refused. ";
 
+    private const string DdlCompareText =
+        "form ddl_compare: reads the DDL of object (OWNER.NAME or NAME, object_type default TABLE) on this chat's connection and of other_object (default the same name) on other_connection (a saved connection name; default this connection), "
+        + "opens a comparison window for the user and returns the differences (for a table: columns, keys and indexes; owner names are aligned). Both connections need the AI access level Metadata. "
+        + "If other_connection is not open the status is needs_user: after the user presses the card, call again with the same values to get the differences. ";
+
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AssistantOpenNames.OpenWith,
             "Opens one Oranda window already filled with the values you pass, so the user does not have to type them. "
             + PlanText
             + TableSpecText
+            + DdlCompareText
             + Common,
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["form"], "properties": {
-              "form": { "type": "string", "enum": ["plan", "table_spec"], "description": "The window to open." },
+              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare"], "description": "The window to open." },
               "sql": { "type": "string", "description": "plan: one SQL statement. Omit it for the statement at the cursor of the SQL tab in front." },
               "owners": { "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "table_spec: owners (schemas). Omit for the user of the connection." },
               "name_pattern": { "type": "string", "description": "table_spec: table name pattern; * or % is a wildcard, _ is a plain letter. Omit for all tables." },
@@ -118,7 +124,11 @@ public static class AssistantOpenTools
               "merge_same": { "type": "boolean", "description": "table_spec with layout columns: one line for the same column name and comment, table names joined by commas. Default true." },
               "comment_fixes": { "type": "array", "maxItems": 500, "items": { "type": "object", "properties": { "comment": { "type": "string" }, "fixed": { "type": "string" } } }, "description": "table_spec with layout columns: comments whose word spacing you fixed, as {comment, fixed}. Only spaces may differ." },
               "comment_offset": { "type": "integer", "minimum": 0, "description": "table_spec with layout columns: the first comment to list (paging)." },
-              "format": { "type": "string", "enum": ["xlsx", "md", "html"], "description": "table_spec: file format. Default xlsx." }
+              "format": { "type": "string", "enum": ["xlsx", "md", "html"], "description": "table_spec: file format. Default xlsx." },
+              "object": { "type": "string", "description": "ddl_compare: OWNER.NAME or NAME on this chat's connection." },
+              "object_type": { "type": "string", "description": "ddl_compare: TABLE (default), VIEW, PACKAGE, PROCEDURE, FUNCTION, INDEX, SEQUENCE, TRIGGER, TYPE, ..." },
+              "other_connection": { "type": "string", "description": "ddl_compare: the saved connection name of the other side. Omit for this connection." },
+              "other_object": { "type": "string", "description": "ddl_compare: OWNER.NAME or NAME on the other side. Omit for the same name." }
             } }
             """,
             Host: AgentToolHost.App,

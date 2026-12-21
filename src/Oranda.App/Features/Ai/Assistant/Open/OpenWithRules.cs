@@ -27,7 +27,10 @@ internal static class OpenWithRules
 {
     public static bool IsProduction(ConnectionProfile profile) => profile.Environment == ConnectionEnvironment.Production;
 
-    /// <summary>카드로 물어야 하는가: 바탕 명령이 확인 등급이거나 운영 접속이 하나라도 끼었다.</summary>
+    /// <summary>
+    /// 카드로 물어야 하는가: 바탕 명령이 확인 등급이거나 운영 접속이 하나라도 끼었다. 실행·쓰기를 하는 form(계획: EXPLAIN PLAN 이 계획 표에 쓴다,
+    /// 데이터 비교: 행을 읽는다)만 쓴다. 메타데이터만 읽는 form(정의서·DDL 비교)은 허용 수준(Metadata)으로 거르고 운영이라도 묻지 않는다(common.md 「운영 접속은 늘 카드」 는 실행·쓰기 등급 도구의 규칙).
+    /// </summary>
     public static bool AsksFirst(AssistantCommandGrade grade, params ConnectionProfile[] profiles) =>
         grade != AssistantCommandGrade.Now || profiles.Any(IsProduction);
 
@@ -145,6 +148,22 @@ internal static class OpenWithText
     public const string PlanFailed = "계획을 만들지 못했습니다. 계획 창의 알림을 보세요.";
 
     public const string TableSpecTitle = "테이블 정의서";
+
+    public const string DdlCompareTitle = "DDL 비교";
+
+    public const string DdlSame = "두 DDL 이 같습니다.";
+
+    public const string DdlDiffCount = "다른 줄: 오른쪽에만 {0}줄, 왼쪽에만 {1}줄. 소유자 이름은 같게 맞춰 비교했습니다.";
+
+    public const string SideBySide = "나란히 보기";
+
+    public const string DdlConnectNote = "접속 「{0}」 이 열려 있지 않습니다. 누르면 그 접속에 연결해(비밀번호를 물을 수 있습니다) 두 DDL 을 읽고 비교 창을 엽니다. 비교가 끝나면 그 연결을 닫습니다.";
+
+    public const string DdlHereClosed = "이 대화의 접속이 닫혔습니다.";
+
+    public const string DdlNotConnected = "다른 접속에 연결하지 않았습니다.";
+
+    public const string DdlReadFailed = "DDL 을 읽지 못했습니다. 객체 이름과 종류를 확인하세요.";
 
     /// <summary>영어 화면이면 문구 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>

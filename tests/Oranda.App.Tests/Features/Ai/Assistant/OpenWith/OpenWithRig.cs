@@ -35,10 +35,10 @@ internal sealed class OpenWithRig : IServiceProvider
     public void CloseChat() => _attachment.Dispose();
 
     public static ConnectionProfile Dev(string name = "dev", AiAccessLevel? level = null, bool? explain = null) =>
-        new(name, "scott", "h/s", Environment: ConnectionEnvironment.Development, AiAccess: level, AllowExplainPlan: explain);
+        new(name, "scott", "h/s", Environment: ConnectionEnvironment.Development, AiAccess: level, AllowExplainPlan: explain, Id: Guid.NewGuid());
 
     public static ConnectionProfile Prod(string name = "prod", AiAccessLevel? level = null) =>
-        new(name, "scott", "h/p", Environment: ConnectionEnvironment.Production, AiAccess: level);
+        new(name, "scott", "h/p", Environment: ConnectionEnvironment.Production, AiAccess: level, Id: Guid.NewGuid());
 
     public static AgentSession Session(ConnectionProfile profile, LiteralVault? vault = null, bool masks = false, bool localAi = false) =>
         new(new AgentRunScope(Run, profile, new AiContext(profile.Name, profile.Environment, AiAccessPolicy.Effective(profile), LocalAi: localAi))
