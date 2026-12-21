@@ -91,6 +91,9 @@ internal static class AssistantRunMessages
     public const string ManyStatements = "The tab holds more than one statement. Put the one SELECT in a new tab with new_tab, or pass range statement for the statement at the caret.";
     public const string NotSelect = "Only one SELECT (or WITH) statement can be run. DML, DDL and PL/SQL are written to a new tab for the user to run.";
     public const string NoChat = "The card could not be added to the chat (the chat moved on); nothing was done.";
-    public const string BindsRequired = "binds is required: give the values by bind name, for example {\"ID\": 100}.";
+    public const string TabTooLong = "The tab text is too long to check or format at once. Select a part and pass scope selection, or give the sql.";
+    public const string MaskUnavailable = "Literals must be masked in this chat, but masking is not available; the SQL is not sent.";
+    public const string MaskFailed = "The SQL could not be read to mask its literals, so it is not sent. Fix the text (for example an unclosed quote) and try again.";
+    public const string LanguageMissing = "The SQL language tools are not available in this window.";
     public const string ProductionChange = "The connection of this chat is a production connection: DML, DDL and PL/SQL are not written to new tabs there. Use a development or test connection.";
 }

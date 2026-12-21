@@ -9,6 +9,7 @@ namespace Oranda.Core.Ai.Schemas;
 /// <item><c>connection</c> 인자가 없다. 이 대화의 접속이 정하고, 대화의 접속과 다른 접속의 탭은 잠겨 있다.</item>
 /// <item>실행(<c>run_tab</c>)·파일 쓰기(<c>export_result</c>)는 지금 하지 않는다: 대화에 카드를 넣고 <c>needs_user</c> 를 돌려준다. 사람이 카드를 눌러야 한다.</item>
 /// <item>저장 경로는 늘 사람이 저장 대화상자에서 고른다(<c>out</c> 인자가 없다).</item>
+/// <item>편집(<c>propose_edit</c>)은 제안만 한다: 탭 위 알림에서 사람이 받아들여야 들어간다. 기다리지 않고 <c>pending</c> 을 바로 돌려준다.</item>
 /// <item><c>set_binds</c> 는 바인드 목록에 값을 넣기만 한다(실행 없음, 카드 없음 — 사람이 바인드 창에서 본다). <c>run_tab</c> 의 <c>binds</c> 는 카드에 보이고 누를 때 넣는다.</item>
 /// <item>탭 이름·작업 공간 이름을 결과에 싣지 않는다(탭은 id 로만).</item>
 /// </list>
@@ -26,7 +27,7 @@ public static class AssistantRunTools
         "binds": { "type": "object", "description": "Bind values by name, for example {\"ID\": 100} or {\"FROM_DT\": {\"value\": \"20261101\", \"type\": \"date\"}} (type varchar2, number, date or timestamp; send dates with type date). Strings, numbers, true/false; null = NULL. Names must be binds of the tab (get_binds). A bind without a row yet gets that type, or VARCHAR2 for a string and NUMBER for a number; a different type the user already chose is refused (bind_invalid)." }
         """;
 
-    /// <summary>앱 안 실행·결과 도구. 순서 = LLM 에 보이는 순서(쓰고, 바인드 값을 보고 넣고, 실행하고, 저장하고, 결과·오류를 읽는다).</summary>
+    /// <summary>앱 안 실행·결과 도구. 순서 = LLM 에 보이는 순서(쓰고, 검사·정리·제안하고, 바인드 값을 보고 넣고, 실행하고, 저장하고, 결과·오류를 읽는다).</summary>
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AppToolNames.NewTab,
@@ -41,6 +42,49 @@ public static class AssistantRunTools
             """,
             Host: AgentToolHost.App,
             Safety: AgentToolSafety.New),
+        new(AppToolNames.CheckSql,
+            "Checks SQL without the database: statements (index, kind, start, length, line), diagnostics (severity, message, line, col) and bind names. "
+            + "Give sql, or tab (omit both for the SQL tab in front). When it reads a tab it also returns tab_id and version for propose_edit. "
+            + "When literals are masked in this chat, the text is checked with its literal placeholders, and positions are those of that text." + DataNote,
+            AiAccessLevel.Off,
+            $$"""
+            { "type": "object", "additionalProperties": false, "properties": {
+              "sql": { "type": "string", "maxLength": 200000 },
+              {{TabArg}},
+              "lint": { "type": "boolean", "default": true }
+            } }
+            """,
+            Host: AgentToolHost.App),
+        new(AppToolNames.FormatSql,
+            "Formats SQL with the Oranda formatter (the user's settings) and returns text; the tab is not changed, use propose_edit to apply it. failure says why the text could not be formatted. "
+            + "Give sql, or tab (omit both for the SQL tab in front); scope picks the part of the tab. When it reads a tab it also returns tab_id and version. "
+            + "When literals are masked in this chat, text keeps the literal placeholders; send it to propose_edit as it is." + DataNote,
+            AiAccessLevel.Off,
+            $$"""
+            { "type": "object", "additionalProperties": false, "properties": {
+              "sql": { "type": "string", "maxLength": 200000 },
+              {{TabArg}},
+              "scope": { "type": "string", "enum": ["document", "selection", "statement"], "default": "document" }
+            } }
+            """,
+            Host: AgentToolHost.App),
+        new(AppToolNames.ProposeEdit,
+            "Proposes a change to a tab on the connection of this chat. The user sees a notice at the top of the tab and accepts, edits or rejects it in a diff view; the tab changes only when the user accepts. "
+            + "It returns at once with status pending (or stale: base_version is not the current version, read the tab again with format_sql or check_sql); do not say that the tab was changed. "
+            + "range must match the scope of the text you send: document for the whole tab, statement for the statement at the caret, selection, or start:length. Read-only tabs are refused; use new_tab instead.",
+            AiAccessLevel.Off,
+            $$"""
+            { "type": "object", "additionalProperties": false, "required": ["base_version", "new_text"], "properties": {
+              {{TabArg}},
+              "base_version": { "type": "integer", "minimum": 0, "description": "version from format_sql, check_sql or new_tab." },
+              "range": { "type": "string", "default": "document", "description": "document, selection, statement, caret, or start:length (for example 120:35)." },
+              "new_text": { "type": "string", "maxLength": 200000 },
+              "title": { "type": "string", "description": "Short title shown to the user." },
+              "reason": { "type": "string", "description": "Why, in one or two sentences, in Korean." }
+            } }
+            """,
+            Host: AgentToolHost.App,
+            Safety: AgentToolSafety.Propose),
         new(AppToolNames.GetBinds,
             "Bind variables of a tab on the connection of this chat: name, type and has_value. Values are shown only when the connection allows row values; secret-looking names never show values. "
             + "Refused for production connections when you are a cloud model (bind names come from the tab text).",

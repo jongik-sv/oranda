@@ -13,7 +13,7 @@ namespace Oranda.Core.Tests.Ai;
 public partial class AgentGateTests
 {
     private static readonly string[] RunNames =
-        [AppToolNames.NewTab, AppToolNames.GetBinds, AppToolNames.SetBinds, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetLastError];
+        [AppToolNames.NewTab, AppToolNames.CheckSql, AppToolNames.FormatSql, AppToolNames.ProposeEdit, AppToolNames.GetBinds, AppToolNames.SetBinds, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetLastError];
 
     private sealed class RunScopes : IAssistantRunScopes
     {
@@ -127,6 +127,7 @@ public partial class AgentGateTests
                 AppToolNames.ExportResult => """{"format":"xlsx"}""",
                 AppToolNames.NewTab => """{"text":"SELECT 1 FROM dual"}""",
                 AppToolNames.SetBinds => """{"binds":{"ID":1}}""",
+                AppToolNames.ProposeEdit => """{"base_version":0,"new_text":"SELECT 1 FROM dual"}""",
                 _ => "{}",
             };
             AssertDenied(await fx.Call(session, name, json), AgentErrorCodes.Level);
@@ -229,6 +230,33 @@ public partial class AgentGateTests
         AssertDenied(await fx.Call(session, AppToolNames.SetBinds, "{}"), AgentErrorCodes.InvalidArguments);
         Assert.Single(fx.Handler(AppToolNames.GetBinds).Calls);
         Assert.Empty(fx.Handler(AppToolNames.SetBinds).Calls);
+    }
+
+    [Theory]
+    [InlineData(AppToolNames.CheckSql, "{}")]
+    [InlineData(AppToolNames.FormatSql, "{}")]
+    [InlineData(AppToolNames.ProposeEdit, """{"base_version":1,"new_text":"SELECT 1 FROM dual"}""")]
+    public async Task Edit_tools_need_the_vault_of_a_masked_chat(string tool, string json)
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), literals: null, mask: true);
+
+        AssertDenied(await fx.Call(session, tool, json), AgentErrorCodes.LiteralMaskUnavailable);
+        Assert.Empty(fx.Handler(tool).Calls);
+    }
+
+    [Fact]
+    public async Task Proposed_text_placeholders_are_restored_before_the_proposal_is_made()
+    {
+        var fx = new RunFixture();
+        var vault = new LiteralVault();
+        var placeholder = vault.Add("'A'");
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), vault, mask: true);
+
+        var response = await fx.Call(session, AppToolNames.ProposeEdit, new JsonObject { ["base_version"] = 3, ["new_text"] = $"SELECT n\nFROM t\nWHERE c = {placeholder}" }.ToJsonString());
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        Assert.Equal("SELECT n\nFROM t\nWHERE c = 'A'", (string?)Assert.Single(fx.Handler(AppToolNames.ProposeEdit).Calls).Arguments[AppFields.NewText]);
     }
 
     [Fact]

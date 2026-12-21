@@ -160,7 +160,11 @@ public sealed partial class AssistantRunToolTests : IDisposable
             LastError = new Oranda.App.Features.Ai.External.Results.GetLastErrorHandler(errorServices) { Host = env.Rig.Host };
             BindReader = new GetBindsAssistantHandler(CardHost, Store) { Host = env.Rig.Host, Profiles = profiles };
             BindWriter = new SetBindsAssistantHandler(CardHost, Store) { Host = env.Rig.Host, Parts = parts, Profiles = profiles };
-            Gate = AssistantTestGate.Create(Database, [NewTab, Run, Save, ResultReader, BindReader, BindWriter], masker: new Masker(), runScopes: new AssistantRunScopes(CardHost, Store), appHandlers: [LastError]);
+            Check = new CheckSqlAssistantHandler(Editor, CardHost, Store) { Tools = LanguageTool, Masker = new Masker(), Profiles = profiles };
+            Format = new FormatSqlAssistantHandler(Editor, CardHost, Store) { Tools = LanguageTool, Masker = new Masker(), Profiles = profiles };
+            Propose = new ProposeEditAssistantHandler(Editor, CardHost, Store) { Host = env.Rig.Host, Profiles = profiles };
+            Gate = AssistantTestGate.Create(
+                Database, [NewTab, Run, Save, ResultReader, BindReader, BindWriter, Check, Format, Propose], masker: new Masker(), runScopes: new AssistantRunScopes(CardHost, Store), appHandlers: [LastError]);
             Session = new AgentSession(new AgentRunScope(RunId, new ConnectionProfile(string.Empty, string.Empty, string.Empty), new AiContext(string.Empty, ConnectionEnvironment.Development, AiAccessLevel.Off)) { Assistant = true });
             Folder = folder;
         }
@@ -198,6 +202,12 @@ public sealed partial class AssistantRunToolTests : IDisposable
         public GetBindsAssistantHandler BindReader { get; }
 
         public SetBindsAssistantHandler BindWriter { get; }
+
+        public CheckSqlAssistantHandler Check { get; }
+
+        public FormatSqlAssistantHandler Format { get; }
+
+        public ProposeEditAssistantHandler Propose { get; }
 
         /// <summary>마지막 실행 오류를 담는 버스(<see cref="ExecutionState.For"/>).</summary>
         public Oranda.App.Features.Ai.External.Results.GetLastErrorHandler LastError { get; }

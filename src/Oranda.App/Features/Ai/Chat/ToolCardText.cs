@@ -117,7 +117,7 @@ public static partial class ToolCardText
             "level" => L("접속의 AI 허용 수준이 모자라 거부"),
             "environment" => L("운영 접속에서는 쓸 수 없는 도구라 거부"),
             "explain_plan_disabled" => "접속 설정에서 EXPLAIN PLAN 이 꺼져 있어 거부",
-            "literal_mask_unavailable" => "리터럴을 가릴 수 없어 거부",
+            "literal_mask_unavailable" => L("리터럴을 가릴 수 없어 거부"),
             "literal_unknown" => L("이 대화가 만들지 않은 자리표시 값을 써서 거부"),
             "session_mismatch" => "요청한 접속과 세션이 달라 거부",
             "connection" => L("현재 요청의 접속과 다른 접속이라 거부"),
@@ -147,6 +147,7 @@ public static partial class ToolCardText
             AgentErrorCodes.PathInvalid => L("저장할 수 없는 경로라 저장하지 않음"),
             AgentErrorCodes.TableRequired => L("INSERT 문을 넣을 표가 정해지지 않아 저장하지 않음"),
             AgentErrorCodes.BindInvalid => L("바인드 값이 목록 형식과 맞지 않아 거부"),
+            AgentErrorCodes.ResultTooLarge => L("글이나 결과가 너무 커서 거부"),
             _ => "사유 코드 " + code,
         };
         return string.IsNullOrEmpty(kind) ? text : $"{text} ({kind})";
