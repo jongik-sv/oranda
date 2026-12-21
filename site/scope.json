@@ -431,6 +431,7 @@
   ],
   "dialogSources": [
     {"id": "Features/Ai/Assistant/Buttons/ScreenButtons.cs", "page": "ai/chat"},
+    {"id": "Features/Ai/Assistant/Run/AssistantSavePicker.cs", "page": "ai/chat"},
     {"id": "Features/Ai/Settings/AiConfirmDialog.cs", "page": "ai/commands"},
     {"id": "Features/AiSetup/Entry/AiSetupFirstRunPrompt.cs", "page": "ai/setup"},
     {"id": "Features/DataCopy/DataCopyDialogs.cs", "page": "transfer/data-copy"},
