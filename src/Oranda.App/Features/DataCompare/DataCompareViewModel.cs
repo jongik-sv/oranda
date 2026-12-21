@@ -182,6 +182,9 @@ public sealed partial class DataCompareViewModel : ObservableObject
         TargetOwner = string.Empty;
     }
 
+    /// <summary>마지막 비교 결과(AI 가 연 비교의 건수 보고용). 비교 전이면 null.</summary>
+    internal DataCompareResult? LastResult => _result;
+
     /// <summary>진행 중인 비교를 멈춘다.</summary>
     public void Cancel() => _cts?.Cancel();
 

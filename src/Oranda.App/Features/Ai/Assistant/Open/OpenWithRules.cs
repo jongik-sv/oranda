@@ -165,6 +165,16 @@ internal static class OpenWithText
 
     public const string DdlReadFailed = "DDL 을 읽지 못했습니다. 객체 이름과 종류를 확인하세요.";
 
+    public const string DataCompareTitle = "데이터 비교";
+
+    public const string DataCompareNote = "누르면 데이터 비교 창을 채워 두 테이블의 행을 읽어 견줍니다(DB 링크 없이 앱이 두 접속을 따로 읽습니다). 다르면 「{0}」 의 테이블을 원본과 같게 만드는 스크립트를 새 SQL 탭에 쓰고, 실행하지는 않습니다.";
+
+    public const string DataCompareNoWindow = "데이터 비교 창을 열지 못했습니다.";
+
+    public const string DataCompareBusy = "데이터 비교 창이 다른 비교를 하는 중입니다.";
+
+    public const string DataCompareNoConnection = "그 접속이 접속 목록에 없습니다.";
+
     /// <summary>영어 화면이면 문구 표의 영어로, 아니면(또는 표에 없으면) 그대로.</summary>
     public static string L(string korean) =>
         LiteralTranslator.IsEnglish && LiteralTranslator.Table.TryGetValue(korean, out var english) ? english : korean;

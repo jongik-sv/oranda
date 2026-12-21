@@ -27,7 +27,7 @@ public static class AssistantOpenForms
     /// <summary>데이터 비교 창(<c>oranda.tools.dataCompare</c>): 두 테이블을 견주고 맞추는 스크립트를 새 탭에 쓴다(실행은 사람).</summary>
     public const string DataCompare = "data_compare";
 
-    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare];
+    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare, DataCompare];
 }
 
 /// <summary><c>open_with</c> 의 인자 이름(snake_case).</summary>
@@ -82,6 +82,9 @@ public static class AssistantOpenFields
 
     /// <summary>data_compare: 맞추는 스크립트에 대상에만 있는 행의 DELETE 를 넣는다.</summary>
     public const string DeleteExtra = "delete_extra";
+
+    /// <summary>data_compare: 맞추는 스크립트가 바꿀 쪽 — <c>other</c>(기본, 다른 접속을 이 접속에 맞춘다)·<c>this</c>(이 접속을 다른 접속에 맞춘다).</summary>
+    public const string ScriptFor = "script_for";
 }
 
 /// <summary><c>open_with</c> 정의. <see cref="AssistantTools.All"/> 끝에 붙는다.</summary>
@@ -104,6 +107,12 @@ public static class AssistantOpenTools
         + "opens a comparison window for the user and returns the differences (for a table: columns, keys and indexes; owner names are aligned). Both connections need the AI access level Metadata. "
         + "If other_connection is not open the status is needs_user: after the user presses the card, call again with the same values to get the differences. ";
 
+    private const string DataCompareText =
+        "form data_compare: compares the rows of table object on this chat's connection with other_object (default the same name) on other_connection, matching rows by key_columns (default the primary key) under the optional where condition for both sides. "
+        + "Connections without a database link work too: the app reads both sides itself, so never ask for or suggest a database link or copying data first. "
+        + "The user always presses a card first (status needs_user); the window then compares and, if the tables differ, writes a script that makes the script_for side (default other) match the other side into a new SQL tab without running it (rows only on that side are deleted only with delete_extra). "
+        + "Call again with the same values after the press to get the counts; row values are never returned. ";
+
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AssistantOpenNames.OpenWith,
@@ -111,11 +120,12 @@ public static class AssistantOpenTools
             + PlanText
             + TableSpecText
             + DdlCompareText
+            + DataCompareText
             + Common,
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["form"], "properties": {
-              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare"], "description": "The window to open." },
+              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare", "data_compare"], "description": "The window to open." },
               "sql": { "type": "string", "description": "plan: one SQL statement. Omit it for the statement at the cursor of the SQL tab in front." },
               "owners": { "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "table_spec: owners (schemas). Omit for the user of the connection." },
               "name_pattern": { "type": "string", "description": "table_spec: table name pattern; * or % is a wildcard, _ is a plain letter. Omit for all tables." },
@@ -125,10 +135,14 @@ public static class AssistantOpenTools
               "comment_fixes": { "type": "array", "maxItems": 500, "items": { "type": "object", "properties": { "comment": { "type": "string" }, "fixed": { "type": "string" } } }, "description": "table_spec with layout columns: comments whose word spacing you fixed, as {comment, fixed}. Only spaces may differ." },
               "comment_offset": { "type": "integer", "minimum": 0, "description": "table_spec with layout columns: the first comment to list (paging)." },
               "format": { "type": "string", "enum": ["xlsx", "md", "html"], "description": "table_spec: file format. Default xlsx." },
-              "object": { "type": "string", "description": "ddl_compare: OWNER.NAME or NAME on this chat's connection." },
+              "object": { "type": "string", "description": "ddl_compare, data_compare: OWNER.NAME or NAME on this chat's connection." },
               "object_type": { "type": "string", "description": "ddl_compare: TABLE (default), VIEW, PACKAGE, PROCEDURE, FUNCTION, INDEX, SEQUENCE, TRIGGER, TYPE, ..." },
-              "other_connection": { "type": "string", "description": "ddl_compare: the saved connection name of the other side. Omit for this connection." },
-              "other_object": { "type": "string", "description": "ddl_compare: OWNER.NAME or NAME on the other side. Omit for the same name." }
+              "other_connection": { "type": "string", "description": "ddl_compare, data_compare: the saved connection name of the other side. Omit for this connection." },
+              "other_object": { "type": "string", "description": "ddl_compare, data_compare: OWNER.NAME or NAME on the other side. Omit for the same name." },
+              "key_columns": { "type": "array", "items": { "type": "string" }, "maxItems": 30, "description": "data_compare: columns that identify a row. Omit for the primary key." },
+              "where": { "type": "string", "description": "data_compare: condition (after WHERE) applied to both sides." },
+              "delete_extra": { "type": "boolean", "description": "data_compare: the script also deletes rows found only on the side it changes. Default false." },
+              "script_for": { "type": "string", "enum": ["other", "this"], "description": "data_compare: the side the script changes. other (default) = other_connection, this = this chat's connection." }
             } }
             """,
             Host: AgentToolHost.App,

@@ -689,7 +689,8 @@ public sealed partial class AiTuningFlow
     /// </summary>
     private const string OpenToolRules =
         " The app tool open_with opens an Oranda window already filled with values (see its forms). Use it instead of run_menu_command when the user wants such a window filled for them, and report its status by the same rules as run_menu_command. "
-        + "It never writes a file by itself: when the user wants a file, tell them to save it with the window's button, where they choose the path.";
+        + "It never writes a file by itself: when the user wants a file, tell them to save it with the window's button, where they choose the path. "
+        + "To compare tables of two connections use its form data_compare (or ddl_compare for definitions): no database link is needed, because the app reads both connections itself.";
 
     /// <summary>일반 대화 프롬프트가 알리는 도구 상태.</summary>
     internal enum GeneralToolState
