@@ -12,7 +12,8 @@ namespace Oranda.Core.Tests.Ai;
 // 대화 접속의 수준이 끔이면 거부, 자리표시는 대화 사전으로 되돌리고, 사전에 없는 자리표시는 거부한다.
 public partial class AgentGateTests
 {
-    private static readonly string[] RunNames = [AppToolNames.NewTab, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetLastError];
+    private static readonly string[] RunNames =
+        [AppToolNames.NewTab, AppToolNames.GetBinds, AppToolNames.SetBinds, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetLastError];
 
     private sealed class RunScopes : IAssistantRunScopes
     {
@@ -121,7 +122,14 @@ public partial class AgentGateTests
 
         foreach (var name in RunNames)
         {
-            AssertDenied(await fx.Call(session, name, name == AppToolNames.ExportResult ? """{"format":"xlsx"}""" : name == AppToolNames.NewTab ? """{"text":"SELECT 1 FROM dual"}""" : "{}"), AgentErrorCodes.Level);
+            var json = name switch
+            {
+                AppToolNames.ExportResult => """{"format":"xlsx"}""",
+                AppToolNames.NewTab => """{"text":"SELECT 1 FROM dual"}""",
+                AppToolNames.SetBinds => """{"binds":{"ID":1}}""",
+                _ => "{}",
+            };
+            AssertDenied(await fx.Call(session, name, json), AgentErrorCodes.Level);
         }
 
         Assert.All(fx.Handlers, h => Assert.Empty(h.Calls));
@@ -153,6 +161,74 @@ public partial class AgentGateTests
         Assert.False(response.Result.IsError, response.Result.Text);
         var text = (string?)Assert.Single(fx.Handler(AppToolNames.NewTab).Calls).Arguments[AppFields.Text];
         Assert.Equal("SELECT table_name FROM all_tables WHERE table_name LIKE 'TB\\_%' ESCAPE '\\'", text);
+    }
+
+    [Theory]
+    [InlineData(AppToolNames.RunTab)]
+    [InlineData(AppToolNames.SetBinds)]
+    public async Task Bind_value_placeholders_are_restored_to_plain_values_with_the_chat_vault(string tool)
+    {
+        var fx = new RunFixture();
+        var vault = new LiteralVault();
+        var number = vault.Add("100");
+        var text = vault.Add("'O''Brien'");
+        var date = vault.Add("DATE '2026-11-01'");
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), vault, mask: true);
+        var binds = new JsonObject
+        {
+            ["ID"] = number,
+            ["NM"] = $"'{text}'",
+            ["DT"] = new JsonObject { ["value"] = date, ["type"] = "date" },
+            ["CODE"] = "v1", // 앞의 : 가 없으면 값 그대로(자리표시가 아니다)
+            ["N"] = 7,
+        };
+
+        var response = await fx.Call(session, tool, new JsonObject { ["binds"] = binds }.ToJsonString());
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        var sent = Assert.Single(fx.Handler(tool).Calls).Arguments[AppFields.Binds]!.AsObject();
+        Assert.Equal("100", (string?)sent["ID"]);
+        Assert.Equal("O'Brien", (string?)sent["NM"]);
+        Assert.Equal("2026-11-01", (string?)sent["DT"]!["value"]);
+        Assert.Equal("date", (string?)sent["DT"]!["type"]);
+        Assert.Equal("v1", (string?)sent["CODE"]);
+        Assert.Equal(7, (int)sent["N"]!);
+    }
+
+    [Fact]
+    public async Task Unknown_placeholder_in_a_bind_value_is_refused_and_nothing_is_called()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), new LiteralVault(), mask: true);
+
+        var response = await fx.Call(session, AppToolNames.RunTab, """{"binds":{"ID":":v9"}}""");
+
+        AssertDenied(response, "literal_unknown");
+        Assert.Empty(fx.Handler(AppToolNames.RunTab).Calls);
+    }
+
+    [Fact]
+    public async Task Unmasked_chat_keeps_bind_values_that_look_like_placeholders()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan));
+
+        var response = await fx.Call(session, AppToolNames.SetBinds, """{"binds":{"ID":":v9"}}""");
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        Assert.Equal(":v9", (string?)Assert.Single(fx.Handler(AppToolNames.SetBinds).Calls).Arguments[AppFields.Binds]!["ID"]);
+    }
+
+    [Fact]
+    public async Task Bind_tools_work_in_a_masked_chat_without_a_vault_and_set_binds_needs_binds()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), literals: null, mask: true);
+
+        Assert.False((await fx.Call(session, AppToolNames.GetBinds, "{}")).Result.IsError);
+        AssertDenied(await fx.Call(session, AppToolNames.SetBinds, "{}"), AgentErrorCodes.InvalidArguments);
+        Assert.Single(fx.Handler(AppToolNames.GetBinds).Calls);
+        Assert.Empty(fx.Handler(AppToolNames.SetBinds).Calls);
     }
 
     [Fact]

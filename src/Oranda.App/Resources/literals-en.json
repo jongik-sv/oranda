@@ -3209,5 +3209,9 @@
   "그 탭에서 다른 실행이 진행 중이라 거부": "Refused: another run is in progress in that tab",
   "같은 이름의 파일이 있어 저장하지 않음": "Not saved: a file with that name exists",
   "저장할 수 없는 경로라 저장하지 않음": "Not saved: the path cannot be used",
-  "INSERT 문을 넣을 표가 정해지지 않아 저장하지 않음": "Not saved: no INSERT target table was given"
+  "INSERT 문을 넣을 표가 정해지지 않아 저장하지 않음": "Not saved: no INSERT target table was given",
+  "바인드 값(「실행」 을 누르면 바인드 변수 창에 넣고 실행합니다)": "Bind values (put in the Bind Variables window and run when you press Run)",
+  "바인드 값이 바인드 변수 창의 형식과 맞지 않아 실행하지 않았습니다. 창에서 값을 확인하세요.": "Not run: a bind value does not fit its type in the Bind Variables window. Check the values there.",
+  "바인드 값이 목록 형식과 맞지 않아 거부": "Refused: a bind value does not fit its type in the bind list",
+  "이 대화가 만들지 않은 자리표시 값을 써서 거부": "Refused: uses a placeholder value this chat did not create"
 }

@@ -640,6 +640,8 @@ public sealed partial class AiTuningFlow
         + "run_tab and export_result return no rows and no file: do not say how many rows there are or that a file was saved. "
         + "When the user asks about a result that already ran (how many rows, what is in it), call get_result (without tab for the SQL tab in front): fetched counts only the rows already in the grid, so when more is true say that there are more rows; for an exact count write SELECT COUNT(*) with new_tab and run_tab. "
         + "When the user asks about an error they got, call get_last_error and explain the cause and the fix in Korean. "
+        + "When the user gives values for bind variables (for example :id 에 100 넣고 돌려), pass them as binds of run_tab, by bind name without the colon; the values appear on the card and go into the tab's bind list only when the user presses 「실행」. "
+        + "To only fill the bind list without running, call set_binds; call get_binds to see the names and types of the binds of a tab. Use only values the user gave; never invent bind values. "
         + "For DML, DDL or PL/SQL, only write it to a new tab with new_tab for the user to review and run.";
 
     /// <summary>

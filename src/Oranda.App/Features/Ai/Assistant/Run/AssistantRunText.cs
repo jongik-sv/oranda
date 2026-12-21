@@ -40,6 +40,10 @@ public static class AssistantRunText
     public const string MissingBinds = "바인드 변수 값이 비어 있습니다. 「바인드 변수」 창에서 값을 넣은 뒤 다시 누르세요.";
     public const string NotAllowed = "이 접속에서는 AI 가 부탁한 실행·저장을 할 수 없습니다(AI 허용 수준·환경).";
 
+    /// <summary>실행 카드의 바인드 값 머리말(아래 줄마다 <c>:이름 = 값</c>).</summary>
+    public const string BindsHeader = "바인드 값(「실행」 을 누르면 바인드 변수 창에 넣고 실행합니다)";
+    public const string BindsInvalid = "바인드 값이 바인드 변수 창의 형식과 맞지 않아 실행하지 않았습니다. 창에서 값을 확인하세요.";
+
     /// <summary>{0} = 거부 코드.</summary>
     public const string NotDone = "하지 않았습니다. ({0})";
     public const string Canceled = "취소했습니다.";
@@ -61,7 +65,7 @@ public static class AssistantRunText
     /// <summary>시험이 영어 표를 확인하는 글 전부(이미 표에 있는 상수는 뺀다).</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        RunTitle, RunNote, RunNoteStatement, ProductionNote, Ran, RanMore, RunFailed, RunCanceled, Stale, TabGone, NotConnected, Busy, NotSelect, MissingBinds, NotAllowed,
+        RunTitle, RunNote, RunNoteStatement, ProductionNote, Ran, RanMore, RunFailed, RunCanceled, Stale, TabGone, NotConnected, Busy, NotSelect, MissingBinds, NotAllowed, BindsHeader, BindsInvalid,
         NotDone, Canceled, Save, SaveNote, SaveAll, NoResultYet, Saved, SaveFailed, SaveCanceled, FileTaken, BadPath, TableRequired, SaveDismissed,
     ];
 
@@ -87,5 +91,6 @@ internal static class AssistantRunMessages
     public const string ManyStatements = "The tab holds more than one statement. Put the one SELECT in a new tab with new_tab, or pass range statement for the statement at the caret.";
     public const string NotSelect = "Only one SELECT (or WITH) statement can be run. DML, DDL and PL/SQL are written to a new tab for the user to run.";
     public const string NoChat = "The card could not be added to the chat (the chat moved on); nothing was done.";
+    public const string BindsRequired = "binds is required: give the values by bind name, for example {\"ID\": 100}.";
     public const string ProductionChange = "The connection of this chat is a production connection: DML, DDL and PL/SQL are not written to new tabs there. Use a development or test connection.";
 }

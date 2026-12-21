@@ -37,19 +37,14 @@ internal sealed class GetResultAssistantHandler(AssistantCardHost cards, IServic
         var args = (JsonObject)invocation.Arguments.DeepClone();
         var tabId = AppToolArgs.Text(args, AppFields.Tab);
         var (scope, _) = await AssistantRunTargets.ScopeAsync(_cards.Runs, invocation.Session.RunId, Profiles, ct).ConfigureAwait(false);
-        if (scope.Connection is null)
-        {
-            return AppToolOutputs.Deny(AgentErrorCodes.ConnectionRequired, AssistantRunMessages.ChatNoConnection);
-        }
-
         var host = Host ?? SqlEditorHost.Current;
-        var tab = await ExternalRunSupport.OnUiAsync(() => Task.FromResult(tabId is null ? host.Active : ExternalToolSupport.FindTab(host, tabId))).ConfigureAwait(false);
-        if (tab is null)
+        var (tab, denied) = await ExternalRunSupport.OnUiAsync(() => Task.FromResult(AssistantRunTargets.Pick(host, scope, tabId))).ConfigureAwait(false);
+        if (denied is not null)
         {
-            return AppToolOutputs.Deny(AgentErrorCodes.TabNotFound, tabId is null ? AssistantRunMessages.NoActiveTab : AssistantRunMessages.TabNotFound);
+            return denied;
         }
 
-        args[AppFields.Tab] = tab.TabId.ToString();
+        args[AppFields.Tab] = tab!.TabId.ToString();
         Reader.Host = host;
         return await Reader.ExecuteAsync(new AppToolInvocation(scope.Grant, AssistantRunPolicy.Client, args), ct).ConfigureAwait(false);
     });

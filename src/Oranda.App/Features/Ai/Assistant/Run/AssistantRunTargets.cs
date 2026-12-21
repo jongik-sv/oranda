@@ -45,6 +45,23 @@ internal static class AssistantRunTargets
     }
 
     /// <summary>
+    /// 읽기 도구의 탭(UI 스레드): <paramref name="tabId"/> 가 없으면 앞에 있는 SQL 탭. 대화에 접속이 없으면 <c>connection_required</c>, 탭이 없으면 <c>tab_not_found</c>.
+    /// 접속·잠김·수준은 부르는 쪽이 허가로 본다(실행 관문 <see cref="Resolve"/> 와 달리 운영 실행 금지를 보지 않는다).
+    /// </summary>
+    public static (SqlEditorViewModel? Tab, AgentToolOutput? Denial) Pick(SqlEditorHost host, AssistantRunScope scope, string? tabId)
+    {
+        if (scope.Connection is null)
+        {
+            return (null, AppToolOutputs.Deny(AgentErrorCodes.ConnectionRequired, AssistantRunMessages.ChatNoConnection));
+        }
+
+        var tab = tabId is null ? host.Active : ExternalToolSupport.FindTab(host, tabId);
+        return tab is null
+            ? (null, AppToolOutputs.Deny(AgentErrorCodes.TabNotFound, tabId is null ? AssistantRunMessages.NoActiveTab : AssistantRunMessages.TabNotFound))
+            : (tab, null);
+    }
+
+    /// <summary>
     /// 탭을 고른다(UI 스레드): <paramref name="tabId"/> 가 없으면 앞에 있는 SQL 탭. 대화의 접속에 묶인 탭이어야 하고, 그 접속에서 사람이 실행할 수 있어야 한다
     /// (<see cref="AssistantRunPolicy.RunRefusal"/>). 접속 없는 탭은 새 탭으로 옮기게 한다(어느 접속에서 돌지 대화가 정하지 않는다).
     /// </summary>

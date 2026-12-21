@@ -209,6 +209,17 @@ internal static class ExternalBindFill
     /// </summary>
     private static bool TypeUnchosen(BindVariableRow row) => row.Text.Length == 0 && row.Type == BindDataType.Varchar2;
 
+    /// <summary>
+    /// 사람에게 보일 값 글(앱 안 대화의 실행 카드): 바인드 창에 들어갈 글(정리 전), 빈 값은 <c>NULL</c>, 형식을 주었으면 뒤에 <c>(date)</c>.
+    /// 모양이 틀리면 <see cref="AppToolArgumentException"/>(invalid_arguments).
+    /// </summary>
+    internal static string DisplayText(JsonNode? value)
+    {
+        var (raw, type) = Typed(value);
+        var text = Text(raw);
+        return (text.Length == 0 ? "NULL" : text) + (type is { } t ? " (" + TypeName(t) + ")" : string.Empty);
+    }
+
     /// <summary>JSON 값 → 바인드 창 글. 글은 그대로, 숫자는 JSON 글자 그대로, 참거짓은 TRUE/FALSE, null 은 빈 글(NULL).</summary>
     private static string Text(JsonNode? value) => value switch
     {

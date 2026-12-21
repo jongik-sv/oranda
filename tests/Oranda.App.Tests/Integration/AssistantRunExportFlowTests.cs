@@ -127,6 +127,51 @@ public sealed class AssistantRunExportFlowTests(ItDb db) : IClassFixture<ItDb>, 
         }));
     }
 
+    /// <summary>기능 5: 「:tname 에 ORT_AR_ORDER 넣고 돌려」 — 바인드 값은 카드에 보이고, 누를 때 바인드 목록에 들어간 뒤 실제 DB 에서 실행된다.</summary>
+    private async Task BindFlowAsync(ConnectionEnvironment environment, LiteralVault? vault)
+    {
+        Seed();
+        using var rig = new FlowRig(db);
+        var profile = rig.Profile(environment);
+        await rig.ConnectAsync(profile);
+        using var chat = new Chat(rig, profile, Path.Combine(_folder, "unused.xlsx"), vault);
+
+        var opened = await chat.OkAsync(AppToolNames.NewTab, new JsonObject { ["text"] = "SELECT column_name FROM all_tab_columns WHERE owner = USER AND table_name = :TNAME ORDER BY column_id" });
+        var tabId = (string)opened["tab_id"]!;
+        Assert.Equal("needs_user", (string?)(await chat.OkAsync(AppToolNames.RunTab, new JsonObject { ["tab"] = tabId, ["binds"] = new JsonObject { ["tname"] = "ORT_AR_ORDER" } }))["status"]);
+        var card = Assert.IsType<AssistantActionCard>(Assert.Single(chat.Cards));
+        Assert.Contains(":TNAME = ORT_AR_ORDER", card.Detail, StringComparison.Ordinal);
+
+        await card.ActCommand.ExecuteAsync(null);
+
+        Assert.True(card.IsFinished, card.Status);
+        Assert.Equal("실행했습니다 · 4행", card.Status);
+        var tab = Assert.Single(rig.Host.Tabs, t => t.TabId.ToString() == tabId);
+        Assert.Equal("ORT_AR_ORDER", tab.Binds.Find("TNAME")!.Text);
+    }
+
+    [ItDbFact]
+    public Task Bind_values_from_the_chat_run_after_the_card_on_a_development_connection() => Ui.Run(async () =>
+    {
+        if (!db.Enabled)
+        {
+            return;
+        }
+
+        await BindFlowAsync(ConnectionEnvironment.Development, vault: null);
+    });
+
+    [ItDbFact]
+    public Task Bind_values_from_the_chat_run_after_the_card_on_a_production_connection() => Ui.Run(async () =>
+    {
+        if (!db.Enabled)
+        {
+            return;
+        }
+
+        await BindFlowAsync(ConnectionEnvironment.Production, vault: new LiteralVault());
+    });
+
     private async Task FlowAsync(ConnectionEnvironment environment, LiteralVault? vault)
     {
         Seed();

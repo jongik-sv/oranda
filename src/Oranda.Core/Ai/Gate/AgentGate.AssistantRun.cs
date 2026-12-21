@@ -28,10 +28,73 @@ public sealed partial class AgentGate
 
     /// <summary>
     /// SQL 글을 돌려줄 수 있는 도구. 대화가 리터럴을 가려야 하는데 사전이 없으면 이 도구들은 거부한다(닫힌 쪽, <c>literal_mask_unavailable</c>).
-    /// 실행·저장 카드와 새 탭은 SQL 글을 돌려주지 않는다.
+    /// 실행·저장 카드·새 탭·바인드 목록(이름·형식)은 SQL 글을 돌려주지 않는다.
     /// </summary>
     private static bool ReturnsRunSqlText(string toolName) =>
-        toolName is not (AppToolNames.NewTab or AppToolNames.RunTab or AppToolNames.ExportResult);
+        toolName is not (AppToolNames.NewTab or AppToolNames.RunTab or AppToolNames.ExportResult or AppToolNames.GetBinds or AppToolNames.SetBinds);
+
+    /// <summary>
+    /// 바인드 값(<c>binds</c> 의 값, <c>{"value": …}</c> 의 value) 중 글 전체가 이 사전의 자리표시 하나(<c>:v1</c>, 따옴표로 감싼 <c>':v1'</c>)인 것을 원래 값으로 되돌린다.
+    /// 문자열 리터럴은 따옴표를 벗기고(<c>''</c> → <c>'</c>), <c>DATE '…'</c>·<c>TIMESTAMP '…'</c> 는 안의 글만 쓴다. 앞의 <c>:</c> 가 없는 글(<c>v1</c>)은 값 그대로 둔다.
+    /// 사전의 모양인데 사전에 없으면 <c>literal_unknown</c> 으로 거부한다(지어낸 값을 넣지 않는다).
+    /// </summary>
+    private static GateOutcome? RestoreBindValues(JsonObject binds, LiteralVault vault)
+    {
+        foreach (var (name, node) in binds.ToList())
+        {
+            var typed = node as JsonObject;
+            var value = typed is null ? node : typed["value"];
+            if (value is not JsonValue v || !v.TryGetValue<string>(out var text))
+            {
+                continue;
+            }
+
+            var token = text.Trim();
+            if (token.Length > 2 && token[0] == '\'' && token[^1] == '\'')
+            {
+                token = token[1..^1];
+            }
+
+            if (!token.StartsWith(':') || !vault.IsOwnPlaceholder(token))
+            {
+                continue;
+            }
+
+            if (!vault.TryGetRaw(token, out var raw))
+            {
+                return Deny("literal_unknown", $"The bind value uses the placeholder '{Clip(token, 40)}' that this chat did not create; use only the placeholders that appear in the statement you were given.");
+            }
+
+            var restored = JsonValue.Create(BindLiteralText(raw));
+            if (typed is null)
+            {
+                binds[name] = restored;
+            }
+            else
+            {
+                typed["value"] = restored;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>SQL 리터럴 토큰 → 바인드 창 글: <c>'a''b'</c> → <c>a'b</c>, <c>DATE '2026-01-01'</c> → <c>2026-01-01</c>, 숫자는 그대로.</summary>
+    private static string BindLiteralText(string raw)
+    {
+        var text = raw.Trim();
+        var quote = text.IndexOf('\'');
+        if (quote < 0 || text[^1] != '\'' || text.Length - quote < 2)
+        {
+            return text;
+        }
+
+        var head = text[..quote].Trim();
+        return head.Length == 0 || head.Equals("DATE", StringComparison.OrdinalIgnoreCase) || head.Equals("TIMESTAMP", StringComparison.OrdinalIgnoreCase)
+            || head.Equals("N", StringComparison.OrdinalIgnoreCase)
+            ? text[(quote + 1)..^1].Replace("''", "'", StringComparison.Ordinal)
+            : text;
+    }
 
     private IAssistantRunScopes? RunScopes() =>
         _assistantRunScopes ??= _services?.GetService(typeof(IAssistantRunScopes)) as IAssistantRunScopes;
@@ -83,6 +146,11 @@ public sealed partial class AgentGate
 
                     state.Clean[name] = JsonValue.Create(restored.Text);
                 }
+            }
+
+            if (state.Clean[AppFields.Binds] is JsonObject binds && RestoreBindValues(binds, literals) is { } unknown)
+            {
+                return unknown;
             }
         }
 

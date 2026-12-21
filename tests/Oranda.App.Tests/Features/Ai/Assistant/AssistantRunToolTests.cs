@@ -158,7 +158,9 @@ public sealed partial class AssistantRunToolTests : IDisposable
             var errorServices = new Oranda.App.Shell.Composition.ServiceContainer();
             errorServices.AddInstance<Oranda.Core.Events.IEventBus>(ErrorBus);
             LastError = new Oranda.App.Features.Ai.External.Results.GetLastErrorHandler(errorServices) { Host = env.Rig.Host };
-            Gate = AssistantTestGate.Create(Database, [NewTab, Run, Save, ResultReader], masker: new Masker(), runScopes: new AssistantRunScopes(CardHost, Store), appHandlers: [LastError]);
+            BindReader = new GetBindsAssistantHandler(CardHost, Store) { Host = env.Rig.Host, Profiles = profiles };
+            BindWriter = new SetBindsAssistantHandler(CardHost, Store) { Host = env.Rig.Host, Parts = parts, Profiles = profiles };
+            Gate = AssistantTestGate.Create(Database, [NewTab, Run, Save, ResultReader, BindReader, BindWriter], masker: new Masker(), runScopes: new AssistantRunScopes(CardHost, Store), appHandlers: [LastError]);
             Session = new AgentSession(new AgentRunScope(RunId, new ConnectionProfile(string.Empty, string.Empty, string.Empty), new AiContext(string.Empty, ConnectionEnvironment.Development, AiAccessLevel.Off)) { Assistant = true });
             Folder = folder;
         }
@@ -192,6 +194,10 @@ public sealed partial class AssistantRunToolTests : IDisposable
         public ExportResultCardHandler Save { get; }
 
         public GetResultAssistantHandler ResultReader { get; }
+
+        public GetBindsAssistantHandler BindReader { get; }
+
+        public SetBindsAssistantHandler BindWriter { get; }
 
         /// <summary>마지막 실행 오류를 담는 버스(<see cref="ExecutionState.For"/>).</summary>
         public Oranda.App.Features.Ai.External.Results.GetLastErrorHandler LastError { get; }
