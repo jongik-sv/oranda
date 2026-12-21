@@ -13,7 +13,7 @@ namespace Oranda.Core.Tests.Ai;
 public partial class AgentGateTests
 {
     private static readonly string[] RunNames =
-        [AppToolNames.NewTab, AppToolNames.CheckSql, AppToolNames.FormatSql, AppToolNames.ProposeEdit, AppToolNames.GetBinds, AppToolNames.SetBinds, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetLastError];
+        [AppToolNames.NewTab, AppToolNames.CheckSql, AppToolNames.FormatSql, AppToolNames.ProposeEdit, AppToolNames.GetBinds, AppToolNames.SetBinds, AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.GetResult, AppToolNames.GetHistory, AssistantRunTools.OpenHistory, AppToolNames.GetLastError];
 
     private sealed class RunScopes : IAssistantRunScopes
     {
@@ -128,6 +128,7 @@ public partial class AgentGateTests
                 AppToolNames.NewTab => """{"text":"SELECT 1 FROM dual"}""",
                 AppToolNames.SetBinds => """{"binds":{"ID":1}}""",
                 AppToolNames.ProposeEdit => """{"base_version":0,"new_text":"SELECT 1 FROM dual"}""",
+                AssistantRunTools.OpenHistory => """{"id":1}""",
                 _ => "{}",
             };
             AssertDenied(await fx.Call(session, name, json), AgentErrorCodes.Level);
@@ -334,13 +335,15 @@ public partial class AgentGateTests
     [InlineData(AppToolNames.GetResult, AiAccessLevel.Plan, false)]
     [InlineData(AppToolNames.GetResult, AiAccessLevel.Query, true)]
     [InlineData(AppToolNames.GetLastError, AiAccessLevel.Plan, true)]
+    [InlineData(AppToolNames.GetHistory, AiAccessLevel.Metadata, true)]
+    [InlineData(AssistantRunTools.OpenHistory, AiAccessLevel.Metadata, true)]
     public async Task Read_tools_keep_their_minimum_level_on_the_chat_connection(string tool, AiAccessLevel level, bool allowed)
     {
-        // 모델이 값을 받는 읽기 도구는 사람이 누르는 실행과 달리 수준을 올리지 않는다: get_result 는 Query, get_last_error 는 Metadata 이상.
+        // 모델이 값을 받는 읽기 도구는 사람이 누르는 실행과 달리 수준을 올리지 않는다: get_result 는 Query, get_last_error·이력은 Metadata 이상.
         var fx = new RunFixture();
         var session = fx.Chat(Dev(level));
 
-        var response = await fx.Call(session, tool, "{}");
+        var response = await fx.Call(session, tool, tool == AssistantRunTools.OpenHistory ? """{"id":1}""" : "{}");
 
         if (allowed)
         {

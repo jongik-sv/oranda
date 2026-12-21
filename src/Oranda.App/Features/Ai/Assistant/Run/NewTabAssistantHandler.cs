@@ -33,10 +33,11 @@ internal sealed class NewTabAssistantHandler(ExternalEditorService service, Assi
         var text = AppToolArgs.RequiredText(invocation.Arguments, AppFields.Text, allowEmpty: true);
         var title = AppToolArgs.Text(invocation.Arguments, AppFields.Title);
         var (scope, _) = await AssistantRunTargets.ScopeAsync(_cards.Runs, invocation.Session.RunId, Profiles, ct).ConfigureAwait(false);
-        return await ExternalRunSupport.OnUiAsync(() => Task.FromResult(Open(scope, text, title))).ConfigureAwait(false);
+        return await ExternalRunSupport.OnUiAsync(() => Task.FromResult(Open(_service, scope, text, title))).ConfigureAwait(false);
     });
 
-    private AgentToolOutput Open(AssistantRunScope scope, string text, string? title)
+    /// <summary>대화의 접속에 새 탭을 연다(UI 스레드). 운영 접속이면 DML·DDL·PL/SQL 은 거부한다(<c>open_history</c> 도 같은 규칙).</summary>
+    internal static AgentToolOutput Open(ExternalEditorService service, AssistantRunScope scope, string text, string? title)
     {
         var connection = scope.Connection;
         if (connection is { Environment: ConnectionEnvironment.Production } && ExternalEditorService.HasChangeStatement(text))
@@ -44,7 +45,7 @@ internal sealed class NewTabAssistantHandler(ExternalEditorService service, Assi
             return AppToolOutputs.Deny(AgentErrorCodes.Environment, AssistantRunMessages.ProductionChange) with { ProfileId = connection.ProfileId };
         }
 
-        var result = _service.NewTab(new ChatTabAccess(connection?.ProfileId), text, title, connection?.ProfileId, AssistantRunPolicy.Client);
+        var result = service.NewTab(new ChatTabAccess(connection?.ProfileId), text, title, connection?.ProfileId, AssistantRunPolicy.Client);
         if (!result.IsOk)
         {
             return AppToolOutputs.Deny(result.Error ?? AgentErrorCodes.ToolFailed, result.Message ?? "The editor refused the call.");

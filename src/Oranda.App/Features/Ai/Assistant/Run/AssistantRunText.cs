@@ -95,5 +95,7 @@ internal static class AssistantRunMessages
     public const string MaskUnavailable = "Literals must be masked in this chat, but masking is not available; the SQL is not sent.";
     public const string MaskFailed = "The SQL could not be read to mask its literals, so it is not sent. Fix the text (for example an unclosed quote) and try again.";
     public const string LanguageMissing = "The SQL language tools are not available in this window.";
+    public const string HistoryMissing = "The execution history is not available in this window.";
+    public const string HistoryNotFound = "No history entry of this chat's connection has this id. Use an id that get_history returned.";
     public const string ProductionChange = "The connection of this chat is a production connection: DML, DDL and PL/SQL are not written to new tabs there. Use a development or test connection.";
 }

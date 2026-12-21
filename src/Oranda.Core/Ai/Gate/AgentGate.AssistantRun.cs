@@ -28,10 +28,10 @@ public sealed partial class AgentGate
 
     /// <summary>
     /// SQL 글을 돌려줄 수 있는 도구. 대화가 리터럴을 가려야 하는데 사전이 없으면 이 도구들은 거부한다(닫힌 쪽, <c>literal_mask_unavailable</c>).
-    /// 실행·저장 카드·새 탭·바인드 목록(이름·형식)은 SQL 글을 돌려주지 않는다.
+    /// 실행·저장 카드·새 탭·이력 열기·바인드 목록(이름·형식)은 SQL 글을 돌려주지 않는다.
     /// </summary>
     private static bool ReturnsRunSqlText(string toolName) =>
-        toolName is not (AppToolNames.NewTab or AppToolNames.RunTab or AppToolNames.ExportResult or AppToolNames.GetBinds or AppToolNames.SetBinds);
+        toolName is not (AppToolNames.NewTab or AppToolNames.RunTab or AppToolNames.ExportResult or AppToolNames.GetBinds or AppToolNames.SetBinds or AssistantRunTools.OpenHistory);
 
     /// <summary>
     /// 바인드 값(<c>binds</c> 의 값, <c>{"value": …}</c> 의 value) 중 글 전체가 이 사전의 자리표시 하나(<c>:v1</c>, 따옴표로 감싼 <c>':v1'</c>)인 것을 원래 값으로 되돌린다.

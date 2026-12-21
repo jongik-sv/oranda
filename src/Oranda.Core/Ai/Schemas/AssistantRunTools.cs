@@ -17,6 +17,9 @@ namespace Oranda.Core.Ai.Schemas;
 /// </summary>
 public static class AssistantRunTools
 {
+    /// <summary>실행 이력 한 항목의 SQL 을 새 탭에 여는 앱 안 도구(외부 연결에는 없다).</summary>
+    public const string OpenHistory = "open_history";
+
     private const string TabArg = """
         "tab": { "type": "string", "description": "tab_id that new_tab returned. Omit for the SQL tab in front." }
         """;
@@ -27,7 +30,7 @@ public static class AssistantRunTools
         "binds": { "type": "object", "description": "Bind values by name, for example {\"ID\": 100} or {\"FROM_DT\": {\"value\": \"20261101\", \"type\": \"date\"}} (type varchar2, number, date or timestamp; send dates with type date). Strings, numbers, true/false; null = NULL. Names must be binds of the tab (get_binds). A bind without a row yet gets that type, or VARCHAR2 for a string and NUMBER for a number; a different type the user already chose is refused (bind_invalid)." }
         """;
 
-    /// <summary>앱 안 실행·결과 도구. 순서 = LLM 에 보이는 순서(쓰고, 검사·정리·제안하고, 바인드 값을 보고 넣고, 실행하고, 저장하고, 결과·오류를 읽는다).</summary>
+    /// <summary>앱 안 실행·결과 도구. 순서 = LLM 에 보이는 순서(쓰고, 검사·정리·제안하고, 바인드 값을 보고 넣고, 실행하고, 저장하고, 결과·이력·오류를 읽는다).</summary>
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AppToolNames.NewTab,
@@ -157,6 +160,32 @@ public static class AssistantRunTools
             } }
             """,
             Host: AgentToolHost.App),
+        new(AppToolNames.GetHistory,
+            "Execution history of the connection of this chat, newest first: id, at, source (editor = run by the user in an editor tab, agent = run through a card, script, grid_edit and so on), status, elapsed_ms, sql_text and error_code. "
+            + "contains keeps only entries whose sql_text (as you see it, literals masked as in this chat) contains the text, case ignored, for example a table name. "
+            + "To open one for the user, call open_history with its id. Needs the Metadata level." + DataNote,
+            AiAccessLevel.Metadata,
+            """
+            { "type": "object", "additionalProperties": false, "properties": {
+              "contains": { "type": "string", "maxLength": 200, "description": "Text the SQL contains, for example ORDERS." },
+              "source": { "type": "string", "description": "editor, agent, script, grid_edit and so on. Omit for all." },
+              "since": { "type": "string", "description": "ISO 8601 time." },
+              "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 }
+            } }
+            """,
+            Host: AgentToolHost.App),
+        new(OpenHistory,
+            "Opens the SQL of a history entry (id from get_history) in a new SQL editor tab on the connection of this chat, with its original text. Nothing is executed. "
+            + "Returns tab_id and version, and sql_truncated when the history kept only the start of a long statement. On production connections DML, DDL and PL/SQL are refused. Needs the Metadata level.",
+            AiAccessLevel.Metadata,
+            """
+            { "type": "object", "additionalProperties": false, "required": ["id"], "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "title": { "type": "string", "description": "Short title, for example what the query lists." }
+            } }
+            """,
+            Host: AgentToolHost.App,
+            Safety: AgentToolSafety.New),
         new(AppToolNames.GetLastError,
             "Last execution error in Oranda on the connection of this chat: code, message, the statement (sql_text), line, col and time. Pass tab for the error of that tab only. "
             + "On production connections only the error code and position are shown. Needs the Metadata level." + DataNote,

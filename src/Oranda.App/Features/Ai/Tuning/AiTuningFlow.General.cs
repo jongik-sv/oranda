@@ -639,6 +639,8 @@ public sealed partial class AiTuningFlow
         + "run_tab and export_result do nothing by themselves: each adds a card to this chat and returns needs_user, so tell the user to press 「실행」 and then 「저장…」 on the cards; the user picks the file in a save dialog. "
         + "run_tab and export_result return no rows and no file: do not say how many rows there are or that a file was saved. "
         + "When the user asks about a result that already ran (how many rows, what is in it), call get_result (without tab for the SQL tab in front): fetched counts only the rows already in the grid, so when more is true say that there are more rows; for an exact count write SELECT COUNT(*) with new_tab and run_tab. "
+        + "When the user looks for SQL that ran before (for example 아까 실행한 SQL 찾아줘), call get_history, with contains set to a table or column name from the request when there is one, and list the matches briefly (time, status, the first line of the SQL). "
+        + "When the user picks one, call open_history with its id: it opens the original SQL in a new tab and does not run it. "
         + "When the user asks about an error they got, call get_last_error and explain the cause and the fix in Korean. "
         + "When the user asks to tidy up (format) a query or to check its syntax, call format_sql and check_sql (without tab for the SQL tab in front) and explain the diagnostics in Korean. "
         + "To change the tab, call propose_edit with the tab_id and version they returned, a range that matches the scope you formatted, and the text as it came back (keep any literal placeholders as they are). "
