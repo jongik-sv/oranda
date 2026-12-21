@@ -59,24 +59,27 @@ public partial class AgentGateTests
     }
 
     /// <summary>
-    /// 기능 9(테스트 데이터)의 구조 읽기: 일반 대화의 describe_object 는 활성 탭 문장의 표와 그 상대(FK 부모 등)까지만 본다(사용자 설명서 「그 문장 범위에서 DB 도구를 쓴다」).
-    /// 접속 전체로 넓히지 않는다 — 밖의 표는 없는 표와 같은 scope 거부이고, 모델은 사용자에게 그 표의 쿼리에 커서를 두라고 묻는다(넓힐지는 조정 결정).
+    /// 기능 9(테스트 데이터)의 구조 읽기, 사용자 결정 2026-12-21: 일반 대화의 describe_object 는 접속 전체의 표·뷰를 이름으로 읽는다(외부 허가의 Metadata 와 같은 규칙).
+    /// 없는 객체는 그대로 scope 거부이고, 다른 DB 도구(통계·인덱스)와 튜닝·외부 실행은 문장 범위 그대로다.
     /// </summary>
     [Fact]
-    public async Task General_chat_describes_the_statement_tables_and_their_relatives_only()
+    public async Task General_chat_describes_any_table_of_the_connection_but_other_tools_keep_the_statement_scope()
     {
         var fx = new GateFixture();
-        var session = AssistantSession(AiAccessLevel.Metadata);
+        var chat = AssistantSession(AiAccessLevel.Plan);
 
-        Assert.False((await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""")).Result.IsError);
-        Assert.False((await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"APP.TB_CUST"}""")).Result.IsError); // FK 부모
-        var outside = await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"HR.SALARY"}""");
-        var missing = await Call(fx, session, AgentToolNames.DescribeObject, """{"object":"APP.NO_SUCH_TABLE"}""");
+        Assert.False((await Call(fx, chat, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}""")).Result.IsError);
+        Assert.False((await Call(fx, chat, AgentToolNames.DescribeObject, """{"object":"APP.TB_CUST"}""")).Result.IsError);
+        var outside = await Call(fx, chat, AgentToolNames.DescribeObject, """{"object":"HR.SALARY"}""");
+        Assert.False(outside.Result.IsError, outside.Result.Text); // 문장 밖 표도 읽는다
+        Assert.Equal("HR.SALARY", (string?)fx.Handlers[AgentToolNames.DescribeObject].Calls[^1].Arguments["object"]);
+        AssertDenied(await Call(fx, chat, AgentToolNames.DescribeObject, """{"object":"APP.NO_SUCH_TABLE"}"""), "scope");
 
-        AssertDenied(outside, "scope");
-        AssertDenied(missing, "scope");
-        Assert.Equal(outside.Result.Text, missing.Result.Text);
-        Assert.Equal(2, fx.Handlers[AgentToolNames.DescribeObject].Calls.Count);
+        AssertDenied(await Call(fx, chat, AgentToolNames.GetTableStats, """{"table":"HR.SALARY"}"""), "scope");
+        AssertDenied(await Call(fx, chat, AgentToolNames.GetIndexInfo, """{"table":"HR.SALARY"}"""), "scope");
+        AssertDenied(await Call(fx, Session(), AgentToolNames.DescribeObject, """{"object":"HR.SALARY"}"""), "scope"); // 튜닝 실행
+        AssertDenied(await Call(fx, AssistantSession(AiAccessLevel.Plan, external: true), AgentToolNames.DescribeObject, """{"object":"HR.SALARY"}"""), "scope"); // 외부 실행 표지
+        Assert.Equal(3, fx.Handlers[AgentToolNames.DescribeObject].Calls.Count);
     }
 
     /// <summary>운영 규칙 하나(통합 2026-12-21): 운영 + 클라우드 모델만 Query 로 줄이고, 로컬 모델·개발·낮은 수준은 그대로.</summary>

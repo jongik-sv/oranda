@@ -33,6 +33,10 @@ public sealed partial class AgentGate
         // 범위가 접속 전체라 거를 것이 없고, 처리자가 자기 풀이(객체 목록 + 동의어)로 찾는다(Resolved 에 넣지 않는다).
         var skipObjectResolution = session.Run.External && session.Send.AllObjects
             && tool.Name is AppToolNames.GetDdl or AppToolNames.GetSource or AppToolNames.GetProcedureArgs;
+
+        // 앱 안 일반 대화의 표 구조 조회(describe_object)는 접속 전체다(사용자 결정 2026-12-21, 「주문 테이블 테스트 데이터 만들어」): 이름은 풀지만 문장 범위는 보지 않는다.
+        // 외부 허가가 Metadata 에서 접속 전체를 보는 것과 같은 규칙이다. 없는 객체는 그대로 scope 거부이고, 다른 DB 도구와 튜닝·외부 실행의 범위는 그대로다.
+        var wholeConnection = OpensAssistantTools(session) && tool.Name == AgentToolNames.DescribeObject;
         foreach (var argument in ObjectArguments)
         {
             if (skipObjectResolution || !TryGetString(clean, argument, out var name))
@@ -42,7 +46,7 @@ public sealed partial class AgentGate
 
             // 없는 객체와 범위 밖 객체를 같은 응답으로 돌려 존재 여부를 알려 주지 않는다.
             var resolved = await _extractor.ResolveAsync(db, name, session.Context.CurrentSchema, ct).ConfigureAwait(false);
-            if (resolved is null || !await IsInScopeAsync(session, db, resolved, ct).ConfigureAwait(false))
+            if (resolved is null || (!wholeConnection && !await IsInScopeAsync(session, db, resolved, ct).ConfigureAwait(false)))
             {
                 return Deny("scope", ObjectOutOfScope);
             }

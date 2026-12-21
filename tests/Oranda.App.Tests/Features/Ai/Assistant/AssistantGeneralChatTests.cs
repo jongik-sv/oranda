@@ -1039,6 +1039,7 @@ public class AssistantGeneralChatTests
 
         Assert.Contains("use the database tools only for that statement", style, StringComparison.Ordinal);
         Assert.DoesNotContain("use the tools only for that statement", style, StringComparison.Ordinal);
+        Assert.Contains("describe_object alone also reads any other table or view of this connection", style, StringComparison.Ordinal); // 사용자 결정 2026-12-21
     }
 
     [Fact]
@@ -1249,6 +1250,8 @@ public class AssistantGeneralChatTests
     {
         Assert.Contains("describe_object", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
         Assert.Contains("never guess column names", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        Assert.Contains("reads any table or view of this chat's connection by name", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        Assert.DoesNotContain("put the cursor on a query", AiTuningFlow.RunToolRules, StringComparison.Ordinal); // 접속 전체로 넓힌 뒤(사용자 결정 2026-12-21) 필요 없다
         Assert.Contains("CONNECT BY LEVEL", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
         Assert.Contains("never run it (no run_tab)", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
         Assert.Contains("never invented key values", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
