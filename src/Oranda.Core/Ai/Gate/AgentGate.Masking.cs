@@ -247,6 +247,44 @@ public sealed partial class AgentGate
     }
 
     /// <summary>모든 깊이에서 행 값 필드(이름 정규화 뒤 비교)를 지운다.</summary>
+    /// <summary>
+    /// 열 기본값 칸(<c>columns</c> 배열 안 객체의 <c>default</c>, 예 <c>DEFAULT 'N'</c>)을 어느 깊이에서든 지운다. 지운 개수.
+    /// 기본값 글은 리터럴이지만 SQL 글 칸(<see cref="AgentFields.SqlTextFields"/>)이 아니라서 가리개로 가리지 않고 뺀다.
+    /// describe_object 와 그 결과를 묶어 내는 get_tuning_context 에 걸린다(사용자 결정 2026-12-21).
+    /// </summary>
+    private static int StripColumnDefaults(JsonNode? node)
+    {
+        var removed = 0;
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var (key, value) in obj.ToList())
+                {
+                    if (key == ColumnsField && value is JsonArray columns)
+                    {
+                        removed += columns.OfType<JsonObject>().Count(column => column.Remove(ColumnDefaultField));
+                    }
+
+                    removed += StripColumnDefaults(value);
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var item in array)
+                {
+                    removed += StripColumnDefaults(item);
+                }
+
+                break;
+        }
+
+        return removed;
+    }
+
+    private const string ColumnsField = "columns";
+
+    private const string ColumnDefaultField = "default";
+
     private static int StripRowValues(JsonNode? node)
     {
         var removed = 0;

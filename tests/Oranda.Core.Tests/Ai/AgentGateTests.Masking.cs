@@ -22,6 +22,48 @@ public partial class AgentGateTests
         return (session, vault);
     }
 
+    private static JsonObject DescribedOrder() => JsonNode.Parse(
+        """{"name":"APP.TB_ORDER","kind":"TABLE","columns":[{"name":"STAT_CD","type":"VARCHAR2(1)","nullable":false,"default":"'N'"},{"name":"ID","type":"NUMBER","nullable":false,"default":null}],"constraints":[]}""")!.AsObject();
+
+    private static JsonArray ColumnsOf(AgentGateResponse response, Func<JsonNode, JsonNode?> pick)
+    {
+        Assert.False(response.Result.IsError, response.Result.Text);
+        return pick(JsonNode.Parse(response.Result.Text)!)!["columns"]!.AsArray();
+    }
+
+    /// <summary>
+    /// 사용자 결정 2026-12-21: 가리는 실행(리터럴 사전이 있거나 가림이 필요한 실행)은 describe_object 와 그 결과를 묶는 get_tuning_context 의 열 기본값(columns[].default)을 뺀다
+    /// (ddl_compare 와 같은 규칙). 다른 열 정보는 그대로이고, 가리지 않는 실행은 기본값을 그대로 준다.
+    /// </summary>
+    [Fact]
+    public async Task Masked_runs_drop_column_defaults_and_plain_runs_keep_them()
+    {
+        var fx = new GateFixture(masker: new FakeMasker());
+        fx.Handlers[AgentToolNames.DescribeObject].Respond = _ => AgentToolOutput.Ok(DescribedOrder());
+        fx.Handlers[AgentToolNames.GetTuningContext].Respond = _ => AgentToolOutput.Ok(new JsonObject { ["objects"] = new JsonArray(DescribedOrder()) });
+        var (masked, _) = MaskedSession();
+        var required = new AgentSession(Session().Run with { MaskLiteralsRequired = true }) { Client = "test-client" };
+
+        var describe = ColumnsOf(await Call(fx, masked, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}"""), r => r);
+        var context = ColumnsOf(await Call(fx, masked, AgentToolNames.GetTuningContext, "{}"), r => r["objects"]![0]);
+        var withoutVault = ColumnsOf(await Call(fx, required, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}"""), r => r);
+        var prodRun = Session(Prod(AiAccessLevel.Plan)).Run with { Literals = null }; // 사전 없는 운영 실행(예: 문장 없는 일반 대화)
+        var production = ColumnsOf(await Call(fx, new AgentSession(prodRun) { Client = "test-client" }, AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}"""), r => r);
+        var plain = ColumnsOf(await Call(fx, Session(), AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}"""), r => r);
+        var local = ColumnsOf(await Call(fx, new AgentSession(prodRun with { Context = prodRun.Context with { LocalAi = true } }) { Client = "test-client" },
+            AgentToolNames.DescribeObject, """{"object":"TB_ORDER"}"""), r => r); // 운영이라도 로컬 AI 는 가리지 않는다
+
+        foreach (var columns in new[] { describe, context, withoutVault, production })
+        {
+            Assert.All(columns, c => Assert.False(c!.AsObject().ContainsKey("default")));
+            Assert.Equal(["STAT_CD", "ID"], columns.Select(c => (string?)c!["name"]));
+            Assert.False((bool)columns[0]!["nullable"]!);
+        }
+
+        Assert.Equal("'N'", (string?)plain[0]!["default"]);
+        Assert.Equal("'N'", (string?)local[0]!["default"]);
+    }
+
     [Fact]
     public async Task Placeholders_in_sql_arguments_are_restored_before_the_scope_check_and_the_handler()
     {

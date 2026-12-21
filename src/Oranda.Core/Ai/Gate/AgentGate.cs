@@ -398,6 +398,13 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
         var removed = MaskRowValues(ref result, tool.Name, dataLevel, state.Clean,
             session.Context.LocalAi || !AiAccessPolicy.MasksSensitiveColumns(session.Profile)); // D-069: 접속의 민감 가림 끔도 좁힌다
 
+        // 가리는 실행은 열 기본값(columns[].default)을 뺀다(사용자 결정 2026-12-21, ddl_compare 와 같은 규칙). 앱 안 대화·튜닝·외부 실행 모두.
+        // 가리는 실행 = 위의 리터럴 가림 조건(사전이 있거나, 운영·가림 켬이고 로컬 AI 가 아님). 사전이 없는 문장 없는 대화도 같다.
+        if (state.LiteralMasking || AiAccessPolicy.MaskLiterals(production, session.Run.MaskLiteralsRequired, session.Context.LocalAi))
+        {
+            StripColumnDefaults(result);
+        }
+
         // 결과의 SQL 글·술어 칸(AgentFields.SqlTextFields)에서 리터럴을 가린다. 가릴 수 없는 모양의 결과는 내지 않는다.
         if (state.LiteralMasking)
         {
