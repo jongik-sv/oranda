@@ -393,14 +393,14 @@ public class AiWikiChatTests
         var h = new Harness { ConnectionId = ConnectionB }; // 위키는 접속 A 에만 켜져 있다(사용자 문제 제보 2026-12-21)
 
         await h.SendAsync("NVL 과 COALESCE 차이");
-        Assert.DoesNotContain(h.Texts, t => t.StartsWith("앱 안 AI 대화는", StringComparison.Ordinal)); // 실행·저장 요청이 아니면 알리지 않는다
+        Assert.DoesNotContain(h.Texts, t => t.StartsWith("이 요청은 앱 안 AI 가", StringComparison.Ordinal)); // 실행·저장 요청이 아니면 알리지 않는다
 
         await h.SendAsync("쿼리 실행해서 엑셀파일 만들어줘");
         await h.SendAsync("그럼 쿼리 넣어서 실행해줘");
 
         Assert.Empty(h.Runner.Requests);
         Assert.Equal(3, h.Driver.Requests.Count); // 글은 그대로 앱 안 AI 에게 간다
-        var hint = Assert.Single(h.Texts, t => t.StartsWith("앱 안 AI 대화는", StringComparison.Ordinal)); // 대화당 한 번
+        var hint = Assert.Single(h.Texts, t => t.StartsWith("이 요청은 앱 안 AI 가", StringComparison.Ordinal)); // 대화당 한 번(앱 안 AI 가 받되, 업무 SQL 은 위키가 더 잘 안다)
         Assert.Contains("「업무 위키」, 「색인 위키」", hint, StringComparison.Ordinal);
     }
 

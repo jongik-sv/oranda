@@ -110,7 +110,8 @@ public sealed partial class AiTuningFlow
 
     private async Task GeneralFollowUpAsync(ChatFollowUp followUp, CancellationToken ct)
     {
-        // 결과 저장 요청(「엑셀로 저장해줘」)은 AI 에게 보내지 않는다: 앱 안 AI 는 파일을 쓰지 않으므로, 형식·대상을 골라 둔 내보내기 창을 여는 카드를 남긴다.
+        // 지금 결과를 저장하는 짧은 요청(「엑셀로 저장해줘」)은 AI 에게 보내지 않고 형식·대상을 골라 둔 내보내기 창을 여는 카드를 남긴다.
+        // 새로 조회해 저장하는 요청(「돌려서 엑셀로」)은 AI 가 새 탭·실행 카드·저장 카드로 한다(ChatExportRequest.Parse 가 가르지 않는다).
         // 위키로 보내는 판단보다 먼저 본다(위키가 이 글을 질문으로 가져가지 않게).
         if (!followUp.IsFromSurface && TryOfferExport(followUp))
         {
@@ -625,7 +626,19 @@ public sealed partial class AiTuningFlow
             _ =>
                 "No database tools are available in this conversation (no connection, access is off, or no statement in the active SQL tab): if the question needs live database facts, say so and tell the user to connect and put the cursor on a statement. The app tools below still work.",
         }
-        + (state == GeneralToolState.CustomCli ? string.Empty : AppToolRules);
+        + (state == GeneralToolState.CustomCli ? string.Empty : AppToolRules + RunToolRules);
+
+    /// <summary>
+    /// 실행·저장 도구 안내(사용자 결정 2026-12-21): 「돌려서 엑셀로」 는 new_tab → run_tab → export_result 로 하고, 실행·저장은 카드를 사람이 누른다.
+    /// 행은 모델에게 오지 않으므로 결과를 아는 척하지 않게 한다.
+    /// </summary>
+    internal const string RunToolRules =
+        " The tools new_tab, run_tab and export_result work on the connection of this chat (they are refused when the chat has no connection). "
+        + "When the user asks to run a query or to save query results as an xlsx, csv or INSERT (.sql) file: write one SELECT in a new tab with new_tab, call run_tab with the tab_id it returned, then export_result with the same tab_id and the format. "
+        + "For a query that is already in the active SQL tab, call run_tab and export_result without tab. "
+        + "run_tab and export_result do nothing by themselves: each adds a card to this chat and returns needs_user, so tell the user to press 「실행」 and then 「저장…」 on the cards; the user picks the file in a save dialog. "
+        + "You never see the rows or the file: do not say how many rows there are or that a file was saved. "
+        + "For DML, DDL or PL/SQL, only write it to a new tab with new_tab for the user to review and run.";
 
     /// <summary>
     /// 앱 도구 안내(설계 2026-12-16 ai-menu-help §5). 도구가 없는 기타 CLI 를 뺀 모든 일반 대화에 붙는다:
@@ -687,6 +700,11 @@ public sealed partial class AiTuningFlow
 
             // 앱 도구 처리자가 만든 카드를 이 실행 동안만 이 대화에 받는다(끝나면 떼고, 넣은 카드는 대화에 남는다). 대화 창이 다른 대화로 넘어갔으면 늦은 카드를 받지 않는다.
             using var cards = session.Run.Assistant ? assistantCards?.Attach(session.RunId, chat.AddCard, () => turn.Generation == chat.ConversationGeneration) : null;
+
+            // 실행·결과 도구(새 탭·실행 카드·저장 카드 등)가 쓰는 이 차례의 범위: 대화의 접속과 리터럴 사전. 문장이 없어 세션에 접속이 없는 차례도 대화의 접속으로 카드를 만든다.
+            using var runScope = session.Run.Assistant
+                ? assistantCards?.Runs.Attach(session.RunId, new Oranda.App.Features.Ai.Assistant.Run.AssistantRunInfo(turn.ConnectionId, RunVault(turn, followUp), turn.Masking, turn.Context.LocalAi))
+                : null;
             var request = new AiRequest(
                 turn.Prompt, turn.Context, turn.Aside ? null : chat.ResumeId, OutputSchema: null, Model: null, session,
                 Images: followUp.Images.Count == 0 ? null : [.. followUp.Images.Select(i => i.Attachment)],
@@ -769,6 +787,35 @@ public sealed partial class AiTuningFlow
         /// <summary>이 탭이 답의 접속과 다른 접속에서 실행된다. 묶이지 않은 탭은 지금 접속에서 실행된다. 접속 없이 받은 답은 견줄 것이 없다.</summary>
         private bool RunsElsewhere(EditorSnapshot document) =>
             connectionId is { } own && (document.ConnectionProfileId ?? flow.ShownConnection) is { } tab && tab != own;
+    }
+
+    /// <summary>
+    /// 실행·결과 도구가 쓸 대화의 리터럴 사전: 이 차례의 사전, 없으면 대화의 사전. 가리는 대화인데 둘 다 없으면(문장이 없어 도구를 닫은 차례) 대화의 사전을 지금 만든다 —
+    /// 모델이 받는 이력·오류 글을 같은 사전으로 가리고, 화면(<see cref="AiChatViewModel.DisplayVault"/>)도 같은 사전으로 되돌린다. 만들 수 없으면 null(SQL 글을 돌려주는 도구가 닫힌다).
+    /// </summary>
+    private LiteralVault? RunVault(GeneralTurn turn, ChatFollowUp followUp)
+    {
+        if (turn.Vault is { } own)
+        {
+            return own;
+        }
+
+        if (_generalVault is not null || !turn.Masking || masker is null)
+        {
+            return _generalVault;
+        }
+
+        try
+        {
+            return _generalVault = masker.CreateVault(followUp.Text, MaskCommentsSetting);
+        }
+#pragma warning disable CA1031 // 사전을 못 만들면 SQL 글을 돌려주는 도구를 닫는다(게이트가 literal_mask_unavailable 로 거부한다).
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            System.Diagnostics.Trace.TraceWarning("AI 실행 도구: 리터럴 사전을 만들지 못했다: {0}", ex.Message);
+            return null;
+        }
     }
 
     /// <summary>

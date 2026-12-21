@@ -102,7 +102,7 @@ public partial class AgentGateTests
     public void Assistant_tools_are_listed_even_when_access_is_off()
     {
         var fx = new AssistantFixture();
-        Assert.Equal(AssistantNames, fx.Gate.ListTools(AssistantSession()).Select(t => t.Name));
+        Assert.Equal([.. AssistantNames, .. RunNames], fx.Gate.ListTools(AssistantSession()).Select(t => t.Name)); // 실행·결과 도구(AgentGateTests.AssistantRun)도 함께
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public partial class AgentGateTests
         var database = fx.Gate.ListTools(Session(Dev(AiAccessLevel.Plan))).Select(t => t.Name).ToList();
         Assert.Contains(AgentToolNames.GetIndexInfo, database);
 
-        Assert.Equal([.. database, .. AssistantNames], fx.Gate.ListTools(AssistantSession(AiAccessLevel.Plan)).Select(t => t.Name));
+        Assert.Equal([.. database, .. AssistantNames, .. RunNames], fx.Gate.ListTools(AssistantSession(AiAccessLevel.Plan)).Select(t => t.Name));
     }
 
     [Fact]

@@ -111,6 +111,9 @@ public class AiChatExportTests
     [InlineData("NVL 과 COALESCE 차이가 뭐야?")]
     [InlineData("엑셀 파일 열 때 한글이 깨져")]
     [InlineData("how do I save results to excel")]
+    [InlineData("TB_ 테이블 컬럼·주석·테이블명 목록 엑셀로 저장해줘")] // 새로 조회할 일: 앱 안 AI 가 새 탭·실행·저장 카드로 한다(2026-12-21)
+    [InlineData("이 쿼리 돌려서 엑셀로 저장해줘")]
+    [InlineData("run this and save as xlsx")]
     public void Questions_and_code_requests_are_not_save_requests(string text) => Assert.Null(ChatExportRequest.Parse(text));
 
     [Fact]

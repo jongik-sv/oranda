@@ -151,7 +151,7 @@ public static class DataTransferCommands
 
     /// <summary>
     /// AI 대화의 「내보내기 창 열기」: 활성 SQL 탭의 결과로 내보내기 대화상자를 형식과 대상(이 결과 / 모든 결과)을 골라 둔 채 연다.
-    /// 「이 결과」 는 그 탭에서 보고 있는 결과(없으면 첫 결과)다. 저장 위치를 고르고 「내보내기」 를 누르는 것은 사람이다 — AI 는 파일을 쓰지 않는다.
+    /// 「이 결과」 는 그 탭에서 보고 있는 결과(없으면 첫 결과)다. 저장 위치를 고르고 「내보내기」 를 누르는 것은 사람이다(AI 가 정하지 않는다).
     /// <paramref name="format"/> 이 null 이면 마지막에 쓴 형식. 결과가 없으면 창을 열지 않고 false. UI 스레드에서 부른다.
     /// </summary>
     internal static async Task<bool> ShowChatExportAsync(IServiceProvider services, Oranda.Core.Transfer.TransferFormat? format, bool all, CancellationToken ct)

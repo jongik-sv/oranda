@@ -11,6 +11,7 @@
              xmlns:keymaps="using:Oranda.App.Shell.Keymaps"
              x:Class="Oranda.App.Features.Ai.Chat.AiChatView"
              xmlns:ab="using:Oranda.App.Features.Ai.Assistant.Buttons"
+             xmlns:run="using:Oranda.App.Features.Ai.Assistant.Run"
              ab:AssistantButtons.Hidden="True"
              x:DataType="vm:AiChatViewModel">
   <!-- AI 대화 창 최소판(시안 8): 제목 줄 · 사용자 글 / 도구 묶음 한 줄(펼치면 카드) / AI 글 · 제안 카드 · 이어 말하기 입력 · 상태 · 멈춤/보내기. -->
@@ -266,6 +267,27 @@
                     ToolTip.Tip="이 명령을 실행하지 않습니다" AutomationProperties.Name="그만두기" />
             <Button x:Name="CommandCardRun" Classes="accent" Content="실행" Command="{Binding RunCommand}"
                     ToolTip.Tip="메뉴에서 고른 것과 같이 이 명령을 실행합니다" AutomationProperties.Name="실행" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:DataType="run:AssistantActionCard">
+      <!-- AI 가 부탁한 SQL 실행·결과 저장의 확인 카드(사용자 결정 2026-12-21): 제목 · 대상 탭 · 문장 앞부분 · 안내 · 「그만두기」·「실행」(또는 「저장…」). 경로는 사람이 저장 대화상자에서 고른다. -->
+      <Border Padding="12,10" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource OrandaButtonAccentBrush}">
+        <StackPanel Spacing="4">
+          <TextBlock x:Name="ActionCardTitle" Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock x:Name="ActionCardTarget" Text="{Binding TargetText}" TextWrapping="Wrap" />
+          <ScrollViewer MaxHeight="160" IsVisible="{Binding HasDetail}" HorizontalScrollBarVisibility="Auto">
+            <SelectableTextBlock x:Name="ActionCardDetail" Text="{Binding Detail}" FontFamily="{DynamicResource OrandaMonoFont}"
+                                 FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          </ScrollViewer>
+          <TextBlock x:Name="ActionCardNote" Text="{Binding Note}" Opacity="0.75" TextWrapping="Wrap" FontSize="{DynamicResource OrandaFontSizeSmall}" />
+          <TextBlock x:Name="ActionCardStatus" Text="{Binding Status}" IsVisible="{Binding HasStatus}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+            <Button x:Name="ActionCardDismiss" Content="{Binding DismissLabel}" Command="{Binding DismissCommand}"
+                    ToolTip.Tip="AI 가 부탁한 일을 하지 않습니다" AutomationProperties.Name="{Binding DismissLabel}" />
+            <Button x:Name="ActionCardAct" Classes="accent" Content="{Binding ActionLabel}" Command="{Binding ActCommand}"
+                    ToolTip.Tip="사람이 직접 한 것과 같이 이 일을 합니다" AutomationProperties.Name="{Binding ActionLabel}" />
           </StackPanel>
         </StackPanel>
       </Border>

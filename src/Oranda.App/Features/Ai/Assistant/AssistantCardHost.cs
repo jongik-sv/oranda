@@ -13,6 +13,9 @@ public sealed class AssistantCardHost
 {
     private readonly ConcurrentDictionary<string, Attachment> _byRun = new(StringComparer.Ordinal);
 
+    /// <summary>실행 id → 그 차례의 실행 범위(접속·리터럴 사전). 대화가 카드와 함께 붙인다(<see cref="Run.AssistantRunRegistry"/>).</summary>
+    public Run.AssistantRunRegistry Runs { get; } = new();
+
     /// <summary>
     /// 이 실행의 대화를 붙인다. 같은 실행에 다시 붙이면 새 것이 앞 것을 대신하고, 앞 것을 Dispose 해도 새 것은 남는다.
     /// Dispose 뒤에는 새 카드를 받지 않는다(그 순간 이미 넣고 있던 카드 한 장은 들어올 수 있다).

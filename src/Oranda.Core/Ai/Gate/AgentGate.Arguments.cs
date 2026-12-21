@@ -13,6 +13,7 @@ public sealed partial class AgentGate
     /// <summary>인자 문자열 한 개의 최대 길이. 넘으면 거부한다(분석기·DB 세션에 거대한 글을 보내지 않는다).</summary>
     private const int MaxArgumentChars = 20_000;
 
+    /// <summary>스키마 글 → 읽은 스키마. 이름이 아니라 글로 찾는다: 앱 안 실행 도구(AssistantRunTools)는 외부 도구와 이름이 같고 인자가 다르다.</summary>
     private static readonly ConcurrentDictionary<string, ToolSchema> Schemas = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -36,7 +37,7 @@ public sealed partial class AgentGate
             return Deny("invalid_arguments", "The tool arguments must be a JSON object.");
         }
 
-        var schema = Schemas.GetOrAdd(tool.Name, _ => ToolSchema.Parse(tool.InputSchemaJson));
+        var schema = Schemas.GetOrAdd(tool.InputSchemaJson, ToolSchema.Parse);
         var given = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
         string? undeclared = null;
         foreach (var pair in source)

@@ -123,7 +123,7 @@ public class AssistantGeneralChatTests
 
         await h.SendAsync(AppRequest);
 
-        Assert.Equal(AssistantTools.All.Select(t => t.Name), tools);
+        Assert.Equal([.. AssistantTools.All.Select(t => t.Name), .. AssistantRunTools.All.Select(t => t.Name)], tools); // 실행·저장 카드 도구는 대화의 접속으로 처리한다(AssistantRunToolTests)
         Assert.Equal(AiToolJudgement.Allowed, app!.Judgement);
         Assert.Equal(h.Driver.Requests[0].Session!.RunId, Assert.Single(search.Calls).Session.RunId);
         Assert.Equal(AiToolJudgement.Denied, db!.Judgement);
@@ -1163,6 +1163,81 @@ public class AssistantGeneralChatTests
 
         Assert.Single(h.Driver.Requests);
         Assert.Equal(string.Empty, h.Chat.Draft);
+    }
+
+    // ── 실행·저장 카드 도구의 대화 범위(사용자 결정 2026-12-21, AssistantRunToolTests) ──
+
+    [Fact]
+    public async Task Each_turn_lends_its_connection_to_the_run_tools_only_while_it_runs()
+    {
+        var h = new Harness();
+        var seen = new List<Oranda.App.Features.Ai.Assistant.Run.AssistantRunInfo?>();
+        h.Driver.OnRun = request =>
+        {
+            seen.Add(h.Cards.Runs.Find(request.Session!.RunId));
+            return Task.CompletedTask;
+        };
+
+        await h.SendAsync("이 문장 설명해줘");
+        h.Editor.HasStatement = false; // 문장이 없어 세션은 접속 없는 빈 세션이다
+        await h.SendAsync("TB_ 테이블 컬럼 목록 돌려서 엑셀로 저장해줘");
+
+        Assert.Equal(2, seen.Count);
+        Assert.All(seen, info => Assert.Equal(ConnectionA, info!.ConnectionId));
+        Assert.All(seen, info => Assert.False(info!.MaskLiterals));
+        Assert.All(h.Driver.Requests, r => Assert.Null(h.Cards.Runs.Find(r.Session!.RunId))); // 차례가 끝나면 뗀다
+    }
+
+    [Fact]
+    public async Task A_masked_turn_without_a_statement_still_gives_the_run_tools_the_chat_vault()
+    {
+        var h = new Harness { Masking = true };
+        h.Editor.HasStatement = false;
+        Oranda.App.Features.Ai.Assistant.Run.AssistantRunInfo? seen = null;
+        LiteralVault? shown = null;
+        h.Driver.OnRun = request =>
+        {
+            seen = h.Cards.Runs.Find(request.Session!.RunId);
+            shown = h.Chat.DisplayVault;
+            return Task.CompletedTask;
+        };
+
+        await h.SendAsync("TB_ 테이블 컬럼 목록 돌려서 엑셀로 저장해줘");
+
+        Assert.NotNull(seen);
+        Assert.True(seen!.MaskLiterals);
+        Assert.NotNull(seen.Literals); // 자리표시를 되돌릴 사전: 화면 되돌림과 같은 사전
+        Assert.Same(seen.Literals, shown);
+    }
+
+    [Fact]
+    public async Task A_chat_without_a_connection_gives_the_run_tools_none()
+    {
+        var h = new Harness { Connected = null, ConnectionId = null };
+        Oranda.App.Features.Ai.Assistant.Run.AssistantRunInfo? seen = null;
+        h.Driver.OnRun = request =>
+        {
+            seen = h.Cards.Runs.Find(request.Session!.RunId);
+            return Task.CompletedTask;
+        };
+
+        await h.SendAsync("쿼리 돌려서 엑셀로");
+
+        Assert.NotNull(seen);
+        Assert.Null(seen!.ConnectionId); // 접속 없는 범위: 새 탭은 접속 없이, 실행·저장은 접속 없음으로 거부된다
+    }
+
+    [Fact]
+    public void The_general_prompt_tells_how_to_run_and_save_except_for_a_custom_cli()
+    {
+        foreach (var state in new[] { AiTuningFlow.GeneralToolState.Tools, AiTuningFlow.GeneralToolState.NoTools, AiTuningFlow.GeneralToolState.OtherDocument })
+        {
+            var prompt = AiTuningFlow.GeneralStyle(state);
+            Assert.Contains(AiTuningFlow.RunToolRules, prompt, StringComparison.Ordinal);
+            Assert.Contains("needs_user", AiTuningFlow.RunToolRules, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("new_tab", AiTuningFlow.GeneralStyle(AiTuningFlow.GeneralToolState.CustomCli), StringComparison.Ordinal);
     }
 
     private sealed class Harness

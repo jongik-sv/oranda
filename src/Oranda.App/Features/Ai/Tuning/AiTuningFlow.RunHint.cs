@@ -11,16 +11,16 @@ namespace Oranda.App.Features.Ai.Tuning;
 
 /// <summary>
 /// 「쿼리 실행해서 엑셀로 만들어 줘」 같은 글이 위키 없이 앱 안 AI 로 갈 때의 안내(사용자 문제 제보 2026-12-21).
-/// 앱 안 AI 대화에는 SQL 을 실행하거나 파일을 쓰는 도구가 없다. 위키(Claude Code)는 할 수 있으므로, 위키가 등록돼 있는데 이 글이 위키로 가지 않으면
-/// 그 까닭과 켜는 곳을 대화당 한 번 알린다. 글은 그대로 AI 에게 보낸다.
+/// 앱 안 AI 도 새 탭에 SQL 을 쓰고 실행·저장 카드(사람이 누른다)로 결과를 파일로 만든다. 다만 업무 테이블·용어는 위키가 더 잘 알므로,
+/// 위키가 등록돼 있는데 이 글이 위키로 가지 않으면 그 까닭과 켜는 곳을 대화당 한 번 알린다. 글은 그대로 AI 에게 보낸다.
 /// </summary>
 public sealed partial class AiTuningFlow
 {
     /// <summary>위키가 등록돼 있지만 이 접속에서 고르지 않았다. {0} = 등록한 위키 이름.</summary>
-    public const string RunHintNoWikiText = "앱 안 AI 대화는 SQL 을 실행하거나 파일을 만들 수 없습니다. 이 접속에는 위키가 켜져 있지 않습니다. 입력 줄의 위키 칩(「위키 ▾」)에서 「{0}」 을(를) 고르면 위키가 쿼리를 실행하고 결과를 파일로 저장할 수 있습니다.";
+    public const string RunHintNoWikiText = "이 요청은 앱 안 AI 가 받아 새 탭에 SQL 을 쓰고, 실행·저장은 대화의 카드를 눌러야 됩니다. 업무 테이블·용어로 쓰는 SQL 은 위키가 더 잘 압니다: 이 접속에는 위키가 켜져 있지 않으니, 입력 줄의 위키 칩(「위키 ▾」)에서 「{0}」 을(를) 고르면 위키가 답합니다.";
 
     /// <summary>이 접속에 위키가 켜져 있지만 명령·튜닝 대화에 이어 말하는 중이다. {0} = 켠 위키 이름.</summary>
-    public const string RunHintCommandText = "이 대화는 AI 명령(SQL 설명·튜닝 등)에 이어 말하는 대화라 위키로 가지 않습니다. 「새 대화」 를 연 뒤 보내면 위키 「{0}」 이(가) 쿼리를 실행하고 결과를 파일로 저장할 수 있습니다.";
+    public const string RunHintCommandText = "이 대화는 AI 명령(SQL 설명·튜닝 등)에 이어 말하는 대화라 위키로 가지 않습니다. 업무 테이블·용어로 쓰는 SQL 은 위키 「{0}」 이(가) 더 잘 압니다: 「새 대화」 를 연 뒤 보내면 위키로 갑니다.";
 
     /// <summary>이 대화(대화 창의 ConversationGeneration)에서 안내를 이미 보였다.</summary>
     private int? _runHintShown;

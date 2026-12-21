@@ -1,0 +1,229 @@
+using System.Text.Json.Nodes;
+using Oranda.Core.Ai.Access;
+using Oranda.Core.Ai.Contracts;
+using Oranda.Core.Ai.Gate;
+using Oranda.Core.Ai.Protocol;
+using Oranda.Core.Ai.Schemas;
+using Oranda.Core.Connection;
+
+namespace Oranda.Core.Tests.Ai;
+
+// 앱 안 일반 대화의 실행·결과 도구(AssistantRunTools, 사용자 결정 2026-12-21): 켠 실행에만 보이고, 세션이 아니라 대화의 범위(IAssistantRunScopes)로 처리한다.
+// 대화 접속의 수준이 끔이면 거부, 자리표시는 대화 사전으로 되돌리고, 사전에 없는 자리표시는 거부한다.
+public partial class AgentGateTests
+{
+    private static readonly string[] RunNames = [AppToolNames.NewTab, AppToolNames.RunTab, AppToolNames.ExportResult];
+
+    private sealed class RunScopes : IAssistantRunScopes
+    {
+        public Dictionary<string, AssistantRunScope> Scopes { get; } = [];
+
+        public ValueTask<AssistantRunScope?> FindAsync(string runId, CancellationToken ct) =>
+            ValueTask.FromResult(Scopes.TryGetValue(runId, out var scope) ? scope : null);
+    }
+
+    private sealed class RunFixture
+    {
+        public RunFixture()
+        {
+            Gate = new AgentGate(Source, Inner.Extractor, Inner.Handlers.Values, Inner.Audit, masker: new FakeMasker())
+            {
+                AssistantHandlers = Handlers,
+                AssistantRunScopes = Scopes,
+            };
+        }
+
+        public GateFixture Inner { get; } = new();
+
+        public NoDatabaseSource Source { get; } = new();
+
+        public RunScopes Scopes { get; } = new();
+
+        public List<FakeAssistantHandler> Handlers { get; } = [.. RunNames.Select(n => new FakeAssistantHandler(n))];
+
+        public AgentGate Gate { get; }
+
+        public FakeAssistantHandler Handler(string name) => Handlers.Single(h => h.ToolName == name);
+
+        /// <summary>대화(일반 대화의 빈 세션: 수준 끔·문장 없음)와 그 대화의 범위.</summary>
+        public AgentSession Chat(ConnectionProfile? profile, LiteralVault? literals = null, bool mask = false, bool local = false)
+        {
+            var session = AssistantSession(AiAccessLevel.Off);
+            Scopes.Scopes[session.RunId] = new AssistantRunScope(AssistantRunPolicy.GrantFor(session.RunId, profile, local), literals, mask);
+            return session;
+        }
+
+        public Task<AgentGateResponse> Call(AgentSession session, string tool, string json) =>
+            Gate.CallToolAsync(session, tool, JsonNode.Parse(json), CancellationToken.None);
+    }
+
+    [Fact]
+    public void Run_tools_are_listed_for_assistant_runs_only()
+    {
+        var fx = new RunFixture();
+        Assert.Equal([.. AssistantNames, .. RunNames], fx.Gate.ListTools(AssistantSession()).Select(t => t.Name));
+        Assert.Empty(fx.Gate.ListTools(Session()).Select(t => t.Name).Intersect(RunNames));
+        Assert.Empty(fx.Gate.ListTools(AssistantSession(AiAccessLevel.QueryRows, external: true)).Select(t => t.Name).Intersect(RunNames));
+    }
+
+    [Fact]
+    public async Task Run_tool_goes_to_the_handler_with_the_chat_connection_even_when_the_session_is_off()
+    {
+        var fx = new RunFixture();
+        var dev = Dev(AiAccessLevel.Plan);
+        var session = fx.Chat(dev);
+        fx.Handler(AppToolNames.RunTab).Respond = (_, _) => Task.FromResult(AgentToolOutput.Ok(new JsonObject { ["status"] = "needs_user" }) with { ProfileId = dev.Id });
+
+        var response = await fx.Call(session, AppToolNames.RunTab, """{"range":"document"}""");
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        Assert.Equal("""{"status":"needs_user"}""", response.Result.Text);
+        var call = Assert.Single(fx.Handler(AppToolNames.RunTab).Calls);
+        Assert.Same(session, call.Session);
+        Assert.Equal("document", (string?)call.Arguments[AppFields.Range]);
+        Assert.Equal(0, fx.Source.Acquired);
+    }
+
+    [Theory]
+    [InlineData(AppToolNames.ExportResult, """{"format":"xlsx","out":"/tmp/x.xlsx"}""")]
+    [InlineData(AppToolNames.RunTab, """{"connection":"prod-erp"}""")]
+    [InlineData(AppToolNames.ExportResult, """{"format":"pdf"}""")]
+    [InlineData(AppToolNames.ExportResult, "{}")]
+    public async Task Path_connection_and_bad_formats_are_not_arguments_of_the_chat_tools(string tool, string json)
+    {
+        // 경로는 사람이 저장 대화상자에서 고르고, 접속은 대화가 정한다: 외부 도구의 out·connection 은 앱 안 정의에 없다.
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan));
+
+        AssertDenied(await fx.Call(session, tool, json), AgentErrorCodes.InvalidArguments);
+        Assert.All(fx.Handlers, h => Assert.Empty(h.Calls));
+    }
+
+    [Fact]
+    public async Task External_and_chat_tools_of_the_same_name_keep_their_own_arguments()
+    {
+        // 같은 이름(run_tab)의 외부 정의와 앱 안 정의를 번갈아 불러도 서로의 스키마를 쓰지 않는다(스키마 캐시는 이름이 아니라 글로 찾는다).
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan));
+        await fx.Call(session, AppToolNames.RunTab, "{}");
+
+        var external = new ExternalFixture(ExtDev());
+        var response = await external.Call(AppToolNames.RunTab, """{"tab":"t1","base_version":3,"timeout_s":5}"""); // 앱 안 정의에는 base_version·timeout_s 가 없다
+
+        Assert.NotEqual(AgentErrorCodes.InvalidArguments, Code(response));
+    }
+
+    [Fact]
+    public async Task Run_tools_are_refused_when_the_chat_connection_is_off()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Off));
+
+        foreach (var name in RunNames)
+        {
+            AssertDenied(await fx.Call(session, name, name == AppToolNames.ExportResult ? """{"format":"xlsx"}""" : name == AppToolNames.NewTab ? """{"text":"SELECT 1 FROM dual"}""" : "{}"), AgentErrorCodes.Level);
+        }
+
+        Assert.All(fx.Handlers, h => Assert.Empty(h.Calls));
+    }
+
+    [Fact]
+    public async Task Production_chat_reaches_the_handler_which_must_add_a_card()
+    {
+        // 운영 접속도 실행 카드는 만든다(사람이 누른다). 거부는 처리자(카드·환경 규칙)가 하고, 관문은 수준 끔만 막는다.
+        var fx = new RunFixture();
+        var session = fx.Chat(Prod(AiAccessLevel.Query), new LiteralVault(), mask: true);
+
+        var response = await fx.Call(session, AppToolNames.ExportResult, """{"format":"csv"}""");
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        Assert.Single(fx.Handler(AppToolNames.ExportResult).Calls);
+    }
+
+    [Fact]
+    public async Task New_tab_text_placeholders_are_restored_with_the_chat_vault()
+    {
+        var fx = new RunFixture();
+        var vault = new LiteralVault();
+        var placeholder = vault.Add("'TB\\_%'");
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), vault, mask: true);
+
+        var response = await fx.Call(session, AppToolNames.NewTab, new JsonObject { ["text"] = $"SELECT table_name FROM all_tables WHERE table_name LIKE {placeholder} ESCAPE '\\'" }.ToJsonString());
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        var text = (string?)Assert.Single(fx.Handler(AppToolNames.NewTab).Calls).Arguments[AppFields.Text];
+        Assert.Equal("SELECT table_name FROM all_tables WHERE table_name LIKE 'TB\\_%' ESCAPE '\\'", text);
+    }
+
+    [Fact]
+    public async Task Unknown_placeholder_in_new_tab_text_is_refused()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), new LiteralVault(), mask: true);
+
+        var response = await fx.Call(session, AppToolNames.NewTab, """{"text":"SELECT * FROM t WHERE a = :v9"}""");
+
+        Assert.True(response.Result.IsError);
+        Assert.Empty(fx.Handler(AppToolNames.NewTab).Calls);
+    }
+
+    [Fact]
+    public async Task Unmasked_chat_passes_the_text_as_written()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan), literals: new LiteralVault(), mask: false); // 가리지 않는 대화: 사전이 있어도 쓰지 않는다
+
+        await fx.Call(session, AppToolNames.NewTab, """{"text":"SELECT :v1 FROM dual"}""");
+
+        Assert.Equal("SELECT :v1 FROM dual", (string?)Assert.Single(fx.Handler(AppToolNames.NewTab).Calls).Arguments[AppFields.Text]);
+    }
+
+    [Fact]
+    public async Task A_chat_without_a_scope_can_only_open_an_unbound_tab()
+    {
+        // 차례가 끝났거나 붙지 않은 실행: 접속 없는 범위. 새 탭(접속 없는 글)은 처리자에게 가고, 실행·저장은 처리자가 접속 없음으로 거부한다.
+        var fx = new RunFixture();
+        var session = AssistantSession();
+
+        var response = await fx.Call(session, AppToolNames.NewTab, """{"text":"SELECT 1 FROM dual"}""");
+
+        Assert.False(response.Result.IsError, response.Result.Text);
+        Assert.Single(fx.Handler(AppToolNames.NewTab).Calls);
+    }
+
+    [Fact]
+    public async Task Handler_errors_come_back_as_refusals_with_their_code()
+    {
+        var fx = new RunFixture();
+        var session = fx.Chat(Dev(AiAccessLevel.Plan));
+        fx.Handler(AppToolNames.RunTab).Respond = (_, _) => Task.FromResult(AgentToolOutput.Error(AgentErrorCodes.Locked, "other connection"));
+
+        AssertDenied(await fx.Call(session, AppToolNames.RunTab, "{}"), AgentErrorCodes.Locked);
+    }
+
+    [Fact]
+    public void Human_run_raises_the_level_to_query_and_keeps_off()
+    {
+        var plan = AssistantRunPolicy.ConnectionFor(Dev(AiAccessLevel.Plan));
+        Assert.Equal(AiAccessLevel.Query, AssistantRunPolicy.ForHumanRun(plan).Level);
+        Assert.Equal(AiAccessLevel.QueryRows, AssistantRunPolicy.ForHumanRun(AssistantRunPolicy.ConnectionFor(Dev(AiAccessLevel.QueryRows))).Level);
+        Assert.Equal(AgentErrorCodes.Level, AssistantRunPolicy.RunRefusal(AssistantRunPolicy.ConnectionFor(Dev(AiAccessLevel.Off))));
+        Assert.Null(AssistantRunPolicy.RunRefusal(AssistantRunPolicy.ConnectionFor(Prod(AiAccessLevel.Query)))); // 운영도 사람이 카드로 실행한다
+        Assert.True(AssistantRunPolicy.NeedsCard(AppToolNames.RunTab, ConnectionEnvironment.Development));
+        Assert.True(AssistantRunPolicy.NeedsCard(AppToolNames.ExportResult, ConnectionEnvironment.Test));
+        Assert.False(AssistantRunPolicy.NeedsCard(AppToolNames.NewTab, ConnectionEnvironment.Production));
+    }
+
+    [Fact]
+    public void Grant_of_a_chat_has_only_its_connection_and_never_unbound_tab_text()
+    {
+        var dev = Dev(AiAccessLevel.Plan);
+        var grant = AssistantRunPolicy.GrantFor("r1", dev, localModel: true);
+        Assert.Equal(dev.Id, Assert.Single(grant.Connections).ProfileId);
+        Assert.False(grant.AllowUnboundTabText);
+        Assert.True(grant.LocalModel);
+        Assert.Empty(AssistantRunPolicy.GrantFor("r1", null, localModel: false).Connections);
+        Assert.Null(AssistantRunScope.None.Connection);
+        Assert.True(AssistantRunScope.None.MaskLiterals);
+    }
+}

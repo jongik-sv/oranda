@@ -937,7 +937,7 @@ public class AiGeneralChatTests
         var results = new List<(string Object, AiToolJudgement Verdict, string? Note, int ToolCount)>();
         h.Driver.OnRun = async request =>
         {
-            var tools = gate.ListTools(request.Session!).Where(t => AssistantTools.Find(t.Name) is null).ToList(); // 앱 도구 4개는 DB 도구 없이도 열린다(AssistantGeneralChatTests)
+            var tools = gate.ListTools(request.Session!).Where(t => AssistantTools.Find(t.Name) is null && AssistantRunTools.Find(t.Name) is null).ToList(); // 앱 도구·실행 카드 도구는 DB 도구 없이도 열린다(AssistantGeneralChatTests)
             foreach (var name in new[] { "TB_ORDER", "TB_OTHER" })
             {
                 var response = await gate.CallToolAsync(request.Session!, AgentToolNames.DescribeObject, new System.Text.Json.Nodes.JsonObject { ["object"] = name }, CancellationToken.None);

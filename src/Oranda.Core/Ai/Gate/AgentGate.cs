@@ -129,6 +129,7 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
         if (OpensAssistantTools(session))
         {
             tools.AddRange(AssistantTools.All.Select(AgentToolInfo.From));
+            tools.AddRange(AssistantRunTools.All.Select(AgentToolInfo.From)); // 실행·결과 도구(AgentGate.AssistantRun.cs): 수준은 대화의 접속으로 처리할 때 본다
         }
 
         return tools;
@@ -254,6 +255,12 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
         if (AssistantTools.Find(tool.Name) is not null)
         {
             return await EvaluateAssistantAsync(session, tool, state, ct, token).ConfigureAwait(false);
+        }
+
+        // 실행·결과 도구(일반 대화): 이 세션의 접속이 아니라 대화의 범위(접속·리터럴 사전)로 처리하고 결과를 가린다.
+        if (IsAssistantRunTool(tool))
+        {
+            return await EvaluateAssistantRunAsync(session, tool, state, ct, token).ConfigureAwait(false);
         }
 
         // 스키마를 지난 문자열 인자는 모두 문자열이어야 한다. 읽지 못하면 검사를 건너뛰지 않고 거부한다.
@@ -459,7 +466,7 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
 
         return AssistantTools.Find(tool.Name) is not null
             ? SummarizeAssistantArguments(state)
-            : SummarizeArguments(state, bindsNamesOnly: session.Profile.Environment == Oranda.Core.Connection.ConnectionEnvironment.Production);
+            : SummarizeArguments(state, bindsNamesOnly: IsAssistantRunTool(tool) || session.Profile.Environment == Oranda.Core.Connection.ConnectionEnvironment.Production);
     }
 
     /// <summary>
@@ -474,7 +481,7 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             return AppTools.Find(toolName) is { Host: AgentToolHost.Db } external ? external : null;
         }
 
-        return AgentTools.Find(toolName) ?? (OpensAssistantTools(session) ? AssistantTools.Find(toolName) : null);
+        return AgentTools.Find(toolName) ?? (OpensAssistantTools(session) ? AssistantTools.Find(toolName) ?? AssistantRunTools.Find(toolName) : null);
     }
 
     private static GateOutcome Deny(string code, string message) => Reject(AiToolJudgement.Denied, code, message);

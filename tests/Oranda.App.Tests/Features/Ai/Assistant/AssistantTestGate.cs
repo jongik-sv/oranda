@@ -13,6 +13,10 @@ internal static class AssistantTestGate
     public static AgentGate Create(CountingDatabase database, IEnumerable<IAssistantToolHandler> handlers, params IAgentToolHandler[] databaseHandlers) =>
         new(database, new NoReferences(), databaseHandlers, new NoAudit()) { AssistantHandlers = handlers };
 
+    /// <summary>실행·결과 도구용: 대화 범위와 리터럴 가림을 넣는다.</summary>
+    public static AgentGate Create(CountingDatabase database, IEnumerable<IAssistantToolHandler> handlers, ISqlLiteralMasker? masker, IAssistantRunScopes runScopes) =>
+        new(database, new NoReferences(), [], new NoAudit(), masker: masker) { AssistantHandlers = handlers, AssistantRunScopes = runScopes };
+
     private sealed class NoReferences : IStatementReferenceExtractor
     {
         public ValueTask<AgentStatementInfo> AnalyzeAsync(ISession db, string sql, string? defaultSchema, CancellationToken ct) =>
