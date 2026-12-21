@@ -51,6 +51,25 @@ public sealed partial class LockMonitorViewModel
         return new LockExplainInput(LockExplainKind.LockChain, sessions) { CollectedAt = _snapshot?.CollectedAt };
     }
 
+    /// <summary>
+    /// 차단 사슬 전부(대화의 <c>open_with</c> form lock_monitor, ai-chat-1221 기능 6): 뿌리 보유자마다 트리 차례로. SQL 글은 넣지 않는다(상세 칸은 고른 줄만 읽는다, sql_id 만).
+    /// 사슬이 없으면 빈 목록.
+    /// </summary>
+    internal LockExplainInput AiAllChains()
+    {
+        var sessions = new List<LockExplainSession>();
+        foreach (var root in _allTree.Where(t => t.Parent is null))
+        {
+            sessions.Add(Session(root, null));
+            sessions.AddRange(Descendants(root).Select(t => Session(t, null)));
+        }
+
+        return new LockExplainInput(LockExplainKind.LockChain, sessions) { CollectedAt = _snapshot?.CollectedAt };
+    }
+
+    /// <summary>마지막으로 읽은 때(읽은 적이 없으면 null).</summary>
+    internal DateTimeOffset? SnapshotAt => _snapshot?.CollectedAt;
+
     private LockExplainSession Session(LockTreeItem t, string? sql)
     {
         var rows = _snapshot?.Rows.Where(r => r.Session == t.Key).ToList() ?? [];

@@ -217,6 +217,8 @@ public static partial class ToolCardText
         AssistantOpenForms.TableSpec => L("테이블 정의서"),
         AssistantOpenForms.DdlCompare => L("DDL 비교"),
         AssistantOpenForms.DataCompare => L("데이터 비교"),
+        AssistantOpenForms.LockMonitor => L("Lock 모니터"),
+        AssistantOpenForms.SqlMonitor => L("SQL 모니터"),
         _ => form,
     };
 

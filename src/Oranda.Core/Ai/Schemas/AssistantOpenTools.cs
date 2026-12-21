@@ -4,7 +4,7 @@ namespace Oranda.Core.Ai.Schemas;
 
 /// <summary>
 /// 앱 안 일반 대화의 「값을 채워 화면 열기」 도구 이름(설계 2026-12-21 ai-chat-1221 레인 B).
-/// <c>run_menu_command</c> 는 메뉴 명령을 실행해 창만 연다. 이 도구는 인자를 받아 창을 미리 채워 연다(실행 계획·테이블 정의서·DDL 비교·데이터 비교).
+/// <c>run_menu_command</c> 는 메뉴 명령을 실행해 창만 연다. 이 도구는 인자를 받아 창을 미리 채워 연다(실행 계획·테이블 정의서·DDL 비교·데이터 비교·락 모니터·SQL 모니터).
 /// </summary>
 public static class AssistantOpenNames
 {
@@ -27,7 +27,13 @@ public static class AssistantOpenForms
     /// <summary>데이터 비교 창(<c>oranda.tools.dataCompare</c>): 두 테이블을 견주고 맞추는 스크립트를 새 탭에 쓴다(실행은 사람).</summary>
     public const string DataCompare = "data_compare";
 
-    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare, DataCompare];
+    /// <summary>락 모니터(<c>oranda.monitor.locks</c>): 열거나 열린 창의 차단 사슬 전부를 요약해 돌려준다. 세션 종료(KILL)는 늘 사람이 창에서.</summary>
+    public const string LockMonitor = "lock_monitor";
+
+    /// <summary>SQL 모니터(<c>oranda.monitor.sql</c>): 열거나 열린 창의 Top SQL 목록을 요약해 돌려준다.</summary>
+    public const string SqlMonitor = "sql_monitor";
+
+    public static IReadOnlyList<string> All { get; } = [Plan, TableSpec, DdlCompare, DataCompare, LockMonitor, SqlMonitor];
 }
 
 /// <summary><c>open_with</c> 의 인자 이름(snake_case).</summary>
@@ -85,6 +91,15 @@ public static class AssistantOpenFields
 
     /// <summary>data_compare: 맞추는 스크립트가 바꿀 쪽 — <c>other</c>(기본, 다른 접속을 이 접속에 맞춘다)·<c>this</c>(이 접속을 다른 접속에 맞춘다).</summary>
     public const string ScriptFor = "script_for";
+
+    /// <summary>lock_monitor·sql_monitor: 창이 이미 열려 있어도 지금 다시 읽는다(기본은 열린 창의 마지막 읽기).</summary>
+    public const string Refresh = "refresh";
+
+    /// <summary>sql_monitor: 정렬 — <c>elapsed</c>·<c>cpu</c>·<c>buffer_gets</c>·<c>disk_reads</c>·<c>executions</c>·<c>elapsed_per_exec</c>. 주면 그 순서로 다시 읽는다.</summary>
+    public const string OrderBy = "order_by";
+
+    /// <summary>sql_monitor: 돌려줄 줄 수(기본 20, 최대 50).</summary>
+    public const string Top = "top";
 }
 
 /// <summary><c>open_with</c> 정의. <see cref="AssistantTools.All"/> 끝에 붙는다.</summary>
@@ -113,6 +128,13 @@ public static class AssistantOpenTools
         + "The user always presses a card first (status needs_user); the window then compares and, if the tables differ, writes a script that makes the script_for side (default other) match the other side into a new SQL tab without running it (rows only on that side are deleted only with delete_extra). "
         + "Call again with the same values after the press to get the counts; row values are never returned. ";
 
+    private const string MonitorText =
+        "form lock_monitor: opens the lock monitor of this chat's connection (or uses the one already open) and returns every blocking chain: holder first, then the sessions it blocks, with wait times, locked objects and lock modes. "
+        + "form sql_monitor: opens the SQL monitor (or uses the one already open) and returns its top SQL list (elapsed, CPU, executions, buffer gets per SQL); order_by re-reads it in that order. "
+        + "Both read only the server's performance views and need the AI access level Metadata; with refresh they read again instead of using the window's last read. "
+        + "User, machine and program names may come as placeholders (USER1, HOST1) and SQL literals as :v1 when the connection hides them; say them as given. "
+        + "Neither form can end a session: only the user can kill or disconnect a session, from the lock monitor window. ";
+
     public static IReadOnlyList<AgentToolDefinition> All { get; } =
     [
         new(AssistantOpenNames.OpenWith,
@@ -121,11 +143,12 @@ public static class AssistantOpenTools
             + TableSpecText
             + DdlCompareText
             + DataCompareText
+            + MonitorText
             + Common,
             AiAccessLevel.Off,
             """
             { "type": "object", "additionalProperties": false, "required": ["form"], "properties": {
-              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare", "data_compare"], "description": "The window to open." },
+              "form": { "type": "string", "enum": ["plan", "table_spec", "ddl_compare", "data_compare", "lock_monitor", "sql_monitor"], "description": "The window to open." },
               "sql": { "type": "string", "description": "plan: one SQL statement. Omit it for the statement at the cursor of the SQL tab in front." },
               "owners": { "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "table_spec: owners (schemas). Omit for the user of the connection." },
               "name_pattern": { "type": "string", "description": "table_spec: table name pattern; * or % is a wildcard, _ is a plain letter. Omit for all tables." },
@@ -142,7 +165,10 @@ public static class AssistantOpenTools
               "key_columns": { "type": "array", "items": { "type": "string" }, "maxItems": 30, "description": "data_compare: columns that identify a row. Omit for the primary key." },
               "where": { "type": "string", "description": "data_compare: condition (after WHERE) applied to both sides." },
               "delete_extra": { "type": "boolean", "description": "data_compare: the script also deletes rows found only on the side it changes. Default false." },
-              "script_for": { "type": "string", "enum": ["other", "this"], "description": "data_compare: the side the script changes. other (default) = other_connection, this = this chat's connection." }
+              "script_for": { "type": "string", "enum": ["other", "this"], "description": "data_compare: the side the script changes. other (default) = other_connection, this = this chat's connection." },
+              "refresh": { "type": "boolean", "description": "lock_monitor, sql_monitor: read again now even if the window is already open. Default false." },
+              "order_by": { "type": "string", "enum": ["elapsed", "cpu", "buffer_gets", "disk_reads", "executions", "elapsed_per_exec"], "description": "sql_monitor: order of the top SQL list. Omit to keep the window's order." },
+              "top": { "type": "integer", "minimum": 1, "maximum": 50, "description": "sql_monitor: how many SQL to return. Default 20." }
             } }
             """,
             Host: AgentToolHost.App,

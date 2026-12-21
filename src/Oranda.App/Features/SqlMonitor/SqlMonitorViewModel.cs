@@ -527,8 +527,12 @@ public sealed partial class SqlMonitorViewModel : ToolPanelViewModelBase, IDispo
         Access.ShowDenied(session.Profile);
     }
 
+    /// <summary>마지막으로 목록을 채운 때(채운 적이 없으면 null). 대화의 <c>open_with</c> 가 다시 읽기가 끝났는지 본다.</summary>
+    internal DateTimeOffset? ResultsAt { get; private set; }
+
     private void ApplyResults(IReadOnlyList<TopSqlRow> rows)
     {
+        ResultsAt = DateTimeOffset.Now;
         Access.ClearNotice();
         var selected = SelectedSql?.Row.Cursor;
         Results.Clear();

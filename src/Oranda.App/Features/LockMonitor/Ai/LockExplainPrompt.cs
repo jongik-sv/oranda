@@ -232,9 +232,16 @@ public static class LockExplainPrompt
     private static string TitleOf(LockExplainKind kind) => kind == LockExplainKind.LockChain ? ChainTitle : SessionTitle;
 
     /// <summary>값 수준이 「조회」 미만이면 자리표시 사전을 만들어 입력 차례대로 채운다(보낼 때와 읽을 때 같은 결과).</summary>
-    private static AiAliasMap? Aliases(LockExplainInput input, AiKitRoute route)
+    private static AiAliasMap? Aliases(LockExplainInput input, AiKitRoute route) =>
+        Aliases(input, route.Context.AccessLevel, route.Context.LocalAi);
+
+    /// <summary>
+    /// 허용 수준·로컬 여부로 자리표시 사전을 만든다(띠와 대화의 <c>open_with</c> 가 같은 규칙을 쓴다). 값 수준이 「조회」 이상이면 null(이름 그대로).
+    /// </summary>
+    internal static AiAliasMap? Aliases(LockExplainInput input, AiAccessLevel level, bool localAi)
     {
-        if (AiAccessPolicy.DataLevel(route.Context.AccessLevel, route.Context.LocalAi) >= AiAccessLevel.Query)
+        ArgumentNullException.ThrowIfNull(input);
+        if (AiAccessPolicy.DataLevel(level, localAi) >= AiAccessLevel.Query)
         {
             return null;
         }
@@ -252,8 +259,10 @@ public static class LockExplainPrompt
         return map;
     }
 
-    private static string SessionText(LockExplainSession s, AiAliasMap? aliases)
+    /// <summary>세션 한 줄의 글(「blocked_by: …」 줄들). 이름은 <paramref name="aliases"/> 가 있으면 자리표시로.</summary>
+    internal static string SessionText(LockExplainSession s, AiAliasMap? aliases)
     {
+        ArgumentNullException.ThrowIfNull(s);
         var text = new StringBuilder();
         Line("blocked_by", s.BlockerKey is { } b ? LockText.Key(b) : "(none — this session holds the lock)");
         Line("user", Name(AiAliasKind.User, s.Username));

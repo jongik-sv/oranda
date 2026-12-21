@@ -30,6 +30,8 @@ internal sealed class OpenWithHandler : IAssistantToolHandler
             new OpenTableSpecForm(services),
             new OpenDdlCompareForm(services),
             new OpenDataCompareForm(services),
+            new OpenLockMonitorForm(services),
+            new OpenSqlMonitorForm(services),
         }.ToDictionary(f => f.Form, StringComparer.Ordinal);
     }
 
