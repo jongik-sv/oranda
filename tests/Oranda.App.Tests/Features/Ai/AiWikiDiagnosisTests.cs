@@ -308,7 +308,8 @@ public class AiWikiDiagnosisTests
             isExecutable: p => p == brewPython || p == System.IO.Path.Combine("/usr/bin", "python3") || p == homeClaude,
             directoryExists: p => p != "/example/brew/bin",
             appFolder: "/Applications/Oranda.app/Contents/MacOS/",
-            terminal: false);
+            terminal: false,
+            variable: name => name == "PYTHONIOENCODING" ? "cp949" : null);
 
         await h.SendAsync("부재료 실시간 재고");
         var files = await SaveAsync(await h.Chat.CreateProblemReportAsync());
@@ -334,6 +335,11 @@ public class AiWikiDiagnosisTests
         Assert.Contains("  - claude: ~" + homeClaude[Home.Length..], report, StringComparison.Ordinal);
         Assert.Contains(ProblemReportText.LaunchApplications + " · " + ProblemReportText.LaunchNoTerminal, report, StringComparison.Ordinal);
 
+        // Python 인코딩: 사용자가 정하지 않은 것은 Oranda 가 넣은 UTF-8, 정한 것은 그 값 그대로(위키 실행기와 같은 규칙).
+        Assert.Contains("- " + ProblemReportText.RuntimePythonEncoding + ":", report, StringComparison.Ordinal);
+        Assert.Contains("  - PYTHONUTF8=1 (" + ProblemReportText.RuntimeVariableAdded + ")", report, StringComparison.Ordinal);
+        Assert.Contains("  - PYTHONIOENCODING=cp949 (" + ProblemReportText.RuntimeVariableInherited + ")", report, StringComparison.Ordinal);
+
         // json 에도.
         Assert.Contains("\"output\":", files[ProblemReportFiles.ToolsName], StringComparison.Ordinal);
         Assert.Contains("~/wiki", files[ProblemReportFiles.ToolsName], StringComparison.Ordinal);
@@ -351,7 +357,8 @@ public class AiWikiDiagnosisTests
     [Fact]
     public void Every_new_diagnosis_text_has_an_english_entry()
     {
-        foreach (var text in WikiDiagnosisText.All.Append("문제 보고서 저장…"))
+        string[] runtime = [ProblemReportText.RuntimePythonEncoding, ProblemReportText.RuntimeVariableInherited, ProblemReportText.RuntimeVariableAdded];
+        foreach (var text in WikiDiagnosisText.All.Append("문제 보고서 저장…").Concat(runtime))
         {
             Assert.True(LiteralTranslator.Table.ContainsKey(text), "literals-en 없음: " + text);
         }

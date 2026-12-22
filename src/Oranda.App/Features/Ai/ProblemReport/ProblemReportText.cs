@@ -123,6 +123,9 @@ public static class ProblemReportText
     public const string RuntimeMissingFolder = "(없는 폴더)";
     public const string RuntimeCommands = "명령 위치(위 PATH 로 찾음, 실행하지 않음)";
     public const string RuntimeNotFound = "(찾지 못함)";
+    public const string RuntimePythonEncoding = "Python 인코딩(위키 실행이 claude 에 넘기는 값)";
+    public const string RuntimeVariableInherited = "사용자가 정한 값";
+    public const string RuntimeVariableAdded = "Oranda 가 넣음";
     public const string LaunchApplications = "/Applications 의 앱으로 시작";
     public const string LaunchAppBundle = "앱 묶음(.app)으로 시작";
     public const string LaunchBuildFolder = "빌드 폴더에서 시작(개발)";

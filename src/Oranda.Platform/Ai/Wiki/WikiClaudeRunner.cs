@@ -382,12 +382,25 @@ internal sealed class WikiClaudeRunner : IWikiAgentRunner, IWikiRunEnvironment
     /// 자식 환경에 덧씌울 값(null = 지움). 부모 환경은 그대로 물려주되 둘은 지운다:
     /// 실행 토큰(앱 도구를 붙인 차례도 토큰은 mcp-config 의 orandactl 환경으로만 간다. 스킬의 Bash 가 환경에서 읽지 못하게)과
     /// <see cref="AdditionalDirectoriesClaudeMd"/>(읽기로 더한 폴더의 CLAUDE.md 를 지시로 읽지 않게).
+    /// Python 인코딩 변수(<see cref="WikiRunEncoding"/>)는 부모에 값이 없을 때만 더한다: 사용자가 정한 값은 덮지 않고 물려준다.
     /// </summary>
-    internal static IReadOnlyDictionary<string, string?> ChildEnvironment() => new Dictionary<string, string?>
+    internal static IReadOnlyDictionary<string, string?> ChildEnvironment() => ChildEnvironment(Environment.GetEnvironmentVariable);
+
+    /// <summary><see cref="ChildEnvironment()"/> 의 부모 환경 조회를 바꿔 넣는 형태(시험용).</summary>
+    internal static IReadOnlyDictionary<string, string?> ChildEnvironment(Func<string, string?> inherited)
     {
-        [AgentRunToken.EnvironmentVariable] = null,
-        [AdditionalDirectoriesClaudeMd] = null,
-    };
+        var environment = new Dictionary<string, string?>
+        {
+            [AgentRunToken.EnvironmentVariable] = null,
+            [AdditionalDirectoriesClaudeMd] = null,
+        };
+        foreach (var variable in WikiRunEncoding.Resolve(inherited).Where(v => !v.Inherited))
+        {
+            environment[variable.Name] = variable.Value;
+        }
+
+        return environment;
+    }
 
     /// <summary>자식에게 넘기는 PATH: 자식 환경을 정하는 규칙(<see cref="SystemClaudeProcessLauncher.ApplyEnvironment"/>: 로그인 셸 PATH 기준값·실행 환경·실행 파일 폴더)을 이 프로세스 환경 사본에 그대로 적용한 값.</summary>
     internal static string? ChildPath(ClaudeLaunch launch)

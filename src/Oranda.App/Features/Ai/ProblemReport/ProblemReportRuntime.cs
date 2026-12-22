@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using Oranda.Core.Ai.Wiki;
 
 namespace Oranda.App.Features.Ai.ProblemReport;
 
@@ -31,6 +32,9 @@ public sealed record ProblemReportRuntime
     /// <summary>시작 방식 짐작(앱 묶음·빌드 폴더 / 터미널 안·밖). 모르면 null.</summary>
     public string? LaunchHint { get; init; }
 
+    /// <summary>위키 실행이 claude 에 넘기는 Python 인코딩 변수(<see cref="WikiRunEncoding"/>: 사용자 값 그대로 또는 Oranda 가 넣은 값).</summary>
+    public IReadOnlyList<WikiRunVariable> PythonEncoding { get; init; } = [];
+
     /// <summary>
     /// 지금 이 PC 의 실행 환경을 모은다. <paramref name="childPath"/> 가 있으면 그 PATH(위키 실행이 넘긴 값), 없으면 이 프로세스의 PATH 를 훑는다.
     /// </summary>
@@ -40,13 +44,16 @@ public sealed record ProblemReportRuntime
     /// <param name="directoryExists">폴더가 있는지(시험이 바꾼다).</param>
     /// <param name="appFolder">앱 폴더(시험이 바꾼다). null 이면 <see cref="AppContext.BaseDirectory"/>.</param>
     /// <param name="terminal">터미널에서 시작했는지(시험이 바꾼다). null 이면 TERM·TERM_PROGRAM 이 있는지로 본다.</param>
+    /// <param name="variable">이 프로세스의 환경 변수 조회(시험이 바꾼다). null 이면 <see cref="Environment.GetEnvironmentVariable(string)"/>.
+    /// 위키 실행기는 같은 규칙(<see cref="WikiRunEncoding.Resolve"/>)으로 이 프로세스 환경에서 값을 정하므로, 실행 전후 모두 claude 가 받는(받을) 값이다.</param>
     public static ProblemReportRuntime Capture(
         string? childPath,
         string? processPath = null,
         Func<string, bool>? isExecutable = null,
         Func<string, bool>? directoryExists = null,
         string? appFolder = null,
-        bool? terminal = null)
+        bool? terminal = null,
+        Func<string, string?>? variable = null)
     {
         var path = childPath ?? processPath ?? Environment.GetEnvironmentVariable("PATH");
         var exists = directoryExists ?? Directory.Exists;
@@ -63,6 +70,7 @@ public sealed record ProblemReportRuntime
             Commands = [.. ProbedCommands.Select(c => (c, Resolve(c, entries, executable)))],
             AppFolder = string.IsNullOrEmpty(folder) ? null : folder,
             LaunchHint = LaunchHintOf(folder, inTerminal),
+            PythonEncoding = WikiRunEncoding.Resolve(variable ?? Environment.GetEnvironmentVariable),
         };
     }
 

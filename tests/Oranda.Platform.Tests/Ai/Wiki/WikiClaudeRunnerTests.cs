@@ -81,9 +81,10 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.Equal(_wiki, launch.WorkingDirectory);
         Assert.False(launch.IsolateEnvironment);
         Assert.Null(launch.Secret);
-        Assert.Equal(
-            new Dictionary<string, string?> { [AgentRunToken.EnvironmentVariable] = null, ["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = null },
-            launch.Environment);
+        // 토큰·CLAUDE.md 변수는 지우고, Python 인코딩 변수는 이 프로세스에 값이 없을 때만 더한다(뒤 시험들이 규칙을 따로 본다).
+        Assert.Equal(WikiClaudeRunner.ChildEnvironment(), launch.Environment);
+        Assert.Null(launch.Environment![AgentRunToken.EnvironmentVariable]);
+        Assert.Null(launch.Environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"]);
         Assert.Equal(Path.Combine(_dir, "claude"), launch.ExecutablePath);
         AssertPair(launch.Arguments, "--resume", "sid-prev");
         AssertPair(launch.Arguments, "--model", "sonnet");
@@ -119,6 +120,72 @@ public sealed class WikiClaudeRunnerTests : IDisposable
         Assert.False(environment.ContainsKey(WikiClaudeRunner.AdditionalDirectoriesClaudeMd));
         Assert.False(environment.ContainsKey(AgentRunToken.EnvironmentVariable));
         Assert.Equal("/home/example", environment["HOME"]); // 나머지는 물려준다
+    }
+
+    [Fact]
+    public void Child_environment_adds_python_utf8_when_the_parent_has_none()
+    {
+        // Windows cp949 콘솔에서 스킬의 Python 도구가 한글을 쓰다 죽던 문제: 부모에 값이 없으면 UTF-8 로 넣는다.
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["HOME"] = "/home/example" };
+        var launch = new ClaudeLaunch("claude", [], "/w", "", WikiClaudeRunner.ChildEnvironment(_ => null));
+
+        SystemClaudeProcessLauncher.ApplyEnvironment(environment, launch);
+
+        Assert.Equal("1", environment["PYTHONUTF8"]);
+        Assert.Equal("utf-8", environment["PYTHONIOENCODING"]);
+        Assert.Equal("/home/example", environment["HOME"]);
+    }
+
+    [Fact]
+    public void Child_environment_keeps_the_python_encoding_the_user_set()
+    {
+        // 사용자가 정한 값은 덮지 않는다: 덧씌울 값에 넣지 않으므로 물려받은 값이 그대로 간다. 토큰·CLAUDE.md 변수는 여전히 지운다.
+        var user = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["PYTHONUTF8"] = "0",
+            ["PYTHONIOENCODING"] = "cp949",
+            [AgentRunToken.EnvironmentVariable] = "inherited-token",
+            [WikiClaudeRunner.AdditionalDirectoriesClaudeMd] = "1",
+        };
+        var overrides = WikiClaudeRunner.ChildEnvironment(name => user.GetValueOrDefault(name));
+        var environment = new Dictionary<string, string?>(user, StringComparer.Ordinal);
+
+        SystemClaudeProcessLauncher.ApplyEnvironment(environment, new ClaudeLaunch("claude", [], "/w", "", overrides));
+
+        Assert.False(overrides.ContainsKey("PYTHONUTF8"));
+        Assert.False(overrides.ContainsKey("PYTHONIOENCODING"));
+        Assert.Equal("0", environment["PYTHONUTF8"]);
+        Assert.Equal("cp949", environment["PYTHONIOENCODING"]);
+        Assert.False(environment.ContainsKey(AgentRunToken.EnvironmentVariable));
+        Assert.False(environment.ContainsKey(WikiClaudeRunner.AdditionalDirectoriesClaudeMd));
+    }
+
+    [Fact]
+    public void Child_environment_fills_a_python_encoding_left_empty_and_keeps_the_other()
+    {
+        // 경계: 빈 값은 정하지 않은 것으로 보고 채운다. 한쪽만 정했으면 그쪽은 두고 다른 쪽만 넣는다.
+        var user = new Dictionary<string, string?>(StringComparer.Ordinal) { ["PYTHONUTF8"] = string.Empty, ["PYTHONIOENCODING"] = "utf-8:replace" };
+        var environment = new Dictionary<string, string?>(user, StringComparer.Ordinal);
+
+        SystemClaudeProcessLauncher.ApplyEnvironment(environment, new ClaudeLaunch("claude", [], "/w", "", WikiClaudeRunner.ChildEnvironment(name => user.GetValueOrDefault(name))));
+
+        Assert.Equal("1", environment["PYTHONUTF8"]);
+        Assert.Equal("utf-8:replace", environment["PYTHONIOENCODING"]);
+    }
+
+    [Fact]
+    public async Task The_wiki_launch_carries_the_python_encoding_into_the_process_start()
+    {
+        // 실제 실행 경로: 실행기가 만든 실행 정보가 ProcessStartInfo 까지 두 값을 싣는다(이 시험 프로세스에 사용자 값이 있으면 그 값).
+        _launcher.Lines = [Init(), Result("ok")];
+
+        await RunAsync(NewRunner(), Request(WikiMode.Skill));
+
+        var info = SystemClaudeProcessLauncher.CreateStartInfo(_launcher.Launches.Single());
+        foreach (var variable in WikiRunEncoding.Resolve(Environment.GetEnvironmentVariable))
+        {
+            Assert.Equal(variable.Value, info.Environment[variable.Name]);
+        }
     }
 
     [Fact]

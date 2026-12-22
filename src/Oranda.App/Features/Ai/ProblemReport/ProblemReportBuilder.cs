@@ -296,7 +296,7 @@ public static partial class ProblemReportBuilder
     }
 
     /// <summary>
-    /// 「실행 환경」: PATH 출처·시작 방식·앱 폴더·PATH 항목(없는 폴더 표시)·명령 위치. 경로는 홈을 <c>~</c> 로 바꾸고 글자 그대로의 값만 가린다
+    /// 「실행 환경」: PATH 출처·시작 방식·앱 폴더·PATH 항목(없는 폴더 표시)·명령 위치·Python 인코딩 변수. 경로는 홈을 <c>~</c> 로 바꾸고 글자 그대로의 값만 가린다
     /// (모양 검사는 <c>python3.15.0.1</c> 같은 버전 폴더를 IP 로 볼 수 있다).
     /// </summary>
     private static void AppendRuntime(StringBuilder sb, ProblemReportRuntime runtime, ProblemReportScrubber scrubber, string? home)
@@ -323,6 +323,16 @@ public static partial class ProblemReportBuilder
         foreach (var (command, resolved) in runtime.Commands)
         {
             sb.Append("  - ").Append(command).Append(": ").AppendLine(resolved is null ? L(RuntimeNotFound) : Path(resolved));
+        }
+
+        if (runtime.PythonEncoding.Count > 0)
+        {
+            sb.Append("- ").Append(L(RuntimePythonEncoding)).AppendLine(":");
+            foreach (var variable in runtime.PythonEncoding)
+            {
+                sb.Append("  - ").Append(variable.Name).Append('=').Append(scrubber.ScrubSecrets(variable.Value))
+                    .Append(" (").Append(L(variable.Inherited ? RuntimeVariableInherited : RuntimeVariableAdded)).AppendLine(")");
+            }
         }
 
         sb.AppendLine();
