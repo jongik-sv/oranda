@@ -113,6 +113,8 @@ public class AiChatExportTests
     [InlineData("how do I save results to excel")]
     [InlineData("TB_ 테이블 컬럼·주석·테이블명 목록 엑셀로 저장해줘")] // 새로 조회할 일: 앱 안 AI 가 새 탭·실행·저장 카드로 한다(2026-12-21)
     [InlineData("이 쿼리 돌려서 엑셀로 저장해줘")]
+    [InlineData("TB_ 테이블 컬럼 목록 뽑아서 엑셀로 저장해줘")] // 설명서·릴리스 노트의 예(0.1.43)
+    [InlineData("주문 목록 뽑아서 엑셀로 저장해줘")]
     [InlineData("run this and save as xlsx")]
     public void Questions_and_code_requests_are_not_save_requests(string text) => Assert.Null(ChatExportRequest.Parse(text));
 
