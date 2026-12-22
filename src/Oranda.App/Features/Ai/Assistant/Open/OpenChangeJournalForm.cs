@@ -27,7 +27,8 @@ namespace Oranda.App.Features.Ai.Assistant.Open;
 /// <item>원복: <c>group_id</c> 하나만 주면 그 묶음을 다시 읽어(이 대화 접속의 것인지, 원복 스크립트가 있는지) 변경 일지를 그 묶음으로 채우고 원복 스크립트 탭을 연다.
 /// 원복 실행(<c>oranda.rollback.runScript</c>)은 부르지 않는다 — 늘 사람.</item>
 /// </list>
-/// 허용 수준 Metadata 미만이면 거부. 문장 글은 값 수준 「조회+행 값」 이고 운영 접속이 아닐 때만 보낸다(가림 규칙을 거쳐, 가리지 못하면 뺀다).
+/// 허용 수준 Metadata 미만이면 거부. 문장 글은 운영 접속이어도 보낸다: 가리는 대화면 이 실행의 사전으로 리터럴을 가리고, 가리지 못하면 뺀다
+/// (get_history 와 같은 규칙 <see cref="AssistantRunPolicy.SendsRunSqlText"/>, 사용자 결정 2026-12-22).
 /// </summary>
 internal sealed class OpenChangeJournalForm(IServiceProvider services) : IOpenWithForm
 {
@@ -119,10 +120,9 @@ internal sealed class OpenChangeJournalForm(IServiceProvider services) : IOpenWi
         var truncated = (read.Entries.Count >= ReadLimit && read.Entries.Min(e => e.CapturedAt) > start)
             || (read.Groups.Count >= ReadLimit && read.Groups.Min(g => g.EndedAt ?? g.StartedAt) > start);
 
-        var level = OpenWithRules.LevelOf(session, profile);
-        // 운영이면 문장 글을 빼는 규칙은 get_history 와 한 곳이다(AssistantRunPolicy.SendsRunSqlText, 사용자 결정 2026-12-21).
-        var production = !AssistantRunPolicy.SendsRunSqlText(profile.Environment);
-        var withText = !production && AiAccessPolicy.DataLevel(level, session.Context.LocalAi) >= AiAccessLevel.QueryRows;
+        // 문장 글은 get_history 와 같은 규칙 한 곳이다(AssistantRunPolicy.SendsRunSqlText, 사용자 결정 2026-12-22 「SQL 은 빼지 말자」):
+        // 운영 접속이어도 리터럴을 가려서 보내고, 가려야 하는데 못 가리면 뺀다. 행 값이 아니라 가린 문장이므로 허용 수준은 맨 위의 Metadata 면 된다.
+        var withText = AssistantRunPolicy.SendsRunSqlText(OpenWithRules.MasksLiterals(session, profile), session.Run.Literals is not null && Masker is not null);
         var dropped = 0;
         var changes = entries.Select(e => (At: e.CapturedAt, Node: Entry(e)))
             .Concat(groups.Select(g => (At: g.EndedAt ?? g.StartedAt, Node: Group(g))))
@@ -134,11 +134,9 @@ internal sealed class OpenChangeJournalForm(IServiceProvider services) : IOpenWi
             list.Add(change.Node);
         }
 
-        var note = production
-            ? "Statement texts are not included: this is a production connection. "
-            : !withText
-                ? "Statement texts are not included: the AI access level of this connection is below Query and rows. "
-                : dropped > 0 ? string.Create(CultureInfo.InvariantCulture, $"{dropped} statement texts were left out because their literals could not be hidden. ") : string.Empty;
+        var note = !withText
+            ? "Statement texts are not included: literals of this connection must be hidden, and masking is not available. "
+            : dropped > 0 ? string.Create(CultureInfo.InvariantCulture, $"{dropped} statement texts were left out because their literals could not be hidden. ") : string.Empty;
         return OpenWithResults.Ok(Form, AssistantStatus.Done, new JsonObject
         {
             ["connection"] = profile.Name,

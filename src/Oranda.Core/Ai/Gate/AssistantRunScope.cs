@@ -84,11 +84,14 @@ public static class AssistantRunPolicy
         environment == ConnectionEnvironment.Production && !localModel && level > AiAccessLevel.Query ? AiAccessLevel.Query : level;
 
     /// <summary>
-    /// 실행한 SQL 글(실행 이력의 <c>sql_text</c>, 변경 일지의 문장 글)을 AI 에 보내는가: 운영 접속이면 보내지 않는다(로컬 모델이어도, 사용자 결정 2026-12-21 「운영이면 뺌」).
+    /// 실행한 SQL 글(실행 이력의 <c>sql_text</c>, 변경 일지의 문장 글)을 AI 에 보내는가(사용자 결정 2026-12-22 「SQL 은 빼지 말자, 빼면 고쳐 달라는 말을 못 한다」):
+    /// 운영 접속이어도 보낸다. 리터럴을 가려야 하는 대화(운영이거나 가림이 켜짐, 로컬 AI 아님)면 가릴 수 있을 때(대화 사전과 가리개가 있음)만 가려서 보내고, 못 가리면 뺀다.
     /// 앱 안 대화의 get_history 와 「값을 채워 화면 열기」 의 변경 일지(open_with change_journal)가 이 한 함수를 쓴다.
-    /// 원문을 새 탭에 여는 open_history 는 글이 AI 로 가지 않으므로 이 규칙과 무관하다.
+    /// 사전이 없는 가리는 대화의 get_history 는 관문이 먼저 거부한다(<c>literal_mask_unavailable</c>, 닫힌 쪽). 원문을 새 탭에 여는 open_history 는 글이 AI 로 가지 않으므로 무관하다.
     /// </summary>
-    public static bool SendsRunSqlText(ConnectionEnvironment environment) => environment != ConnectionEnvironment.Production;
+    /// <param name="masksLiterals">이 대화가 그 접속의 글을 AI 로 보낼 때 리터럴을 가려야 한다.</param>
+    /// <param name="canMask">가릴 수 있다: 대화의 리터럴 사전과 가리개가 있다.</param>
+    public static bool SendsRunSqlText(bool masksLiterals, bool canMask) => !masksLiterals || canMask;
 
     /// <summary>사람이 카드로 실행해도 되는 접속인가: 수준이 「끔」 이 아니고 그 환경에서 실행할 수 있다(운영 = <see cref="AgentGrantPolicy.ExecutesIn"/>).</summary>
     public static bool MayRun(AgentGrantConnection connection)

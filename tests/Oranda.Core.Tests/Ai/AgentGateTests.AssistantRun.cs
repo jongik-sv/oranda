@@ -134,13 +134,16 @@ public partial class AgentGateTests
         Assert.Single(run.Handler(AppToolNames.RunTab).Calls);
     }
 
-    /// <summary>운영 규칙 하나(사용자 결정 2026-12-21 「운영이면 뺌」): 실행한 SQL 글(get_history·변경 일지)은 운영 접속이면 보내지 않는다.</summary>
+    /// <summary>
+    /// 실행한 SQL 글 규칙 하나(사용자 결정 2026-12-22 「SQL 은 빼지 말자」): 환경과 상관없이 보낸다. 가려야 하는 대화면 가릴 수 있을 때만(가려서) 보내고, 못 가리면 뺀다.
+    /// </summary>
     [Theory]
-    [InlineData(ConnectionEnvironment.Production, false)]
-    [InlineData(ConnectionEnvironment.Development, true)]
-    [InlineData(ConnectionEnvironment.Test, true)]
-    public void Run_sql_text_is_left_out_only_on_production(ConnectionEnvironment environment, bool expected) =>
-        Assert.Equal(expected, AssistantRunPolicy.SendsRunSqlText(environment));
+    [InlineData(false, false, true)] // 가리지 않는 대화(개발·가림 끔, 로컬 AI): 원문
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)] // 운영·가림 켬 + 사전·가리개 있음: 가린 글
+    [InlineData(true, false, false)] // 가려야 하는데 못 가림: 뺀다(닫힌 쪽)
+    public void Run_sql_text_is_sent_masked_and_left_out_only_when_it_cannot_be_masked(bool masksLiterals, bool canMask, bool expected) =>
+        Assert.Equal(expected, AssistantRunPolicy.SendsRunSqlText(masksLiterals, canMask));
 
     /// <summary>운영 규칙 하나(통합 2026-12-21): 운영 + 클라우드 모델만 Query 로 줄이고, 로컬 모델·개발·낮은 수준은 그대로.</summary>
     [Theory]

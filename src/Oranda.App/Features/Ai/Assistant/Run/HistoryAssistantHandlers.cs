@@ -24,6 +24,8 @@ namespace Oranda.App.Features.Ai.Assistant.Run;
 /// <item>SQL 글은 <c>sql_text</c> 칸에 원문 그대로 넣는다. 가리는 대화면 관문이 대화 사전으로 가린다(같은 자리표시라 모델이 그 글로 쓴 SQL 도 되돌아온다).
 /// 외부 처리자처럼 버리는 사전으로 미리 가리지 않는다: 그 자리표시가 대화 사전의 것과 섞이면 되돌릴 때 다른 값이 된다.</item>
 /// <item><c>contains</c> 는 모델이 볼 글로 찾는다: 가리는 대화면 대화 사전으로 가린 글에서 찾는다(가린 값을 찾기 말로 더듬어 있고 없음을 알 수 없게).</item>
+/// <item>운영 접속도 같다(사용자 결정 2026-12-22 「SQL 은 빼지 말자」): 가린 글을 받아 고친 SQL 을 같은 자리표시로 new_tab 에 쓰면 관문이 원래 값으로 되돌린다.
+/// 가려야 하는데 가리지 못하면 글을 빼고 찾기 말을 무시하며 결과에 적는다(<see cref="AssistantRunPolicy.SendsRunSqlText"/>, 변경 일지와 같은 규칙).</item>
 /// <item>저장소가 이미 비밀(암호 등)을 가렸다. 한 항목 글은 <see cref="MaxSqlChars"/> 자에서 자른다.</item>
 /// </list>
 /// </summary>
@@ -78,9 +80,10 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
             return AppToolOutputs.Deny(AgentErrorCodes.NotImplemented, AssistantRunMessages.HistoryMissing);
         }
 
-        // 운영 접속은 실행한 SQL 글을 보내지 않는다(사용자 결정 2026-12-21, 변경 일지와 같은 규칙 한 곳). 찾기 말도 쓰지 않는다:
-        // 앱 쪽 원문에서 찾아 맞은 항목만 돌려주면 글을 보내지 않아도 값을 더듬을 수 있다. 무시한 사실은 결과에 적는다.
-        var withText = AssistantRunPolicy.SendsRunSqlText(connection.Environment);
+        // 운영 접속이어도 SQL 글을 보낸다(사용자 결정 2026-12-22, 변경 일지와 같은 규칙 한 곳): 가리는 대화면 대화 사전으로 가린 글이다.
+        // 가려야 하는데 못 가리면(사전·가리개 없음) 글을 빼고 찾기 말도 쓰지 않는다: 앱 쪽 원문에서 찾아 맞은 것만 주면 글 없이도 값을 더듬을 수 있다.
+        // 사전이 없는 가리는 대화는 관문이 먼저 거부하므로(literal_mask_unavailable) 여기서는 가리개가 없을 때만 닿는다.
+        var withText = AssistantRunPolicy.SendsRunSqlText(scope.MaskLiterals, scope.Literals is not null && Masker is not null);
         var containsIgnored = !withText && contains is not null;
         if (containsIgnored)
         {
@@ -88,10 +91,6 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
         }
 
         var vault = withText && scope.MaskLiterals ? scope.Literals : null;
-        if (withText && scope.MaskLiterals && (vault is null || Masker is null))
-        {
-            return AppToolOutputs.Deny(AgentErrorCodes.LiteralMaskUnavailable, AssistantRunMessages.MaskUnavailable);
-        }
 
         var query = new HistoryQuery { ProfileId = connection.ProfileId, From = since, Limit = contains is null && source is null ? limit : Scan };
         var entries = new JsonArray();
@@ -124,7 +123,7 @@ internal sealed class GetHistoryAssistantHandler(AssistantCardHost cards, IServi
                 result["contains_ignored"] = true;
             }
 
-            result["note"] = containsIgnored ? AssistantRunMessages.HistoryProductionContainsIgnored : AssistantRunMessages.HistoryProductionNoText;
+            result["note"] = containsIgnored ? AssistantRunMessages.HistoryUnmaskedContainsIgnored : AssistantRunMessages.HistoryUnmaskedNoText;
         }
 
         return AppToolOutputs.OkWithRows(result, entries.Count) with { ProfileId = connection.ProfileId };

@@ -56,19 +56,22 @@ public class OpenWithChangeJournalTests
         Assert.Empty(desk.Opened);
     }
 
+    /// <summary>
+    /// 문장 글은 행 값이 아니라 실행한 SQL 이므로 허용 수준 Metadata 면 보낸다(get_history 와 같은 규칙, 사용자 결정 2026-12-22). 가리지 않는 대화는 원문이다.
+    /// </summary>
     [Fact]
-    public async Task Summary_below_query_rows_sends_names_and_counts_only()
+    public async Task Summary_at_metadata_sends_the_statement_texts_too()
     {
-        var profile = OpenWithRig.Dev(level: AiAccessLevel.Query);
+        var profile = OpenWithRig.Dev(level: AiAccessLevel.Metadata);
         var desk = new FakeDesk { Entries = [Ddl(profile, Now.AddHours(-3))], Groups = [Group(1, profile, Now.AddHours(-1))] };
 
         var output = await Call(Form(desk), profile, Journal());
 
         var changes = output.Result!["changes"]!.AsArray();
-        Assert.Null(changes[0]!["text"]);
-        Assert.Null(changes[1]!["statements"]![0]!["text"]);
+        Assert.Equal("ALTER TABLE EMP ADD BONUS NUMBER", changes[0]!["text"]!.GetValue<string>());
+        Assert.Equal("UPDATE SCOTT.EMP SET SAL = 5000 WHERE EMPNO = 7839", changes[1]!["statements"]![0]!["text"]!.GetValue<string>());
         Assert.Equal("SCOTT.EMP", changes[1]!["statements"]![0]!["table"]!.GetValue<string>());
-        Assert.Contains("below Query and rows", OpenWithRig.Text(output, "next"), StringComparison.Ordinal);
+        Assert.DoesNotContain("not included", OpenWithRig.Text(output, "next"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -114,19 +117,36 @@ public class OpenWithChangeJournalTests
         Assert.Empty(empty.Result!["changes"]!.AsArray());
     }
 
+    /// <summary>
+    /// 사용자 결정 2026-12-22 「SQL 은 빼지 말자」(get_history 와 같은 규칙 AssistantRunPolicy.SendsRunSqlText): 운영 접속도 문장 글을 보내되 이 실행의 사전으로 리터럴을 가린다.
+    /// 운영 + 클라우드는 수준이 Query 로 줄어도 글은 간다(행 값이 아니라 가린 문장). 사전이 없어 가리지 못하면 빼고, 로컬 AI 는 가리지 않는다.
+    /// </summary>
     [Fact]
-    public async Task On_production_no_statement_text_is_sent_even_with_values_allowed()
+    public async Task On_production_statement_texts_are_sent_with_masked_literals_and_left_out_when_they_cannot_be_masked()
     {
         var profile = OpenWithRig.Prod(level: AiAccessLevel.QueryRows);
         var desk = new FakeDesk { Entries = [Ddl(profile, Now.AddHours(-3))], Groups = [Group(1, profile, Now.AddHours(-1))] };
+        var vault = new LiteralVault();
 
-        var output = await Call(Form(desk), profile, Journal(), new LiteralVault());
+        var masked = await Call(Form(desk), profile, Journal(), vault);
 
-        var changes = output.Result!["changes"]!.AsArray();
-        Assert.Null(changes[0]!["text"]);
-        Assert.Null(changes[1]!["statements"]![0]!["text"]);
-        Assert.DoesNotContain("7839", output.Result!.ToJsonString(), StringComparison.Ordinal);
-        Assert.Contains("production", OpenWithRig.Text(output, "next"), StringComparison.Ordinal);
+        var changes = masked.Result!["changes"]!.AsArray();
+        Assert.Equal("ALTER TABLE EMP ADD BONUS NUMBER", changes[0]!["text"]!.GetValue<string>()); // 가릴 값이 없는 DDL
+        var update = changes[1]!["statements"]![0]!["text"]!.GetValue<string>();
+        Assert.StartsWith("UPDATE SCOTT.EMP SET SAL = :v", update, StringComparison.Ordinal);
+        Assert.DoesNotContain("5000", masked.Result!.ToJsonString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("7839", masked.Result!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal("UPDATE SCOTT.EMP SET SAL = 5000 WHERE EMPNO = 7839", vault.RestoreForDisplay(update)); // 같은 대화 사전이라 되돌아온다
+        Assert.DoesNotContain("not included", OpenWithRig.Text(masked, "next"), StringComparison.Ordinal);
+
+        var noVault = await Call(Form(desk), profile, Journal());
+        Assert.Null(noVault.Result!["changes"]!.AsArray()[0]!["text"]);
+        Assert.Null(noVault.Result!["changes"]!.AsArray()[1]!["statements"]![0]!["text"]);
+        Assert.DoesNotContain("7839", noVault.Result!.ToJsonString(), StringComparison.Ordinal);
+        Assert.Contains("masking is not available", OpenWithRig.Text(noVault, "next"), StringComparison.Ordinal);
+
+        var local = await OpenWithRig.CallAsync(Form(desk), OpenWithRig.Session(profile, localAi: true), Journal());
+        Assert.Equal("UPDATE SCOTT.EMP SET SAL = 5000 WHERE EMPNO = 7839", local.Result!["changes"]!.AsArray()[1]!["statements"]![0]!["text"]!.GetValue<string>());
     }
 
     [Fact]

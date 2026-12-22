@@ -648,11 +648,12 @@ public sealed partial class AiTuningFlow
     /// <summary>
     /// 운영 접속 대화의 안내(기능 9, 사용자 결정 2026-12-21 「운영 접속이면 거부」): 테스트 데이터는 구조를 읽기 전에 거절하고 답에도 INSERT 를 쓰지 않는다.
     /// new_tab 이 운영의 DML·DDL·PL/SQL 을 거부하는 것은 처리자가 막고, 답에 쓰지 않는 것은 이 글만 막는다.
+    /// 실행 이력의 SQL 은 운영에서도 가려서 오므로(사용자 결정 2026-12-22) 고칠 때는 같은 자리표시로 new_tab 에 쓰게 한다(관문이 원래 값으로 되돌린다).
     /// </summary>
     internal const string ProductionRules =
         " The connection of this chat is a production connection: new_tab refuses DML, DDL and PL/SQL there. "
         + "Refuse requests for test data on it before reading any table structure, do not write the INSERT statements in your answer either, and say that test data is made on a development or test connection. "
-        + "get_history gives no SQL text on it and ignores contains: list the time, status and id of the entries, and when the user picks one, open it with open_history.";
+        + "get_history gives the SQL that ran on it too (with its literals masked when this chat masks them): to fix one of those queries, write the fixed SELECT into a new tab with new_tab, keeping any literal placeholders as they are, and the app puts the original values back.";
 
     /// <summary>
     /// 실행·저장 도구 안내(사용자 결정 2026-12-21): 「돌려서 엑셀로」 는 new_tab → run_tab → export_result 로 하고, 실행·저장은 카드를 사람이 누른다.

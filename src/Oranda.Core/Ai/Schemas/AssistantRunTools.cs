@@ -163,7 +163,8 @@ public static class AssistantRunTools
         new(AppToolNames.GetHistory,
             "Execution history of the connection of this chat, newest first: id, at, source (editor = run by the user in an editor tab, agent = run through a card, script, grid_edit and so on), status, elapsed_ms, sql_text and error_code. "
             + "contains keeps only entries whose sql_text (as you see it, literals masked as in this chat) contains the text, case ignored, for example a table name. "
-            + "On a production connection sql_text is left out and contains is ignored; the result says so (sql_text_omitted, contains_ignored). "
+            + "On a production connection sql_text is sent too, with the literals masked; SQL you write with the same placeholders gets the original values back. "
+            + "When the literals must be masked and cannot be, sql_text is left out and contains is ignored; the result says so (sql_text_omitted, contains_ignored). "
             + "To open one for the user, call open_history with its id. Needs the Metadata level." + DataNote,
             AiAccessLevel.Metadata,
             """

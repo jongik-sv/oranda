@@ -97,11 +97,11 @@ internal static class AssistantRunMessages
     public const string LanguageMissing = "The SQL language tools are not available in this window.";
     public const string HistoryMissing = "The execution history is not available in this window.";
 
-    public const string HistoryProductionNoText =
-        "This is a production connection: the SQL text of the history is not sent. List the time, status and id of the entries; the user can open one with open_history to see its SQL.";
+    public const string HistoryUnmaskedNoText =
+        "Literals must be masked in this chat, but masking is not available: the SQL text of the history is not sent. List the time, status and id of the entries; the user can open one with open_history to see its SQL.";
 
-    public const string HistoryProductionContainsIgnored =
-        "This is a production connection: the SQL text of the history is not sent and contains was ignored, so these are the newest entries, not matches. "
+    public const string HistoryUnmaskedContainsIgnored =
+        "Literals must be masked in this chat, but masking is not available: the SQL text of the history is not sent and contains was ignored, so these are the newest entries, not matches. "
         + "List the time, status and id of the entries; the user can open one with open_history to see its SQL.";
     public const string HistoryNotFound = "No history entry of this chat's connection has this id. Use an id that get_history returned.";
     public const string ProductionChange = "The connection of this chat is a production connection: DML, DDL and PL/SQL are not written to new tabs there. Use a development or test connection.";
