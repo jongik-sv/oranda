@@ -37,6 +37,20 @@ internal static class ExternalToolText
 
     public const string QueryCanceled = "The query was canceled.";
 
+    public const string DdlProduction = "run_ddl is never available on production connections.";
+
+    public const string DdlLevel = "This connection does not allow running statements (Query level is needed).";
+
+    public const string DdlReadOnly = "This connection is read-only; DDL is not run.";
+
+    public const string DdlNotAllowed = "run_ddl runs exactly one DDL statement: CREATE, ALTER or DROP of a table, index, view, materialized view, sequence or private synonym, COMMENT ON, or RENAME, without database links. Put anything else in a tab with new_tab and let the user run it.";
+
+    public const string DdlVariables = "run_ddl does not run statements with bind or substitution variables.";
+
+    public const string DdlTimeout = "The DDL took longer than timeout_s (or the user did not confirm it in time) and was canceled. Check the object before trying again.";
+
+    public const string DdlCanceled = "The DDL was canceled.";
+
     public const string HistoryNoConnection = "No connection of this external connection may read history (Metadata level is needed).";
 
     public const string HistorySourceProblem = "must be one of editor, script, grid_edit, schema_browser, monitor, extension, agent, data_copy, table_editor, change_bundle";
@@ -46,6 +60,8 @@ internal static class ExternalToolText
     public static string MissingBinds(IEnumerable<string> names) => "Values are missing for the binds: " + string.Join(", ", names) + ".";
 
     public static string QueryFailed(string? code) => code is null ? "The query failed." : $"The query failed ({code}).";
+
+    public static string DdlFailed(string? code) => code is null ? "The DDL failed." : $"The DDL failed ({code}).";
 
     public static string LookupFailed(string? code) => code is null ? "The lookup failed." : $"The lookup failed ({code}).";
 }

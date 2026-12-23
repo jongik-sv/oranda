@@ -97,7 +97,9 @@ public sealed class ExecutionPolicy : IExecutionPolicy
         // 0. 에이전트 출처(연구서 §6.1): 실효 분류가 Query 가 아니면 거부. 불확실 분류는 EffectiveKind 가 DML 로 보므로 함께 거부된다.
         //    EXPLAIN 도 예외 없이 거부한다 — Core 는 FOR 뒤 문장을 못 보므로 「Other/EXPLAIN」 꼬리표만으로 통과시키면 구멍이 된다.
         //    EXPLAIN 은 AgentGate 가 Query 한 문장·실효 AllowExplainPlan 을 미리 검사하고, 계획 서비스(기존 출처)로 보낸다.
-        if (ctx.Source == HistorySource.Agent && kind != StatementKind.Query)
+        //    run_ddl(D-073)만 예외: 켠 실행(ctx.AgentDdl)이고 운영이 아닌 접속의 허용 목록 DDL. 뒤 규칙(읽기 전용·위험 명령 확인)은 그대로 본다.
+        if (ctx.Source == HistorySource.Agent && kind != StatementKind.Query
+            && !(ctx.AgentDdl && AgentDdl.IsAllowedIn(ctx.Profile.Environment) && AgentDdl.IsAllowedStatement(stmt)))
         {
             return new PolicyDecision(PolicyDecisionKind.Deny, PolicyRule.AgentSource,
                 $"AI 에이전트는 조회(SELECT)만 실행할 수 있습니다. {Describe(stmt, kind)} 은(는) 편집기 제안으로 보내세요.");

@@ -91,6 +91,9 @@ public static class AgentErrorCodes
 
     public const string SqlNotSingleQuery = "sql_not_single_query";
 
+    /// <summary><c>run_ddl</c>: 한 문장의 허용된 DDL 이 아니다.</summary>
+    public const string SqlNotDdl = "sql_not_ddl";
+
     public const string SqlSchemaUnresolved = "sql_schema_unresolved";
 
     public const string SqlUnsafe = "sql_unsafe";
@@ -220,7 +223,7 @@ public static class AgentCliExit
         AgentErrorCodes.Usage or AgentErrorCodes.UnknownTool or AgentErrorCodes.InvalidArguments or AgentErrorCodes.PathInvalid
             or AgentErrorCodes.BindInvalid or AgentErrorCodes.TableRequired => Usage,
         AgentErrorCodes.Connection or AgentErrorCodes.ConnectionRequired or AgentErrorCodes.Level or AgentErrorCodes.Environment
-            or AgentErrorCodes.Scope or AgentErrorCodes.SqlIdScope or AgentErrorCodes.SqlNotSingleQuery or AgentErrorCodes.SqlSchemaUnresolved
+            or AgentErrorCodes.Scope or AgentErrorCodes.SqlIdScope or AgentErrorCodes.SqlNotSingleQuery or AgentErrorCodes.SqlNotDdl or AgentErrorCodes.SqlSchemaUnresolved
             or AgentErrorCodes.SqlUnsafe or AgentErrorCodes.NoStatement or AgentErrorCodes.ExplainPlanDisabled
             or AgentErrorCodes.LiteralMaskUnavailable or AgentErrorCodes.SessionMismatch or AgentErrorCodes.UnsafeResult
             or AgentErrorCodes.Locked or AgentErrorCodes.ReadOnly or AgentErrorCodes.NotAllowed or AgentErrorCodes.RateLimited

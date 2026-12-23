@@ -129,7 +129,11 @@ public sealed record AgentToolDefinition(
     bool RequiresExplainPlanSetting = false,
     bool DevTestOnly = false,
     AgentToolHost Host = AgentToolHost.Db,
-    AgentToolSafety Safety = AgentToolSafety.Read);
+    AgentToolSafety Safety = AgentToolSafety.Read)
+{
+    /// <summary>운영 접속에서는 외부 허가 정책(<c>AgentGrantPolicy.ProductionRuns</c>)과 관계없이 언제나 쓸 수 없다(<c>run_ddl</c>, D-073).</summary>
+    public bool NeverProduction { get; init; }
+}
 
 /// <summary>도구를 처리하는 곳(설계 §3.2·§5.3). 게이트는 이 값으로 DB 세션을 잡을지 정한다.</summary>
 public enum AgentToolHost

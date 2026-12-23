@@ -28,7 +28,7 @@ public partial class AgentGateTests
             Store.AttachWriter(new NullWriter());
             Issue = Store.Create(new AgentGrantRequest(
                 [.. profiles.Select(p => new AgentGrantTarget(p, AgentGrantPolicy.DefaultCap(p.Environment)))], null, LocalModel: localModel));
-            foreach (var name in new[] { AppToolNames.Query, AppToolNames.FindObjects, AppToolNames.GetDdl })
+            foreach (var name in new[] { AppToolNames.Query, AppToolNames.FindObjects, AppToolNames.GetDdl, AppToolNames.RunDdl })
             {
                 Handlers[name] = new FakeHandler(name);
             }
@@ -125,6 +125,40 @@ public partial class AgentGateTests
             Assert.DoesNotContain(AppToolNames.Query, names);
             Assert.DoesNotContain(AgentToolNames.GetCursorPlan, names);
         }
+    }
+
+    [Theory]
+    [InlineData(ConnectionEnvironment.Development)]
+    [InlineData(ConnectionEnvironment.Test)]
+    public async Task Run_ddl_reaches_the_handler_outside_production(ConnectionEnvironment env)
+    {
+        var fx = new ExternalFixture(ExtDev(AiAccessLevel.Query) with { Environment = env });
+        Assert.Contains(AppToolNames.RunDdl, fx.Gate.ListTools(fx.Store.Find(fx.Issue.Grant.GrantId)!).Select(t => t.Name));
+
+        var ok = await fx.Call(AppToolNames.RunDdl, """{"sql":"CREATE TABLE T (X NUMBER)"}""");
+
+        Assert.False(ok.Result.IsError, ok.Result.Text);
+        Assert.Equal("CREATE TABLE T (X NUMBER)", (string?)Assert.Single(fx.Handlers[AppToolNames.RunDdl].Calls).Arguments["sql"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_ddl_is_never_available_on_production(bool localModel)
+    {
+        var fx = new ExternalFixture(localModel, ExtPrd() with { AiAccess = AiAccessLevel.QueryRows });
+        Assert.DoesNotContain(AppToolNames.RunDdl, fx.Gate.ListTools(fx.Store.Find(fx.Issue.Grant.GrantId)!).Select(t => t.Name));
+
+        AssertDenied(await fx.Call(AppToolNames.RunDdl, """{"sql":"CREATE TABLE T (X NUMBER)"}"""), AgentErrorCodes.Environment);
+        Assert.Empty(fx.Handlers[AppToolNames.RunDdl].Calls);
+    }
+
+    [Fact]
+    public async Task Run_ddl_needs_the_query_level()
+    {
+        var fx = new ExternalFixture(ExtDev(AiAccessLevel.Plan)); // 개발·시험 접속의 처음 값
+        AssertDenied(await fx.Call(AppToolNames.RunDdl, """{"sql":"CREATE TABLE T (X NUMBER)"}"""), AgentErrorCodes.Level);
+        Assert.Empty(fx.Handlers[AppToolNames.RunDdl].Calls);
     }
 
     [Fact]

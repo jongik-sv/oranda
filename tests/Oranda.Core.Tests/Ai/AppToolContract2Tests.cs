@@ -38,8 +38,9 @@ public class AppToolContract2Tests
     {
         string[] added = [AppToolNames.RunTab, AppToolNames.ExportResult, AppToolNames.TuneStart, AppToolNames.ListCommands, AppToolNames.RunCommand];
         Assert.Equal(added, AppTools.All.Skip(23).Take(5).Select(t => t.Name));
-        Assert.Equal(added, AppTools.External.SkipLast(1).TakeLast(5).Select(t => t.Name));
-        Assert.Equal(AppToolNames.SetBinds, AppTools.All[^1].Name); // agent-cli-set-binds 는 그 뒤
+        Assert.Equal(added, AppTools.External.SkipLast(2).TakeLast(5).Select(t => t.Name));
+        Assert.Equal(AppToolNames.SetBinds, AppTools.All[^2].Name); // agent-cli-set-binds 는 그 뒤
+        Assert.Equal(AppToolNames.RunDdl, AppTools.All[^1].Name); // D-073
     }
 
     [Fact]

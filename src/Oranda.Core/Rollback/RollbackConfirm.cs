@@ -44,7 +44,7 @@ public sealed record ConfirmExtras(RollbackOffer? Rollback, BackupOffer? Backup)
     /// <summary>실행 전 검사 결과(테이블 편집기 설계 10장). 운영 확인 창 안에 같이 보인다(검사 창을 따로 띄우지 않는다).</summary>
     public IReadOnlyList<Oranda.Core.Schema.TableEdit.CheckFinding> Findings { get; init; } = [];
 
-    /// <summary>문장 묶음을 보낼 접속(확인 창 머리 띠). null 이면 확인 창이 지금 보이는 접속을 쓴다.</summary>
+    /// <summary>문장(묶음)을 보낼 접속(확인 창 머리 띠). null 이면 확인 창이 지금 보이는 접속을 쓴다.</summary>
     public Oranda.Core.Connection.ConnectionProfile? Profile { get; init; }
 }
 

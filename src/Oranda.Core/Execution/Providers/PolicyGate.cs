@@ -53,7 +53,7 @@ public static class PolicyGate
                                                              CancellationToken ct)
     {
         extras ??= ConfirmExtras.None;
-        var ctx = new PolicyContext(s.Profile, s.Server, options.Source) { RequiredLicense = options.RequiredLicense };
+        var ctx = new PolicyContext(s.Profile, s.Server, options.Source) { RequiredLicense = options.RequiredLicense, AgentDdl = options.AgentDdl };
         var decision = await policy.EvaluateAsync(ctx, stmt, ct);
         events.Publish(new PolicyDecisionMade(s.Id, stmt, decision));
         switch (decision.Kind)
@@ -74,7 +74,15 @@ public static class PolicyGate
                     return new PolicyGateResult(PolicyGateOutcome.Proceed, decision, decision) { Answer = ConfirmAnswer.Default(extras) };
                 }
 
-                var answer = await interaction.ConfirmChangeAsync(stmt, decision, extras, ct);
+                // 에이전트 DDL(D-073)은 보고 있는 탭과 다른 접속일 수 있다. 확인 창에 그 접속과 누가 실행하는지를 보인다.
+                var asked = decision;
+                if (options.AgentDdl)
+                {
+                    asked = decision with { Message = $"밖의 AI 에이전트가 접속 '{s.Profile.Name}' 에서 실행하려고 합니다.{Environment.NewLine}{decision.Message}" };
+                    extras = extras with { Profile = s.Profile };
+                }
+
+                var answer = await interaction.ConfirmChangeAsync(stmt, asked, extras, ct);
                 if (answer is not { Proceed: true })
                 {
                     return new PolicyGateResult(PolicyGateOutcome.Cancelled, decision, null) { Answer = ConfirmAnswer.Declined };

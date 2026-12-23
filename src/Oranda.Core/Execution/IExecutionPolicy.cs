@@ -16,6 +16,9 @@ public interface IExecutionPolicy
 public sealed record PolicyContext(ConnectionProfile Profile, ServerInfo Server, HistorySource Source)
 {
     public LicensePack RequiredLicense { get; init; } = LicensePack.None;
+
+    /// <summary>에이전트 DDL 실행(<see cref="ExecutionOptions.AgentDdl"/>)이다. 규칙 0 이 운영이 아닌 접속의 허용 목록 DDL 만 통과시킨다.</summary>
+    public bool AgentDdl { get; init; }
 }
 
 public enum PolicyDecisionKind
@@ -38,7 +41,7 @@ public enum PolicyRule
     UnfilteredDml,
     DangerousCommand,
 
-    /// <summary>규칙 0: 에이전트 출처(<see cref="HistorySource.Agent"/>)는 실효 분류가 Query 인 문장만 허용한다.</summary>
+    /// <summary>규칙 0: 에이전트 출처(<see cref="HistorySource.Agent"/>)는 실효 분류가 Query 인 문장만 허용한다(<c>run_ddl</c> 은 <see cref="AgentDdl"/> 예외, D-073).</summary>
     AgentSource,
 }
 

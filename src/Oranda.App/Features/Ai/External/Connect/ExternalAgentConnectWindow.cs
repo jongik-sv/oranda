@@ -35,8 +35,8 @@ public sealed class ExternalAgentConnectWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
         var intro = Caption(ExternalAgentText.T(
-            "밖의 LLM CLI(Claude Code·Codex·Antigravity·opencode)가 orandactl 로 이 창을 다룹니다. 탭 글 읽기·제안·새 탭·SELECT 조회만 하고, 바꾸는 문장은 사람이 실행합니다.",
-            "Outside LLM CLIs (Claude Code, Codex, Antigravity, opencode) work with this window through orandactl. They read tabs, propose edits, open new tabs and run SELECT only; you run changing statements yourself."));
+            "밖의 LLM CLI(Claude Code·Codex·Antigravity·opencode)가 orandactl 로 이 창을 다룹니다. 탭 글 읽기·제안·새 탭·SELECT 조회를 하고, AI 수준이 「조회 실행」 이상인 개발·시험 접속에서는 테이블·인덱스 같은 객체의 DDL 도 실행합니다(바로 커밋). 운영 접속에서는 DDL 을 실행하지 않습니다. 그 밖의 바꾸는 문장은 사람이 실행합니다.",
+            "Outside LLM CLIs (Claude Code, Codex, Antigravity, opencode) work with this window through orandactl. They read tabs, propose edits, open new tabs and run SELECT. On development and test connections at \"Run SELECT\" or higher they also run DDL on objects such as tables and indexes (committed at once); never on production. You run other changing statements yourself."));
 
         var status = new TextBlock { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         status.Bind(TextBlock.TextProperty, new Binding(nameof(ExternalAgentConnectViewModel.StatusText)));

@@ -207,6 +207,42 @@ public sealed class ExecutionServiceTests : IAsyncLifetime
 
     private static readonly Dictionary<string, BindValue> NoBinds = [];
 
+    [Theory]
+    [InlineData(ConnectionEnvironment.Development)]
+    [InlineData(ConnectionEnvironment.Test)]
+    public async Task Agent_ddl_runs_on_a_monitor_session_outside_production_only_with_the_flag(ConnectionEnvironment env)
+    {
+        // run_ddl(D-073)이 쓰는 길: 모니터 목적 세션 + 에이전트 출처 + AgentDdl.
+        var profile = new ConnectionProfile("free-system", "system", _db.DataSource, Environment: env);
+        using var cred = new SecureCredential(_db.SystemPassword);
+        await using var s = await _manager.OpenAsync(profile, cred, SessionPurpose.Monitor, default);
+        var service = Service();
+        var agent = new ExecutionOptions { Source = Oranda.Core.History.HistorySource.Agent };
+        var name = "SAMPLE_AGENT_DDL_" + env.ToString().ToUpperInvariant();
+
+        var denied = await service.ExecuteAsync(s, Ddl($"CREATE TABLE {name} (ID NUMBER)"), NoBinds, agent, default);
+        Assert.Equal(ExecutionStatus.Denied, denied.Status);
+        Assert.Equal(PolicyRule.AgentSource, denied.Policy?.Rule);
+
+        var ddl = agent with { AgentDdl = true };
+        foreach (var sql in new[]
+        {
+            $"CREATE TABLE {name} (ID NUMBER NOT NULL)",
+            $"ALTER TABLE {name} ADD (NAME VARCHAR2(10 CHAR))",
+            $"COMMENT ON COLUMN {name}.NAME IS '이름'",
+            $"CREATE UNIQUE INDEX {name}_U ON {name} (ID)",
+            $"DROP TABLE {name} PURGE",
+        })
+        {
+            var r = await service.ExecuteAsync(s, Ddl(sql), NoBinds, ddl, default);
+            Assert.True(r.Status == ExecutionStatus.Succeeded, $"{sql}: {r.Status} {r.Error?.Code} {r.Error?.Message}");
+        }
+
+        Assert.Equal(env == ConnectionEnvironment.Test ? 1 : 0, _ui.Confirms.Count); // 시험 접속의 DROP 만 사람에게 묻는다
+        var truncate = await service.ExecuteAsync(s, Ddl($"TRUNCATE TABLE {name}"), NoBinds, ddl, default);
+        Assert.Equal(PolicyRule.AgentSource, truncate.Policy?.Rule);
+    }
+
     [Fact]
     public async Task Query_pages_forward_with_fetch_size_from_row_size()
     {

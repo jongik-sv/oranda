@@ -50,7 +50,7 @@ public sealed class AppExecutionInteraction : IExecutionInteraction
         }
 
         var batch = grid is null && extras.Batch.Count > 0 ? extras.Batch : null;
-        var request = new ConfirmRequest(stmt, shown, grid?.Profile ?? (batch is null ? null : extras.Profile) ?? ProfileProvider?.Invoke())
+        var request = new ConfirmRequest(stmt, shown, grid?.Profile ?? extras.Profile ?? ProfileProvider?.Invoke())
         {
             Extras = extras,
             Rollback = rollback,

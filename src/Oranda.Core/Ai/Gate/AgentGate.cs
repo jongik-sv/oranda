@@ -303,6 +303,11 @@ public sealed partial class AgentGate : IAgentGate, IAgentExternalGate
             return Deny("environment", "This tool is not available on production connections.");
         }
 
+        if (tool.NeverProduction && production)
+        {
+            return Deny("environment", "This tool is never available on production connections.");
+        }
+
         var explainPlanEnabled = AiAccessPolicy.ExplainPlanEnabled(session.Profile);
         if (tool.RequiresExplainPlanSetting && !explainPlanEnabled)
         {

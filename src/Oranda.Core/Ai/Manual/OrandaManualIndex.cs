@@ -140,7 +140,7 @@ public static partial class OrandaManual
         },
         new("외부 에이전트", "Claude Code, Codex, Antigravity, opencode 같은 LLM CLI가 실행 중인 Oranda를 orandactl 명령과 스킬로 다루는 방법과 상태 표시줄 띠를 안내합니다.", "https://jongik-sv.github.io/oranda/ai/external-agents/", "ai")
         {
-            Headings = ["외부 에이전트가 할 수 있는 일", "외부 에이전트 연결 켜기", "CLI에서 쓰기", "oranda 스킬", "탭 실행과 파일 저장", "자동 튜닝", "메뉴 명령", "기능 질문과 매뉴얼 링크", "운영 접속에서 쓸 때", "상태 표시줄의 외부 에이전트 띠"],
+            Headings = ["외부 에이전트가 할 수 있는 일", "외부 에이전트 연결 켜기", "CLI에서 쓰기", "oranda 스킬", "탭 실행과 파일 저장", "DDL 실행", "자동 튜닝", "메뉴 명령", "기능 질문과 매뉴얼 링크", "운영 접속에서 쓸 때", "상태 표시줄의 외부 에이전트 띠"],
         },
         new("AI 대화", "AI 대화 창에서 묻고 요청하는 방법, 대화로 SQL을 쓰고 돌리고 저장하기(사람이 누르는 카드), 화면에서 바로 쓰는 AI 띠, 이미지·파일 첨부, 도구 카드와 제안 카드, AI가 만든 화면에서 고르고 단추 누르기(A2UI), 글 선택과 복사, 튜닝 결과 레포트 저장, 문제 보고서 저장을 안내합니다.", "https://jongik-sv.github.io/oranda/ai/chat/", "ai")
         {

@@ -89,6 +89,42 @@ public class ContractPolicyGateTests
     }
 
     [Fact]
+    public async Task Agent_ddl_confirmation_names_the_agent_and_the_connection_that_runs_it()
+    {
+        var asked = new CapturingInteraction();
+        var session = new FakeSession(TestData.Profile(ConnectionEnvironment.Test));
+        var options = new ExecutionOptions { Source = Oranda.Core.History.HistorySource.Agent, AgentDdl = true };
+        var drop = new SqlStatement("DROP TABLE SAMPLE.ORDERS", default(TextRange), StatementKind.Ddl) { Verb = "DROP" };
+
+        var r = await PolicyGate.DecideAsync(new FixedPolicy(PolicyDecisionKind.Confirm), asked, new FakeEventBus(), session, drop, options, CancellationToken.None);
+
+        Assert.Equal(PolicyGateOutcome.Cancelled, r.Outcome);
+        Assert.Same(session.Profile, asked.Extras!.Profile);
+        Assert.Contains(session.Profile.Name, asked.Decision!.Message, StringComparison.Ordinal);
+        Assert.Contains("AI 에이전트", asked.Decision.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class CapturingInteraction : IExecutionInteraction
+    {
+        public ConfirmExtras? Extras { get; private set; }
+
+        public PolicyDecision? Decision { get; private set; }
+
+        public Task<ConfirmAnswer> ConfirmChangeAsync(SqlStatement stmt, PolicyDecision decision, ConfirmExtras extras, CancellationToken ct)
+        {
+            (Extras, Decision) = (extras, decision);
+            return Task.FromResult(ConfirmAnswer.Declined);
+        }
+
+        public Task<bool> ConfirmAsync(SqlStatement stmt, PolicyDecision decision, CancellationToken ct) => Task.FromResult(false);
+
+        public Task<IReadOnlyDictionary<string, string>?> AskSubstitutionsAsync(IReadOnlyList<string> names, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string>?>(null);
+
+        public Task<ScriptErrorAction> AskScriptErrorAsync(SqlStatement stmt, DbError failure, CancellationToken ct) => Task.FromResult(ScriptErrorAction.Stop);
+    }
+
+    [Fact]
     public async Task Old_overload_passes_no_extras()
     {
         var r = await PolicyGate.DecideAsync(new FixedPolicy(PolicyDecisionKind.Allow), new FakeExecutionInteraction(), new FakeEventBus(),

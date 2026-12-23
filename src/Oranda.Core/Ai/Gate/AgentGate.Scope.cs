@@ -61,7 +61,8 @@ public sealed partial class AgentGate
             return Deny("sql_id_scope", "This sql_id is not known to this request; only the statement of the request and sql_ids returned by tools can be queried.");
         }
 
-        if (hasSql)
+        // run_ddl 은 SELECT 검사를 거치지 않는다. 외부 허가는 범위가 접속 전체이고, 처리자와 정책 규칙 0 이 허용 목록(AgentDdl)으로 본다.
+        if (hasSql && !(tool.Name == AppToolNames.RunDdl && session.Run.External && session.Send.AllObjects))
         {
             var check = await CheckSqlAsync(session, db, state, executes, sql, string.Empty, ct).ConfigureAwait(false);
             if (check.Denial is not null)

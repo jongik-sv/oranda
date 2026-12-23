@@ -4,7 +4,7 @@ namespace Oranda.Agent.Cli;
 
 /// <summary>
 /// 설계 §4.2 하위 명령 표 전부. 명령 → 도구 이름 + 인자 이름 대응만 둔다(도구 스키마는 앱이 가진다).
-/// 시험이 모든 인자 이름이 그 도구 스키마에 있는지, 외부 도구 41개가 모두 명령으로 닿는지 본다.
+/// 시험이 모든 인자 이름이 그 도구 스키마에 있는지, 외부 도구 42개가 모두 명령으로 닿는지 본다.
 /// <c>docs</c>(매뉴얼 링크)는 앱 없이 도는 CLI 자체 명령이라 이 표에 없다(도구가 아니다, 2단계 E-27). 본체 = m-skill-docs.
 /// </summary>
 internal static class CommandTable
@@ -66,6 +66,8 @@ internal static class CommandTable
         new("query", AppToolNames.Query, "[--conn A] [--max-rows 50] [--timeout 30] [--binds-json J] (--file F | -)",
             [Conn, new("--max-rows", AppFields.MaxRows, ValueKind.Integer), new("--timeout", AppFields.TimeoutSeconds, ValueKind.Integer), Binds],
             [], AgentFields.Sql, BodyRule.Required),
+        new("ddl run", AppToolNames.RunDdl, "[--conn A] [--timeout 30] (--file F | -)",
+            [Conn, new("--timeout", AppFields.TimeoutSeconds, ValueKind.Integer)], [], AgentFields.Sql, BodyRule.Required),
         new("result get", AppToolNames.GetResult, "--tab ID [--index 0] [--offset 0] [--limit 50]",
             [Tab, new("--index", AppFields.Index, ValueKind.Integer), new("--offset", AppFields.Offset, ValueKind.Integer), Limit], []),
         new("result export", AppToolNames.ExportResult, "--tab ID --format xlsx|csv|sql --out PATH [--index N] [--sheet S] [--all] [--table T] [--tables-json J]",

@@ -423,6 +423,7 @@ public sealed partial class AgentGate
             if (connection.Level != AiAccessLevel.Off
                 && connection.Level >= tool.MinimumLevel
                 && !(tool.DevTestOnly && !AgentGrantPolicy.ExecutesIn(connection.Environment))
+                && !(tool.NeverProduction && (connection.Environment == ConnectionEnvironment.Production || connection.ReadOnly))
                 && !(tool.RequiresExplainPlanSetting && !connection.ExplainPlanAllowed))
             {
                 return true;

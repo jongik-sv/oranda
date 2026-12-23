@@ -36,6 +36,12 @@ public sealed record ExecutionOptions
     /// <summary>카탈로그 쿼리의 <c>license</c> 요구. 프로필 보유 선언보다 높으면 드라이버로 보내지 않는다(SAFE-07).</summary>
     public LicensePack RequiredLicense { get; init; } = LicensePack.None;
 
+    /// <summary>
+    /// 외부 에이전트의 <c>run_ddl</c> 실행이다(D-073). <see cref="Source"/> 가 <see cref="HistorySource.Agent"/> 일 때만 뜻이 있다:
+    /// 정책 규칙 0 이 운영이 아닌 접속에서 허용 목록 DDL(<see cref="Oranda.Core.Execution.AgentDdl"/>)을 통과시킨다. 다른 규칙(읽기 전용·확인)은 그대로다.
+    /// </summary>
+    public bool AgentDdl { get; init; }
+
     /// <summary>true 면 이력에 남기지 않는다(앱 내부 점검 쿼리 등).</summary>
     public bool SkipHistory { get; init; }
 

@@ -667,3 +667,12 @@
 - **Limits**: Tibero `ROLE_TAB_PRIVS` 의 `COLUMN_NAME` 열은 확인하지 못해 쓰지 않았다. 롤에 열 단위 INSERT·UPDATE 만 준 경우 표 단위로 셀 수 있다(점검은 통과하고 실행에서 권한 오류). 쓰기 권한(INSERT·UPDATE·DELETE)은 행을 바꾸지 않고 확인할 문장이 없어 ①만 고친다. Tibero 서버 시험은 회사망 밖이라 돌리지 못했다
 - **Reversible**: yes
 - **Source**: 사용자 버그 보고 「Tibero 데이터 복사 사전 점검: 롤로 받은 SELECT 권한을 '원본 읽기 권한 없음'으로 오판정」(2026-12-09)
+
+## D-073 (2026-12-23T00:00:00Z)
+- **Phase**: 회차 밖(사용자 요청, ERD 앱 분리 조사 중)
+- **Decision needed**: 밖의 에이전트(orandactl)가 DDL 을 직접 실행할 수 있게 할지, 어느 접속까지 열지
+- **Decision made**: 운영이 아닌 접속(개발·시험)에서 `run_ddl`(`orandactl ddl run`)로 DDL 한 문장을 실행한다. 허용 목록은 `AgentDdl`(테이블·인덱스·뷰·구체화 뷰·시퀀스·비공용 동의어의 CREATE·ALTER·DROP, COMMENT ON, RENAME). GRANT·REVOKE·TRUNCATE·관리 명령·PL/SQL 객체·DB 링크는 거부한다. 운영은 `AgentGrantPolicy.ProductionRuns` 와 관계없이 언제나 거부한다(`AgentToolDefinition.NeverProduction`). 정책 규칙 0 은 `ExecutionOptions.AgentDdl` 을 켠 실행에만 예외를 둔다. `query`·`run_tab`·벤치마크와 앱 안 AI 는 그대로다. 확인 규칙도 그대로다(개발은 D-065 로 생략, 시험은 DROP 으로 시작하는 문장만 사람에게 묻고 `ALTER TABLE … DROP COLUMN` 은 묻지 않는다). 접속의 AI 수준은 「조회 실행」 이상이어야 한다(개발·시험의 처음 값 「계획」 에서는 거부). 확인 창은 보고 있는 탭이 아니라 DDL 을 실행할 접속을 보인다
+- **Rationale**: 사용자 요청 2026-12-04 「개발서버에서는 DDL을 호출할 수 있게」, 이어서 「개발, 테스트 둘다 … 운영환경이 아니면 되도록」
+- **Risk**: 환경의 기본값이 「개발」이라 환경을 정하지 않은 운영 DB 접속의 AI 수준을 「조회 실행」 이상으로 올리면 에이전트 DDL 이 확인 없이 실행된다. 이 기능은 모든 외부 에이전트에 열린다(앱별 구분 없음). CTAS·구체화 뷰·함수 기반 인덱스의 식이 부르는 사용자 함수는 검사하지 않는다(`query` 는 검사한다). DDL 은 자동 커밋이라 되돌릴 수 없다
+- **Reversible**: yes(`AppTools` 에서 `run_ddl` 을 빼면 예전 동작)
+- **Source**: 사용자 요청 2026-12-04(맥 세션). 2026-12-23 사용자가 이어서 개발하기로 함
